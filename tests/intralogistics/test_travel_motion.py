@@ -3,8 +3,7 @@
 A vehicle whose profile has ``limits`` keeps claims one arc plus its braking distance ahead, plans its speed from the
 current node to the last node it holds and passes nodes at speed, so a lone AGV has the same travel time under both
 controllers and however many nodes split a line. A profile without ``limits`` keeps the rest-to-rest motion of part A.
-The energy horizon and the stop requests of spec §8.3 are pinned here for the simplest cases; ``test_stop_requests.py``
-holds the rest.
+The stop requests of spec §8.3 are pinned here for the simplest cases; ``test_stop_requests.py`` holds the rest.
 
 Every world runs :class:`FullReplay`; worlds with a ``ReservationController`` also run :class:`TrafficInvariants`.
 """
@@ -20,7 +19,8 @@ import pytest
 from simulatte import Layout
 from simulatte._wire import freeze
 from simulatte.environment import Environment
-from simulatte.intralogistics import FreeFlowController, ReservationController, build_simple_system
+from simulatte.intralogistics import FreeFlowController, ReservationController
+from simulatte.intralogistics.builders import build_simple_system
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
 from simulatte.intralogistics.events import (
     AgvMoveEnded,
@@ -32,7 +32,7 @@ from simulatte.intralogistics.events import (
     TrafficWaitEnded,
     TrafficWaitStarted,
 )
-from simulatte.intralogistics.fleet import FleetCoordinator
+from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.kinematics import Kinematics, plan_run, rest_to_rest
 from simulatte.intralogistics.speed import LINEAR_MOTION, TrapezoidalProfile, motion_fraction
@@ -155,8 +155,6 @@ def test_limits_are_sampled_per_run(reserve: bool) -> None:
         name="draining",
         speed_profile=TrapezoidalProfile(1.5, 0.8, 0.8),  # v_max and accel scale with the battery level
         battery_capacity=800.0,
-        weight_capacity=100.0,
-        volume_capacity=10.0,
         depletion_fn=lambda distance, load, speed: 10.0 * distance,
         length=0.0,
     )
@@ -180,7 +178,8 @@ def builder_line_arrivals(reserve: bool) -> list[tuple[str, float]]:
     layout = Layout(env)
     replay = FullReplay(env)
     controller = ReservationController(env=env, graph=layout.graph()) if reserve else FreeFlowController()
-    fleet, (agv,), _, _, _ = build_simple_system(env, n_agvs=1, traffic_controller=controller, agv_length=1.0)
+    system = build_simple_system(env, n_agvs=1, traffic_controller=controller, agv_length=1.0)
+    fleet, (agv,) = system.fleet, system.agvs
     if reserve:
         TrafficInvariants(env, controller)
     env.activate()
@@ -188,8 +187,8 @@ def builder_line_arrivals(reserve: bool) -> list[tuple[str, float]]:
 
     def trips() -> Any:
         for goal in ("WH_B_IN", "WH_A_OUT", "N3"):
-            agv.transition_to(AGVState.TRAVELING_EMPTY)
-            outcome = yield from fleet._executor.travel(agv, nodes[goal], loaded=False)
+            agv.transition_to(AGVState.UNLOADED_TRAVEL)
+            outcome = yield from fleet.executor.travels.travel(agv, nodes[goal], loaded=False)
             assert outcome is TravelOutcome.ARRIVED
             agv.transition_to(AGVState.IDLE)
 
@@ -419,7 +418,7 @@ def test_a_moving_agv_blocked_by_an_idle_one_stops_at_its_horizon_and_the_idle_o
     assert (moved.t, moved.reason, moved.destination) == (stop, "make_way", "S")
 
 
-# --- stop requests and the energy horizon ------------------------------------------------------------------------
+# --- stop requests -----------------------------------------------------------------------------------------------
 
 
 def test_an_interrupt_while_moving_takes_effect_at_the_first_node_where_the_run_can_rest() -> None:
@@ -442,52 +441,6 @@ def test_an_interrupt_with_a_pending_claim_withdraws_it_at_rest_without_a_wait()
     assert w.caught == {"F": "cancelled"}
     assert w.agvs["F"].current_node == w.nodes["N2"] and w.held("F") == ["N2"]
     assert not w.controller._pending and not w.of(TrafficWaitStarted)
-
-
-def critical_type(depletion: Any = None, threshold: float = 0.9, capacity: float = 100.0) -> AGVType:
-    return AGVType(
-        name="weak",
-        speed_profile=steady(),
-        battery_capacity=capacity,
-        weight_capacity=100.0,
-        volume_capacity=10.0,
-        depletion_fn=depletion,
-        critical_battery_threshold=threshold,
-        length=0.0,
-    )
-
-
-@pytest.mark.parametrize("reserve", [False, True])
-def test_the_plan_ends_where_the_estimated_battery_turns_critical(reserve: bool) -> None:
-    """10 of 100 per arc and a critical threshold of 0.9: the estimate foresees a critical level at N1, so the run
-    ends at rest there and the travel returns there, under both controllers (spec §9.5)."""
-    w = world(lambda env: line(env, 5), {"A": "N0"}, reserve=reserve, agv_type=critical_type())
-    w.go("A", "N4")
-    w.env.run()
-    assert w.outcomes == {"A": TravelOutcome.RETRY_FROM_CURRENT_POSITION}
-    assert w.agvs["A"].current_node == w.nodes["N1"]
-    (started,) = w.of(AgvMoveStarted)
-    assert at_rest(started.motion)
-    assert w.of(AgvMoveEnded)[0].t == pytest.approx(steady().travel_time(10.0), rel=1e-12)
-
-
-@pytest.mark.parametrize("reserve", [False, True])
-def test_the_plan_ends_at_the_last_affordable_node(reserve: bool) -> None:
-    kind = AGVType(
-        name="small",
-        speed_profile=steady(),
-        battery_capacity=25.0,  # 10 per arc: two arcs
-        weight_capacity=100.0,
-        volume_capacity=10.0,
-        length=0.0,
-    )
-    w = world(lambda env: line(env, 5), {"A": "N0"}, reserve=reserve, agv_type=kind)
-    w.go("A", "N4")
-    w.env.run()
-    assert w.outcomes == {"A": TravelOutcome.BATTERY_STRANDED}
-    assert arrivals(w) == [("N1", w.of(AgvMoveStarted)[1].t), ("N2", pytest.approx(steady().travel_time(20.0)))]
-    if reserve:
-        assert [e.resources for e in w.of(TrafficReserved)] == [("N0~N1", "N1"), ("N1~N2", "N2")]
 
 
 # --- stalls, zero-length arcs, profiles without limits ------------------------------------------------------------
@@ -653,10 +606,10 @@ def test_the_lookahead_margin_is_a_coordinator_option() -> None:
     env = Environment()
     declared = line(env, 2)
     agv = AGV(env=env, agv_type=vehicle(), initial_node=declared.ref("N0"))
-    common: dict[str, Any] = {"env": env, "graph": declared.graph, "warehouses": [], "charging_stations": []}
-    assert FleetCoordinator(fleet=[agv], **common).lookahead_margin == 0.0
+    common: dict[str, Any] = {"env": env, "graph": declared.graph}
+    assert Fleet(vehicles=[agv], **common).lookahead_margin == 0.0
     other = AGV(env=env, agv_type=vehicle(), initial_node=declared.ref("N1"))
-    assert FleetCoordinator(fleet=[other], lookahead_margin=2.5, **common).lookahead_margin == 2.5
+    assert Fleet(vehicles=[other], lookahead_margin=2.5, **common).lookahead_margin == 2.5
     for bad in (-1.0, math.inf, math.nan):
         with pytest.raises(ValueError, match="lookahead_margin"):
-            FleetCoordinator(fleet=[], lookahead_margin=bad, **common)
+            Fleet(vehicles=[], lookahead_margin=bad, **common)

@@ -1,0 +1,6 @@
+{"schema":"simulatte.demand-trace","skus":["S1","S2"],"version":1}
+{"appointment":1800.0,"composition":[["S1",4],["S2",2]],"deadline":2400.0,"deviation":0.0,"issue":600.0,"profile":null,"sequence":1}
+{"appointment":2400.0,"composition":[["S1",4],["S2",2]],"deadline":3000.0,"deviation":0.0,"issue":1200.0,"profile":null,"sequence":2}
+{"appointment":3000.0,"composition":[["S1",4],["S2",2]],"deadline":3600.0,"deviation":0.0,"issue":1800.0,"profile":null,"sequence":3}
+{"appointment":3600.0,"composition":[["S1",4],["S2",2]],"deadline":4200.0,"deviation":0.0,"issue":2400.0,"profile":null,"sequence":4}
+{"appointment":4200.0,"composition":[["S1",4],["S2",2]],"deadline":4800.0,"deviation":0.0,"issue":3000.0,"profile":null,"sequence":5}

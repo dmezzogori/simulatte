@@ -248,6 +248,78 @@ def test_serve_lifetime(viewer, monkeypatch, capsys, no_browser, opened, tty):
     assert ("/bootstrap?token=" in output) == (no_browser or tty)
 
 
+def test_view_prints_its_link_at_once_when_stdout_is_a_pipe(tmp_path):
+    import os
+    import queue
+    import subprocess
+    import sys
+    import threading
+    import time
+
+    trace = tmp_path / "recording.simtrace"
+    trace.write_bytes(b"0123456789")
+    # The built assets are git-ignored and no test lane builds them: the child serves a static directory of its own.
+    static = tmp_path / "static"
+    static.mkdir()
+    (static / "index.html").write_text("viewer")
+    (static / "manifest.json").write_text(json.dumps({"assets": {"index.html": "unused"}}))
+    child = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        "from unittest.mock import patch\n"
+        "from simulatte.studio import server\n"
+        "with patch.object(server, 'assets', lambda: Path(sys.argv[2])):\n"
+        "    server.serve(sys.argv[1], no_browser=True)\n"
+    )
+    environment = {key: value for key, value in os.environ.items() if key != "PYTHONUNBUFFERED"}
+    errors = tmp_path / "stderr.txt"
+    with errors.open("w") as stderr:
+        process = subprocess.Popen(
+            [sys.executable, "-c", child, str(trace), str(static)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=stderr,
+            text=True,
+            env=environment,
+        )
+    lines: queue.Queue[str | None] = queue.Queue()
+
+    def read():
+        for line in process.stdout:
+            lines.put(line)
+        lines.put(None)  # The child closed its output: it has exited.
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    deadline = time.monotonic() + 20
+
+    def next_line() -> str:
+        try:
+            line = lines.get(timeout=max(0.0, deadline - time.monotonic()))
+        except queue.Empty:
+            pytest.fail("the viewer printed nothing within 20 s while serving: its output is not flushed")
+        if line is None:
+            pytest.fail(f"the viewer exited with {process.wait()}: {errors.read_text()}")
+        return line
+
+    try:
+        # The viewer is still serving when its lines arrive: they are flushed, not left for its exit.
+        origin = next_line()
+        assert origin.startswith("Simulatte viewer: http://127.0.0.1:")
+        assert "Ctrl-C" in next_line()
+        assert "/bootstrap?token=" in next_line()
+        assert process.poll() is None
+    finally:
+        process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+        reader.join(timeout=5)
+        process.stdout.close()
+
+
 def test_fifo_and_portable_read(viewer, tmp_path, monkeypatch):
     import os
 

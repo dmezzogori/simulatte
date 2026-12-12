@@ -17,6 +17,7 @@ import pytest
 
 from simulatte._wire import freeze
 from simulatte.environment import Environment
+from simulatte.failures import RunFailure
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
 from simulatte.intralogistics.charging import ChargingStation
 from simulatte.events import Deltas
@@ -52,8 +53,6 @@ def cart(length: float | None = 4.0, min_gap: float = 0.0, name: str = "cart") -
         name=name,
         speed_profile=TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0),
         battery_capacity=1000.0,
-        weight_capacity=100.0,
-        volume_capacity=10.0,
         length=length,
         min_gap=min_gap,
     )
@@ -135,7 +134,7 @@ def world(
         node, agv_type = (start, cart()) if isinstance(start, str) else start
         vehicles[name] = AGV(env=env, agv_type=agv_type, agv_id=name, initial_node=declared.ref(node))
     graph = declared.canonical_graph()  # prepares the layout: the fleet's graph is the resolved one
-    fleet = SimpleNamespace(fleet=tuple(vehicles.values()), parking_areas=(), charging_stations=(), graph=graph)
+    fleet = SimpleNamespace(vehicles=tuple(vehicles.values()), parking_areas=(), charging_stations=(), graph=graph)
     controller.register_fleet(fleet)  # type: ignore[arg-type]
     invariants = TrafficInvariants(env, controller)
     if place:
@@ -487,7 +486,7 @@ class TestBothDirections:
         w = world(lambda env: line(env, 5), {"A": "N2", "D": "N0", "B": "N3"})
         segment = self.reversed_on(w, "A", "N1", "N2")
         a = w.agvs["A"]
-        a.transition_to(AGVState.TRAVELING_EMPTY)
+        a.transition_to(AGVState.UNLOADED_TRAVEL)
         request = w.ask("B", (segment, "backward"), w.nodes["N0"])
         w.controller.stopped(request)
         (started,) = [e for e in w.replay.events if e.type_name == "traffic.wait_started"]
@@ -506,26 +505,27 @@ class TestBothDirections:
 
     def test_a_waiting_holder_in_the_state_closes_a_deadlock(self) -> None:
         """A holds ``N1~N2`` in the state and waits for N3, held by B; B waits for ``N1~N2`` backward, which only the
-        state refuses. Detection reads the state among the members: the two are deadlocked."""
+        state refuses. Detection reads the state among the members: the two are deadlocked, and with no resolution the
+        run fails (design §5.7)."""
         w = world(lambda env: line(env, 5), {"A": "N2", "B": "N3"})
         segment = self.reversed_on(w, "A", "N1", "N2")
         mine = w.ask("A", w.nodes["N3"])
         w.controller.stopped(mine)
         theirs = w.ask("B", (segment, "backward"))
-        w.controller.stopped(theirs)
+        with pytest.raises(RunFailure) as caught:
+            w.controller.stopped(theirs)
+        assert (caught.value.kind, caught.value.diagnosis.vehicles) == ("deadlock", ("A", "B"))
         (deadlock,) = [e for e in w.replay.events if e.type_name == "traffic.deadlock"]
         assert (deadlock.agvs, deadlock.victim, deadlock.action) == (("A", "B"), None, "unresolved")
         assert not mine.event.triggered and not theirs.event.triggered
 
-    @pytest.mark.parametrize("disposition", ["IDLE", "STRANDED", "STALLED"])
+    @pytest.mark.parametrize("disposition", ["IDLE", "STALLED"])
     def test_a_wait_blocked_only_by_a_holder_at_rest_in_the_state_is_reported_stuck(self, disposition: str) -> None:
         w = world(lambda env: line(env, 5), {"A": "N2", "B": "N3"})
         segment = self.reversed_on(w, "A", "N1", "N2")
         a = w.agvs["A"]
-        if disposition == "STRANDED":
-            a.transition_to(AGVState.STRANDED)
-        elif disposition == "STALLED":
-            a.transition_to(AGVState.TRAVELING_EMPTY)
+        if disposition == "STALLED":
+            a.transition_to(AGVState.UNLOADED_TRAVEL)
             motion = freeze({"from": "N2", "to": "N1", "t_start": 0.0, "t_end": math.inf, "stalled": True})
             a.motion = motion
             moved = Deltas.build().set("A", "motion", motion).done()
@@ -1059,7 +1059,7 @@ class TestLifecycle:
     def test_register_fleet_after_activation_raises(self) -> None:
         w = world(lambda env: line(env, 2), {"A": "N0"})
         with pytest.raises(RuntimeError, match="register_fleet"):
-            w.controller.register_fleet(SimpleNamespace(fleet=(), parking_areas=(), charging_stations=()))  # type: ignore[arg-type]
+            w.controller.register_fleet(SimpleNamespace(vehicles=(), parking_areas=(), charging_stations=()))  # type: ignore[arg-type]
 
     def test_a_vehicle_type_without_length_cannot_register(self) -> None:
         env = Environment()
@@ -1067,7 +1067,7 @@ class TestLifecycle:
         controller = ReservationController(env=env, graph=declared.graph)
         agv = AGV(env=env, agv_type=cart(length=None, name="tug"), agv_id="T", initial_node=declared.ref("N0"))
         with pytest.raises(ValueError, match="'tug' has no length"):
-            controller.register_fleet(SimpleNamespace(fleet=(agv,), parking_areas=(), charging_stations=()))  # type: ignore[arg-type]
+            controller.register_fleet(SimpleNamespace(vehicles=(agv,), parking_areas=(), charging_stations=()))  # type: ignore[arg-type]
         assert controller._fleets == []
 
     def test_a_vehicle_without_length_has_no_extent(self) -> None:
@@ -1092,9 +1092,9 @@ class TestLifecycle:
         station = ChargingStation(env=env, name="CS", node=declared.ref("N1"), n_slots=2)
         small = ParkingArea(env=env, name="Q", node=declared.ref("N2"), capacity=3)
         controller = ReservationController(env=env, graph=declared.graph)
-        fleet = SimpleNamespace(fleet=(), parking_areas=(area, small), charging_stations=(station,))
+        fleet = SimpleNamespace(vehicles=(), parking_areas=(area, small), charging_stations=(station,))
         controller.register_fleet(fleet)  # type: ignore[arg-type]
-        controller.register_fleet(SimpleNamespace(fleet=(), parking_areas=(area,), charging_stations=()))  # type: ignore[arg-type]
+        controller.register_fleet(SimpleNamespace(vehicles=(), parking_areas=(area,), charging_stations=()))  # type: ignore[arg-type]
         TrafficInvariants(env, controller)
         warnings: list[Any] = []
         env.bus.subscribe(warnings.append, "**")
@@ -1182,7 +1182,7 @@ class TestView:
         w.controller.stopped(request)
         assert view.disposition(b) is Disposition.WAITING
         w.controller.stopped(ClaimRequest(a, request.claim, request.hooks, w.env.event()))  # not pending: ignored
-        a._state = AGVState.TRAVELING_EMPTY
+        a._state = AGVState.UNLOADED_TRAVEL
         assert view.disposition(a) is Disposition.SERVING  # travelling at rest between two arcs: turning
         a.motion = freeze({"from": "N1", "to": "N2", "t_start": 0.0, "t_end": 1.0})
         assert view.disposition(a) is Disposition.MOVING
@@ -1298,7 +1298,7 @@ class TestMeanHold:
             agv = AGV(env=env, agv_type=cart(), agv_id="A", initial_node=declared.ref("N0"))
             graph = declared.canonical_graph()  # prepares the layout
             controller.register_fleet(
-                SimpleNamespace(fleet=(agv,), parking_areas=(), charging_stations=(), graph=graph)
+                SimpleNamespace(vehicles=(agv,), parking_areas=(), charging_stations=(), graph=graph)
             )  # type: ignore[arg-type]
             env.activate()
             nodes = {node.id: node for node in graph.nodes}

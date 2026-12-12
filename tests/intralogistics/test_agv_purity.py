@@ -13,10 +13,10 @@ from simulatte.intralogistics.speed import TrapezoidalProfile
 
 # Non-dyadic durations so that float accumulation differs when intervals are split.
 _SCHEDULE: list[tuple[AGVState, float]] = [
-    (AGVState.TRAVELING_EMPTY, 0.3),
-    (AGVState.WAITING_LOAD, 0.7),
-    (AGVState.TRAVELING_LOADED, 1.3),
-    (AGVState.WAITING_UNLOAD, 0.1),
+    (AGVState.UNLOADED_TRAVEL, 0.3),
+    (AGVState.SERVICE, 0.7),
+    (AGVState.LOADED_TRAVEL, 1.3),
+    (AGVState.SERVICE, 0.1),
     (AGVState.CHARGING, 2.9),
     (AGVState.IDLE, 0.4),
 ]
@@ -27,8 +27,6 @@ def _build(env: Environment, profile: TrapezoidalProfile) -> AGV:
         name="test",
         speed_profile=profile,
         battery_capacity=100.0,
-        weight_capacity=500.0,
-        volume_capacity=2.0,
     )
     return AGV(env=env, agv_type=agv_type)
 
@@ -67,7 +65,7 @@ def test_reading_utilization_does_not_change_state(simple_speed_profile: Trapezo
     durations_before = dict(agv.state_durations)
     entered_before = agv._state_entered_at
     agv.utilization()
-    agv.state_percentage(AGVState.TRAVELING_EMPTY)
+    agv.state_percentage(AGVState.UNLOADED_TRAVEL)
     agv.time_allocation()
     assert agv.state_durations == durations_before
     assert agv._state_entered_at == entered_before

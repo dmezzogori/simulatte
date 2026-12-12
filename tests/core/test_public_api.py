@@ -9,6 +9,7 @@ from pathlib import Path
 import simulatte
 from simulatte.environment import Environment
 from simulatte.events import DomainEvent, Event, ObserverEvent
+from simulatte.failures import RunFailure, fail
 from simulatte.kpi import KPI, Collector
 from simulatte.layout import Layout
 from simulatte.provenance import Provenance
@@ -34,9 +35,11 @@ EXPECTED = {
     "Layout": Layout,
     "ObserverEvent": ObserverEvent,
     "Provenance": Provenance,
+    "RunFailure": RunFailure,
     "Runner": Runner,
     "Trace": Trace,
     "TraceRecorder": TraceRecorder,
+    "fail": fail,
 }
 
 
@@ -47,7 +50,7 @@ def test_top_level_exports() -> None:
 
 
 def test_component_classes_stay_in_their_modules() -> None:
-    for name in ("Server", "ShopFloor", "ProductionJob", "PreShopPool", "Router", "FleetCoordinator"):
+    for name in ("Server", "ShopFloor", "ProductionJob", "PreShopPool", "Router", "Fleet"):
         assert name not in simulatte.__all__
         assert not hasattr(simulatte, name)
 
@@ -157,11 +160,273 @@ def test_intralogistics_names_are_imported_on_first_use() -> None:
             "-c",
             "import sys; from simulatte.intralogistics.graph import LayoutGraph; "
             "assert 'simulatte.intralogistics.fleet' not in sys.modules; "
-            "from simulatte.intralogistics import FleetCoordinator; "
-            "from simulatte.intralogistics.fleet import FleetCoordinator as Fleet; assert FleetCoordinator is Fleet",
+            "from simulatte.intralogistics import Fleet; "
+            "from simulatte.intralogistics.fleet import Fleet as F; assert Fleet is F",
         ],
         capture_output=True,
         text=True,
         timeout=60,
     )
     assert result.returncode == 0, result.stderr
+
+
+FLEET_LAYER = {
+    "WaitOnly": "traffic_policy",
+    "StayIdle": "traffic",
+    "TrafficWait": "traffic",
+    "BUSY_STATES": "agv",
+    "LiftSpeeds": "agv",
+    "Pallet": "pallet",
+    "Position": "pallet",
+    "PositionState": "pallet",
+    "Operation": "pallet",
+    "Holder": "pallet",
+    "Phase": "pallet",
+    "Service": "pallet",
+    "create_pallet": "pallet",
+    "remove_pallet": "pallet",
+    "live_pallets": "pallet",
+    "Buffer": "buffer",
+    "StationUse": "charging",
+    "Fleet": "fleet",
+    "MissionRules": "fleet",
+    "SendPurpose": "fleet",
+    "Mission": "mission",
+    "MissionState": "mission",
+    "MissionExecutor": "mission",
+    "Trigger": "control",
+    "InvalidDecision": "control",
+    "register_rules": "control",
+    "Controller": "control",
+    "Dispatch": "control",
+    "Rest": "control",
+    "Charging": "control",
+    "Decision": "control",
+    "Assign": "control",
+    "Revoke": "control",
+    "ReplacePallet": "control",
+    "Send": "control",
+    "Charge": "control",
+    "Stay": "control",
+    "Coordinator": "coordinator",
+    "TransportRequest": "coordinator",
+    "View": "view",
+    "NearestIdle": "policies",
+    "RoundRobin": "policies",
+    "NearestParking": "policies",
+    "ThresholdThenFull": "policies",
+    "EnergyAware": "policies",
+    "StayInPlace": "policies",
+    "SimpleSystem": "builders",
+}
+"""Every name ``simulatte.intralogistics`` exports that 0.18.0 did not (the base of plan 1, 07fbc29a: parts A and B, the
+vehicle states and the retry delay), each with the module that defines it; dropping one from ``__all__`` fails here."""
+
+
+def test_the_names_of_the_fleet_layer_are_exported_and_imported_on_first_use() -> None:
+    import importlib
+
+    import simulatte.intralogistics as intralogistics
+
+    for name, module in FLEET_LAYER.items():
+        assert name in intralogistics.__all__, name
+        defined = importlib.import_module(f"simulatte.intralogistics.{module}")
+        assert getattr(intralogistics, name) is getattr(defined, name), name
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; from simulatte.intralogistics.graph import LayoutGraph; "
+            "assert 'simulatte.intralogistics.coordinator' not in sys.modules; "
+            "from simulatte.intralogistics import Coordinator, Buffer; "
+            "from simulatte.intralogistics.coordinator import Coordinator as C; assert Coordinator is C",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+EXPORTS = frozenset(
+    {
+        # graph and routing
+        "Node",
+        "Arc",
+        "LayoutGraph",
+        "Router",
+        "Route",
+        "RouteRequest",
+        "ShortestDistanceRouter",
+        "FastestRouter",
+        "CongestionAwareRouter",
+        # traffic
+        "TrafficController",
+        "TrafficView",
+        "TrafficPolicy",
+        "FreeFlowController",
+        "ReservationController",
+        "StandardTrafficPolicy",
+        "WaitOnly",
+        "KeepWaiting",
+        "Reroute",
+        "StepAside",
+        "GiveUp",
+        "StayIdle",
+        "Zone",
+        "Claim",
+        "ClaimItem",
+        "ClaimRequest",
+        "Segment",
+        "Corridor",
+        "WaitHooks",
+        "TrafficWait",
+        "Blocker",
+        "Disposition",
+        "Granted",
+        "Rerouted",
+        "SteppedAside",
+        "GaveUp",
+        # vehicles
+        "SKU",
+        "AGV",
+        "AGVType",
+        "AGVState",
+        "BUSY_STATES",
+        "LiftSpeeds",
+        "SpeedProfile",
+        "TrapezoidalProfile",
+        "Kinematics",
+        "Battery",
+        # pallets, holders and facilities
+        "Pallet",
+        "Position",
+        "PositionState",
+        "Operation",
+        "Holder",
+        "Phase",
+        "Service",
+        "create_pallet",
+        "remove_pallet",
+        "live_pallets",
+        "Buffer",
+        "Stand",
+        "Rack",
+        "RackSlot",
+        "RackSide",
+        "StagingArea",
+        "Lane",
+        "Side",
+        "Dock",
+        "Truck",
+        "ChargingStation",
+        "StationUse",
+        "ParkingArea",
+        # fleet, missions and decisions
+        "Fleet",
+        "MissionRules",
+        "SendPurpose",
+        "Mission",
+        "MissionState",
+        "MissionExecutor",
+        "Trigger",
+        "InvalidDecision",
+        "register_rules",
+        "Coordinator",
+        "TransportRequest",
+        "Controller",
+        "View",
+        "Dispatch",
+        "Rest",
+        "Charging",
+        "Decision",
+        "Assign",
+        "Revoke",
+        "ReplacePallet",
+        "Send",
+        "Charge",
+        "Stay",
+        "Wait",
+        "NearestIdle",
+        "RoundRobin",
+        "NearestParking",
+        "StayInPlace",
+        "ThresholdThenFull",
+        "EnergyAware",
+        # collectors and builders
+        "FleetTimeSeries",
+        "FleetKPIs",
+        "TrafficKPIs",
+        "build_simple_system",
+        "SimpleSystem",
+    }
+)
+"""The names ``simulatte.intralogistics`` exports in 0.19.0."""
+
+
+def test_the_exports_of_0_19_0() -> None:
+    import simulatte.intralogistics as intralogistics
+
+    assert len(intralogistics.__all__) == len(EXPORTS)
+    assert set(intralogistics.__all__) == EXPORTS
+    assert set(intralogistics._MODULES) == EXPORTS
+
+
+PLANT_CONFIGURATION = {
+    "PlantConfig",
+    "DemandConfig",
+    "ProductionConfig",
+    "DockConfig",
+    "WarehouseConfig",
+    "NetworkConfig",
+    "FleetsConfig",
+    "VehicleConfig",
+    "EnergyConfig",
+    "RunConfig",
+    "Dist",
+    "SkuRecord",
+    "CustomComposer",
+    "Profiles",
+    "ProfileSpec",
+    "CalibrationRecord",
+    "ConstructionRecord",
+}
+"""The parts of a plant configuration (companion section 2): what the example and the guide build it from."""
+
+
+def test_the_plant_package_exports_its_configuration_and_its_entry_points() -> None:
+    """``simulatte.intralogistics.plant`` exports the configuration tree, ``size``, ``validate`` and
+    ``plant_environment`` that the guide and the example use, next to the builder, the slots, the demand and the KPIs;
+    every name in ``__all__`` resolves, and none is listed twice."""
+    import simulatte.intralogistics.plant as plant
+
+    assert len(plant.__all__) == len(set(plant.__all__))
+    for name in plant.__all__:
+        assert hasattr(plant, name), name
+    expected = PLANT_CONFIGURATION | {
+        "size",
+        "validate",
+        "plant_environment",
+        "build_plant",
+        "preflight",
+        "Plant",
+        "PlantController",
+        "PlantView",
+        "PlantKPIs",
+        "PlantCollectors",
+        "DemandTrace",
+        "Order",
+        "DemandError",
+        "AssignArea",
+        "PlantTrigger",
+        "builtin_demand",
+        "prepare_demand",
+        "demand_shares",
+        "DemandReport",
+        "Composer",
+        "REFERENCE_POLICIES",
+        "policy",
+        "plant_controller",
+    }
+    assert expected <= set(plant.__all__)
+    assert plant.PlantConfig.__module__ == "simulatte.intralogistics.plant.config"

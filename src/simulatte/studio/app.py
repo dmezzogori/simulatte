@@ -48,7 +48,7 @@ class StudioServer(SessionAuth):
         super().__init__(port, mode="studio")
         self.coordinator = coordinator
         self.static = Path(static)
-        self.allowed = set(json.loads((self.static / "manifest.json").read_text())["assets"])
+        self.allowed = set(json.loads((self.static / "manifest.json").read_text(encoding="utf-8"))["assets"])
         self.timeout = timeout
         self.progress = None
         self._unbound_layout = None

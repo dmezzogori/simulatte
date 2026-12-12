@@ -9,6 +9,7 @@ cause of the interrupt that the travel raised again.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 import re
 from typing import Any
 
@@ -17,13 +18,13 @@ import simpy
 
 from simulatte.environment import Environment
 from simulatte.intralogistics.agv import AGV, AGVType
+from simulatte.intralogistics.buffer import Buffer
+from simulatte.intralogistics.control import InvalidDecision
 from simulatte.intralogistics.events import (
-    AgvLoadChanged,
     AgvMoveEnded,
     AgvMoveInterrupted,
     AgvMoveStarted,
     AgvRouted,
-    OrderStatusChanged,
     TrafficDeadlock,
     TrafficReleased,
     TrafficReserved,
@@ -31,11 +32,10 @@ from simulatte.intralogistics.events import (
     TrafficWaitStarted,
     TrafficWaitStuck,
 )
-from simulatte.intralogistics.fleet import FleetCoordinator
+from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.kinematics import ArcProfile, Kinematics, plan_run
 from simulatte.intralogistics.network import Claim
-from simulatte.intralogistics.order import OrderStatus
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
 from simulatte.intralogistics.sku import SKU
@@ -48,11 +48,10 @@ from simulatte.intralogistics.traffic import (
     Reroute,
     StepAside,
     TrafficView,
-    Wait,
+    TrafficWait,
     WaitHooks,
 )
 from simulatte.intralogistics.travel import TravelExecutor, TravelOutcome, standard_target
-from simulatte.intralogistics.warehouse import Warehouse
 from tests.intralogistics.traffic_support import (
     AsideOnce,
     FullReplay,
@@ -103,9 +102,9 @@ class Scripted:
     def __init__(self, blocked: tuple[Reaction, ...] = (), deadlock: tuple[str, Reaction] | None = None) -> None:
         self.blocked = blocked
         self.deadlock = deadlock
-        self.waits: list[Wait] = []
+        self.waits: list[TrafficWait] = []
 
-    def on_blocked(self, wait: Wait, view: TrafficView) -> tuple[Reaction, ...]:
+    def on_blocked(self, wait: TrafficWait, view: TrafficView) -> tuple[Reaction, ...]:
         self.waits.append(wait)
         return self.blocked
 
@@ -115,7 +114,7 @@ class Scripted:
         name, reaction = self.deadlock
         return [(wait.agv, reaction) for wait in waits if wait.agv.id == name]
 
-    def make_way_target(self, blocker: AGV, wait: Wait, view: TrafficView) -> Node | None:
+    def make_way_target(self, blocker: AGV, wait: TrafficWait, view: TrafficView) -> Node | None:
         return None
 
 
@@ -162,19 +161,36 @@ def test_free_flow_arrivals_and_events() -> None:
     assert not [e for e in w.events if e.type_name.startswith("traffic.")]
 
 
-def test_purpose_make_way_and_clear_node_are_the_routed_reason() -> None:
+def test_purpose_make_way_and_rest_are_the_routed_reason() -> None:
     w = world(lambda env: line(env, 3), {"A": "N0"}, reserve=False)
     w.go("A", "N1", purpose="make_way")
-    w.go("A", "N2", at=50.0, purpose="clear_node")
+    w.go("A", "N2", at=50.0, purpose="rest")
     w.go("A", "N0", at=100.0, purpose="charge")
     w.env.run()
-    assert [e.reason for e in w.of(AgvRouted)] == ["make_way", "clear_node", "travel"]
+    assert [e.reason for e in w.of(AgvRouted)] == ["make_way", "rest", "travel"]
+
+
+def test_an_arc_drains_its_energy_at_its_average_speed() -> None:
+    """A rest move ``A -> B -> C`` of the world of ``test_view.speed_world`` (2 m/s, 1 m/s² both ways, ``B -- C``
+    limited to 1 m/s, depletion ``distance * speed``; review of plan 1, I4), by hand. ``A -> B``: from rest to 2 m/s in
+    2 s over 2 m, down to the 1 m/s of the next arc in 1 s over 1.5 m, 6.5 m at 2 m/s in 3.25 s: 6.25 s, an average
+    of 10 / 6.25 = 1.6 m/s, 10 * 1.6 = 16. ``B -> C``: 9.5 m at 1 m/s in 9.5 s and down to rest in 1 s over 0.5 m:
+    10.5 s, an average of 10 / 10.5 m/s, 100 / 10.5. The battery reads 984 at ``B`` and 1000 - 16 - 100 / 10.5 at
+    ``C``; at twice the average speed it would read 968 at ``B``."""
+    from tests.intralogistics.test_view import speed_world
+
+    m = speed_world()
+    agv = m.agvs["AGV-1"]
+    m.at(0.0, lambda: m.fleet.send(agv, m.node("C"), "rest"))
+    m.env.run()
+    ended = [(float(e.t), e.node, e.battery) for e in m.of(AgvMoveEnded)]
+    assert ended == [(6.25, "B", 984.0), (16.75, "C", 1000.0 - 16.0 - 100.0 / 10.5)]
 
 
 def test_goal_equal_to_current_node_arrives_without_events() -> None:
     w = world(lambda env: line(env, 2), {"A": "N0"})
     before = len(w.events)
-    outcome = w.env.run(w.env.process(w.fleet._executor.travel(w.agvs["A"], w.nodes["N0"], loaded=False)))
+    outcome = w.env.run(w.env.process(w.fleet.executor.travels.travel(w.agvs["A"], w.nodes["N0"], loaded=False)))
     assert outcome is TravelOutcome.ARRIVED
     assert len(w.events) == before
 
@@ -310,57 +326,46 @@ def test_cancel_while_waiting_leaves_only_current_node_reserved(cause: object, r
 # --- outcomes ----------------------------------------------------------------------------------------------------
 
 
-def test_no_route() -> None:
+class OwnFleet(Fleet):
+    """A subclass of the fleet: its messages keep the travel host's component name."""
+
+
+@pytest.mark.parametrize("kind", [Fleet, OwnFleet])
+def test_no_route(kind: type[Fleet]) -> None:
+    """A travel for which the router finds no route raises ``ValueError`` naming the router (W42), after logging the
+    missing path."""
     env = Environment(log_history_size=100)
     declared = build(env, [("A", 0, 0), ("B", 10, 0)], [])
     agv = AGV(env=env, agv_type=vehicle(), agv_id="V", initial_node=declared.ref("A"))
-    fleet = FleetCoordinator(env=env, graph=declared.graph, fleet=[agv], warehouses=[], charging_stations=[])
-    outcome = env.run(env.process(fleet._executor.travel(agv, declared.node("B"), loaded=False)))
-    assert outcome is TravelOutcome.NO_ROUTE
-    (error,) = env.log_history.query(component="FleetCoordinator")
+    fleet = kind(env=env, graph=declared.graph, vehicles=[agv])
+    with pytest.raises(ValueError, match="^ShortestDistanceRouter returned no route from A to B for V, a travel"):
+        env.run(env.process(fleet.executor.travels.travel(agv, declared.node("B"), loaded=False)))
+    (error,) = env.log_history.query(component="MissionExecutor")
     assert error.message == "No path from A to B for V"
 
 
-def test_no_route_fails_the_order_after_returning_the_cargo() -> None:
+def test_no_route_is_refused_when_the_mission_is_assigned() -> None:
+    """Two buffers on unconnected nodes: the fleet validates the mission's routes and refuses it with ``unreachable``,
+    changing nothing (W42; in 0.18.0 the order failed after its cargo went back)."""
     env = Environment(debug=True)
     replay = FullReplay(env)
     declared = build(env, [("ORIGIN", 0, 0), ("DEST", 10, 0)], [])
     sku = SKU("S", 1.0, 0.1)
-    origin = Warehouse(
-        env=env,
-        name="WH-O",
-        input_bays=[declared.ref("ORIGIN")],
-        output_bays=[declared.ref("ORIGIN")],
-        n_slots=1,
-        products=[sku],
-        initial_inventory={sku: 5},
-        pick_time=1.0,
-        put_time=1.0,
-    )
-    dest = Warehouse(
-        env=env,
-        name="WH-D",
-        input_bays=[declared.ref("DEST")],
-        output_bays=[declared.ref("DEST")],
-        n_slots=1,
-        products=[sku],
-        pick_time=1.0,
-        put_time=1.0,
-    )
+    origin = Buffer(env=env, name="WH-O", node=declared.ref("ORIGIN"), capacity=1, source=[sku], pick_time=1.0)
+    dest = Buffer(env=env, name="WH-D", node=declared.ref("DEST"), capacity=1, sink=True, put_time=1.0)
     agv = AGV(env=env, agv_type=vehicle(), agv_id="V", initial_node=declared.ref("ORIGIN"))
-    fleet = FleetCoordinator(
-        env=env, graph=declared.graph, fleet=[agv], warehouses=[origin, dest], charging_stations=[]
-    )
-    order = fleet.create_order(sku=sku, quantity=2, origin=origin, destination=dest)
-    fleet.submit(order)
+    fleet = Fleet(env=env, graph=declared.graph, vehicles=[agv])
+    env.activate()
+    pallet = origin.available(sku)
+    assert pallet is not None
+    before = len(replay.events)
+    with pytest.raises(InvalidDecision) as refused:
+        fleet.assign(pallet, dest.positions[0], agv)
+    assert refused.value.rule == "unreachable"
     env.run()
-    assert order.status is OrderStatus.FAILED
-    assert origin.get_inventory_level(sku) == 5
-    tail = [e for e in replay.events if isinstance(e, (AgvLoadChanged, OrderStatusChanged))][-2:]
-    assert [(e.type_name, getattr(e, "load", None), getattr(e, "reason", None)) for e in tail] == [
-        ("agv.load_changed", None, None),
-        ("order.status_changed", None, "travel_failed"),
-    ]
+    assert fleet.current(agv) is None and fleet.queue(agv) == ()
+    assert pallet.holder is origin.positions[0]
+    assert len(replay.events) == before
 
 
 def test_a_staged_reroute_is_executed() -> None:
@@ -408,9 +413,45 @@ def test_no_route_back_after_a_step_aside() -> None:
     policy.deadlock = ("A", StepAside(w.nodes["D"]))
     w.go("B", "T")
     w.go("A", "S")
-    w.env.run()
-    assert w.outcomes == {"B": TravelOutcome.ARRIVED, "A": TravelOutcome.NO_ROUTE}
+    with pytest.raises(ValueError, match="^ShortestDistanceRouter returned no route from D to S for A"):
+        w.env.run()
+    w.env.run()  # the rest of the run: B arrives
+    assert w.outcomes == {"B": TravelOutcome.ARRIVED}
     assert w.agvs["A"].current_node == w.nodes["D"]
+
+
+def test_a_step_aside_of_the_standard_search_leaves_out_a_node_with_no_route_back() -> None:
+    """The world above with a second way out of ``C1``, the two-way spur ``E``, longer than the one-way ``D``. The
+    deadlock is resolved by a step aside to the node of the standard search: ``D``, the cheapest, has no route back to
+    ``S`` and is left out, so ``A`` steps aside to ``E`` and arrives. Before, it stepped aside to ``D`` and its travel
+    ended without a route there, which raises ``ValueError`` (random world 100031, shortest)."""
+    points = [("C1", 10, 0), ("S", 0, 0), ("D", 10, 10), ("T", 20, 0), ("E", 10, -12)]
+    nodes = {name: Node(name, x, y) for name, x, y in points}
+    graph = LayoutGraph(
+        nodes.values(),
+        [
+            Arc(nodes["S"], nodes["C1"]),
+            Arc(nodes["C1"], nodes["T"]),
+            Arc(nodes["C1"], nodes["D"], bidirectional=False),
+            Arc(nodes["C1"], nodes["E"]),
+        ],
+    )
+    w = world(
+        lambda env: declare(env, graph),
+        {"A": "C1", "B": "S"},
+        derive_corridors=False,
+        hold_back_dead_ends=False,
+        policy=Scripted(deadlock=("A", StepAside())),
+    )
+    w.go("B", "T")
+    w.go("A", "S")
+    w.env.run()
+    assert w.outcomes == {"B": TravelOutcome.ARRIVED, "A": TravelOutcome.ARRIVED}
+    assert [(e.reason, e.destination) for e in w.of(AgvRouted, agv="A")] == [
+        ("travel", "S"),
+        ("step_aside", "E"),
+        ("travel", "S"),
+    ]
 
 
 def test_a_give_up_directive_ends_the_travel() -> None:
@@ -480,7 +521,7 @@ def test_a_route_of_one_node_is_the_agvs_node_itself() -> None:
     w.env.activate()
     origin = w.nodes["N0"]
     _check_route(w.fleet, Route((origin,), 0.0), origin, origin)
-    message = "returned an invalid route from N0 to N0: its node N0 is not the node of that id in fleet.graph"
+    message = "returned an invalid route from N0 to N0: its node N0 is not the node of that id in the host's graph"
     with pytest.raises(ValueError, match=re.escape(message)):
         _check_route(w.fleet, Route((Node("N0", origin.x, origin.y),), 0.0), origin, origin)
 
@@ -496,7 +537,8 @@ def test_hooks_of_a_waiting_travel() -> None:
     hooks = w.hooks("A")
     assert hooks.route() == (n["S"], n["P"], n["E"])
     assert hooks.loaded() is False
-    assert hooks.give_up() is True  # a travel with no order and no cargo may give up (spec §8.2)
+    assert hooks.give_ups() == 0  # a travel with no order has no give-ups
+    assert hooks.give_up(2.5) is True  # a travel with no order and no cargo may give up (spec §8.2)
     assert hooks.try_reroute(frozenset({n["P"], n["Q"]}), None) is False  # no route
     assert hooks.try_reroute(frozenset(), None) is False  # the first claim is not admissible
     assert hooks.try_reroute(frozenset({n["P"]}), 1.0) is False  # too long: 28.3 > 20
@@ -521,7 +563,7 @@ def test_resolutions_count_until_arrival_at_the_goal() -> None:
     policy = Scripted()
     w = world(diamond, {"A": "S", "B": "P"}, derive_corridors=False, hold_back_dead_ends=False, policy=policy)
     policy.blocked = (Reroute(frozenset({w.nodes["P"]})),)
-    executor = w.fleet._executor
+    executor = w.fleet.executor.travels
     w.go("A", "E")
     w.env.run()
     assert executor._resolutions == {}
@@ -531,10 +573,10 @@ def test_resolutions_count_until_arrival_at_the_goal() -> None:
 # --- standard_target ---------------------------------------------------------------------------------------------
 
 
-def star(capacity_p: int = 1) -> tuple[World, dict[str, Node]]:
+def star(capacity_p: int = 1, *, make: Callable[..., World] = world) -> tuple[World, dict[str, Node]]:
     """``M`` at ``X``; ``C`` at ``R`` waits to go ``R, X, P``. ``Q`` and ``T`` are 10 m from ``X`` as ``P`` is, ``R2``
-    lies behind ``R``, ``FAR`` 20 m away and ``Z`` is isolated."""
-    w = world(
+    lies behind ``R``, ``FAR`` 20 m away and ``Z`` is isolated. `make` builds the world (:func:`world`)."""
+    w = make(
         lambda env: build(
             env,
             [
@@ -564,21 +606,21 @@ def star(capacity_p: int = 1) -> tuple[World, dict[str, Node]]:
 def test_standard_target_is_the_nearest_free_node_off_the_concerned_routes() -> None:
     w, nodes = star()
     m, c = w.agvs["M"], w.agvs["C"]
-    assert standard_target(w.fleet, m, concerned=(c,)) == nodes["Q"]  # P is ahead of C; Q and T tie, Q by id
-    assert standard_target(w.fleet, m) == nodes["P"]
-    assert standard_target(w.fleet, m, concerned=(c,), idle=True) == nodes["Q"]
+    assert standard_target(w.fleet.executor, m, concerned=(c,)) == nodes["Q"]  # P is ahead of C; Q and T tie, Q by id
+    assert standard_target(w.fleet.executor, m) == nodes["P"]
+    assert standard_target(w.fleet.executor, m, concerned=(c,), idle=True) == nodes["Q"]
 
 
 @pytest.mark.parametrize(("capacity", "expected"), [(1, "Q"), (2, "P")])
 def test_a_node_ahead_on_a_concerned_route_needs_a_spare_slot(capacity: int, expected: str) -> None:
     w, nodes = star(capacity)
     # P, Q and T are all 10 m away: P wins on id when it qualifies.
-    assert standard_target(w.fleet, w.agvs["M"], concerned=(w.agvs["C"],)) == nodes[expected]
+    assert standard_target(w.fleet.executor, w.agvs["M"], concerned=(w.agvs["C"],)) == nodes[expected]
 
 
 def test_standard_target_none_when_nothing_qualifies() -> None:
     w = world(lambda env: line(env, 2), {"A": "N0", "B": "N1"})
-    assert standard_target(w.fleet, w.agvs["A"]) is None
+    assert standard_target(w.fleet.executor, w.agvs["A"]) is None
 
 
 def test_standard_target_checks_the_router() -> None:
@@ -586,7 +628,7 @@ def test_standard_target_checks_the_router() -> None:
     w = world(lambda env: line(env, 2), {"A": "N0"}, reserve=False, router=router)
     router.nodes = (w.nodes["N0"],)
     with pytest.raises(ValueError, match="does not end at N1"):
-        standard_target(w.fleet, w.agvs["A"])
+        standard_target(w.fleet.executor, w.agvs["A"])
 
 
 # --- coordinator ---------------------------------------------------------------------------------------------------
@@ -596,13 +638,12 @@ def test_coordinator_defaults() -> None:
     env = Environment()
     declared = line(env, 2)
     agv = AGV(env=env, agv_type=vehicle(length=None), initial_node=declared.ref("N0"))
-    fleet = FleetCoordinator(env=env, graph=declared.graph, fleet=[agv], warehouses=[], charging_stations=[])
+    fleet = Fleet(env=env, graph=declared.graph, vehicles=[agv])
     graph = declared.canonical_graph()  # prepares the layout
     assert isinstance(fleet.traffic_controller, FreeFlowController)
     assert isinstance(fleet.router, ShortestDistanceRouter)
     assert fleet.traffic_controller.view.graph is graph  # the fleet registered with its controller
-    assert isinstance(fleet._executor, TravelExecutor)
-    assert fleet.clear_service_nodes is True
+    assert isinstance(fleet.executor.travels, TravelExecutor)
 
 
 def test_coordinator_registers_with_a_reservation_controller() -> None:
@@ -611,14 +652,7 @@ def test_coordinator_registers_with_a_reservation_controller() -> None:
     controller = ReservationController(env=env, graph=declared.graph)
     agv = AGV(env=env, agv_type=vehicle(length=None), initial_node=declared.ref("N0"))
     with pytest.raises(ValueError, match="has no length"):
-        FleetCoordinator(
-            env=env,
-            graph=declared.graph,
-            fleet=[agv],
-            warehouses=[],
-            charging_stations=[],
-            traffic_controller=controller,
-        )
+        Fleet(env=env, graph=declared.graph, vehicles=[agv], traffic_controller=controller)
 
 
 def test_initial_placement_goes_through_the_controller() -> None:
@@ -685,7 +719,7 @@ def test_a_trip_stopped_before_departing_keeps_what_the_body_still_overlaps() ->
     assert w.caught == {"A": "cancelled"}
     assert a.current_node == w.nodes["N2"]
     assert sorted(w.held("A")) == ["N1", "N1~N2", "N2"]
-    assert sorted(resource.id for resource in w.fleet._executor._trail(a).entries) == ["N1", "N1~N2"]
+    assert sorted(resource.id for resource in w.fleet.executor.travels._trail(a).entries) == ["N1", "N1~N2"]
 
 
 def turning(profile: Any) -> AGVType:
@@ -694,8 +728,6 @@ def turning(profile: Any) -> AGVType:
         name="cart",
         speed_profile=profile,
         battery_capacity=1000.0,
-        weight_capacity=100.0,
-        volume_capacity=10.0,
         length=2.0,
         turn_time=lambda angle: 5.0 if abs(angle) > 0.1 else 0.0,
     )
@@ -883,9 +915,9 @@ def test_an_interrupt_at_the_instant_of_a_grant_drops_the_grant() -> None:
 
 
 def test_an_interrupt_during_a_multi_leg_claim_drops_the_legs_ahead() -> None:
-    """The battery affords one arc, so the run ends at rest at C1 inside the dead-end claim; there the interrupt
-    takes effect and the legs ahead go."""
-    w = world(t_layout, {"A": "STORE_OUT"}, agv_type=vehicle(battery=15.0))
+    """A vehicle without kinematic limits moves rest to rest, so the interrupt at 3.0 takes effect at C1, inside the
+    dead-end claim; there the legs ahead go."""
+    w = world(t_layout, {"A": "STORE_OUT"}, agv_type=vehicle(profile=Plain()))
     process = w.go("A", "LINE_IN")
     w.interrupt(process, 3.0)
     w.env.run()
@@ -961,7 +993,7 @@ def test_a_reroute_asked_of_an_agv_on_its_goal_ends_the_travel_as_arrived() -> N
     assert [e.reason for e in w.of(TrafficWaitEnded, agv="A")] == ["stepped_aside", "rerouted"]
     assert w.held("A") == ["G"]
     assert w.controller.view.holders(n["G"]) == (w.agvs["A"],)
-    assert not w.fleet._executor._resolutions  # the count of the goal is dropped, as on any arrival
+    assert not w.fleet.executor.travels._resolutions  # the count of the goal is dropped, as on any arrival
 
 
 # --- a segment claimed again in a new direction (spec §6.6, §7.2 "Both directions") -------------------------------
@@ -1331,3 +1363,48 @@ def test_a_holder_granted_the_segment_again_in_the_direction_of_its_body_stays_i
     assert (granted_b.t, granted_b.reason) == (ended[0][0], "granted")
     assert traffic_at(w, granted_b.t) == [("traffic.wait_ended", "B"), ("traffic.reserved", "B")]
     assert w.outcomes == {"A": TravelOutcome.ARRIVED, "B": TravelOutcome.ARRIVED}
+
+
+@pytest.mark.parametrize("router", ["shortest", "fastest", "congestion"])
+def test_a_step_aside_that_empties_the_battery_fails_the_run_when_the_travel_routes_again(router: str) -> None:
+    """A, on ``C1`` at 10 of 100 (a profile slowed by the level, the default), steps aside to ``PARK``, 10 m, to let B
+    pass, and arrives there at a level of exactly 0. Routing again to its goal, it cannot move: the run fails
+    ``battery_depleted`` at 67.698 under every router. Before, a router that costs by time found no route and the
+    travel ended without a route (the second no-route path of a trip, Task 13 part 4, fix round 3)."""
+    from simulatte.failures import RunFailure
+    from simulatte.intralogistics.routing import CongestionAwareRouter, FastestRouter
+    from tests.intralogistics.traffic_support import may_give_up
+
+    routers = {"shortest": ShortestDistanceRouter, "fastest": FastestRouter, "congestion": CongestionAwareRouter}
+    env = Environment(debug=True)
+    declared = t_layout(env)
+    kind = vehicle(battery=100.0, profile=TrapezoidalProfile(1.5, 0.8, 0.8))
+    agvs = {
+        n: AGV(env=env, agv_type=kind, agv_id=n, initial_node=declared.ref(s))
+        for n, s in (("A", "C1"), ("B", "STORE_OUT"))
+    }
+    battery = agvs["A"].battery
+    assert battery is not None
+    battery.level = 10.0
+    replay = FullReplay(env, from_snapshot=True)
+    controller = ReservationController(env=env, graph=declared.graph, policy=Scripted(deadlock=("A", StepAside())))
+    fleet = Fleet(
+        env=env,
+        graph=declared.graph,
+        vehicles=list(agvs.values()),
+        traffic_controller=controller,
+        router=routers[router](),
+    )
+    fleet.executor.may_give_up = may_give_up(fleet)
+    env.activate()
+    w = World(env, fleet, {node.id: node for node in declared.canonical_graph().nodes}, agvs, replay, 0)
+    w.go("B", "LINE_IN")
+    w.go("A", "STORE_OUT")
+    with pytest.raises(RunFailure) as failed:
+        env.run()
+    assert (failed.value.kind, round(float(env.now), 3), failed.value.diagnosis.vehicles) == (
+        "battery_depleted",
+        67.698,
+        ("A",),
+    )
+    assert agvs["A"].current_node.id == "PARK" and battery.level == 0.0

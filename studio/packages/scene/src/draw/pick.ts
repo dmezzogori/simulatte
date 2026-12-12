@@ -1,11 +1,16 @@
 import type { Glyph } from "../project";
-import { detailAt, type MapModel, type MapNode } from "../map/model";
-import { facilityBox, hitsFacility } from "./facility";
+import { OUTLINED, detailAt, type FacilityItem, type MapModel, type MapNode } from "../map/model";
+import { DRAWN, facilityBox, hitsFacility, outputBox } from "./facility";
+import { truckBox } from "./holders";
 import { NODE_PX } from "./node";
 import { hitsVehicle, vehicleFrame } from "./vehicle";
 
-/** Kinds with no placement (M24): in the map model for the panel, not drawn, labelled or picked on a map. */
-const UNPLACEABLE = new Set(["order", "fleet"]);
+/**
+ * Kinds not drawn, labelled or picked on a map as glyphs (M24): a fleet, the coordinator (a plant's too, W100) and a truck are entities
+ * without a position (a truck is never placed: it is drawn and picked inside its dock, by `truckBox`); `order` and `warehouse` are kinds of 0.18.0
+ * recordings, which a map skips (Review Focus 3). Any other kind the map does not know keeps its plain glyph.
+ */
+const UNPLACEABLE = new Set(["order", "warehouse", "fleet", "coordinator", "plant_coordinator", "truck"]);
 
 /** A glyph is drawn and picked on a map unless its kind has no placement; a registered renderer (`custom`) still wins. */
 export const onMap = (glyph: Glyph, custom: (kind: string) => boolean = () => false): boolean =>
@@ -31,7 +36,9 @@ const hitsGlyph = (g: Glyph, point: { x: number; y: number }): boolean => {
 
 /**
  * The id of the element drawn at canvas pixel (x, y) on a map, or null. Vehicles are tested before facilities,
- * both as drawn (the symbol with its offset at symbol level, the footprint at true size); then the other glyphs,
+ * both as drawn (the symbol with its offset at symbol level, the footprint at true size); then the trucks (inside
+ * their docks), the small kinds, parking areas and charging stations, and last the outlined kinds (rack, staging area,
+ * dock) by their boxes (a production line also by its output square), so that what stands on or in one is hit before it; then the other glyphs,
  * the last drawn first, without nodes at symbol level and without the kinds a map does not draw (`onMap`). A node is hit
  * within its drawn radius. A kind for which `custom` is true has a registered renderer: it is tested as its glyph.
  */
@@ -50,12 +57,31 @@ export function pickMap(
     for (const vehicle of [...map.vehicles].reverse())
       if (hitsVehicle(vehicleFrame(vehicle, scale, detail), point)) return vehicle.id;
   const nodes = new Map<string, MapNode>(map.nodes.map((n) => [n.id, n]));
-  for (const facility of [...map.facilities].reverse())
-    if (!custom(facility.kind) && hitsFacility(facilityBox(facility, map, nodes, scale, detail), point))
-      return facility.id;
+  // a facility of a kind without a sprite is picked as its glyph, and a part of another item has no glyph to pick
+  const sprite = (f: FacilityItem): boolean => !custom(f.kind) && DRAWN.has(f.kind);
+  const sprites = map.facilities.filter(sprite);
+  for (const dock of [...sprites].reverse()) {
+    const truck = dock.shape?.kind === "dock" ? dock.shape.truck : null;
+    if (truck && hitsFacility(truckBox(dock), point)) return truck.id;
+  }
+  // the output square of a production line is part of the line
+  const hitsOutput = (f: FacilityItem): boolean => {
+    const square = outputBox(f, nodes, scale, detail);
+    return square !== null && hitsFacility(square, point);
+  };
+  // the small kinds first, then parking areas and charging stations, then the outlined kinds
+  const tier = (f: FacilityItem): number =>
+    OUTLINED.has(f.kind) ? 2 : f.kind === "parking_area" || f.kind === "charging_station" ? 1 : 0;
+  for (const level of [0, 1, 2])
+    for (const facility of [...sprites].reverse())
+      if (tier(facility) === level && hitsFacility(facilityBox(facility, map, nodes, scale, detail), point))
+        return facility.id;
+      else if (tier(facility) === level && hitsOutput(facility))
+        return facility.id;
   const drawn = new Set<string>([
     ...(custom("agv") ? [] : map.vehicles.map((v) => v.id)),
-    ...map.facilities.filter((f) => !custom(f.kind)).map((f) => f.id),
+    ...sprites.map((f) => f.id),
+    ...map.parts.map((part) => part.id),
   ]);
   for (const glyph of [...glyphs].reverse()) {
     if (drawn.has(glyph.id) || !onMap(glyph, custom)) continue;

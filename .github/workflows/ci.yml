@@ -12,14 +12,17 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # Every lane took 16 to 30 minutes, setup included, on the first run with 3.11 to 3.13 without coverage (pull request
-    # #101: 3.11 29.5, 3.12 23.3, 3.13 26.0, 3.14 23.6, 3.15 16.3), and one lane varies by up to 1.45 times between runs.
-    # The limit is the longest time and a half, rounded up to a multiple of 15, then raised by 15 for that variation.
-    timeout-minutes: 60
+    # Measured job wall times, set-up included, on Linux in this round: test (3.14), the lane under coverage and the
+    # slowest, 60, 70, 93 and 90.1 minutes on 78c1fa4b, da95c5d1, 45ba6e25 and 897487d2 (run 48641830089, whose "Run
+    # tests" step took 89.6); in that run test (3.12) took 65.2, (3.13) 77.0 and (3.15) 88.4, and the other lanes of the
+    # round 49 to 91. The suite takes 2,208 s serially under coverage on bigboss at 02f4e4a3, and one lane varies by up
+    # to 1.45 times between runs. No lane uses xdist: three tests/execution tests fail intermittently under it on 3.12
+    # and 3.13. The limit is the slowest lane, 93 minutes, times 1.45 (135), rounded up: 140 minutes.
+    timeout-minutes: 140
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+        python-version: ["3.12", "3.13", "3.14", "3.15"]
 
     steps:
       - uses: actions/checkout@v7
@@ -56,13 +59,13 @@ jobs:
         if: matrix.python-version == '3.14'
         run: uv run --python ${{ matrix.python-version }} --all-extras ty check src
 
-      # Coverage is measured on 3.14 and 3.15 only. On 3.11 to 3.13 coverage traces every line with its C tracer, which
+      # Coverage is measured on 3.14 and 3.15 only. On 3.12 and 3.13 coverage traces every line with its C tracer, which
       # made those lanes two to three times slower (45 to 63 minutes); no source line or branch depends on the
       # interpreter version, so they measured what 3.14 measures and uploads. They run every test, without coverage.
       - name: Run tests
         run: >-
           uv run --python ${{ matrix.python-version }} --all-extras pytest
-          ${{ contains(fromJSON('["3.11", "3.12", "3.13"]'), matrix.python-version) && '--no-cov' || '' }}
+          ${{ contains(fromJSON('["3.12", "3.13"]'), matrix.python-version) && '--no-cov' || '' }}
 
       - name: Upload coverage to Codecov
         if: matrix.python-version == '3.14'
@@ -74,16 +77,17 @@ jobs:
           verbose: true
 
   # PyPy compatibility lane, on PyPy 3.12: PyPy no longer updates its 3.11 line
-  # (pypy/pypy#5838). The CPython 3.11 lane guards the language floor. Coverage is disabled here
+  # (pypy/pypy#5838). The CPython 3.12 lane guards the language floor. Coverage is disabled here
   # (PyPy lacks coverage's C tracer; the CPython 3.14 lane enforces the gate).
   # No optional extras: plotting and numpy-specific tests skip, and tests/experimental
   # is excluded (it needs the rl extra). CPython tests all extras and enforces coverage.
   test-pypy:
     name: test (pypy-3.12)
     runs-on: ubuntu-latest
-    # About 31 minutes (29.7 on the first run, plus the reused-id tests added since); the limit is the estimate and a
-    # half, rounded up to a multiple of 15.
-    timeout-minutes: 60
+    # 46.7 minutes in CI, set-up included, in run 48641830089 (897487d2), for a lane that took 36 minutes at 814bde89
+    # (run 46880822469) and about 23 minutes on bigboss then (1,878 s serial on bigboss later). A lane varies by up to
+    # 1.45 times between runs: 46.7 x 1.45 is 68 minutes. The limit stays 120 minutes.
+    timeout-minutes: 120
 
     steps:
       - uses: actions/checkout@v7
@@ -115,7 +119,7 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            python: "3.11"
+            python: "3.12"
           - os: macos-latest
             python: "3.15"
           - os: windows-latest
@@ -165,6 +169,88 @@ jobs:
           test "$code" -eq 2
           echo "$output" | grep -qF "SSH workers from a Windows coordinator are untested in 0.17"
 
+  # The release on Windows: the intralogistics, layout and plant tests, the plant examples as scripts and the docs'
+  # runnable blocks, on CPython 3.12, 3.14 and 3.15 (the Windows entries of `execution-native` run 3.14 and 3.15). It is
+  # a lane of its own because these tests are most of the suite, and it runs them in two parts. No coverage is measured
+  # here (`--no-cov`): the Linux lanes enforce the floor on the same lines. The per-test timeout of `pyproject.toml`
+  # applies.
+  release-windows:
+    name: release on Windows (${{ matrix.part }}, Python ${{ matrix.python }})
+    runs-on: windows-latest
+    # Measured on the five completed runs of this lane that have the CPython 3.12 jobs (all on the release branch; the
+    # earlier runs, without 3.12, took at most 46 min 13 s), set-up included (the whole job), in the order 3.12, 3.14,
+    # 3.15. `intralogistics` / `plant-layout-docs`: run 48638571956 (commit 42e0245c) 44 min 34 s, 44 min 4 s, 27 min
+    # 33 s / 58 min 43 s, 54 min 23 s, 45 min 55 s; run 48641830089 (897487d2) 39 min 39 s, 43 min 14 s, 28 min 23 s /
+    # 45 min 49 s, 42 min 31 s, 34 min 38 s; run 48662653318 (66a205f7) 45 min 44 s, 23 min 40 s, 37 min 40 s / 56 min
+    # 45 s, 35 min 15 s, 34 min 1 s; run 48674752089 (47b397a2) 43 min 22 s, 44 min 27 s, 22 min 41 s / 37 min 54 s, 48
+    # min 53 s, 46 min 25 s; run 48703773256 (e12dd42d) 43 min 35 s, 41 min 21 s, 37 min 43 s / 45 min 37 s, 53 min 56
+    # s, 44 min 47 s. The same part varies by up to a factor of two between runs on the shared runners. The limit is the
+    # longest measured time, 58 min 43 s (`plant-layout-docs` on 3.12, run 48638571956), times 1.45, 85.1 minutes,
+    # rounded up to 5 minutes: 90. The per-test timeout of `pyproject.toml` ends the whole pytest process when one test
+    # passes it, so the slow tests carry their own marks. The limit is set again when a run passes 62 minutes.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.14", "3.15"]
+        part: [intralogistics, plant-layout-docs]
+        include:
+          - part: intralogistics
+            tests: tests/intralogistics --ignore=tests/intralogistics/plant
+          - part: plant-layout-docs
+            tests: tests/intralogistics/plant tests/layout tests/test_docs_run_blocks.py
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          enable-cache: true
+      - name: Install Python and every extra
+        run: uv sync --dev --all-extras --python ${{ matrix.python }} --frozen
+      - name: Tests
+        shell: bash
+        env:
+          MPLBACKEND: Agg
+        run: uv run --python ${{ matrix.python }} --all-extras pytest ${{ matrix.tests }} --no-cov
+      - name: Plant examples as scripts
+        # Each takes under 2 s on bigboss, except plant_realistic, about 50 s; the step is bounded by its own limit.
+        if: matrix.part == 'plant-layout-docs'
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          for example in plant_mini plant_warehouse plant_reference plant_user_policy plant_realistic; do
+            echo "::group::$example"
+            uv run --python ${{ matrix.python }} --all-extras python "examples/$example.py"
+            echo "::endgroup::"
+          done
+      - name: PowerShell commands of the plant tutorial
+        # The commands of the tutorial's "On Windows" section for a checkout, as written there with `<checkout>` replaced
+        # by the workspace: a project, the editable install, `UV_NO_SYNC`, `Copy-Item`, an example and the here-string
+        # piped to `uv run python -`. Not run here: the uv installer, winget and Set-ExecutionPolicy.
+        if: matrix.part == 'plant-layout-docs'
+        timeout-minutes: 10
+        shell: pwsh
+        working-directory: ${{ runner.temp }}
+        env:
+          UV_PYTHON: ${{ matrix.python }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          mkdir plant-tutorial
+          cd plant-tutorial
+          uv init --bare --python 3.12
+          uv venv
+          uv pip install --editable "${env:GITHUB_WORKSPACE}[studio]"
+          $env:UV_NO_SYNC = "1"
+          Copy-Item ${env:GITHUB_WORKSPACE}\examples\plant_reference.py, ${env:GITHUB_WORKSPACE}\examples\plant_user_policy.py .
+          uv run python plant_reference.py
+          @'
+          from simulatte.execution.store import RunStore
+          with RunStore.open('.simulatte') as store:
+              for item in store.replications('RUN_ID'):
+                  print(item['configuration'], item['index'], item['request_id'])
+          '@ | uv run python -
+
   # TypeScript conformance reader (gate G2): the studio trace package reads the committed trace fixtures
   # and must reproduce the states the Python reader wrote into their expected JSON.
   trace-ts:
@@ -209,6 +295,18 @@ jobs:
       - name: Browser acceptance
         working-directory: studio
         run: pnpm test:browser
+
+      # A failed browser step leaves Playwright's output (a failed shot's actual, expected and diff images) in
+      # studio/test-results, and its HTML report in studio/playwright-report when one is made: uploaded to be read.
+      - name: Upload browser test results
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-results
+          path: |
+            studio/test-results/
+            studio/playwright-report/
+          if-no-files-found: ignore
 
       - name: Install uv for asset manifest
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
@@ -398,22 +496,15 @@ jobs:
           /tmp/head/bin/python bench_sampling.py --jobs 20000 --warmup ${{ matrix.warmup }} --repeat 5 --json /tmp/out/head-sampling.json
           /tmp/head/bin/python compare.py /tmp/out/base-sampling.json /tmp/out/head-sampling.json \
             --summary "$GITHUB_STEP_SUMMARY" --no-header
-          # Scaled-up advanced intralogistics example (half-size here), every mode against the branch's own none.
+          # Scaled-up advanced intralogistics example on buffers (half-size here), every mode against the branch's own
+          # none. There is no 0.12.0 side: its intralogistics API has no buffers (benchmarks/intralogistics-baseline.md).
           IL="--shifts 10 --warmup ${{ matrix.pypy && 2 || 1 }} --repeat 3 --no-memory"
-          for mode in none default default_logging bare kpi digest full; do
+          for mode in none bare kpi digest full; do
             /tmp/head/bin/python intralogistics.py --mode $mode $IL --json /tmp/out/il-$mode.json
           done
-          for mode in default default_logging bare kpi digest full; do
+          for mode in bare kpi digest full; do
             /tmp/head/bin/python compare.py /tmp/out/il-none.json /tmp/out/il-$mode.json \
               --summary "$GITHUB_STEP_SUMMARY" --no-header
-          done
-          # The compatibility shim reproduces the same named random streams on 0.12.0, but the branch's traffic
-          # control, motion and routing change the order trajectory (benchmarks/intralogistics-baseline.md, "AGV
-          # traffic release"): the pair is reported with its different trajectories, never rejected or gated.
-          for mode in none default default_logging; do
-            /tmp/base/bin/python intralogistics.py --mode $mode $IL --json /tmp/out/il-base-$mode.json
-            /tmp/head/bin/python compare.py /tmp/out/il-base-$mode.json /tmp/out/il-$mode.json \
-              --report-only --allow-different-trajectory --summary "$GITHUB_STEP_SUMMARY" --no-header
           done
           /tmp/head/bin/python summarize.py /tmp/out/*.json >> "$GITHUB_STEP_SUMMARY"
 

@@ -1,10 +1,12 @@
 import type { PreparedFrame } from "@simulatte/playback";
 import { isKnownLayoutVersion, type State } from "@simulatte/trace";
 import { motionProgress } from "./motion";
-import { buildFacilities, buildOrders } from "./map/facilities";
+import { buildFacilities } from "./map/facilities";
+import { HolderFills } from "./map/fill";
 import { buildFloor } from "./map/floor";
-import type { MapModel, StaticMap } from "./map/model";
-import { buildVehicles, buildWaitLines, summarizeTraffic, type VehiclePlace } from "./map/vehicles";
+import { setStaticGeneration, type MapModel, type StaticMap } from "./map/model";
+import { buildVehicles, buildWaitLines, openRequests, summarizeTraffic, type VehiclePlace } from "./map/vehicles";
+import { coordinatorsOf, shippingOf } from "./map/shipping";
 export interface Point {
   x: number;
   y: number;
@@ -60,6 +62,14 @@ export class Projector {
    * the object's identity: a layout must not be mutated in place, a changed layout is a new object.
    */
   #static: StaticMap | null = null;
+  /** The fill of every holder, reused while the maps it was computed from are the same objects (P3). */
+  readonly #fills = new HolderFills();
+  /** The builds of the static geometry so far (`StaticMap.generation`), across layout objects. */
+  #generation = 0;
+  /** Fills computed by this projector so far: a measure of what its cache saved, for tests. */
+  get computedFills(): number {
+    return this.#fills.computed;
+  }
   constructor(initial: State) {
     this.#vehicles = Object.keys(initial).filter((id) => initial[id]?.["$kind"] === "agv");
     Object.keys(initial)
@@ -243,11 +253,13 @@ export class Projector {
           : "rectangle",
         badge:
           kind === "agv"
-            ? `${status}${fields["load"] ? " · loaded" : " · empty"}${typeof fields["battery"] === "number" ? " · battery " + Number(fields["battery"]).toFixed(1) : ""}`
+            ? `${status}${fields["load"] || (typeof fields["pallet"] === "string" && fields["pallet"]) ? " · loaded" : " · empty"}${typeof fields["battery"] === "number" ? " · battery " + Number(fields["battery"]).toFixed(1) : ""}`
             : kind === "server"
               ? status
-              : kind === "warehouse"
-                ? `${Object.keys(object(fields["inventory"])).length} SKUs · ${finite(fields["slots_in_use"])} slots used`
+              : kind === "buffer"
+                ? `${Object.keys(object(fields["pallets"])).length} pallets · capacity ${finite(fields["capacity"])}`
+                : kind === "warehouse"
+                  ? `${Object.keys(object(fields["inventory"])).length} SKUs · ${finite(fields["slots_in_use"])} slots used`
                 : kind === "charging_station"
                   ? `${finite(fields["slots_in_use"])} charging slots used`
                   : kind === "parking_area"
@@ -255,7 +267,7 @@ export class Projector {
                     : "",
       });
     }
-    if (layout && this.#static?.layout !== layout) this.#static = { layout };
+    if (layout && this.#static?.layout !== layout) this.#static = { layout, generation: this.#generation };
     const cache = layout ? this.#static! : undefined;
     const map = layout
       ? buildFloor(
@@ -270,16 +282,15 @@ export class Projector {
         )
       : null;
     if (layout && map) {
-      map.orders = buildOrders(frame.state);
-      map.facilities = buildFacilities(
-        {
-          layout,
-          state: frame.state,
-          positions: nodes,
-          orders: map.orders,
-        },
+      // the coordinators, found once for the yard and orders and for the open requests
+      const coordinators = coordinatorsOf(frame.state);
+      map.shipping = shippingOf(frame.state, frame.time, coordinators);
+      const { items, parts } = buildFacilities(
+        { layout, state: frame.state, positions: nodes, fills: this.#fills, shipping: map.shipping },
         cache,
       );
+      map.facilities = items;
+      map.parts = parts;
       map.vehicles = buildVehicles({
         time: frame.time,
         layout,
@@ -290,7 +301,11 @@ export class Projector {
       });
       map.waitLines = buildWaitLines(map.vehicles);
       map.traffic = summarizeTraffic(map.vehicles, frame.state);
+      map.requests = openRequests(frame.state, coordinators);
+      this.#generation = cache!.generation;
+      setStaticGeneration(map, cache!.generation);
     }
+    this.#fills.retain(new Set(Object.keys(frame.state)));
     return { glyphs, links, ports, fallback: !layout, map };
   }
 }

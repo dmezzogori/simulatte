@@ -3,20 +3,20 @@
 from __future__ import annotations
 
 import sys
-from typing import TYPE_CHECKING, Any, NoReturn
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Literal, NoReturn
 
 from .errors import LayoutError, LayoutNotReady
+from .kinds import PLACEMENTS
 from .lifecycle import PreparationState
 from .refs import GraphRef, NodeRef, PortRef
+from .types import Point
 
 if TYPE_CHECKING:
     from simulatte.environment import Environment
-    from simulatte.intralogistics.agv import AGV
-    from simulatte.intralogistics.charging import ChargingStation
-    from simulatte.intralogistics.fleet import FleetCoordinator
     from simulatte.intralogistics.graph import LayoutGraph, Node
-    from simulatte.intralogistics.parking import ParkingArea
-    from simulatte.intralogistics.warehouse import Warehouse
+    from .auto import NetworkGeometry
     from .layout import Layout
 
 
@@ -82,6 +82,73 @@ def readonly(field: str) -> NoReturn:
     )
 
 
+Placement = Literal["beside", "centred", "outlined"]
+Outline = tuple[Point, Point, Point, Point]
+
+
+@dataclass(frozen=True)
+class ComponentKind:
+    """How the layout binds the components of one entity kind, registered by the module that defines the kind.
+
+    `nodes` names the fields bound from node handles, in order: the handles of a field are held in ``_pending_<f>``
+    and the node (or the tuple of nodes, when the field holds a tuple of handles) is set on ``_<f>``. `graph` names a
+    component holding ``_pending_graph``, bound to the network's graph after the traffic controllers. `placement` is
+    the automatic placement of a facility at its first node and must agree with `simulatte.layout.kinds.PLACEMENTS`;
+    `relocate` binds the single field ``node`` through the ``current_node`` setter, which emits ``agv.placed``.
+    `outline` computes the four corners of an outlined facility from the entity, the ids of the nodes bound to each
+    node field and the network; it is required exactly when `placement` is ``"outlined"``.
+    """
+
+    kind: str
+    nodes: tuple[str, ...] = ()
+    graph: bool = False
+    placement: Placement | None = None
+    relocate: bool = False
+    outline: Callable[[Any, Mapping[str, tuple[str, ...]], NetworkGeometry], Outline] | None = None
+
+
+_KINDS: dict[str, ComponentKind] = {}
+
+
+def register_kind(spec: ComponentKind) -> None:
+    """Register how `spec.kind` is bound. An equal spec again is a no-op; a different one raises `ValueError`."""
+    kind = spec.kind
+    if (spec.placement == "outlined") != (spec.outline is not None):
+        raise ValueError(f"component kind {kind!r}: an outline is required exactly when the placement is 'outlined'")
+    if spec.relocate and spec.nodes != ("node",):
+        raise ValueError(f"component kind {kind!r}: a relocated component binds the single field 'node'")
+    if PLACEMENTS.get(kind) != spec.placement:
+        raise ValueError(
+            f"component kind {kind!r}: placement {spec.placement!r} disagrees with layout.kinds.PLACEMENTS "
+            f"({PLACEMENTS.get(kind)!r})"
+        )
+    existing = _KINDS.get(kind)
+    if existing is not None and existing != spec:
+        raise ValueError(f"component kind {kind!r} is already registered with different fields")
+    _KINDS[kind] = spec
+
+
+def registered(kind: str) -> ComponentKind | None:
+    """The registration of `kind`, or None while no module has registered it."""
+    return _KINDS.get(kind)
+
+
+def _bind_fields(layout: Layout, entity: Any, spec: ComponentKind) -> None:
+    for field in spec.nodes:
+        refs = getattr(entity, "_pending_" + field)
+        if refs is None:
+            continue
+        if isinstance(refs, tuple):
+            value: Any = tuple(layout._bind_node(ref, entity.id, f"{field}/{i}") for i, ref in enumerate(refs))
+        else:
+            value = layout._bind_node(refs, entity.id, field)
+        setattr(entity, "_pending_" + field, None)
+        if spec.relocate:
+            entity.current_node = value
+        else:
+            setattr(entity, "_" + field, value)
+
+
 def _loaded(module: str, name: str) -> tuple[Any, ...]:
     """The class `name` of `module` if that module is imported, else no class.
 
@@ -94,13 +161,6 @@ def _loaded(module: str, name: str) -> tuple[Any, ...]:
 
 def bind_components(layout: Layout) -> None:
     """Nodes, endpoints in attachment order, the traffic controller's resources, then fleet graphs."""
-    agv: tuple[type[AGV], ...] = _loaded("simulatte.intralogistics.agv", "AGV")
-    warehouse: tuple[type[Warehouse], ...] = _loaded("simulatte.intralogistics.warehouse", "Warehouse")
-    stations: tuple[type[ChargingStation | ParkingArea], ...] = (
-        *_loaded("simulatte.intralogistics.charging", "ChargingStation"),
-        *_loaded("simulatte.intralogistics.parking", "ParkingArea"),
-    )
-    fleet: tuple[type[FleetCoordinator], ...] = _loaded("simulatte.intralogistics.fleet", "FleetCoordinator")
     network = layout._coordinator.network
     env = layout.env
     for node in sorted(network.graph.nodes, key=lambda node: node.id):
@@ -110,28 +170,17 @@ def bind_components(layout: Layout) -> None:
         finally:
             layout._binding_node = None
     for entity in env.entities.live():
-        if isinstance(entity, agv) and entity._pending_node is not None:
-            ref = entity._pending_node
-            node = layout._bind_node(ref, entity.id, "node")
-            entity._pending_node = None
-            entity.current_node = node
-        elif isinstance(entity, warehouse):
-            for field in ("input_bays", "output_bays"):
-                refs = getattr(entity, "_pending_" + field)
-                if refs is not None:
-                    nodes = tuple(layout._bind_node(ref, entity.id, f"{field}/{i}") for i, ref in enumerate(refs))
-                    setattr(entity, "_" + field, nodes)
-                    setattr(entity, "_pending_" + field, None)
-        elif isinstance(entity, stations) and entity._pending_node is not None:
-            entity._node = layout._bind_node(entity._pending_node, entity.id, "node")
-            entity._pending_node = None
+        spec = _KINDS.get(entity.kind)
+        if spec is not None:
+            _bind_fields(layout, entity, spec)
     for controller in layout._resource_managers:
         controller._install_layout_graph(network)
         layout._coordinator.closure.bind(
             "traffic:resources", {"graph": "network", "fallback_capacity": controller._node_capacity}
         )
     for entity in env.entities.live():
-        if isinstance(entity, fleet):
-            entity._graph = network.graph
-            entity._pending_graph = None
+        spec = _KINDS.get(entity.kind)
+        if spec is not None and spec.graph:
+            setattr(entity, "_graph", network.graph)
+            setattr(entity, "_pending_graph", None)
             layout._coordinator.closure.bind(f"{entity.id}:graph", {"graph": "network"})

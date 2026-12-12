@@ -1,5 +1,15 @@
 import type { Point } from "../project";
-import { detailAt, routeIndex, type MapModel, type VehicleItem, type WaitLine } from "./model";
+import {
+  detailAt,
+  holderOf,
+  positionPoint,
+  routeIndex,
+  underWay,
+  type FacilityItem,
+  type MapModel,
+  type VehicleItem,
+  type WaitLine,
+} from "./model";
 
 /** What a selection highlights on the map (spec section 5.5). */
 export interface Overlay {
@@ -8,9 +18,9 @@ export interface Overlay {
   /** The route still to travel, from the vehicle's position along the strips to its destination. */
   route: readonly Point[];
   waitLine: WaitLine | null;
-  /** The origin-to-destination line of an order. */
+  /** The origin-to-destination line of the selected vehicle's mission. */
   flow: readonly [Point, Point] | null;
-  /** Ids of the other items to highlight: the vehicle of an order, the vehicles bound for a facility. */
+  /** Ids of the other items to highlight: the vehicles bound for a facility, or with a mission from or to it. */
   related: readonly string[];
 }
 
@@ -30,6 +40,24 @@ function routeAhead(model: MapModel, vehicle: VehicleItem): Point[] {
   return ahead.length ? [{ x: vehicle.x, y: vehicle.y }, ...ahead] : [];
 }
 
+/**
+ * The flow of a vehicle's mission (M12): from `positionPoint` of its origin to that of its destination, each falling
+ * back to the centre of its holder; null without a mission under way or when an end is on neither.
+ */
+export function missionFlow(model: MapModel, vehicle: VehicleItem): readonly [Point, Point] | null {
+  const mission = vehicle.mission;
+  if (!underWay(mission)) return null;
+  const at = (position: string): Point | null => {
+    const point = positionPoint(model, position);
+    if (point) return point;
+    const holder = model.facilities.find((f) => f.id === holderOf(position));
+    return holder ? { x: holder.x, y: holder.y } : null;
+  };
+  const from = at(mission.origin),
+    to = at(mission.destination);
+  return from && to ? [from, to] : null;
+}
+
 /** The node and segment ids a list of holds covers: a zone id stands for its members, any other id for itself. */
 export function expandHolds(model: MapModel, ids: readonly string[]): Set<string> {
   const covered = new Set<string>();
@@ -39,15 +67,22 @@ export function expandHolds(model: MapModel, ids: readonly string[]): Set<string
 }
 
 /**
- * Where `scene.focus` centres on a map: a vehicle or a facility on its position, an order on its vehicle, else on
- * its origin facility. Null for any other id, or an order with neither in the frame. With the `scale` at symbol
- * level, the item's fan-out offset (pixels, y down) is added, so that the symbol drawn is centred.
+ * The facility an id is part of: the dock of a truck, the production line of its stand (P8, P11). Null for any other id.
+ */
+export function ownerOf(model: MapModel, id: string): FacilityItem | null {
+  const dock = model.facilities.find((f) => f.shape?.kind === "dock" && f.shape.truck?.id === id);
+  if (dock) return dock;
+  const part = model.parts.find((p) => p.id === id);
+  return (part && model.facilities.find((f) => f.id === part.of)) ?? null;
+}
+
+/**
+ * Where `scene.focus` centres on a map: a vehicle or a facility on its position, a truck on its dock's and a line's
+ * stand on the line's. Null for any other id. With the `scale` at symbol level, the item's fan-out offset (pixels, y
+ * down) is added, so that the symbol drawn is centred.
  */
 export function focusPoint(model: MapModel, id: string, scale?: number): Point | null {
-  const order = model.orders.find((o) => o.id === id);
-  const item =
-    model.vehicles.find((v) => v.id === (order ? order.agv : id)) ??
-    model.facilities.find((f) => f.id === (order ? order.origin : id));
+  const item = model.vehicles.find((v) => v.id === id) ?? model.facilities.find((f) => f.id === id) ?? ownerOf(model, id);
   if (!item) return null;
   if (scale === undefined || detailAt(model, scale) !== "symbol") return { x: item.x, y: item.y };
   return { x: item.x + item.offset.x / scale, y: item.y - item.offset.y / scale };
@@ -70,13 +105,6 @@ export function strongHolds(model: MapModel, id: string | null, overlay: Overlay
 /** The highlights of a selection; null for no selection, an unknown id or a kind the map does not select. */
 export function overlayFor(model: MapModel, id: string | null): Overlay | null {
   if (id === null) return null;
-  const flowOf = (orderId: string | null): readonly [Point, Point] | null => {
-    const order = model.orders.find((o) => o.id === orderId);
-    if (!order?.open) return null;
-    const from = model.facilities.find((f) => f.id === order?.origin),
-      to = model.facilities.find((f) => f.id === order?.destination);
-    return from && to ? [{ x: from.x, y: from.y }, { x: to.x, y: to.y }] : null;
-  };
   const vehicle = model.vehicles.find((v) => v.id === id);
   if (vehicle)
     return {
@@ -84,22 +112,34 @@ export function overlayFor(model: MapModel, id: string | null): Overlay | null {
       holds: vehicle.holds,
       route: routeAhead(model, vehicle),
       waitLine: model.waitLines.find((line) => line.agv === id) ?? null,
-      flow: flowOf(vehicle.order),
-    };
-  const order = model.orders.find((o) => o.id === id);
-  if (order)
-    return {
-      ...NONE,
-      flow: flowOf(id),
-      related: model.vehicles.some((v) => v.id === order.agv) ? [order.agv!] : [],
+      flow: missionFlow(model, vehicle),
     };
   const facility = model.facilities.find((f) => f.id === id);
-  if (facility)
-    return {
-      ...NONE,
-      related: model.vehicles
-        .filter((v) => v.route && facility.nodes.includes(v.route.destination))
-        .map((v) => v.id),
-    };
+  if (facility) return { ...NONE, related: related(model, facility.nodes, holdersOf(facility)) };
+  // a truck and the stand of a production line are selected as themselves; the missions are those of their positions
+  const owner = ownerOf(model, id);
+  if (owner) return { ...NONE, related: related(model, owner.nodes, new Set([id])) };
   return null;
+}
+
+/** The holders whose positions a facility's missions may name: itself, its truck and the stand of a line (its parts). */
+function holdersOf(facility: FacilityItem): ReadonlySet<string> {
+  const ids = new Set([facility.id]);
+  if (facility.shape?.kind === "dock" && facility.shape.truck) ids.add(facility.shape.truck.id);
+  if (facility.shape?.kind === "production_line" && facility.shape.stand !== null) ids.add(facility.shape.stand);
+  return ids;
+}
+
+/**
+ * The vehicles bound for one of `nodes` (their route's destination) and those whose mission, still under way, starts or
+ * ends at a position of one of `holders`, in the model's order.
+ */
+function related(model: MapModel, nodes: readonly string[], holders: ReadonlySet<string>): string[] {
+  return model.vehicles
+    .filter(
+      (v) =>
+        (v.route && nodes.includes(v.route.destination)) ||
+        (underWay(v.mission) && (holders.has(holderOf(v.mission.origin)) || holders.has(holderOf(v.mission.destination)))),
+    )
+    .map((v) => v.id);
 }

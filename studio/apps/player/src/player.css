@@ -30,8 +30,15 @@ select {
   cursor: pointer;
 }
 main {
+  display: flex;
   height: calc(100vh - 145px);
+}
+/* the map and the selection's detail over it; it narrows when the legend is shown beside it */
+#stage {
   position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
 }
 canvas {
   display: block;
@@ -90,4 +97,49 @@ output {
   margin: 0;
   font: inherit;
   white-space: pre-wrap;
+}
+
+/* the map's legend (D1): a column right of the map, which narrows to make room for it, so that it covers nothing */
+#legend {
+  position: static;
+  flex: none;
+  width: 340px;
+  max-width: 45%;
+  max-height: none;
+  font: 12px/1.35 system-ui;
+  white-space: normal;
+  background: #fafbf7;
+  border-left: 1px solid #ccd4c7;
+  border-radius: 0;
+}
+#legend:focus-visible {
+  outline: 2px solid #577d5b;
+  outline-offset: -2px;
+}
+#legend[hidden] {
+  display: none;
+}
+#legend .legend-section {
+  margin: 8px 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+#legend .legend-section:first-child {
+  margin-top: 0;
+}
+#legend .legend-entry {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  margin: 4px 0;
+}
+#legend .legend-entry.legend-wide {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+#legend .legend-text {
+  margin: 0;
 }

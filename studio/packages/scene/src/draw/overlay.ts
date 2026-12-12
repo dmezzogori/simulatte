@@ -1,8 +1,8 @@
 import type { Graphics } from "pixi.js";
 import type { Point } from "../project";
-import type { Detail, FacilityItem, MapModel, MapNode } from "../map/model";
+import { OUTLINED, holderOf, type Detail, type FacilityItem, type MapModel, type MapNode, type VehicleItem } from "../map/model";
 import type { Overlay } from "../map/overlay";
-import { BAY_PX, boundNodes, hitsFacility, type FacilityBox } from "./facility";
+import { BAY_PX, boundNodes, hitsFacility, outputBox, type FacilityBox } from "./facility";
 import { PALETTE } from "./palette";
 import { drawWaitLine, reachPx } from "./traffic";
 import { vehicleFrame } from "./vehicle";
@@ -48,19 +48,15 @@ export function drawRouteAhead(g: Graphics, overlay: Overlay, selected: string, 
 
 /**
  * The rest of the selection overlay (spec section 5.5), above the vehicles: the selected vehicle's wait line
- * thicker, the flow of its order or of the selected order, and a ring around the selected vehicle and the related
- * ones. What the vehicle holds is tinted with the held floor, below the sprites; a facility's outline is drawn
- * below its sprite (`outlineFacility`).
+ * thicker, the flow of its mission, and a ring around the selected vehicle and the related ones. What the vehicle
+ * holds is tinted with the held floor, below the sprites; a facility's outline is drawn below its sprite
+ * (`outlineFacility`).
  */
 export function drawOverlay(g: Graphics, overlay: Overlay, selected: string, context: OverlayContext): void {
   const { map, scale, detail } = context;
   const vehicle = map.vehicles.find((v) => v.id === selected);
   if (overlay.waitLine) drawWaitLine(g, overlay.waitLine, map, scale, detail, SELECTED_WAIT_PX);
-  if (overlay.flow) {
-    // the flow's ends are the order's facilities, where they are drawn
-    const order = map.orders.find((o) => o.id === (vehicle ? vehicle.order : selected));
-    drawFlow(g, overlay.flow, context.boxes.get(order?.origin ?? ""), context.boxes.get(order?.destination ?? ""), scale);
-  }
+  if (overlay.flow) drawFlow(g, flowPath(overlay, vehicle ?? null, context), scale);
   for (const id of [selected, ...overlay.related]) outline(g, id, context);
 }
 
@@ -101,46 +97,106 @@ function drawRoute(g: Graphics, points: readonly Point[], scale: number): void {
 const grown = (box: FacilityBox | undefined, grow: number): FacilityBox | null =>
   box ? { ...box, hw: box.hw + grow, hh: box.hh + grow } : null;
 
+/** Where the flow of a mission is drawn, in metres: its curve, from its first point to the tip of its arrowhead. */
+export interface FlowPath {
+  curve: readonly Point[];
+  tip: Point;
+  /** The unit tangent of the curve at the tip. */
+  direction: Point;
+}
+
+/** Steps of the curve, and of the bisection of each of its ends on the boxes. */
+const FLOW_STEPS = 64;
+const EDGE_STEPS = 40;
+
 /**
- * The flow of an order (M12): a thin dark curve from its origin facility to its destination, ending in an
- * arrowhead. It bows to the right of the direction of travel, so it leaves the lanes between the two facilities
- * free and two opposite flows do not cover each other.
+ * The flow of the selected vehicle's mission (M12): a curve from the drawn box of the holder of its origin to the
+ * drawn box of the holder of its destination (their centres as `facilityBox` places them, so that the buffers of one
+ * node in a row each get their own end), `FLOW_GAP_PX` outside each; the tip on the destination's box itself when the
+ * gap would put it on another facility. Each end is found by bisection on the curve, so the tip lies at the box
+ * whatever the sampling. A holder of an outlined kind (rack, staging area, dock) and a truck have no such box rule:
+ * the curve starts or ends at the point of the slot, the cell or the dock that the flow names, and is not clipped
+ * on that holder, since it is drawn inside it. Null without a flow or when nothing of the curve is outside the boxes.
  */
-function drawFlow(
-  g: Graphics,
-  flow: readonly [Point, Point],
-  origin: FacilityBox | undefined,
-  destination: FacilityBox | undefined,
-  scale: number,
-): void {
+export function flowPath(overlay: Overlay, vehicle: VehicleItem | null, context: OverlayContext): FlowPath | null {
+  const flow = overlay.flow;
+  if (!flow) return null;
+  const { scale, boxes } = context;
+  const mission = vehicle?.mission ?? null;
+  const originId = mission ? holderOf(mission.origin) : null,
+    destinationId = mission ? holderOf(mission.destination) : null;
+  const pointed = (id: string | null): boolean =>
+    id !== null &&
+    context.map.facilities.some((f) => (f.id === id && OUTLINED.has(f.kind)) || (f.shape?.kind === "dock" && f.shape.truck?.id === id));
+  const origin = originId === null || pointed(originId) ? undefined : boxes.get(originId),
+    destination = destinationId === null || pointed(destinationId) ? undefined : boxes.get(destinationId);
+  const others = [...boxes].filter(([id]) => id !== originId && id !== destinationId).map(([, box]) => box);
   const px = 1 / scale,
     gap = FLOW_GAP_PX * px;
-  const fromBox = grown(origin, gap),
-    toBox = grown(destination, gap);
-  const from = fromBox ?? flow[0],
-    to = toBox ?? flow[1];
+  const from = origin ?? flow[0],
+    to = destination ?? flow[1];
   const dx = to.x - from.x,
     dy = to.y - from.y,
     length = Math.hypot(dx, dy);
-  if (!length) return;
+  if (!length) return null;
   const bow = Math.min(0.15 * length, FLOW_BOW_PX * px),
     control = { x: (from.x + to.x) / 2 + (dy / length) * 2 * bow, y: (from.y + to.y) / 2 - (dx / length) * 2 * bow };
-  const curve: Point[] = [];
-  for (let i = 0; i <= 64; i++) {
-    const t = i / 64,
-      u = 1 - t;
-    const p = {
+  const at = (t: number): Point => {
+    const u = 1 - t;
+    return {
       x: u * u * from.x + 2 * u * t * control.x + t * t * to.x,
       y: u * u * from.y + 2 * u * t * control.y + t * t * to.y,
     };
-    if ((!fromBox || !hitsFacility(fromBox, p)) && (!toBox || !hitsFacility(toBox, p))) curve.push(p);
+  };
+  /** The boundary of `box` between `inside` and `outside` (curve parameters), by bisection. */
+  const edge = (box: FacilityBox, inside: number, outside: number): number => {
+    for (let i = 0; i < EDGE_STEPS; i++) {
+      const mid = (inside + outside) / 2;
+      if (hitsFacility(box, at(mid))) inside = mid;
+      else outside = mid;
+    }
+    return outside;
+  };
+  const steps = Array.from({ length: FLOW_STEPS + 1 }, (_, i) => i / FLOW_STEPS);
+  // the start: the first point outside the origin's box
+  let start = 0;
+  const fromBox = grown(origin, gap);
+  if (fromBox) {
+    const i = steps.findIndex((t) => !hitsFacility(fromBox, at(t)));
+    if (i < 0) return null;
+    start = i === 0 ? 0 : edge(fromBox, steps[i - 1]!, steps[i]!);
   }
-  if (curve.length < 2) return;
-  const tip = curve.at(-1)!,
-    before = curve.at(-2)!,
-    along = Math.hypot(tip.x - before.x, tip.y - before.y),
-    ux = (tip.x - before.x) / along,
-    uy = (tip.y - before.y) / along,
+  // the end: the last point outside the destination's box, after the start
+  const endOn = (box: FacilityBox | null): number | null => {
+    if (!box) return 1;
+    let j = FLOW_STEPS;
+    while (j >= 0 && (steps[j]! < start || hitsFacility(box, at(steps[j]!)))) j--;
+    if (j < 0 || steps[j]! < start) return null;
+    return j === FLOW_STEPS ? 1 : edge(box, steps[j + 1]!, steps[j]!);
+  };
+  let end = endOn(grown(destination, gap));
+  if (end !== null && destination && others.some((box) => hitsFacility(box, at(end!)))) end = endOn(destination);
+  if (end === null || end <= start) return null;
+  const curve = [at(start), ...steps.filter((t) => t > start && t < end!).map(at), at(end)];
+  const tangent = {
+    x: 2 * (1 - end) * (control.x - from.x) + 2 * end * (to.x - control.x),
+    y: 2 * (1 - end) * (control.y - from.y) + 2 * end * (to.y - control.y),
+  };
+  const norm = Math.hypot(tangent.x, tangent.y) || 1;
+  return { curve, tip: curve.at(-1)!, direction: { x: tangent.x / norm, y: tangent.y / norm } };
+}
+
+/**
+ * The flow of a mission (M12): a thin dark curve from its origin to its destination, ending in an arrowhead. It
+ * bows to the right of the direction of travel, so it leaves the lanes between the two facilities free and two
+ * opposite flows do not cover each other.
+ */
+function drawFlow(g: Graphics, path: FlowPath | null, scale: number): void {
+  if (!path) return;
+  const px = 1 / scale,
+    { curve, tip } = path,
+    ux = path.direction.x,
+    uy = path.direction.y,
     head = HEAD_LENGTH_PX * px,
     half = HEAD_HALF_WIDTH_PX * px;
   // the line stops inside the head, so that its end does not show past the tip
@@ -194,18 +250,24 @@ export function outlineFacility(g: Graphics, box: FacilityBox, scale: number): v
   ).stroke({ color: PALETTE.selected, width: OUTLINE_PX / scale, join: "round" });
 }
 
-/** The selection outline of a facility's bays (spec section 5.5): a square around each node it is bound to. */
+/**
+ * The selection outline of a facility's bays (spec section 5.5): a square around each node it is bound to; around the
+ * output square of a production line on its first node.
+ */
 export function outlineBays(
   g: Graphics,
   facility: FacilityItem,
   nodes: ReadonlyMap<string, MapNode>,
   scale: number,
+  detail: Detail = "symbol",
 ): void {
-  const half = (BAY_PX / 2 + OUTLINE_GAP_PX) / scale;
-  for (const bay of boundNodes(facility, nodes))
+  const output = outputBox(facility, nodes, scale, detail);
+  for (const [i, bay] of boundNodes(facility, nodes).entries()) {
+    const half = ((i === 0 && output ? output.hw * scale : BAY_PX / 2) + OUTLINE_GAP_PX) / scale;
     g.rect(bay.x - half, bay.y - half, 2 * half, 2 * half).stroke({
       color: PALETTE.selected,
       width: OUTLINE_PX / scale,
       join: "round",
     });
+  }
 }

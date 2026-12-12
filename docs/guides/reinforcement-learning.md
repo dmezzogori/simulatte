@@ -4,4 +4,4 @@ This guide covers wrapping Simulatte simulations as Gymnasium environments for r
 
 - [Gymnasium wrapper for RL](../tutorials/gymnasium-wrapper.md): wrap a simulation as a Gymnasium environment for training RL agents.
 
-Looking for warehouse and AGV simulation? That has moved to the [Intralogistics](intralogistics.md) section.
+Looking for pallet and AGV simulation? That has moved to the [Intralogistics](intralogistics.md) section.

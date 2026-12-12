@@ -163,7 +163,7 @@ def test_invalid_build_never_becomes_ready(tmp_path, body):
     assert ready is None
 
 
-def local_driver(tmp_path, monkeypatch, build, *, change=None, send_hook=None):
+def local_driver(tmp_path, monkeypatch, build, *, change=None, send_hook=None, control=None):
     """Keep real environment, recorder and spool; replace only process-local import setup."""
     from types import SimpleNamespace
     from simulatte.execution import driver
@@ -185,7 +185,7 @@ def local_driver(tmp_path, monkeypatch, build, *, change=None, send_hook=None):
         "load_configuration",
         lambda config: (metadata, decorated, SimpleNamespace(audit=lambda: {"fixture": "snapshot:plant.py"})),
     )
-    control = Control()
+    control = control or Control()
     spool = Spool(tmp_path / "spool", control=control)
     requested_runtime, runtime_config = runtime_evidence(tmp_path, "f" * 64)
     request = ExecutionRequest(
@@ -416,6 +416,107 @@ def test_driver_selected_kpis_and_finite_empty_population(tmp_path, monkeypatch)
 
         proposal, _, _ = local_driver(root, monkeypatch, build, change=change)
         assert proposal["fingerprint"]["kpis"] == ({} if finite else {"desk/flow_time": 1})
+
+
+def test_driver_records_the_instant_and_kpis_of_a_run_failure_for_the_child(tmp_path, monkeypatch):
+    from dataclasses import replace
+    from simulatte.execution.control import Control
+    from simulatte.execution.schema import AttemptKey
+    from simulatte.failures import Diagnosis, RunFailure, fail
+    from tests.core.test_kpi import _desk_system
+
+    for selected in ((), ("desk/flow_time",)):
+        root = tmp_path / str(len(selected))
+        root.mkdir()
+
+        def build(env, layout, params):
+            _desk_system(env, jobs=[(0, 1)])
+
+            def process():
+                yield env.timeout(1.5)
+                fail(env, "deadlock", "stuck", Diagnosis(time=env.now, vehicles=("a",)))
+
+            env.process(process())
+
+        def change(request, key, config):
+            request = replace(request, kpis=selected)
+            return request, AttemptKey(request_id(request), key.attempt_id, key.generation), config
+
+        control = Control()
+        with pytest.raises(RunFailure):
+            local_driver(root, monkeypatch, build, change=change, control=control)
+        assert control.failure_report is not None
+        assert control.failure_report["time"] == 1.5
+        assert control.failure_report["kpis"] == (
+            {"desk/flow_time": 1.0}
+            if selected
+            else {"desk/completed": 1.0, "desk/flow_time": 1.0, "desk/flow_time_by_arrival": 1.0}
+        )
+
+
+def test_a_time_weighted_kpi_of_a_failed_run_covers_the_window_up_to_the_failure(tmp_path, monkeypatch):
+    from typing import ClassVar
+    from simulatte.execution.control import Control
+    from simulatte.failures import Diagnosis, RunFailure, fail
+    from simulatte.kpi import KPI, Collector, TimeWeighted
+    from tests.core.test_kpi import _desk_system
+
+    class Level(Collector):
+        kpis: ClassVar[tuple[KPI, ...]] = (KPI("level", unit="units", observation="time_weighted"),)
+
+        def __init__(self, scope):
+            super().__init__(scope)
+            self.signal = None
+
+        def on_activate(self):
+            self.signal = TimeWeighted(self.window.start, 1.0)
+
+        def scalar_values(self):
+            window = self.window
+            return {"level": self.signal.mean(window.start, window.end)}
+
+    def build(env, layout, params):
+        desk, _ = _desk_system(env, jobs=[])
+        level = Level(desk).attach(env)
+
+        def process():
+            yield env.timeout(1)
+            level.signal.update(env.now, 3.0)
+            yield env.timeout(0.5)
+            fail(env, "stalled", "stuck", Diagnosis(time=env.now))
+
+        env.process(process())
+
+    control = Control()
+    with pytest.raises(RunFailure):
+        local_driver(tmp_path, monkeypatch, build, control=control)
+    assert control.failure_report is not None
+    # One unit over [0, 1) and three over [1, 1.5): the mean over [0, 1.5], not over the planned horizon of 2.
+    assert control.failure_report["time"] == 1.5
+    assert control.failure_report["kpis"]["desk/level"] == pytest.approx((1.0 * 1 + 3.0 * 0.5) / 1.5)
+
+
+def test_driver_has_no_report_for_failures_it_did_not_see(tmp_path, monkeypatch):
+    from simulatte.execution.control import Control
+    from simulatte.failures import Diagnosis, RunFailure, fail
+
+    def failing_build(env, layout, params):
+        fail(env, "stalled", "during build", Diagnosis(time=0))
+
+    def erroring_build(env, layout, params):
+        def process():
+            yield env.timeout(1)
+            raise ValueError("model error")
+
+        env.process(process())
+
+    for build, error in ((failing_build, RunFailure), (erroring_build, ValueError)):
+        control = Control()
+        root = tmp_path / error.__name__
+        root.mkdir()
+        with pytest.raises(error):
+            local_driver(root, monkeypatch, build, control=control)
+        assert control.failure_report is None
 
 
 def test_driver_resolves_verified_metadata_and_layout_documents(tmp_path, monkeypatch):

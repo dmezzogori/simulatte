@@ -1,12 +1,12 @@
 # Building an AGV System
 
-This tutorial assembles a complete intralogistics simulation from scratch — layout, warehouses, fleet, coordinator, and metrics — step by step. By the end you will have a running script that dispatches five transfer orders across two AGVs and reports per-order timings and fleet utilisation.
+This tutorial assembles a complete intralogistics simulation from scratch — layout, buffers, fleet, coordinator, and metrics — step by step. By the end you will have a running script that opens five transport requests for two AGVs and reports per-mission timings and fleet utilisation.
 
 > Prefer to run it live? The [intralogistics examples](../examples/intralogistics.md) gallery runs end-to-end systems in your browser with inline plots.
 
 For quick setups consider `build_simple_system()` from the [Intralogistics examples](../examples/intralogistics.md); this tutorial builds everything manually so you can see how the pieces fit together.
 
-See also: [Intralogistics guide](../guides/intralogistics.md) · [Intralogistics API](../api/intralogistics.md) · [Examples gallery](../examples/index.md)
+See also: [Intralogistics guide](../guides/intralogistics.md) · [Pallets, positions and missions](../guides/pallets-and-missions.md) · [Decision slots](../guides/decisions.md) · [Intralogistics API](../api/intralogistics.md) · [Examples gallery](../examples/index.md)
 
 ---
 
@@ -51,47 +51,43 @@ layout.set_network(Explicit(graph))
 
 ---
 
-## 2. SKUs and warehouses
+## 2. SKUs and buffers
 
-Define your SKUs first, then create warehouses with initial inventory. `pick_time` and `put_time` control how long a warehouse slot is occupied during pick/put operations. Each accepts a number, a distribution description such as `Uniform(4.0, 6.0)` (both managed: they draw from the environment's seeded RNG streams `<warehouse>/pick` and `<warehouse>/put`) or a callable `(sku, qty) -> float` (opaque: it is used as is and makes the run manifest incomplete).
+Stock is made of pallets, each in a position of a holder. The plain holder is a `Buffer`: a set of positions served from one node. Define your SKUs first, then create the buffers. `initial` puts pallets in the first positions; `pick_time` and `put_time` are the holder's own time added to the vehicle's load and unload time. Each accepts a number, a distribution description such as `Uniform(4.0, 6.0)` (both managed: they draw from the environment's seeded RNG streams `<buffer>/pick` and `<buffer>/put`) or a callable `(pallet) -> float` (opaque: it is used as is and makes the run manifest incomplete).
 
 ```python
-from simulatte.intralogistics import SKU, Warehouse
+from simulatte.intralogistics import SKU, Buffer
 
 sku_a = SKU(id="ComponentA", weight=5.0, volume=0.2)
 sku_b = SKU(id="ComponentB", weight=10.0, volume=0.4)
-products = [sku_a, sku_b]
 
-storage = Warehouse(
+storage = Buffer(
     env=env,
     name="Storage",
-    input_bays=[layout.node("STORE_OUT")],
-    output_bays=[layout.node("STORE_OUT")],
-    n_slots=3,
-    products=products,
-    initial_inventory={sku_a: 50, sku_b: 30},
-    pick_time=lambda sku, qty: 5.0 + qty * 2.0,
-    put_time=lambda sku, qty: 3.0 + qty * 1.0,
+    node=layout.node("STORE_OUT"),
+    capacity=80,
+    initial={sku_a: 50, sku_b: 30},
+    pick_time=7.0,
+    put_time=4.0,
 )
 
-production_line = Warehouse(
+production_line = Buffer(
     env=env,
     name="ProductionLine",
-    input_bays=[layout.node("LINE_IN")],
-    output_bays=[layout.node("LINE_IN")],
-    n_slots=3,
-    products=products,
-    initial_inventory={},
+    node=layout.node("LINE_IN"),
+    capacity=20,
     pick_time=2.0,
     put_time=2.0,
 )
 ```
 
+A vehicle carries one pallet, so a mission moves one pallet. `Buffer(source=[sku_a])` makes an endless source that refills each position it loses, and `Buffer(sink=True)` an endless sink that removes each pallet it receives.
+
 ---
 
 ## 3. AGV fleet
 
-An `AGVType` bundles the speed profile, battery, capacity, and load/unload times (`load_time` and `unload_time`, each a number, a distribution description or a zero-argument callable). All AGVs of the same type share these settings.
+An `AGVType` bundles the speed profile, battery, and load/unload times (`load_time` and `unload_time`, each a number, a distribution description or a zero-argument callable). All AGVs of the same type share these settings.
 
 ```python
 from simulatte.intralogistics import AGV, AGVType, TrapezoidalProfile
@@ -105,8 +101,6 @@ agv_type = AGVType(
     name="standard",
     speed_profile=speed_profile,
     battery_capacity=1000.0,
-    weight_capacity=50.0,
-    volume_capacity=2.0,
     load_time=5.0,
     unload_time=5.0,
 )
@@ -120,58 +114,54 @@ Ids such as `agv-0` are reserved for generated ids; pass `agv_id=` only for a cu
 
 ---
 
-## 4. Wire FleetCoordinator and policies
+## 4. Wire the fleet and the coordinator
 
-`FleetCoordinator` is the central dispatcher. Pass it the layout's graph handle, fleet, warehouses, and optional infrastructure (charging stations, parking areas). The `dispatch_strategy` and `repositioning_policy` are pluggable.
+A `Fleet` owns the vehicles, their missions and the commands that change them. A `Coordinator` asks a `Controller` for decisions at the end of every instant at which something happened. The controller's slots decide: dispatch says which vehicle takes which transport request, rest says what an idle vehicle does.
 
 ```python
 from simulatte.intralogistics import (
-    FleetCoordinator,
+    Controller,
+    Coordinator,
+    Fleet,
     FreeFlowController,
-    NearestIdleStrategy,
-    NearestParkingPolicy,
+    NearestIdle,
+    NearestParking,
     ParkingArea,
     ShortestDistanceRouter,
 )
 
 parking = ParkingArea(env=env, name="Parking", node=layout.node("PARK"), capacity=2)
 
-coordinator = FleetCoordinator(
+fleet = Fleet(
     env=env,
     graph=layout.graph(),
-    fleet=agvs,
-    warehouses=[storage, production_line],
-    charging_stations=[],
+    vehicles=agvs,
     parking_areas=[parking],
     traffic_controller=FreeFlowController(),
     router=ShortestDistanceRouter(),
-    dispatch_strategy=NearestIdleStrategy(),
-    repositioning_policy=NearestParkingPolicy(),
 )
+coordinator = Coordinator(env=env, fleets=[fleet], controller=Controller(dispatch=NearestIdle(), rest=NearestParking()))
 ```
 
-- `NearestIdleStrategy` selects the idle AGV with the least route cost to the order's origin warehouse.
-- `NearestParkingPolicy` sends idle AGVs to the parking area with the least route cost, to keep the main corridor clear.
+- `NearestIdle` gives each open request to the idle AGV with the least route cost to the pallet's position.
+- `NearestParking` sends idle AGVs to the parking area with the least route cost, to keep the main corridor clear.
 - `FreeFlowController` (the default) lets AGVs share nodes and lanes without waiting for one another. Swap in a `ReservationController` to model congestion: it requires a `length` on the AGV type (see [traffic control](../guides/intralogistics.md#traffic-control)).
 - `ShortestDistanceRouter` (the default) routes by distance, with `algorithm="astar"` for A*; `FastestRouter` routes by travel time (see [routing](../guides/intralogistics.md#routing)).
 
+The slots are the library's only decision makers: the fleet never chooses a vehicle or a moment. To write your own, see [Decision slots](../guides/decisions.md).
+
 ---
 
-## 5. Dispatch transfer orders
+## 5. Open transport requests
 
-Create orders with `coordinator.create_order()` and submit them with `coordinator.submit()`. The coordinator dispatches them to AGVs as capacity allows.
+A transport request is a pallet and a destination waiting for a vehicle. Open one per pallet with `coordinator.request()`; `Buffer.available(sku)` returns a pallet of the SKU that no mission or request has taken. The dispatch slot assigns the requests to AGVs as vehicles become idle.
 
 ```python
-orders = []
-for sku, qty in [(sku_a, 4), (sku_b, 2), (sku_a, 6), (sku_b, 3), (sku_a, 2)]:
-    order = coordinator.create_order(
-        sku=sku,
-        quantity=qty,
-        origin=storage,
-        destination=production_line,
-    )
-    coordinator.submit(order)
-    orders.append(order)
+requests = []
+for sku in [sku_a, sku_b, sku_a, sku_b, sku_a]:
+    pallet = storage.available(sku)
+    assert pallet is not None
+    requests.append(coordinator.request(pallet, production_line))
 
 env.run(until=300.0)
 ```
@@ -180,20 +170,23 @@ env.run(until=300.0)
 
 ## 6. Read metrics
 
-After the simulation, inspect per-order timing attributes and use `coordinator.agv_report()` for fleet-level data.
+After the simulation, inspect the missions the requests were closed with, and the vehicles.
 
 ```python
-from simulatte.intralogistics import OrderStatus
+from simulatte.intralogistics import MissionState
 
-completed = [o for o in orders if o.status is OrderStatus.COMPLETED]
-avg_fulfillment = sum(o.delivered_at - o.created_at for o in completed if o.delivered_at is not None) / len(completed)
+missions = [request.mission for request in requests]
+completed = [m for m in missions if m is not None and m.state is MissionState.CONCLUDED]
+avg_mission_time = sum(m.concluded_at - m.confirmed_at for m in completed) / len(completed)
 
-print(f"Completed: {len(completed)}/{len(orders)}")
-print(f"Avg fulfillment time: {avg_fulfillment:.1f}s")
-print(f"Fleet utilization: {coordinator.fleet_utilization:.1%}")
-for info in coordinator.agv_report():
-    print(f"  {info['agv_id']}: state={info['state']}, battery={info['battery_pct']:.0%}")
+print(f"Completed missions: {len(completed)}/{len(requests)}")
+print(f"Avg mission time: {avg_mission_time:.1f}s")
+for agv in agvs:
+    level = agv.battery_level_now()
+    print(f"  {agv.id}: state={agv.state.name}, utilization={agv.utilization():.1%}, battery={level / 1000.0:.0%}")
 ```
+
+For window-aware KPIs, attach `FleetKPIs(fleet).attach(env)` before the run (see [Fleet KPIs](../guides/intralogistics.md#fleet-kpis)).
 
 ---
 
@@ -213,36 +206,36 @@ uv run python examples/building_an_agv_system.py
 Building an AGV System — step-by-step example
 Layout: 5 nodes, 4 arcs
 Fleet: 2 AGVs
-Orders: 5 submitted
+Requests: 5 opened
 Simulation time: 300.0s
 
-Completed orders: 5/5
-Avg fulfillment time: 124.3s
+Completed missions: 5/5
+Avg mission time: 59.4s
 
-order sku          qty status      dispatch   pick deliver agv
-    1 ComponentA       4 COMPLETED       0.0    21.5    55.6 agv-0
-    2 ComponentB       2 COMPLETED       0.0    17.5    51.6 agv-1
-    3 ComponentA       6 COMPLETED      74.3   107.4   143.2 agv-1
-    4 ComponentB       3 COMPLETED      78.3   105.4   141.2 agv-0
-    5 ComponentA       2 COMPLETED     165.7   192.1   229.9 agv-0
+request sku            state      confirm   pick   drop agv
+      1 ComponentA     concluded      0.0    20.5    49.6 agv-0
+      2 ComponentB     concluded      0.0    20.5    49.6 agv-1
+      3 ComponentA     concluded     49.6    84.3   114.6 agv-0
+      4 ComponentB     concluded     49.6    84.3   114.6 agv-1
+      5 ComponentA     concluded    114.6   150.6   182.3 agv-0
 
 Inventory (start -> end):
   Storage:
-    ComponentA      50 ->  38
-    ComponentB      30 ->  25
+    ComponentA      50 ->  47
+    ComponentB      30 ->  28
   ProductionLine:
-    ComponentA       0 ->  12
-    ComponentB       0 ->   5
+    ComponentA       0 ->   3
+    ComponentB       0 ->   2
 
 Fleet report:
-  Overall utilization: 70.7%
-  agv-0: state=IDLE, battery=77%, node=PARK
-  agv-1: state=IDLE, battery=85%, node=PARK
+  Overall utilization: 57.7%
+  agv-0: state=IDLE, battery=81%, node=PARK
+  agv-1: state=IDLE, battery=87%, node=PARK
 ```
 
 ## What the output shows
 
-All five orders complete within the 300-second window. The two AGVs handle the first two orders in parallel (both dispatched at t=0), then pick up the next pair once they return (~t=74–78 s), and agv-0 takes the fifth order alone. Average fulfillment time of 124.3 s reflects pick time (which scales with quantity), travel across 30 m of corridor, and unload time at the production line. Both AGVs park at the PARK node when idle, keeping the main corridor free. Under the default `FreeFlowController` they share the corridor and the PARK node without waiting for each other. Fleet utilisation is 70.7 %, leaving headroom to absorb additional orders without queuing.
+All five requests are served within the 300-second window. The two AGVs take the first two requests in parallel (both confirmed at t=0), and the next pair at t=49.6, when they are free again; agv-0 takes the fifth alone. A mission takes 49.6 s for a vehicle that starts at C1: the unloaded travel to the storage node, the pick-up (7 s of the buffer's time and 5 s of the vehicle's load time), 30 m of corridor and the drop-off (2 s and 5 s). One that starts from the production line takes 65 to 67.7 s, since the vehicle first drives the 30 m back. A request is confirmed only when a vehicle is idle, so its confirmation time is also the time its vehicle became free. Both AGVs park at the PARK node when idle, keeping the main corridor free. Under the default `FreeFlowController` they share the corridor and the PARK node without waiting for each other.
 
 ---
 
@@ -250,6 +243,7 @@ All five orders complete within the 300-second window. The two AGVs handle the f
 
 This example deliberately uses a generous `battery_capacity` (1000.0) and omits a charging station so the fleet never needs to recharge — keeping the focus on the core wiring. To model a realistic battery lifecycle:
 
-- Add a `ChargingStation` and lower `battery_capacity` to see automatic recharging in action (see the [advanced intralogistics example](../examples/intralogistics.md#advanced))
-- Call `FleetTimeSeries(coordinator).attach(env)` before the run to record time series, then `plot_fleet_utilization()` after it for a visual breakdown
-- Swap `NearestIdleStrategy` for `RoundRobinStrategy` to compare fleet balance
+- Add a `ChargingStation` to the fleet's `charging_stations` and a `ThresholdThenFull` charging slot to the controller, and lower `battery_capacity`, to see automatic recharging in action (see the [advanced intralogistics example](../examples/intralogistics.md#advanced)); an undersized battery fails the run with `RunFailure(battery_depleted)`
+- Call `FleetTimeSeries(fleet).attach(env)` before the run to record time series, then `plot_fleet_utilization()` after it for a visual breakdown
+- Swap `NearestIdle` for `RoundRobin` to compare fleet balance
+- Write your own dispatch slot (see [Decision slots](../guides/decisions.md#the-controller))

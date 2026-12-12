@@ -42,7 +42,7 @@ def test_the_constructor_on_a_fresh_environment_is_its_layout(tmp_path: Path) ->
     layout = Layout(env)
     assert env.layout is layout
     path = tmp_path / "layout.json"
-    path.write_text('{"schema_version": "1.0"}')
+    path.write_text('{"schema_version": "1.0"}', encoding="utf-8")
     from_file = Environment()
     layout = Layout(from_file, file=path)
     assert from_file.layout is layout
@@ -53,7 +53,7 @@ def test_the_constructor_on_a_fresh_environment_is_its_layout(tmp_path: Path) ->
 
 def test_constructor_after_first_use_raises(tmp_path: Path) -> None:
     path = tmp_path / "layout.json"
-    path.write_text('{"schema_version": "1.0"}')
+    path.write_text('{"schema_version": "1.0"}', encoding="utf-8")
     env = Environment()
     first = env.layout
     for create in (lambda: Layout(env, file=path), lambda: Layout.from_dict(env, {"schema_version": "1.0"})):
@@ -177,20 +177,21 @@ def test_checks_for_a_layout_create_none() -> None:
     env.manifest()
     assert env._layout is None
     transport = Environment()
-    _, _, _, _, graph = build_simple_system(transport)
+    graph = build_simple_system(transport).graph
     assert isinstance(graph, GraphRef) and graph.owner is transport._layout is transport.layout
 
 
 def test_a_production_model_and_a_transport_system_share_the_environments_layout() -> None:
     env = Environment(seed=1)
     build_immediate_release_system(env=env)
-    _, _, _, _, graph = build_simple_system(env)
+    graph = build_simple_system(env).graph
     assert graph.owner is env.layout
     env.run(until=10)
     assert env.manifest().requested["layout"] == env.layout.prepare().bundle.manifest()
     assert {"wc-0", "shopfloor", "WH-A", "vehicle-0"} <= set(env.layout.prepare().values.targets)
 
 
+@pytest.mark.timeout(240)  # measured: 0.1 s with its fresh process, which is bounded by 60 s
 def test_a_layout_created_at_activation_imports_no_fleet_traffic_or_agv_module() -> None:
     """Spec §9 and L9: ``import simulatte`` and building a production model import no layout module; activating it
     imports the layout package and none of the fleet, traffic, reservation or AGV modules."""

@@ -1,7 +1,7 @@
 import notices from "../../../THIRD_PARTY_NOTICES.md?raw";
 import { openRecording } from "@simulatte/trace";
 import { Session, Playback } from "@simulatte/playback";
-import { Scene, describe, renderDetail } from "@simulatte/scene";
+import { Scene, describe, renderDetail, renderLegend } from "@simulatte/scene";
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, text?: string) => {
   const e = document.createElement(tag);
   if (text) e.textContent = text;
@@ -12,7 +12,10 @@ const header = make("header"),
   metadata = make("button", "Run information"),
   licenses = make("button", "Licenses"),
   fit = make("button", "Fit"),
+  legendButton = make("button", "Legend"),
+  legend = make("aside"),
   host = make("main"),
+  stage = make("div"),
   aside = make("aside"),
   detail = make("div"),
   raw = make("pre"),
@@ -26,6 +29,15 @@ const header = make("header"),
   error = make("div"),
   diagnostics = make("div");
 detail.id = "detail";
+// the map's legend (D1), a column right of the map that narrows it and covers nothing of it; hidden until the button
+// shows it, not remembered
+stage.id = "stage";
+legend.id = "legend";
+legend.setAttribute("aria-label", "Map legend");
+legend.hidden = true;
+// it scrolls: it takes the focus so that the keyboard can scroll it, and Escape inside it hides it
+legend.tabIndex = 0;
+legendButton.setAttribute("aria-pressed", "false");
 raw.id = "raw";
 aside.append(detail, raw);
 diagnostics.id = "diagnostics";
@@ -45,10 +57,11 @@ header.append(
   metadata,
   licenses,
   fit,
-  make("small", "Dashed trails: transfer decoration"),
+  legendButton,
 );
 footer.append(back, play, next, rate, time, slider);
-host.append(aside);
+stage.append(aside);
+host.append(stage, legend);
 document.body.append(header, host, diagnostics, footer, error);
 const text = (value: unknown) => {
   let budget = 1000;
@@ -98,7 +111,7 @@ async function start() {
   session.setSeries(recording.seriesKeys.slice(0, 8));
   const playback = new Playback(session),
     scene = new Scene();
-  await scene.init(host);
+  await scene.init(stage);
   let selected: string | null = null,
     showMetadata = false,
     showLicenses = false;
@@ -169,6 +182,7 @@ async function start() {
       diagnostics.textContent = frame.diagnostics.join(" · ");
       diagnostics.hidden = !frame.diagnostics.length;
       scene.render(frame);
+      if (!legend.hidden) renderLegend(legend, !!scene.map);
       time.textContent = `t = ${frame.time.toLocaleString("en", { maximumFractionDigits: 4 })}${frame.mode === "exact" ? " · seq " + frame.cursor?.[1] : ""}`;
       slider.value = String(frame.time);
       update();
@@ -189,6 +203,22 @@ async function start() {
     playback.rate = Number(rate.value);
   };
   fit.onclick = () => scene.fit();
+  // a hidden legend holds no swatch canvas; a fitted map is fitted again to the room the legend leaves it, a map the
+  // user has moved is kept
+  const showLegend = (on: boolean) => {
+    legend.hidden = !on;
+    legendButton.setAttribute("aria-pressed", String(on));
+    if (on) renderLegend(legend, !!scene.map);
+    else legend.replaceChildren();
+    scene.refit();
+  };
+  legendButton.onclick = () => showLegend(legend.hidden);
+  legend.onkeydown = (event) => {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    showLegend(false);
+    legendButton.focus();
+  };
   licenses.onclick = () => {
     showLicenses = !showLicenses;
     update();

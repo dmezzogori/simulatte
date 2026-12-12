@@ -70,7 +70,7 @@ the first: the last declaration wins. After preparation it raises `LayoutError`.
 The layout is finalized when it is prepared, by `layout.prepare()`, `env.activate()` or the first `env.run()`.
 Declare the network before that; afterwards `set_network` raises `LayoutError`, also through `build_simple_system`,
 which declares one, and through a component given a node handle or `layout.graph()` (a first fleet, for one) when no
-network was declared. On a network declared before, an `AGV`, `Warehouse`, `ParkingArea` or `ChargingStation` with
+network was declared. On a network declared before, an `AGV`, `Buffer`, `ParkingArea` or `ChargingStation` with
 handles (see [Handles](#handles)) may still be built later and resolves at once, and so may a fleet on the default
 `FreeFlowController`. A fleet on a `ReservationController` must be built before activation: the controller and its
 fleets register before the network is built, and a later one raises `RuntimeError`.
@@ -85,7 +85,7 @@ position cannot be joined by an arc: a lift or a transfer point is a small offse
 put it along the direction of travel: the lift then adds no turn, where an offset across the lane or against it costs
 one.
 
-The model below has two nodes, a warehouse at each, one vehicle and a `ReservationController`. Its components take
+The model below has two nodes, a buffer at each, one vehicle and a `ReservationController`. Its components take
 `layout.node("a")` and `layout.graph()`, handles described under [Handles](#handles):
 
 ```python { .run }
@@ -94,13 +94,16 @@ from simulatte.intralogistics import (
     AGV,
     AGVType,
     Arc,
-    FleetCoordinator,
+    Buffer,
+    Controller,
+    Coordinator,
+    Fleet,
     LayoutGraph,
+    NearestIdle,
     Node,
     ReservationController,
     SKU,
     TrapezoidalProfile,
-    Warehouse,
 )
 from simulatte.layout import Explicit
 
@@ -110,53 +113,24 @@ with Environment(seed=7) as env:
     layout.set_network(Explicit(LayoutGraph([a, b], [Arc(a, b, bidirectional=True)])))
 
     box = SKU("box", weight=1.0, volume=0.1)
-    store = Warehouse(
-        env=env,
-        name="store",
-        input_bays=[layout.node("a")],
-        output_bays=[layout.node("a")],
-        n_slots=1,
-        products=[box],
-        initial_inventory={box: 5},
-        pick_time=2.0,
-        put_time=2.0,
-    )
-    line = Warehouse(
-        env=env,
-        name="line",
-        input_bays=[layout.node("b")],
-        output_bays=[layout.node("b")],
-        n_slots=1,
-        products=[box],
-        pick_time=2.0,
-        put_time=2.0,
-    )
+    store = Buffer(env=env, name="store", node=layout.node("a"), capacity=5, initial={box: 5}, pick_time=2.0)
+    line = Buffer(env=env, name="line", node=layout.node("b"), capacity=5, put_time=2.0)
     cart = AGVType(
         name="cart",
         speed_profile=TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0),
         battery_capacity=100.0,
-        weight_capacity=10.0,
-        volume_capacity=1.0,
         length=1.0,
     )
     agv = AGV(env=env, agv_type=cart, initial_node=layout.node("a"))
     traffic = ReservationController(env=env, graph=layout.graph())
-    fleet = FleetCoordinator(
-        env=env,
-        graph=layout.graph(),
-        fleet=[agv],
-        warehouses=[store, line],
-        charging_stations=[],
-        parking_areas=[],
-        traffic_controller=traffic,
-    )
+    fleet = Fleet(env=env, graph=layout.graph(), vehicles=[agv], traffic_controller=traffic)
+    coordinator = Coordinator(env=env, fleets=[fleet], controller=Controller(dispatch=NearestIdle()))
 
     layout.prepare()
     assert agv.current_node == a and agv.current_node is not a
-    order = fleet.create_order(sku=box, quantity=1, origin=store, destination=line)
-    fleet.submit(order)
+    request = coordinator.request(store.available(box), line)
     env.run()
-    assert order.status.name == "COMPLETED" and agv.current_node.id == "b"
+    assert request.mission.state.name == "CONCLUDED" and agv.current_node.id == "b"
 ```
 
 ## Handles
@@ -164,25 +138,24 @@ with Environment(seed=7) as env:
 A component that needs a graph or a node takes a handle of the environment's layout, never the `LayoutGraph` or
 `Node` itself:
 
-- `layout.graph()` is the network's graph, for `FleetCoordinator(graph=)` and `ReservationController(graph=)`.
+- `layout.graph()` is the network's graph, for `Fleet(graph=)` and `ReservationController(graph=)`.
 - `layout.node(id)` is the node of an explicit graph with that id, and `layout.node_at(Address(...))` a node of a
-  generated network (a lattice cell or a lane vertex), for `AGV(initial_node=)`, `Warehouse(input_bays=,
-  output_bays=)`, `ChargingStation(node=)` and `ParkingArea(node=)`.
+  generated network (a lattice cell or a lane vertex), for `AGV(initial_node=)`, `Buffer(node=)`,
+  `ChargingStation(node=)` and `ParkingArea(node=)`.
 - `layout.port(entity, name)` is a named port of a placed entity, accepted wherever a node handle is.
 
-The layout resolves the handles when it is prepared. `AGV(initial_node=None)` and a warehouse without bays stay
-valid. A concrete `LayoutGraph` or `Node` raises `LayoutError` with the code `foreign-handle` and a message that
-names what to write:
+The layout resolves the handles when it is prepared. `AGV(initial_node=None)` stays valid. A concrete `LayoutGraph` or
+`Node` raises `LayoutError` with the code `foreign-handle` and a message that names what to write:
 
-- `FleetCoordinator(graph=...) takes layout.graph(); declare the graph with env.layout.set_network(Explicit(graph))`
-- `Warehouse(input_bays=...) takes layout.node(id) or layout.port(...) handles, not Node objects`
+- `Fleet(graph=...) takes layout.graph(); declare the graph with env.layout.set_network(Explicit(graph))`
+- `Buffer(node=...) takes layout.node(id) or layout.port(...) handles, not Node objects`
 
 A handle of another environment's layout raises as well.
 
 ## Reading physical fields after preparation
 
-The physical fields of a component are `agv.current_node`, `fleet.graph`, `controller.graph`, a warehouse's
-`input_bays` and `output_bays`, `ChargingStation.node` and `ParkingArea.node`. They hold concrete objects only after
+The physical fields of a component are `agv.current_node`, `fleet.graph`, `controller.graph`, `Buffer.node`,
+`ChargingStation.node` and `ParkingArea.node`. They hold concrete objects only after
 the layout is prepared. Before that, reading one raises `LayoutNotReady`, whose message names `env.layout.prepare()`
 and `env.activate()`; a script that wants to inspect them before running calls either. `repr()` of a component never
 raises.
@@ -197,8 +170,8 @@ and nothing else.
 
 ## What is frozen
 
-After preparation the network and the static endpoints are read-only: bays are tuples, and `fleet.graph`,
-`controller.graph`, `station.node` and `area.node` cannot be assigned. An AGV moves among canonical nodes. Declaring
+After preparation the network and the static endpoints are read-only: `fleet.graph`, `controller.graph`,
+`buffer.node`, `station.node` and `area.node` cannot be assigned. An AGV moves among canonical nodes. Declaring
 the network after activation raises `LayoutError`. A component with handles constructed after
 preparation resolves them at once and may attach to the frozen network, but cannot change it; a
 `ReservationController` constructed then raises, because it takes the network's resources at binding, and so does
@@ -214,8 +187,8 @@ Static entity names and topology determine auto positions;
 `flow` adds topology without invoking routing callbacks or drawing random numbers. Auto coordinates are
 presentation defaults and cannot be consumed as physical inputs.
 
-A warehouse, parking area or charging station bound to a node of the network is the exception to the grid: with no
-explicit position, the layout places it at its node (a warehouse beside its first input bay, away from the network;
+A buffer, parking area or charging station bound to a node of the network is the exception to the grid: with no
+explicit position, the layout places it at its node (a buffer beside its node, away from the network;
 a parking area or charging station centred on its node with a 3 m by 3 m footprint), so that Studio draws it where it
 serves the network. An AGV whose type declares a `length` gets that length and its `width` (half the length when
 there is none) as its default footprint. The rule reads two inputs that the saved bundle keeps in its `targets`, a
@@ -225,6 +198,14 @@ bundle whose algorithm name disagrees with its targets, and a null `size` or `no
 presentation and is not part of `physical_hash`; its footprint and a vehicle's size are in the layout hashes as any
 placement field is. The rule, its limits and how to override it are described under
 [placement of facilities](intralogistics.md#placement-of-facilities).
+
+A stand, rack, staging area or dock goes further: a bundle with a target of one of these kinds (or of the plant's
+`production_line`) is **schema 1.2** and its automatic placement is named `layered-v3`. A rack, a staging area and a dock
+carry an `outline` in their target, the four corners of the rectangle they occupy, which the component computes from the
+nodes it is bound to, and the layout places them at the centre of it, with the rectangle's rotation and footprint (see
+[Components of the fleet layer](#components-of-the-fleet-layer)); a stand is placed beside its node, as a buffer. The bundle
+saves those inputs in `targets`, and the readers refuse a bundle whose algorithm name or schema version disagrees with its
+targets. Every bundle without such a target keeps the version, the name and the hashes it had.
 
 ```python { .run }
 from simulatte import Environment
@@ -315,8 +296,7 @@ generation cannot consume auto defaults.
 ```python { .run }
 from simulatte import Environment
 from simulatte.layout import Address, Connector, Footprint, Grid, Lattice, Point, Port
-from simulatte.intralogistics.builders import build_simple_system
-from simulatte.intralogistics.sku import SKU
+from simulatte.intralogistics import SKU, build_simple_system
 
 with Environment(seed=7) as env:
     layout = env.layout
@@ -327,29 +307,22 @@ with Environment(seed=7) as env:
     roles = dict(
         zip(("WH_A_OUT", "N1", "N2", "N3", "WH_B_IN"), (layout.port("WH-A", "out"), node(1), node(2), node(3), node(4)))
     )
-    fleet, carts, origin, destination, handle = build_simple_system(
-        env,
-        layout=layout,
-        nodes=roles,
-        products=[sku],
-        initial_inventory_a={sku: 10},
-    )
+    system = build_simple_system(env, layout=layout, nodes=roles, products=[sku], source_capacity=10)
     layout.place(
-        origin,
+        system.source,
         position=Point(-2, 0),
         rotation=0,
         footprint=Footprint(2, 2),
         obstacle=True,
         ports={"out": Port(Point(1, 0), Point(1, 0), Connector())},
     )
-    layout.require_path(layout.port(origin, "out"), node(4))
+    layout.require_path(layout.port(system.source, "out"), node(4))
     result = layout.prepare()
-    assert fleet.graph is result.network.graph
-    order = fleet.create_order(sku=sku, quantity=1, origin=origin, destination=destination)
-    fleet.submit(order)
+    assert system.fleet.graph is result.network.graph
+    request = system.transfer()
     env.run()
-    assert order.status.name == "COMPLETED"
-    print(order.status.name)
+    assert request.mission is not None and request.mission.concluded_at is not None
+    print(request.mission.concluded_at)
 ```
 
 `neighbors=8` adds diagonals but forbids corner cutting. Obstacle boundaries count as contact; clearance expands
@@ -457,13 +430,14 @@ float64 even when supplied as large JSON integers. Counts and logical indices re
 
 ## Builders, fleets and traffic
 
-`build_simple_system(env)` builds on `env.layout` (or on the layout passed as `layout=`) and returns a `GraphRef` as
-its fifth value. With no declared network it declares its usual five-node line. With an existing network, pass the
-complete `nodes` mapping of handles, as in the lattice example above, with role keys `WH_A_OUT`, `N1`, `N2`, `N3`,
-`WH_B_IN`. Use distinct mappings into a declared union network to compose systems; `prefix` names their entities but
-never implicitly merges or replaces a network. Its AGVs are named `vehicle-<i>` without a prefix and
-`<prefix>agv-<i>` with one. An `AGV` constructed directly keeps its generated `agv-<n>` id unless `agv_id` is given.
-Builder warehouses are not obstacles unless explicitly placed as such.
+`build_simple_system(env)` builds on `env.layout` (or on the layout passed as `layout=`) and returns a `SimpleSystem`,
+whose `graph` is a `GraphRef`; its `source` and `sink` are `Buffer`s, so a transfer is `system.transfer()`. With no
+declared network it declares its usual five-node line. With an existing network, pass the complete `nodes` mapping of
+handles, as in the lattice example above, with role keys `WH_A_OUT`, `N1`, `N2`, `N3`, `WH_B_IN`. Use distinct mappings
+into a declared union network to compose systems; `prefix` names their entities but never implicitly merges or
+replaces a network. Its AGVs are named `vehicle-<i>` without a prefix and `<prefix>agv-<i>` with one. An `AGV`
+constructed directly keeps its generated `agv-<n>` id unless `agv_id` is given. Builder buffers are not obstacles
+unless explicitly placed as such.
 
 **Traffic on the layout graph.** A `ReservationController` built with `graph=layout.graph()` registers itself as the
 layout's resource owner and reads the resolved graph, the node capacities and the zones when the layout binds; it
@@ -476,8 +450,66 @@ that same controller. A controller that does not control occupancy, such as the 
 no registration. Any other controller that does must register a common resource owner and a named declared-read
 binder with `register_resource_owner`; the layout checks its own record of registered owners, not the controller's
 class. The model has no continuous collision avoidance: vehicles are kept apart only by the resources they hold.
-Submit and cancel calls before activation keep their FIFO order.
+Requests opened with `Coordinator.request` before activation are decided at time 0 in the order they were opened.
 
+## Components of the fleet layer
+
+Each component kind of the layer registers with the layout, in the module that defines it, instead of the layout keeping
+a list of classes. `simulatte.layout.binding.register_kind(ComponentKind(...))` says how the layout binds the
+components of one entity kind: `nodes` names the fields bound from node handles (`("node",)` for a buffer, a parking area
+and a charging station; a component with several nodes lists several fields), `graph=True` marks a component that holds
+the network's graph (a `Fleet` and a traffic controller), `placement` is the automatic placement at its first node
+(`"beside"`, `"centred"` or `"outlined"`, with an `outline` function that computes the four corners of a facility that
+is drawn as an outline), and `relocate=True` binds a vehicle's `node` through its `current_node` setter. A kind added
+by a layer above is registered in one place on the Python side, with a placement that agrees with
+`simulatte.layout.kinds.PLACEMENTS`; an equal registration again is a no-op, and a different one raises `ValueError`.
+
+The kinds in this release (the coordinators and the truck are listed for their entity kinds and register nothing: they have no node field; `production_line` is a schema 1.2 kind that the plant model registers; the readers know it already):
+
+| Kind | Component | Bound to | Placed |
+|---|---|---|---|
+| `buffer` | `Buffer` | the node it is served from | beside its node, away from the network |
+| `stand` | `Stand` | the node it is served from | beside its node, away from the network |
+| `rack` | `Rack` | its aisle nodes (`aisle`) | by its outline: along the aisle from the first vertical to the last, widened by half a bay at each end, across half the aisle plus a depth of slots on each side that has slots |
+| `staging_area` | `StagingArea` | its position nodes (`positions`) and access nodes (`access`) | by its outline: the positions' bounding rectangle in the frame of the first row, widened by `pitch / 2 + margin` on each axis |
+| `dock` | `Dock` | the node a vehicle enters a truck from | by its outline: from its node away from the network by the bed's `length`, `width` across, centred on that line |
+| `truck` | `Truck` | nothing: it registers no node field, and its positions are served from its dock's node | no place on the floor, as a coordinator, and it does not make a bundle 1.2 |
+| `production_line` | `ProductionLine` of the plant model (`simulatte.intralogistics.plant`, registered when the package is imported) | its node (`node`) | beside its node, away from the network, as a stand |
+| `parking_area` | `ParkingArea` | its node | centred on it, 3 m by 3 m |
+| `charging_station` | `ChargingStation` | its node | centred on it, 3 m by 3 m |
+| `agv` | `AGV` | its initial node, set through `current_node` | footprint from its type's `size` |
+| `fleet` | `Fleet` | the network's graph | no place on the floor; Studio does not draw it |
+| `coordinator` | `Coordinator` | nothing: it registers no node field | no place on the floor; Studio does not draw it. Its recorded state is the open transport requests |
+| `plant_coordinator` | the plant's coordinator | nothing: it registers no node field | no place on the floor; Studio does not draw it. Its recorded state is the open transport requests, the trucks in the yard, the open orders and the counts of orders completed and completed late |
+
+The plant model of [the plant guide](plant.md) declares its own network on `env.layout` (`Explicit` with the zones of its staging rows and rack aisles), places its racks and staging areas at their boxes and its docks by their outlines, and gives each production line the kind `production_line`, whose presence makes a bundle schema 1.2; it needs no layout file.
+
+A `buffer` saves the `node_ids` it is bound to in the bundle's targets, as a warehouse did, so a bundle with a buffer is
+named `layered-v2` (the table of hashes is in [Auto layout and saved presentation](#auto-layout-and-saved-presentation)).
+
+**Outlined placement and schema 1.2.** A kind whose `placement` is `"outlined"` registers an `outline` function, called
+when the layout is prepared with the component and the node ids bound to each of its fields, and answers four corners
+(`layout.auto.outline_box(origin, heading, along, across)` builds them exactly: a heading that is a multiple of 90 degrees
+uses exact unit vectors, so a box of dyadic numbers has exact corners). The target saves the corners and its `node_ids`;
+the layout places the entity at the mean of the corners, with rotation the heading of the first corner to the second and
+a footprint of the two side lengths. A bundle is schema `1.2` exactly when a target is of kind `stand`, `rack`,
+`staging_area`, `dock` or `production_line`; `1.2` without such a target, or `1.0` and `1.1` with one, is refused. **Layout
+files keep `1.0` and `1.1`**: the schema `1.2` is a version of bundles, and no field is added to a file. The Python and
+TypeScript readers open all three.
+
+A rack and a staging area need a direction to draw the rectangle in: from the first aisle node to the last, or from
+position (0, 0) to position (0, last column). A rack of one vertical, or an area of one column, must give `heading=`,
+and the layout raises `LayoutError` naming the component otherwise. Handles that the layout resolves to one node (two
+lane vertices at one intersection) are refused with a `LayoutError` too: the nodes of a rack's aisle, and those of an
+area's positions and access, must be distinct. An outline whose heading is not a multiple of 90 degrees depends on the
+platform's math library, which may round differently: a heading derived from the nodes comes from `atan2`, the corners
+from `cos` and `sin` of the heading (the arithmetic after them is exact and rounded once), and the placement's rotation
+from `atan2` of the corners. Its corners, centre, footprint and rotation, and every hash that contains them, are
+therefore not pinned across platforms. An outline whose heading is a multiple of 90 degrees, the usual case, uses exact
+unit vectors and is exact everywhere.
+The kinds `warehouse` and `order` of 0.18.0 are not registered: the Python reader refuses a bundle that carries a
+`warehouse` target with `node_ids` (`LayoutError` naming the kind), and Studio's TypeScript reader still opens it, skipping
+the warehouse, which the map neither draws nor picks.
 ## Traffic fields (schema 1.1)
 
 Author format `1.1` adds four fields for traffic control. They are physical inputs: they enter the dependency
@@ -513,7 +545,8 @@ the graph, or a capacity below 1, raises `LayoutError`.
   with them, and name an unknown id or a pair that is not an arc in a `LayoutError`. `Lattice` and `Lanes` take
   addresses only.
 
-Readers accept `1.0` and `1.1`; a `1.0` file with a `1.1` field is an error that names the field, and `save()`
+Readers of layout files accept `1.0` and `1.1` (a bundle may also be `1.2`, see [Components of the fleet
+layer](#components-of-the-fleet-layer)); a `1.0` file with a `1.1` field is an error that names the field, and `save()`
 writes `1.1` only when a `1.1` field is present. Code declarations (`Lanes`, `Lattice`, `Explicit`, `Connector`,
 `NetworkOverride`) accept the same fields, and a prepared bundle is `1.1` exactly when its layers use one.
 
@@ -566,7 +599,8 @@ Handle errors use `missing-handle` or `foreign-handle`; connector and reachabili
 `blocked-connector` and `unreachable-required-path`. Physical read errors use `physical-auto-read`,
 `undeclared-physical-read` or `non-prior-stage-read`. Frozen inputs use `frozen-layout-input`, graph edits
 after the barrier use `late-network-edit`, and preparation/activation misuse uses `lifecycle-error`.
-Invalid file data uses `schema-error`; other validation failures use `invalid-layout`.
+Invalid file data uses `schema-error`, and a target of kind `warehouse` bound to its nodes, which only simulatte
+0.18.0 wrote, uses `legacy-warehouse`; other validation failures use `invalid-layout`.
 Catch `LayoutError` and inspect these codes instead of parsing its human-readable message.
 Paths are tuples of intact keys (including keys containing `/`) and string list indices; an empty path
 means the whole layout. Required path diagnostics refer to `("required_paths", index)` in declaration order.

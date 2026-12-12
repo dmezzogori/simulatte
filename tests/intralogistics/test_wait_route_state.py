@@ -18,7 +18,6 @@ import pytest
 from simulatte.environment import Environment
 from simulatte.events import DomainEvent
 from simulatte.intralogistics.agv import AGV, AGVState
-from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.events import (
     AgvMoveEnded,
     AgvMoveInterrupted,
@@ -27,15 +26,15 @@ from simulatte.intralogistics.events import (
     TrafficWaitEnded,
     TrafficWaitStarted,
 )
+from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
 from simulatte.intralogistics.traffic import GiveUp, Reroute, StepAside, TrafficView
 from simulatte.intralogistics.travel import TravelOutcome
 from simulatte.trace import ChunkLimits, Trace, TraceRecorder
-from tests.intralogistics.test_stop_requests import charger_world, detour_world, weak
 from tests.intralogistics.test_travel import Scripted, ThroughTheGoal, diamond, stalls_after_its_turn
-from tests.intralogistics.traffic_support import FullReplay, StillFleet, build, declare, line, t_layout, vehicle, world
+from tests.intralogistics.traffic_support import build, declare, line, t_layout, vehicle, world
 from tests.intralogistics.traffic_support import TravelWorld as World
 
 WAITED = {"blockers": ["L"], "node": "N1", "resources": ["N0~N1", "N1"], "since": 0.0}
@@ -229,26 +228,24 @@ def test_a_seek_inside_a_wait_reads_it_from_the_trace(tmp_path: Path) -> None:
     with Environment(seed=3) as env:
         TraceRecorder(env, path, chunk_limits=ChunkLimits(max_events=2, max_bytes=1 << 30, max_latency_s=3600.0))
         declared = line(env, 4)
+        kind = vehicle(length=2.0)
         agvs = {
-            name: AGV(env=env, agv_type=vehicle(length=2.0), agv_id=name, initial_node=declared.ref(start))
+            name: AGV(env=env, agv_type=kind, agv_id=name, initial_node=declared.ref(start))
             for name, start in (("L", "N1"), ("F", "N0"))
         }
-        fleet = StillFleet(
+        fleet = Fleet(
             env=env,
             graph=declared.graph,
-            fleet=list(agvs.values()),
-            warehouses=[],
-            charging_stations=[],
+            vehicles=list(agvs.values()),
             traffic_controller=ReservationController(env=env, graph=declared.graph),
-            default_metrics=False,
         )
         env.activate()
         nodes = {node.id: node for node in declared.canonical_graph().nodes}
 
         def go(name: str, goal: str, at: float) -> Any:
             yield env.timeout(at)
-            agvs[name].transition_to(AGVState.TRAVELING_EMPTY)
-            yield from fleet._executor.travel(agvs[name], nodes[goal], loaded=False)
+            agvs[name].transition_to(AGVState.UNLOADED_TRAVEL)
+            yield from fleet.executor.travels.travel(agvs[name], nodes[goal], loaded=False)
             agvs[name].transition_to(AGVState.IDLE)
 
         env.process(go("F", "N2", 0.0))
@@ -330,8 +327,10 @@ def test_no_route_back_after_a_step_aside_leaves_the_route_null() -> None:
     watch = Watch(w)
     w.go("B", "T")
     w.go("A", "S")
-    w.env.run()
-    assert w.outcomes == {"B": TravelOutcome.ARRIVED, "A": TravelOutcome.NO_ROUTE}
+    with pytest.raises(ValueError, match="^ShortestDistanceRouter returned no route from D to S for A"):
+        w.env.run()
+    w.env.run()  # the rest of the run: B arrives
+    assert w.outcomes == {"B": TravelOutcome.ARRIVED}
     assert [route["reason"] for _, _, route in watch.of("A", AgvRouted)] == ["travel", "step_aside"]
     assert watch.of("A", AgvMoveEnded)[-1][2] is None and w.agvs["A"].route is None
     watch.check()
@@ -360,55 +359,6 @@ def test_an_interrupt_while_waiting_clears_both_fields() -> None:
     watch.check()
 
 
-@pytest.mark.parametrize("reserve", [False, True])
-def test_a_retry_from_the_current_position_clears_the_route_at_the_next_state_change(reserve: bool) -> None:
-    kind = weak(lambda distance, load, speed: distance * (1.0 if speed >= 1.4 else 5.0), threshold=0.96)
-    w = world(lambda env: line(env, 6), {"A": "N0"}, reserve=reserve, agv_type=kind, lookahead_margin=25.0)
-    watch = Watch(w)
-    w.go("A", "N5")
-    w.env.run()
-    assert w.outcomes == {"A": TravelOutcome.RETRY_FROM_CURRENT_POSITION}
-    cleared_by_the_next_state_change(watch, "A", "IDLE")
-    watch.check()
-
-
-def test_a_stranding_clears_the_route_at_the_turn() -> None:
-    w = charger_world(25.0, None)
-    watch = Watch(w)
-    w.go("A", "N4")
-    w.env.run()
-    assert w.outcomes == {"A": TravelOutcome.BATTERY_STRANDED}
-    cleared_by_the_next_state_change(watch, "A", "STRANDED")
-    watch.check()
-
-
-def test_the_turn_to_a_charger_clears_the_route_of_a_trip_that_is_not_resumed() -> None:
-    """Ruling A3-m: a trip without an order that turns to charge is not resumed; its route goes at the turn, with the
-    state change to ``CHARGING`` (the charger is on the node where the energy ran short)."""
-    w = charger_world(25.0, "N2")
-    watch = Watch(w)
-    w.go("A", "N4")
-    w.env.run()
-    assert w.outcomes == {"A": TravelOutcome.RETRY_FROM_CURRENT_POSITION}
-    cleared_by_the_next_state_change(watch, "A", "CHARGING")
-    watch.check()
-
-
-@pytest.mark.parametrize("reserve", [False, True])
-def test_a_diversion_to_a_charger_elsewhere_has_its_own_route(reserve: bool) -> None:
-    """S to G costs 30 against a battery of 25: the travel turns at S; the state change of the diversion clears its
-    route, the diversion's ``agv.routed`` sets its own, which ends at the charger; then the AGV strands there."""
-    w = charger_world(25.0, "C", reserve=reserve, shape=detour_world, start="S")
-    watch = Watch(w)
-    w.go("A", "G")
-    w.env.run()
-    assert w.outcomes == {"A": TravelOutcome.BATTERY_STRANDED}  # charged, a full battery still falls short of 30
-    assert [route["destination"] for _, _, route in watch.of("A", AgvRouted)] == ["G", "C"]
-    cleared_by_the_next_state_change(watch, "A", "TRAVELING_EMPTY")
-    assert watch.of("A", AgvMoveEnded)[-1][2] is None and w.agvs["A"].route is None
-    watch.check()
-
-
 def test_giving_up_clears_the_route_at_the_next_state_change() -> None:
     w = world(lambda env: line(env, 3), {"F": "N0", "L": "N1"}, policy=Scripted(blocked=(GiveUp(),)))
     watch = Watch(w)
@@ -423,8 +373,9 @@ def test_no_route_leaves_the_route_null() -> None:
     w = world(lambda env: build(env, [("A", 0, 0), ("B", 10, 0)], []), {"V": "A"}, reserve=False)
     watch = Watch(w)
     w.go("V", "B")
-    w.env.run()
-    assert w.outcomes == {"V": TravelOutcome.NO_ROUTE}
+    with pytest.raises(ValueError, match="^ShortestDistanceRouter returned no route from A to B for V"):
+        w.env.run()
+    assert w.outcomes == {}
     assert all(route is None for _, _, route in watch.of("V"))
     watch.check()
 
@@ -455,18 +406,16 @@ def corridor_run(
     if observed:
         env.bus.subscribe(events.append, "*")
     declared = line(env, 5)
+    kind = vehicle(length=2.0)
     agvs = {
-        name: AGV(env=env, agv_type=vehicle(length=2.0), agv_id=name, initial_node=declared.ref(start))
+        name: AGV(env=env, agv_type=kind, agv_id=name, initial_node=declared.ref(start))
         for name, start in (("L", "N1"), ("F", "N0"))
     }
-    fleet = StillFleet(
+    fleet = Fleet(
         env=env,
         graph=declared.graph,
-        fleet=list(agvs.values()),
-        warehouses=[],
-        charging_stations=[],
+        vehicles=list(agvs.values()),
         traffic_controller=ReservationController(env=env, graph=declared.graph),
-        default_metrics=False,
     )
     env.activate()
     assert env.wants(TrafficWaitStarted) is observed and env.wants(AgvRouted) is observed
@@ -474,8 +423,8 @@ def corridor_run(
 
     def go(name: str, goal: str, at: float) -> Any:
         yield env.timeout(at)
-        agvs[name].transition_to(AGVState.TRAVELING_EMPTY)
-        yield from fleet._executor.travel(agvs[name], nodes[goal], loaded=False)
+        agvs[name].transition_to(AGVState.UNLOADED_TRAVEL)
+        yield from fleet.executor.travels.travel(agvs[name], nodes[goal], loaded=False)
         agvs[name].transition_to(AGVState.IDLE)
 
     env.process(go("F", "N3", 0.0))
@@ -534,50 +483,6 @@ def test_a_route_of_one_node_is_cleared_at_the_next_state_change() -> None:
     assert route == {"destination": "G", "nodes": ["G"], "reason": "blocked"}
     cleared_by_the_next_state_change(watch, "A", "IDLE")
     watch.check()
-
-
-def test_a_charge_that_a_callback_replaces_keeps_the_route_until_the_next_state_change() -> None:
-    """The fleet's ``on_low_battery`` callback replaces the charge, here a wait of 30 s with no transition. The travel
-    turned to charge at N2 and its route goes at the vehicle's next ``agv.state_changed``, after the callback: during
-    those 30 s the route stays set, in the attribute and in the replayed state alike."""
-    env = Environment(debug=True)
-    replay = FullReplay(env)
-    declared = line(env, 5)
-    agv = AGV(env=env, agv_type=weak(capacity=25.0), agv_id="A", initial_node=declared.ref("N0"))
-    station = ChargingStation(env=env, name="CS", node=declared.ref("N2"), n_slots=1)
-
-    def callback(vehicle: AGV) -> Any:
-        yield env.timeout(30.0)
-
-    fleet = StillFleet(
-        env=env,
-        graph=declared.graph,
-        fleet=[agv],
-        warehouses=[],
-        charging_stations=[station],
-        traffic_controller=ReservationController(env=env, graph=declared.graph),
-        default_metrics=False,
-        on_low_battery=callback,
-    )
-    env.activate()
-    nodes = {node.id: node for node in declared.canonical_graph().nodes}
-    outcome: list[TravelOutcome] = []
-
-    def go() -> Any:
-        agv.transition_to(AGVState.TRAVELING_EMPTY)
-        outcome.append((yield from fleet._executor.travel(agv, nodes["N4"], loaded=False)))
-
-    env.process(go())
-    env.run(until=25.0)
-    turned = [e for e in replay.events if isinstance(e, AgvMoveEnded)][-1]
-    assert turned.node == "N2" and turned.t < 25.0 < turned.t + 30.0
-    expected = {"destination": "N4", "nodes": ["N0", "N1", "N2", "N3", "N4"], "reason": "travel"}
-    assert plain(agv.route) == plain(replay.state["A"]["route"]) == expected
-    env.run()
-    assert outcome == [TravelOutcome.BATTERY_STRANDED]  # the callback charged nothing
-    (clearing,) = [e for e in replay.events if ("set", "A", "route", None) in e.deltas.ops]
-    assert isinstance(clearing, AgvStateChanged) and clearing.t == turned.t + 30.0
-    assert agv.route is None and replay.state["A"]["route"] is None
 
 
 # --- a router's own sequence ----------------------------------------------------------------------------------------

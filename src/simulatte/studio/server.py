@@ -29,7 +29,7 @@ BUILD_COMMAND = "pnpm --dir studio build && uv run python studio/scripts/package
 def assets() -> Path:
     directory = Path(__file__).with_name("static")
     try:
-        manifest = json.loads((directory / "manifest.json").read_text())
+        manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
         from importlib.metadata import version
 
         if manifest["version"] != version("simulatte"):
@@ -82,7 +82,7 @@ class ViewerServer(SessionAuth):
             raise ValueError("Trace must be a readable regular file")
         super().__init__(port)
         self.static = static
-        self.allowed = set(json.loads((static / "manifest.json").read_text())["assets"])
+        self.allowed = set(json.loads((static / "manifest.json").read_text(encoding="utf-8"))["assets"])
         self.etag = '"' + secrets.token_hex(32) + '"'
         self.app = Starlette(routes=[Route("/{path:path}", self.request, methods=["GET", "HEAD"])])
 
@@ -197,12 +197,15 @@ def serve(trace: str, *, port: int = 0, no_browser: bool = False) -> None:
         sock.listen(128)
         viewer = ViewerServer(Path(trace), sock.getsockname()[1], static)
         try:
-            print(f"Simulatte viewer: {viewer.origin}\nCtrl-C to stop. Enter link for a fresh one-time browser link.")
+            print(
+                f"Simulatte viewer: {viewer.origin}\nCtrl-C to stop. Enter link for a fresh one-time browser link.",
+                flush=True,
+            )
             link = viewer.link()
             if no_browser:
-                print(link)
+                print(link, flush=True)
             elif not webbrowser.open(link):
-                print("Browser could not open. Enter link below, or restart with --no-browser.")
+                print("Browser could not open. Enter link below, or restart with --no-browser.", flush=True)
 
             def terminal():
                 for line in sys.stdin:

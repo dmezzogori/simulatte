@@ -246,8 +246,6 @@ def cart() -> AGVType:
         name="cart",
         speed_profile=TrapezoidalProfile(1.5, 0.8, 0.8, battery_degradation_fn=lambda level: 1.0),
         battery_capacity=1000.0,
-        weight_capacity=100.0,
-        volume_capacity=10.0,
     )
 
 
@@ -330,8 +328,6 @@ class TestLoopCut:
             name="cart",
             speed_profile=Plain(),
             battery_capacity=1000.0,
-            weight_capacity=100.0,
-            volume_capacity=10.0,
             turn_time=lambda angle: 100.0 if angle > 1.0 else 0.0,
         )
         agv = Vehicle("V", agv_type, SimpleNamespace(level=1.0, capacity=1.0), None)
@@ -374,8 +370,6 @@ class TestHeadingTolerance:
             name="cart",
             speed_profile=Plain(),
             battery_capacity=1000.0,
-            weight_capacity=100.0,
-            volume_capacity=10.0,
             turn_time=lambda angle: 5.0 if angle > 0.0 else 0.0,
         )
         agv = Vehicle("V", agv_type, SimpleNamespace(level=1.0, capacity=1.0), 0.0)

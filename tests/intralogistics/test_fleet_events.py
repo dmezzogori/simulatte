@@ -1,6 +1,7 @@
-"""Fleet, AGV and order events (spec §6.4, S6): every mutation of ``agv``, ``order`` and ``fleet`` state has an event.
+"""Fleet, vehicle, request and mission events (spec §6.4, S6; design §5.3 to §5.5, §5.9): every mutation of the
+``agv``, ``fleet``, ``coordinator`` and ``buffer`` state has an event whose deltas carry it.
 
-Mutation sites (functions of ``fleet.py`` unless another file is named) and the event whose deltas carry each:
+Mutation sites (functions of ``mission.py`` unless another file is named) and the event whose deltas carry each:
 
 ``agv`` state
 
@@ -12,68 +13,39 @@ node        ``agv.py`` ``AGV.__init__``: created at a node already bound (the no
 node        ``agv.py`` ``current_node`` setter: direct assignment                     ``agv.placed``
 node        ``travel.py`` ``_end_segment``: ``agv._relocate(next_node)`` after the     ``agv.move_ended``
             travel timeout
-state       ``agv.py`` ``AGV.transition_to``, the only writer; every                  ``agv.state_changed``
-            ``_transition_agv`` of ``_dispatch``, ``_run_mission``, the travel
-            executor, ``_charge_agv`` and ``_return_cargo_to_origin`` goes through it
-battery     ``travel.py``: ``battery.deplete`` after the segment, so position and     ``agv.move_ended``
+state       ``agv.py`` ``AGV.transition_to``, the only writer; every transition of    ``agv.state_changed``
+            the executor (missions, moves, charges) and of the travel executor goes
+            through it
+battery     ``travel.py``: ``AGV._drain_move`` after the segment, so position and     ``agv.move_ended``
             battery change in one event
-battery     ``charging.py`` ``recharge``: ``battery.recharge``; ``swap``:              ``agv.battery_changed``
-            ``battery.level = capacity``
-load        ``_run_mission`` pickup: ``_set_load(agv, {sku: qty}, picked=order)``     ``agv.load_changed``
-load        ``_run_mission`` delivery and the interrupt handler's resumed delivery:    ``agv.load_changed``
-            ``_set_load(agv, None)``
-load        ``_drop_cargo`` and ``_return_cargo_to_origin``: ``_set_load(agv, None)``  ``agv.load_changed``
-order       ``_dispatch``: ``agv.order = order``                                      ``order.assigned``
-order       ``_run_mission`` ``finally``: ``agv.order = None`` while it is still the   ``order.unassigned``
-            mission's order
+battery     ``charging.py`` ``recharge``: ``battery.recharge``; a service's drain     ``agv.battery_changed``
+pallet      ``pallet.py`` ``Position._take`` at the end of a pick-up, ``_place`` at   ``pallet.moved``
+            the end of a drop-off
+queue       ``fleet.py`` ``Fleet.assign``: the mission joins the queue                 ``mission.confirmed``
+queue       ``fleet.py`` ``Fleet.revoke``: the mission leaves the queue                ``mission.revoked``
+mission     ``MissionExecutor`` start: the mission leaves the queue and is the         ``mission.started``
+            vehicle's ``mission``
+mission     each state of the mission (``mission.wire()``)                            ``mission.state_changed``
+mission     the end of the mission: null                                              ``mission.concluded``
+mission     a give-up: null, and the mission back at the head of the queue            ``mission.state_changed``
+                                                                                      (``gave_up``)
 motion      ``travel.py`` ``_start_segment``: once the claim covering it is granted  ``agv.move_started``
 motion      ``travel.py`` ``_end_segment``                                            ``agv.move_ended``
 heading     ``travel.py`` ``_end_segment``: the chord of the arc traversed            ``agv.move_ended``
 heading     ``agv.py`` ``current_node`` setter: unknown (None) after placement       ``agv.placed``
 (none)      ``travel.py``: an interrupted travel comes to rest (no state changes)     ``agv.move_interrupted``
-fleet       ``FleetCoordinator.__init__``: ``agv.fleet = self``                        ``fleet.agv_added``
+fleet       ``fleet.py`` ``Fleet.__init__``: ``agv.fleet = self``                      ``fleet.agv_added``
 ==========  ========================================================================  ==============================
 
-``order`` state (``order.status_changed`` reasons in parentheses)
+``coordinator`` state: ``requests`` gains a request in ``Coordinator.request`` (``request.opened``) and loses it in
+``Coordinator.cancel`` and the round's ``Assign`` that serves it (``request.closed``, reason ``cancelled`` or
+``assigned``). ``decision.applied`` changes no state.
 
-=============  ======================================================================  ===============================
-field          site                                                                    event
-=============  ======================================================================  ===============================
-status         ``submit`` before activation: ``PENDING_ACTIVATION``                    status (awaiting_activation)
-status         ``_submit``, no idle AGV: ``PENDING``                                   status (no_idle_agv)
-status         ``cancel``, pending order: ``CANCELLED``                                status (cancelled)
-status         ``cancel``, active order or no mission: ``CANCELLED``                   status (cancelled)
-status         ``_dispatch``: ``DISPATCHED`` with ``dispatched_at``                    status (dispatched)
-status         ``_run_mission`` empty travel stranded / failed: ``FAILED``             status (battery_stranded,
-                                                                                       travel_failed)
-status         ``_run_mission``: ``PICKING``                                           status (arrived_at_origin)
-status         ``_run_mission``: ``IN_TRANSIT``                                        status (picked)
-status         ``_run_mission`` loaded travel stranded / failed: ``FAILED``            status (battery_stranded,
-                                                                                       travel_failed)
-status         ``_run_mission``: ``DELIVERING``                                        status (arrived_at_destination)
-status         ``_run_mission``: ``COMPLETED`` with ``delivered_at``                   status (delivered)
-status, agv    interrupt handler, ``load_recovery_strategy.recover`` (``policies.py``  status (load_recovery), with
-               ``ReturnToOrigin``: ``PENDING``, ``assigned_agv = None``;               the ``agv`` delta; an ``agv``
-               ``ResumeDelivery``: ``IN_TRANSIT``); changes seen after it returns       change alone: order.unassigned
-status         interrupt handler, resumed travel stranded / failed: ``FAILED``         status (battery_stranded,
-                                                                                       travel_failed)
-status         interrupt handler, resumed delivery: ``DELIVERING``, ``COMPLETED``      status (arrived_at_destination,
-               with ``delivered_at``                                                   delivered)
-status         interrupt handler, before pickup: ``PENDING``                           status (interrupted)
-agv            interrupt handler, before pickup: ``assigned_agv = None``               order.unassigned
-status         interrupt handler, cancellation: ``CANCELLED`` reasserted               status (cancelled)
-status         ``_return_cargo_to_origin``, travel failed: ``FAILED``                  status (cargo_dropped)
-status         ``_check_pending_queue``, retries exhausted: ``FAILED``                 status (retries_exhausted)
-agv            ``_dispatch``: ``assigned_agv = agv``                                   order.assigned
-dispatched_at  ``_dispatch``                                                           status (dispatched)
-picked_at      ``_run_mission`` pickup (``_set_load(..., picked=order)``)              agv.load_changed
-delivered_at   ``_run_mission`` and the resumed delivery, before ``COMPLETED``         status (delivered)
-others         ``sku``, ``quantity``, ``origin``, ``destination``, ``created_at``,     entity.created
-               ``fleet``: set before attachment
-=============  ======================================================================  ===============================
+``buffer`` state (``pallet.py``): ``pallets`` and ``skus`` change at ``create_pallet`` (``pallet.created``), the
+pick-up and the drop-off (``pallet.moved``) and ``remove_pallet`` (``pallet.removed``); ``reserved`` and ``exits`` at
+the reservations of a mission (``position.reserved``, ``position.released``).
 
-``fleet`` state: ``pending`` changes in ``_pending_add`` (``_submit``, the re-queue of the interrupt handler) and
-``_pending_remove`` (``cancel``, ``_check_pending_queue`` for dispatched and failed orders): ``fleet.pending_changed``.
+``fleet`` state: ``pending`` is always empty for a ``Fleet``; the traffic counters change with the traffic events.
 """
 
 from __future__ import annotations
@@ -83,41 +55,43 @@ from typing import Any
 
 import pytest
 
-from simulatte.entities import EntityRetired
 from simulatte.environment import Environment
 from simulatte.events import DomainEvent, apply_deltas
-from simulatte.intralogistics.agv import AGV, AGVState, AGVType
+from simulatte.intralogistics.agv import AGV, AGVState
+from simulatte.intralogistics.buffer import Buffer
 from simulatte.intralogistics.builders import build_simple_system
+from simulatte.intralogistics.control import Controller
+from simulatte.intralogistics.coordinator import Coordinator, TransportRequest
 from simulatte.intralogistics.events import (
-    AgvBatteryChanged,
     AgvPlaced,
     AgvStateChanged,
     FleetAgvAdded,
-    FleetPendingChanged,
-    OrderAssigned,
-    OrderStatusChanged,
-    OrderUnassigned,
+    MissionConcluded,
+    MissionConfirmed,
+    MissionRevoked,
+    MissionStarted,
+    MissionStateChanged,
+    RequestClosed,
+    RequestOpened,
 )
-from simulatte.intralogistics.fleet import FleetCoordinator
+from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
-from simulatte.intralogistics.order import OrderStatus, TransferOrder
-from simulatte.intralogistics.policies import ReorderPointPolicy, ResumeDelivery, RoundRobinStrategy
-from simulatte.intralogistics.sku import SKU
-from simulatte.intralogistics.speed import TrapezoidalProfile
-from simulatte.intralogistics.warehouse import Warehouse
+from simulatte.intralogistics.mission import MissionState
+from simulatte.intralogistics.policies import NearestIdle
 from simulatte.layout import LayoutError
 
-from tests.intralogistics.test_entities import SKU_A, _agv_type, _line_graph, _system
+from tests.intralogistics.test_entities import SKU_A, _agv_type, _line_graph
 from tests.intralogistics.traffic_support import declare
 
-FLEET_KINDS = frozenset({"agv", "order", "fleet"})
+FLEET_KINDS = frozenset({"agv", "fleet", "coordinator", "buffer"})
+"""The kinds :class:`FleetReplay` compares by default."""
 
 
 class FleetReplay:
     """Applies the deltas of every domain event and compares the replayed state of `kinds` with the live registry.
 
-    By default only ``agv``, ``order`` and ``fleet`` entities are compared; ``test_resource_events.py`` compares
-    every kind.
+    By default the ``agv``, ``fleet``, ``coordinator`` and ``buffer`` entities are compared; ``test_resource_events.py``
+    compares every kind.
     """
 
     def __init__(self, env: Environment, kinds: frozenset[str] = FLEET_KINDS) -> None:
@@ -138,407 +112,222 @@ class FleetReplay:
         self.types.append(event.type_name)
 
 
-# --- scenarios: one per status assignment site -------------------------------------------------------------
+# --- the scenarios -----------------------------------------------------------------------------------------
 
 ISLAND = Node(id="ISLAND", x=100.0, y=100.0)
 
 
-def _fleet(
-    env: Environment,
-    *,
-    battery: float = 1000.0,
-    origin_bay: str = "OUT",
-    origin_input: str | None = None,
-    destination_bay: str = "IN",
-    **options: Any,
-) -> tuple[FleetCoordinator, AGV, Warehouse, Warehouse]:
-    """The line OUT - C1 - C2 - IN plus an unreachable ISLAND; one AGV at C1; WH-A and WH-B on the named nodes."""
+def _fleet(env: Environment, *, capacity: int = 2) -> tuple[Coordinator, Fleet, AGV, Buffer, Buffer]:
+    """The line OUT - C1 - C2 - IN plus an unreachable ISLAND; one vehicle at C1; the source WH-A (`capacity`
+    positions, pick 1.0) at OUT and the sink WH-B (put 1.0) at IN; a coordinator whose dispatch slot is
+    ``NearestIdle``."""
     nodes, _ = _line_graph()
     graph = LayoutGraph([*nodes, ISLAND], [Arc(source=a, target=b) for a, b in zip(nodes, nodes[1:], strict=False)])
     world = declare(env, graph)
-
-    def warehouse(name: str, out_bay: str, in_bay: str, level: int) -> Warehouse:
-        return Warehouse(
-            env=env,
-            name=name,
-            input_bays=[world.ref(in_bay)],
-            output_bays=[world.ref(out_bay)],
-            n_slots=2,
-            products=[SKU_A],
-            initial_inventory={SKU_A: level},
-            pick_time=1.0,
-            put_time=1.0,
-        )
-
-    wh_a = warehouse("WH-A", origin_bay, origin_input or origin_bay, 100)
-    wh_b = warehouse("WH-B", destination_bay, destination_bay, 0)
-    agv_type = AGVType(
-        name="t",
-        speed_profile=TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0),
-        battery_capacity=battery,
-        weight_capacity=100.0,
-        volume_capacity=10.0,
-        load_time=1.0,
-        unload_time=1.0,
-    )
-    agv = AGV(env=env, agv_type=agv_type, initial_node=world.ref("C1"))
-    coordinator = FleetCoordinator(
-        env=env, graph=world.graph, fleet=[agv], warehouses=[wh_a, wh_b], charging_stations=[], **options
-    )
-    return coordinator, agv, wh_a, wh_b
+    source = Buffer(env=env, name="WH-A", node=world.ref("OUT"), capacity=capacity, source=[SKU_A], pick_time=1.0)
+    sink = Buffer(env=env, name="WH-B", node=world.ref("IN"), capacity=2, sink=True, put_time=1.0)
+    agv = AGV(env=env, agv_type=_agv_type(), initial_node=world.ref("C1"))
+    fleet = Fleet(env=env, graph=world.graph, vehicles=[agv])
+    coordinator = Coordinator(env=env, fleets=[fleet], controller=Controller(dispatch=NearestIdle()))
+    return coordinator, fleet, agv, source, sink
 
 
-def _order(coordinator: FleetCoordinator, wh_a: Warehouse, wh_b: Warehouse, sku: SKU = SKU_A) -> TransferOrder:
-    return coordinator.create_order(sku=sku, quantity=1, origin=wh_a, destination=wh_b)
+def _request(coordinator: Coordinator, source: Buffer, sink: Buffer) -> TransportRequest:
+    pallet = source.available(SKU_A)
+    assert pallet is not None
+    return coordinator.request(pallet, sink)
 
 
-def _interrupt_at(env: Environment, coordinator: FleetCoordinator, order: TransferOrder, t: float, cause: str) -> None:
-    env.run(until=t)
-    coordinator._active_missions[order.id].interrupt(cause)
+# Timeline of one transfer: C1 -> OUT ends at 4.5, the pick-up (pick 1.0, load 1.0) at 6.5, OUT -> IN at 16.03, the
+# drop-off (put 1.0, unload 1.0) at 18.03.
+
+ONE_TRANSFER = [
+    (0, "request.opened", "request-0"),
+    (0, "position.reserved", "WH-A/0"),
+    (0, "position.reserved", "WH-B/0"),
+    (0, "mission.confirmed", "mission-0"),
+    (0, "request.closed", "assigned"),
+    (0, "decision.applied", "assign"),
+    (0, "mission.started", "mission-0"),
+    (0, "mission.state_changed", "unloaded_travel"),
+    (0, "agv.state_changed", "UNLOADED_TRAVEL"),
+    (0, "agv.routed", "travel"),
+    (0, "agv.move_started", "agv-0"),
+    (4.5, "agv.move_ended", "OUT"),
+    (4.5, "mission.state_changed", "picking_up"),
+    (4.5, "agv.state_changed", "SERVICE"),
+    (6.5, "position.released", "WH-A/0"),
+    (6.5, "pallet.moved", "agv-0"),
+    (6.5, "pallet.created", "WH-A/0"),
+    (6.5, "mission.state_changed", "loaded_travel"),
+    (6.5, "agv.state_changed", "LOADED_TRAVEL"),
+    (6.5, "agv.routed", "travel"),
+    (6.5, "agv.move_started", "agv-0"),
+    (10.012562814070352, "agv.move_ended", "C1"),
+    (10.012562814070352, "agv.move_started", "agv-0"),
+    (12.525125628140703, "agv.move_ended", "C2"),
+    (12.525125628140703, "agv.move_started", "agv-0"),
+    (16.032688442211054, "agv.move_ended", "IN"),
+    (16.032688442211054, "mission.state_changed", "dropping_off"),
+    (16.032688442211054, "agv.state_changed", "SERVICE"),
+    (18.032688442211054, "position.released", "WH-B/0"),
+    (18.032688442211054, "pallet.moved", "WH-B/0"),
+    (18.032688442211054, "pallet.removed", "pallet-0"),
+    (18.032688442211054, "mission.state_changed", "concluded"),
+    (18.032688442211054, "mission.concluded", "mission-0"),
+    (18.032688442211054, "agv.state_changed", "IDLE"),
+]
+"""The events of one transfer after activation (time, type, the field that tells it apart)."""
 
 
-# Timeline of the default scenario: C1 -> OUT ends at 4.5, pick until 5.5, load until 6.5 (loaded, PICKING).
+KEYS = {
+    "request.opened": "request",
+    "request.closed": "reason",
+    "decision.applied": "decision",
+    "position.reserved": "position",
+    "position.released": "position",
+    "mission.confirmed": "mission",
+    "mission.started": "mission",
+    "mission.state_changed": "state",
+    "mission.concluded": "mission",
+    "pallet.created": "position",
+    "pallet.moved": "target",
+    "pallet.removed": "pallet",
+    "agv.state_changed": "state",
+    "agv.routed": "reason",
+    "agv.move_started": "agv",
+    "agv.move_ended": "node",
+}
+"""The field that tells each event of :data:`ONE_TRANSFER` apart."""
 
 
-def _awaiting_activation(env: Environment) -> TransferOrder:
-    coordinator, _, wh_a, wh_b = _fleet(env)
-    order = _order(coordinator, wh_a, wh_b)
-    coordinator.submit(order)
-    env.run()
-    return order
-
-
-def _no_idle_agv(env: Environment) -> TransferOrder:
-    coordinator, _, wh_a, wh_b = _fleet(env)
+def test_the_events_of_one_transfer() -> None:
+    """Every event of one transfer, each replayed against the live snapshot (acceptance record, Task 14, lists the
+    events that moved within their instant against 0.18.0's order)."""
+    env = Environment(debug=True)
+    replay = FleetReplay(env)
+    coordinator, fleet, agv, source, sink = _fleet(env)
     env.activate()
-    coordinator.submit(_order(coordinator, wh_a, wh_b))
-    order = _order(coordinator, wh_a, wh_b)
-    coordinator.submit(order)
+    seen: list[DomainEvent] = []
+    env.bus.subscribe(seen.append, "*")
+    request = _request(coordinator, source, sink)
     env.run()
-    return order
+    assert [(e.t, e.type_name, getattr(e, KEYS[e.type_name])) for e in seen] == ONE_TRANSFER
+    assert replay.events > len(ONE_TRANSFER)
+    assert request.mission is not None and request.mission.concluded_at == 18.032688442211054
+    assert agv.state is AGVState.IDLE and fleet.current(agv) is None and coordinator.requests == ()
 
 
-def _delivered(env: Environment) -> TransferOrder:
-    coordinator, _, wh_a, wh_b = _fleet(env)
+# --- every site of a request and a mission -----------------------------------------------------------------
+
+
+def _delivered(env: Environment) -> None:
+    coordinator, _, _, source, sink = _fleet(env)
     env.activate()
-    order = _order(coordinator, wh_a, wh_b)
-    coordinator.submit(order)
+    _request(coordinator, source, sink)
     env.run()
-    return order
 
 
-def _cancel_pending(env: Environment) -> TransferOrder:
-    coordinator, _, wh_a, wh_b = _fleet(env)
+def _cancelled(env: Environment) -> None:
+    coordinator, _, _, source, sink = _fleet(env)
     env.activate()
-    coordinator.submit(_order(coordinator, wh_a, wh_b))
-    order = _order(coordinator, wh_a, wh_b)
-    coordinator.submit(order)
-    coordinator.cancel(order)
+    coordinator.cancel(_request(coordinator, source, sink))
     env.run()
-    return order
 
 
-def _cancel_active(env: Environment) -> TransferOrder:
-    coordinator, _, wh_a, wh_b = _fleet(env)
-    order = _order(coordinator, wh_a, wh_b)
-    coordinator.submit(order)
-    env.run(until=2.0)
-    coordinator.cancel(order)
+def _revoked(env: Environment) -> None:
+    """A second mission queued behind the first by the fleet's command, then revoked before it starts."""
+    coordinator, fleet, agv, source, sink = _fleet(env)
+    env.activate()
+    _request(coordinator, source, sink)
+    env.run(until=1.0)
+    current = fleet.current(agv)
+    pallet = source.available(SKU_A)
+    assert current is not None and pallet is not None
+    queued = fleet.assign(pallet, sink.positions[1], agv, after=current)
+    fleet.revoke(queued)
     env.run()
-    return order
 
 
-def _cancel_return_fails(env: Environment) -> TransferOrder:
-    coordinator, _, wh_a, wh_b = _fleet(env, origin_input="ISLAND")  # the cargo cannot go back
-    order = _order(coordinator, wh_a, wh_b)
-    coordinator.submit(order)
-    env.run(until=8.0)  # loaded, OUT -> C1
-    coordinator.cancel(order)
-    env.run()
-    return order
-
-
-def _requeued(env: Environment) -> TransferOrder:
-    coordinator, _, wh_a, wh_b = _fleet(env)
-    order = _order(coordinator, wh_a, wh_b)
-    coordinator.submit(order)
-    _interrupt_at(env, coordinator, order, 2.0, "breakdown")
-    env.run()
-    return order
-
-
-def _return_to_origin(env: Environment) -> TransferOrder:
-    coordinator, _, wh_a, wh_b = _fleet(env)
-    order = _order(coordinator, wh_a, wh_b)
-    coordinator.submit(order)
-    _interrupt_at(env, coordinator, order, 6.0, "breakdown")
-    env.run()
-    return order  # cargo returned, order re-queued and delivered
-
-
-def _resume_delivery(env: Environment) -> TransferOrder:
-    coordinator, _, wh_a, wh_b = _fleet(env, load_recovery_strategy=ResumeDelivery())
-    order = _order(coordinator, wh_a, wh_b)
-    coordinator.submit(order)
-    _interrupt_at(env, coordinator, order, 6.0, "breakdown")
-    env.run()
-    return order
-
-
-def _resume_stranded(env: Environment) -> TransferOrder:
-    coordinator, _, wh_a, wh_b = _fleet(env, battery=12.0, load_recovery_strategy=ResumeDelivery())
-    order = _order(coordinator, wh_a, wh_b)
-    coordinator.submit(order)
-    _interrupt_at(env, coordinator, order, 6.0, "breakdown")
-    env.run()
-    return order
-
-
-def _resume_travel_failed(env: Environment) -> TransferOrder:
-    coordinator, _, wh_a, wh_b = _fleet(env, destination_bay="ISLAND", load_recovery_strategy=ResumeDelivery())
-    order = _order(coordinator, wh_a, wh_b)
-    coordinator.submit(order)
-    _interrupt_at(env, coordinator, order, 6.0, "breakdown")
-    env.run()
-    return order
-
-
-def _stranded_empty(env: Environment) -> TransferOrder:
-    coordinator, _, wh_a, wh_b = _fleet(env, battery=3.0)  # C1 -> OUT needs 5
-    order = _order(coordinator, wh_a, wh_b)
-    coordinator.submit(order)
-    env.run()
-    return order
-
-
-def _stranded_loaded(env: Environment) -> TransferOrder:
-    coordinator, _, wh_a, wh_b = _fleet(env, battery=12.0)  # strands at C1 on the way back, cargo dropped
-    order = _order(coordinator, wh_a, wh_b)
-    coordinator.submit(order)
-    env.run()
-    return order
-
-
-def _travel_failed_empty(env: Environment) -> TransferOrder:
-    coordinator, _, wh_a, wh_b = _fleet(env, origin_bay="ISLAND", dispatch_strategy=RoundRobinStrategy())
-    order = _order(coordinator, wh_a, wh_b)
-    coordinator.submit(order)
-    env.run()
-    return order
-
-
-def _travel_failed_loaded(env: Environment) -> TransferOrder:
-    coordinator, _, wh_a, wh_b = _fleet(env, destination_bay="ISLAND")
-    order = _order(coordinator, wh_a, wh_b)
-    coordinator.submit(order)
-    env.run()
-    return order
-
-
-def _retries_exhausted(env: Environment) -> TransferOrder:
-    coordinator, _, wh_a, wh_b = _fleet(env, max_dispatch_retries=2, pending_retry_delay=0.5)
-    heavy = SKU(id="HEAVY", weight=1000.0, volume=0.1)
-    wh_a.inventory[heavy] = type(wh_a.inventory[SKU_A])(env, init=5)
-    order = _order(coordinator, wh_a, wh_b, heavy)
-    coordinator.submit(order)
-    env.run()
-    return order
-
-
-PA, P, D, PI, T, DL, C, F, X = (
-    "PENDING_ACTIVATION",
-    "PENDING",
-    "DISPATCHED",
-    "PICKING",
-    "IN_TRANSIT",
-    "DELIVERING",
-    "COMPLETED",
-    "FAILED",
-    "CANCELLED",
-)
-DELIVERY = [(D, PA, "dispatched"), (PI, D, "arrived_at_origin"), (T, PI, "picked")]  # submitted before activation
-
-STATUS_SITES: list[Any] = [
-    pytest.param(
-        _awaiting_activation, [(PA, P, "awaiting_activation"), (D, PA, "dispatched")], id="awaiting_activation"
-    ),
-    pytest.param(_no_idle_agv, [(P, P, "no_idle_agv"), (D, P, "dispatched")], id="no_idle_agv"),
+SITES: list[Any] = [
     pytest.param(
         _delivered,
-        [(D, P, "dispatched"), *DELIVERY[1:], (DL, T, "arrived_at_destination"), (C, DL, "delivered")],
-        id="dispatch_to_delivery",
+        [
+            ("request.opened", None),
+            ("mission.confirmed", None),
+            ("request.closed", "assigned"),
+            ("mission.started", None),
+            ("mission.state_changed", "started"),
+            ("mission.state_changed", "arrived"),
+            ("mission.state_changed", "picked_up"),
+            ("mission.state_changed", "arrived"),
+            ("mission.state_changed", "dropped_off"),
+            ("mission.concluded", None),
+        ],
+        id="delivered",
     ),
-    pytest.param(_cancel_pending, [(P, P, "no_idle_agv"), (X, P, "cancelled")], id="cancel_pending"),
-    pytest.param(_cancel_active, [(X, D, "cancelled"), (X, X, "cancelled")], id="cancel_active"),
+    pytest.param(_cancelled, [("request.opened", None), ("request.closed", "cancelled")], id="cancelled"),
     pytest.param(
-        _cancel_return_fails,
-        [(X, T, "cancelled"), (F, X, "cargo_dropped"), (X, F, "cancelled")],
-        id="cancel_reasserted_after_return_failed",
+        _revoked, [("mission.confirmed", None), ("mission.confirmed", None), ("mission.revoked", None)], id="revoked"
     ),
-    pytest.param(_requeued, [(P, D, "interrupted"), (D, P, "dispatched"), (C, DL, "delivered")], id="interrupted"),
-    pytest.param(_return_to_origin, [(PI, D, "arrived_at_origin"), (P, PI, "load_recovery")], id="return_to_origin"),
-    pytest.param(
-        _resume_delivery,
-        [(T, PI, "load_recovery"), (DL, T, "arrived_at_destination"), (C, DL, "delivered")],
-        id="resume_delivery",
-    ),
-    pytest.param(
-        _resume_stranded,
-        [(T, PI, "load_recovery"), (F, T, "cargo_dropped"), (F, F, "battery_stranded")],
-        id="resume_stranded",
-    ),
-    pytest.param(_resume_travel_failed, [(T, PI, "load_recovery"), (F, T, "travel_failed")], id="resume_failed"),
-    pytest.param(_stranded_empty, [(D, PA, "dispatched"), (F, D, "battery_stranded")], id="stranded_empty"),
-    pytest.param(
-        _stranded_loaded, [*DELIVERY, (F, T, "cargo_dropped"), (F, F, "battery_stranded")], id="stranded_loaded"
-    ),
-    pytest.param(_travel_failed_empty, [(D, PA, "dispatched"), (F, D, "travel_failed")], id="travel_failed_empty"),
-    pytest.param(_travel_failed_loaded, [*DELIVERY, (F, T, "travel_failed")], id="travel_failed_loaded"),
-    pytest.param(_retries_exhausted, [(P, PA, "no_idle_agv"), (F, P, "retries_exhausted")], id="retries_exhausted"),
 ]
 
 
-@pytest.mark.parametrize(("scenario", "expected"), STATUS_SITES)
-def test_every_order_status_assignment_emits(
-    scenario: Callable[[Environment], TransferOrder], expected: list[tuple[str, str, str]]
+@pytest.mark.parametrize(("scenario", "expected"), SITES)
+def test_every_request_and_mission_site_emits(
+    scenario: Callable[[Environment], None], expected: list[tuple[str, str | None]]
 ) -> None:
     env = Environment(debug=True)
     replay = FleetReplay(env)  # the live state equals the replay at every event
-    changes: list[OrderStatusChanged] = []
-    env.bus.subscribe(changes.append, (OrderStatusChanged,))
-    order = scenario(env)
-
-    seen = [(e.status, e.previous, e.reason) for e in changes if e.order == order.id]
-    remaining = iter(seen)
-    assert all(triple in remaining for triple in expected), seen  # in this order
-    assert seen[-1][0] == order.status.name  # the last event states the final status
+    seen: list[DomainEvent] = []
+    env.bus.subscribe(seen.append, (RequestOpened, RequestClosed, MissionConfirmed, MissionStarted))
+    env.bus.subscribe(seen.append, (MissionStateChanged, MissionRevoked, MissionConcluded))
+    scenario(env)
+    sites = [(e.type_name, getattr(e, "reason", None)) for e in seen]
+    remaining = iter(sites)
+    assert all(site in remaining for site in expected), sites  # in this order
     assert replay.events > 0
-    for event in changes:
-        stamp = {"DISPATCHED": "dispatched_at", "COMPLETED": "delivered_at"}.get(event.status)
-        fields = [op[2] for op in event.deltas.ops]
-        assert fields[0] == "status" and (stamp is None or stamp in fields)
+    for event in seen:
+        fields = {(op[1], op[2]) for op in event.deltas.ops}
+        owner = "coordinator-0" if event.type_name.startswith("request.") else "agv-0"
+        assert fields and all(entity == owner for entity, _ in fields), event
 
 
-def test_status_sites_cover_every_reason() -> None:
-    reasons = {triple[2] for param in STATUS_SITES for triple in param.values[1]}
-    assert reasons == {
-        "awaiting_activation",
-        "no_idle_agv",
-        "dispatched",
-        "arrived_at_origin",
-        "picked",
-        "arrived_at_destination",
-        "delivered",
-        "interrupted",
-        "cancelled",
-        "load_recovery",
-        "battery_stranded",
-        "travel_failed",
-        "cargo_dropped",
-        "retries_exhausted",
-    }
-    assert all(f"``{reason}``" in (OrderStatusChanged.__doc__ or "") for reason in reasons)
+def test_the_sites_cover_every_reason() -> None:
+    """The reasons of the scenarios, and that each is documented on its event; ``gave_up`` is in
+    ``test_missions.py::test_a_given_up_travel_returns_its_mission_and_restarts_after_the_delay`` and ``left`` (a
+    holder's leaving phase) in ``test_services.py``."""
+    reasons = {reason for param in SITES for _, reason in param.values[1] if reason is not None}
+    assert reasons == {"assigned", "cancelled", "started", "arrived", "picked_up", "dropped_off"}
+    documented = (RequestClosed.__doc__ or "") + (MissionStateChanged.__doc__ or "")
+    assert all(f'``"{reason}"``' in documented for reason in reasons)
 
 
-def test_return_to_origin_status_event_carries_the_cleared_agv() -> None:
-    env = Environment(debug=True)
-    FleetReplay(env)
-    changes: list[DomainEvent] = []
-    env.bus.subscribe(changes.append, (OrderStatusChanged, OrderUnassigned))
-    order = _return_to_origin(env)
-    recovery = next(e for e in changes if isinstance(e, OrderStatusChanged) and e.reason == "load_recovery")
-    assert recovery.deltas.ops == (("set", order.id, "status", "PENDING"), ("set", order.id, "agv", None))
-    assert order.status is OrderStatus.COMPLETED
-    assert not env.entities.is_live(order)
-
-
-def _recovery_changing_only_the_agv(env: Environment, reassign: bool) -> tuple[TransferOrder, AGV, AGV]:
-    spare = AGV(env=env, agv_type=_agv_type())
-
-    class Strategy:
-        def recover(self, order: TransferOrder, agv: AGV, coordinator: FleetCoordinator) -> Any:
-            order.assigned_agv = spare if reassign else None
-            yield from ()
-
-    coordinator, agv, wh_a, wh_b = _fleet(env, load_recovery_strategy=Strategy())
-    order = _order(coordinator, wh_a, wh_b)
-    coordinator.submit(order)
-    _interrupt_at(env, coordinator, order, 6.0, "breakdown")
-    env.run()
-    return order, agv, spare
-
-
-@pytest.mark.parametrize("reassign", [False, True])
-def test_load_recovery_changing_only_the_agv(reassign: bool) -> None:
-    """A strategy that changes the order's AGV without changing its status emits the link event alone."""
+def test_the_vehicle_holds_its_mission_from_start_to_conclusion() -> None:
+    """``mission.confirmed`` appends the mission to the vehicle's ``queue``, ``mission.started`` moves it to its
+    ``mission`` and ``mission.concluded`` clears it."""
     env = Environment(debug=True)
     FleetReplay(env)
     links: list[DomainEvent] = []
-    env.bus.subscribe(links.append, (OrderAssigned, OrderUnassigned))
-    order, agv, spare = _recovery_changing_only_the_agv(env, reassign)
-
-    recovery = links[1]
-    if reassign:
-        assert isinstance(recovery, OrderAssigned) and recovery.agv == spare.id
-        assert recovery.deltas.ops == (("set", order.id, "agv", spare.id),)
-    else:
-        assert isinstance(recovery, OrderUnassigned) and recovery.agv == agv.id
-        assert recovery.deltas.ops == (("set", order.id, "agv", None),)
-    assert order.status is OrderStatus.PICKING  # unchanged by the strategy; the cargo went back to the origin
-
-    quiet, _, quiet_spare = _recovery_changing_only_the_agv(Environment(), reassign)  # nobody listening
-    assert quiet.status is OrderStatus.PICKING
-    assert quiet.assigned_agv is (quiet_spare if reassign else None)
+    env.bus.subscribe(links.append, (MissionConfirmed, MissionStarted, MissionConcluded))
+    _delivered(env)
+    confirmed, started, ended = links
+    mission = confirmed.mission
+    assert confirmed.deltas.ops == (("insert", "agv-0", "queue", 0, mission),)
+    assert [op[:3] for op in started.deltas.ops] == [("remove", "agv-0", "queue"), ("set", "agv-0", "mission")]
+    assert ended.deltas.ops == (("set", "agv-0", "mission", None),)
 
 
-# --- order-AGV link ----------------------------------------------------------------------------------------
+# --- open requests (T4) ------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("scenario", [_delivered, _cancel_active, _stranded_empty, _travel_failed_loaded])
-def test_agv_unassigned_on_cleanup(scenario: Callable[[Environment], TransferOrder]) -> None:
+def test_open_requests_replay_at_intermediate_cursors() -> None:
+    """Three requests for one vehicle: the coordinator's ``requests`` replays from the initial state at every cursor;
+    ``request.opened`` and ``request.closed`` replace 0.18.0's ``fleet.pending_changed``."""
     env = Environment(debug=True)
-    FleetReplay(env)
-    links: list[DomainEvent] = []
-    env.bus.subscribe(links.append, (OrderAssigned, OrderUnassigned, EntityRetired))
-    order = scenario(env)
-    agv = order.assigned_agv
-    assert agv is not None  # a finished order keeps its AGV
-
-    ours = [e for e in links if getattr(e, "order", getattr(e, "entity", None)) == order.id]
-    assert [e.type_name for e in ours] == ["order.assigned", "order.unassigned", "entity.retired"]
-    assigned, unassigned = ours[0], ours[1]
-    assert assigned.deltas.ops == (("set", order.id, "agv", agv.id), ("set", agv.id, "order", order.id))
-    assert unassigned.deltas.ops == (("set", agv.id, "order", None),)
-    assert agv.order is None
-
-
-def test_requeue_unassigns_the_order_then_the_agv() -> None:
-    env = Environment(debug=True)
-    FleetReplay(env)
-    links: list[DomainEvent] = []
-    env.bus.subscribe(links.append, (OrderAssigned, OrderUnassigned))
-    order = _requeued(env)
-    agv = order.assigned_agv
-    assert agv is not None
-    assert [e.deltas.ops for e in links] == [
-        (("set", order.id, "agv", agv.id), ("set", agv.id, "order", order.id)),
-        (("set", order.id, "agv", None),),  # back to the queue
-        (("set", agv.id, "order", None),),  # mission cleanup
-        (("set", order.id, "agv", agv.id), ("set", agv.id, "order", order.id)),  # dispatched again
-        (("set", agv.id, "order", None),),
-    ]
-
-
-# --- pending queue (T4) ------------------------------------------------------------------------------------
-
-
-def test_pending_redispatch_replay_at_intermediate_cursors() -> None:
-    env = Environment(debug=True)
-    coordinator, (agv,), wh_a, wh_b, _ = _system(env)
-    orders = [_order(coordinator, wh_a, wh_b) for _ in range(3)]
-    for order in orders:
-        coordinator.submit(order)
-    env.layout.prepare()  # binds the nodes and places the AGV: prelude events, part of the initial state
+    coordinator, fleet, agv, source, sink = _fleet(env, capacity=3)
+    requests = [coordinator.request(position.pallet, sink) for position in source.positions if position.pallet]
+    env.layout.prepare()  # binds the nodes and places the vehicle: prelude events, part of the initial state
 
     def view(state: Any) -> dict[str, Any]:
         return {entity: dict(fields) for entity, fields in state.items() if fields["$kind"] in FLEET_KINDS}
@@ -547,8 +336,9 @@ def test_pending_redispatch_replay_at_intermediate_cursors() -> None:
     env.bus.subscribe(lambda event: log.append((event, view(env.entities.snapshot()))), "*")
     env.activate()
     initial = {entity: dict(fields) for entity, fields in env.initial_state.items()}
+    assert initial[coordinator.id]["requests"] == tuple(request.id for request in requests)
     env.run()
-    assert all(order.status is OrderStatus.COMPLETED for order in orders)
+    assert all(r.mission is not None and r.mission.state is MissionState.CONCLUDED for r in requests)
 
     for cursor in range(len(log)):  # seek: replay from the initial state up to each cursor
         state = {entity: dict(fields) for entity, fields in initial.items()}
@@ -556,41 +346,35 @@ def test_pending_redispatch_replay_at_intermediate_cursors() -> None:
             apply_deltas(state, event.deltas)
         assert view(state) == log[cursor][1], (cursor, log[cursor][0])
 
-    pending = [e for e, _ in log if isinstance(e, FleetPendingChanged)]
-    assert [(e.order, e.op, e.index) for e in pending] == [
-        (orders[1].id, "added", 0),
-        (orders[2].id, "added", 1),
-        (orders[1].id, "removed", 0),
-        (orders[2].id, "removed", 0),
-    ]
-    # A re-dispatched order is DISPATCHED while still pending; its removal follows the dispatch events.
-    redispatch = next(
-        i for i, (e, _) in enumerate(log) if isinstance(e, OrderStatusChanged) and e.order == orders[1].id and e.t > 0
-    )
-    snapshot = log[redispatch][1]
-    assert snapshot[orders[1].id]["status"] == "DISPATCHED" and orders[1].id in snapshot[coordinator.id]["pending"]
+    closed = [(e.t, e.request, e.reason) for e, _ in log if isinstance(e, RequestClosed)]
+    assert [(request, reason) for _, request, reason in closed] == [(r.id, "assigned") for r in requests]
+    assert [t for t, _, _ in closed][0] == 0
+    # A request is open until the round that assigns it; the snapshot after its closing no longer has it.
+    second = next(i for i, (e, _) in enumerate(log) if isinstance(e, RequestClosed) and e.request == requests[1].id)
+    assert list(log[second][1][coordinator.id]["requests"]) == [requests[2].id]
 
 
 # --- owners, states, placement -----------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("after_activation", [False, True])
-def test_agv_fleet_owner_set_on_coordinator_construction(after_activation: bool) -> None:
+def test_agv_fleet_owner_set_on_fleet_construction(after_activation: bool) -> None:
     env = Environment(debug=True)
     replay = FleetReplay(env)
     world = declare(env, _line_graph()[1])  # the network is declared before activation (ruling T4-a)
-    agvs = [AGV(env=env, agv_type=_agv_type(), initial_node=world.ref(node)) for node in ("C1", "C2")]
+    shared = _agv_type()  # one type per fleet (W29)
+    agvs = [AGV(env=env, agv_type=shared, initial_node=world.ref(node)) for node in ("C1", "C2")]
     if after_activation:
         env.activate()
     assert [replay.state[agv.id]["fleet"] for agv in agvs] == [None, None]
     added: list[FleetAgvAdded] = []
     env.bus.subscribe(added.append, (FleetAgvAdded,))
-    coordinator = FleetCoordinator(env=env, graph=world.graph, fleet=agvs, warehouses=[], charging_stations=[])
+    fleet = Fleet(env=env, graph=world.graph, vehicles=agvs)
 
-    assert [(e.fleet, e.agv) for e in added] == [(coordinator.id, agv.id) for agv in agvs]
-    assert [e.deltas.ops for e in added] == [(("set", agv.id, "fleet", coordinator.id),) for agv in agvs]
-    assert [replay.state[agv.id]["fleet"] for agv in agvs] == [coordinator.id, coordinator.id]
-    assert all(agv.fleet is coordinator for agv in agvs)
+    assert [(e.fleet, e.agv) for e in added] == [(fleet.id, agv.id) for agv in agvs]
+    assert [e.deltas.ops for e in added] == [(("set", agv.id, "fleet", fleet.id),) for agv in agvs]
+    assert [replay.state[agv.id]["fleet"] for agv in agvs] == [fleet.id, fleet.id]
+    assert all(agv.fleet is fleet for agv in agvs)
     assert all(e.ordinal is None for e in added)
 
 
@@ -622,7 +406,7 @@ def test_agv_placed_at_bound_node_and_on_direct_assignment(after_activation: boo
     first = AGV(env=env, agv_type=_agv_type(), initial_node=world.ref("OUT"))
     if after_activation:
         env.activate()
-    FleetCoordinator(env=env, graph=world.graph, fleet=[first], warehouses=[], charging_stations=[])
+    Fleet(env=env, graph=world.graph, vehicles=[first])
     env.layout.prepare()  # binds the nodes and places the first AGV (done already when activated)
     placed: list[AgvPlaced] = []
     env.bus.subscribe(placed.append, (AgvPlaced,))
@@ -659,91 +443,49 @@ def test_agv_placed_at_bound_node_and_on_direct_assignment(after_activation: boo
 def test_replay_equals_live_at_every_event_fleet() -> None:
     env = Environment(seed=5, debug=True)
     replay = FleetReplay(env)  # subscribed before any entity exists: the prelude is replayed too
-    coordinator, agvs, wh_a, wh_b, _ = build_simple_system(env, n_agvs=2, agv_battery_capacity=100.0, layout=env.layout)
-    skus = list(wh_a.inventory)
-    coordinator.add_replenishment_policy(ReorderPointPolicy({skus[0]: 1}, {skus[0]: 2}), wh_b, check_interval=40.0)
-    early = [coordinator.create_order(sku=sku, quantity=1, origin=wh_a, destination=wh_b) for sku in skus]
-    for order in early:
-        coordinator.submit(order)
-    doomed = coordinator.create_order(sku=skus[0], quantity=1, origin=wh_a, destination=wh_b)
-    coordinator.submit(doomed)
-    coordinator.cancel(doomed)
-
-    env.run(until=3.0)
-    coordinator._active_missions[early[0].id].interrupt("breakdown")  # re-queued before pickup
+    system = build_simple_system(env, n_agvs=2, agv_battery_capacity=120.0)
+    skus = system.source.source
+    early = [system.transfer(sku) for sku in skus]
+    doomed = system.transfer()
+    system.coordinator.cancel(doomed)
     for i in range(8):
         env.run(until=10.0 + 15.0 * i)
-        order = coordinator.create_order(sku=skus[i % len(skus)], quantity=1, origin=wh_a, destination=wh_b)
-        coordinator.submit(order)
+        request = system.transfer(skus[i % len(skus)])
         if i == 3:
-            coordinator.cancel(order)
+            system.coordinator.cancel(request)
+    env.run(until=145.0)  # vehicle-0 has charged and is on its rest move off the station, N2 -> N1
+    agv = system.agvs[0]
+    assert system.fleet.moving(agv)
+    pallet = system.source.available(skus[0])
+    position = next(p for p in system.sink.positions if p.pallet is None and p.reserved_by is None)
+    assert pallet is not None
+    system.fleet.assign(pallet, position, agv)  # the move is cut short where the vehicle can stop (W47)
     env.run(until=400)
 
     types = set(replay.types)
     assert {
         "fleet.agv_added",
-        "fleet.pending_changed",
-        "order.status_changed",
-        "order.assigned",
-        "order.unassigned",
+        "request.opened",
+        "request.closed",
+        "decision.applied",
+        "mission.confirmed",
+        "mission.started",
+        "mission.state_changed",
+        "mission.concluded",
+        "pallet.created",
+        "pallet.moved",
+        "pallet.removed",
+        "position.reserved",
+        "position.released",
         "agv.state_changed",
         "agv.move_started",
         "agv.move_ended",
         "agv.move_interrupted",
-        "agv.load_changed",
         "agv.battery_changed",
+        "charging.started",
+        "parking.reserved",
     } <= types
     assert replay.view(replay.state) == replay.view(env.entities.snapshot())
-    charged = [e for e in replay.types if e == AgvBatteryChanged.type_name]
-    assert charged and replay.events > 300
-
-
-@pytest.mark.parametrize("cancel", [False, True])
-def test_repeated_recovery_interruptions_keep_replay_consistent(cancel: bool) -> None:
-    env = Environment(debug=True)
-    replay = FleetReplay(env)
-    coordinator, agv, origin, destination = _fleet(env)
-    order = _order(coordinator, origin, destination)
-    coordinator.submit(order)
-
-    def interrupt_recovery():
-        yield env.timeout(6)
-        mission = coordinator._active_missions[order.id]
-        mission.interrupt("breakdown")
-        yield env.timeout(0.1)
-        if cancel:
-            coordinator.cancel(order)
-        else:
-            mission.interrupt("second_breakdown")
-        yield env.timeout(0.1)
-        mission.interrupt("third_breakdown")
-
-    env.process(interrupt_recovery())
-    env.run()
-    assert order.status is (OrderStatus.CANCELLED if cancel else OrderStatus.COMPLETED)
-    assert agv.current_load is None
-    assert not env.entities.is_live(order)
-    assert replay.view(replay.state) == replay.view(env.entities.snapshot())
-
-
-def test_pending_classification_callbacks_see_published_state(monkeypatch: pytest.MonkeyPatch) -> None:
-    env = Environment(debug=True)
-    replay = FleetReplay(env)
-    coordinator, agv, origin, destination = _fleet(env)
-    env.activate()
-    agv.transition_to(AGVState.TRAVELING_EMPTY)
-    original = agv.can_carry
-
-    def compatible(sku: SKU, quantity: int) -> bool:
-        # A user predicate can emit an event. Replay must not see a pending
-        # mutation whose FleetPendingChanged event has not been published yet.
-        agv.transition_to(agv.state)
-        return original(sku, quantity)
-
-    monkeypatch.setattr(agv, "can_carry", compatible)
-    order = _order(coordinator, origin, destination)
-    coordinator.submit(order)
-    assert coordinator.pending_count == 1
-    assert replay.view(replay.state) == replay.view(env.entities.snapshot())
-    coordinator.cancel(order)
-    env.run()
+    assert all(r.mission is not None and r.mission.state is MissionState.CONCLUDED for r in early)
+    assert not doomed.open and doomed.mission is None
+    assert replay.events > 300

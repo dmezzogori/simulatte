@@ -20,7 +20,7 @@ The pre-commit hooks run Ruff, `ty` and, when a Python file is staged, the whole
 ## Pull Requests
 
 - Open a PR against `main` with a clear description of what changed and why
-- All CI checks must pass (tests across Python 3.11–3.15, linting, type checking, docs build)
+- All CI checks must pass (tests across Python 3.12–3.15, linting, type checking, docs build)
 - At least one approving review is required
 - If your change adds or modifies functionality, update the documentation in `docs/` accordingly
 
@@ -31,6 +31,25 @@ PRs are squash-merged into `main` by the maintainer ([@dmezzogori](https://githu
 ## Releases
 
 New versions are published to PyPI by the maintainer via `v*` tags. Contributors should not create release tags.
+
+## Trying a checkout from another project
+
+To run a checkout of Simulatte from a separate project with managed execution (`simulatte run`,
+`simulatte experiment run`, `simulatte.experiments.run`), install it without recording it in that project.
+`uv add --editable <path>` writes `simulatte = { path = ..., editable = true }` to the project's `[tool.uv.sources]`,
+and every managed run then fails with `Local path dependency escapes project root`
+(`src/simulatte/execution/snapshot.py`): a local path dependency must lie inside the project, and a checkout elsewhere
+does not. Install it into the project's environment instead:
+
+```bash
+uv venv                                # once, if the project has no .venv
+uv pip install --editable <path>       # after `uv remove simulatte` if the project holds the path source
+uv run --no-sync simulatte experiment run plant.experiment.json
+```
+
+Write `--no-sync` on every `uv run`. A project whose `pyproject.toml` lists `simulatte` in its dependencies, as the
+plant guide's does, is synced by a plain `uv run`, which replaces the checkout with the release on PyPI without a word. A project that does not list it can use a plain `uv run`. A release installed from PyPI
+does not meet any of this.
 
 ## Studio and distributable builds
 
@@ -60,7 +79,7 @@ To look at a change to the Studio scene, render the fixture frames with the harn
 node studio/harness/render.mjs /tmp/studio-renders
 ```
 
-`pnpm --dir studio test:browser` also compares seven canvases with stored images on Linux Chromium; after a
+`pnpm --dir studio test:browser` also compares twelve canvases with stored images on Linux Chromium; after a
 deliberate change to the drawing, regenerate them as `studio/browser/README-baselines.md` describes.
 
 For SP4 execution changes, run `uv run --all-extras pytest tests/execution` and

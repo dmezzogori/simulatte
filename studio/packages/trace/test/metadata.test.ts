@@ -66,6 +66,7 @@ describe("KPI declarations", () => {
 });
 
 import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 const layoutExpected = JSON.parse(readFileSync(new URL("../../../../tests/fixtures/traces/generated/layout_full.expected.json", import.meta.url), "utf8")) as { layout: Record<string, unknown> };
 
 it("exposes immutable layout metadata, including unknown schemas, without interpreting future data", async () => {
@@ -188,14 +189,33 @@ it("opens a layered-v2 bundle whose vehicles carry their size, and keeps layered
   expect(layoutExpected.layout["algorithms"]).toEqual({ auto: "layered-v1", network: "network-v1", hash: "layout-hash-v1" });
 });
 
-it("opens a layered-v2 bundle whose facility targets carry node_ids", async () => {
+// a buffer carries the node it is bound to; a warehouse of a 0.18.0 trace keeps opening (Review Focus 3)
+it.each([
+  ["buffer", ["a"]],
+  ["warehouse", ["a", "b"]],
+])("opens a layered-v2 bundle whose %s target carries node_ids", async (kind, ids) => {
   const layout = structuredClone(layoutExpected.layout) as Record<string, any>;
-  const facility = { kind: "warehouse", explicitly_placed: false };
-  layout["targets"]["store"] = { ...facility, explicitly_named: true, node_ids: ["a", "b"] };
-  layout["auto"].targets["store"] = { ...facility, node_ids: ["a", "b"] };
+  const facility = { kind, explicitly_placed: false };
+  layout["targets"]["store"] = { ...facility, explicitly_named: true, node_ids: ids };
+  layout["auto"].targets["store"] = { ...facility, node_ids: ids };
   layout["algorithms"].auto = layout["auto"].algorithm = "layered-v2";
   const trace = await openTrace(buildTrace({ ...INITIAL, layout }));
-  expect((trace.layout?.["targets"] as any).store.node_ids).toEqual(["a", "b"]);
+  expect((trace.layout?.["targets"] as any).store.node_ids).toEqual(ids);
+});
+
+// the 0.18.0 release's trace of the corridor example, which the Python reader of 0.19.0 refuses (Review Focus 4)
+it("opens a trace recorded by 0.18.0 whose warehouses are bound to their nodes", async () => {
+  const legacy = new URL("../../../../tests/fixtures/traces/legacy/example_traffic-0.18.0.simtrace.gz", import.meta.url);
+  const trace = await openTrace(new Uint8Array(gunzipSync(readFileSync(legacy))).buffer);
+  const targets = trace.layout?.["targets"] as Record<string, { kind: string; node_ids?: string[] }>;
+  const warehouses = Object.values(targets).filter((target) => target.kind === "warehouse");
+  expect(warehouses.length).toBeGreaterThan(0);
+  expect(warehouses.every((target) => (target.node_ids ?? []).length > 0)).toBe(true);
+});
+
+it("reads the corridor example's buffers with the node each is bound to", () => {
+  expect(exampleExpected.layout["targets"]["West"]).toMatchObject({ kind: "buffer", node_ids: ["W"] });
+  expect(exampleExpected.layout["targets"]["West-In"]).toMatchObject({ kind: "buffer", node_ids: ["W"] });
 });
 
 it.each([

@@ -87,7 +87,10 @@ def serve_studio(args):
                 configure=configure(args),
                 workers_error=workers_error,
             )
-            print(f"Simulatte Studio: {studio.origin}\nCtrl-C to stop. Enter link for a fresh one-time browser link.")
+            print(
+                f"Simulatte Studio: {studio.origin}\nCtrl-C to stop. Enter link for a fresh one-time browser link.",
+                flush=True,
+            )
             link = studio.link()
             if args.no_browser:
                 print(link, flush=True)

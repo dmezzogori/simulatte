@@ -10,7 +10,7 @@
 
 Discrete-event simulation framework for production planning and control and intralogistics, built on [SimPy](https://simpy.readthedocs.io/).
 
-Simulatte models the dynamics of manufacturing systems: jobs flowing through workstations, release and dispatching policies controlling shopfloor congestion, and supporting infrastructure such as warehouses and AGVs (Automated Guided Vehicles). Use it to design and benchmark scheduling policies, evaluate WIP (Work-in-Progress) control strategies, and run repeatable multi-seed experiments.
+Simulatte models the dynamics of manufacturing systems: jobs flowing through workstations, release and dispatching policies controlling shopfloor congestion, and supporting infrastructure such as pallets and AGVs (Automated Guided Vehicles). Use it to design and benchmark scheduling policies, evaluate WIP (Work-in-Progress) control strategies, and run repeatable multi-seed experiments.
 
 <video id="intro-video" controls preload="metadata" playsinline poster="assets/video/poster.jpg" style="width: 100%; border-radius: 8px;">
   <source src="assets/video/simulatte-promo.mp4" type="video/mp4">
@@ -20,7 +20,7 @@ Simulatte models the dynamics of manufacturing systems: jobs flowing through wor
 
 - New here? Start with [Basic Usage](introduction/basic-usage.md).
 - Want job-shop tutorials? Go to [Tutorials](tutorials/index.md).
-- Looking for warehouse and AGV simulation? See [Intralogistics](guides/intralogistics.md).
+- Looking for pallet and AGV simulation? See [Intralogistics](guides/intralogistics.md).
 
 See [Installation](introduction/installation.md) for setup.
 
@@ -55,7 +55,7 @@ print(f"Utilization: {server.utilization_rate:.1%}")
 
 - [Basic Usage](introduction/basic-usage.md): from install to first simulation.
 - [Tutorials](tutorials/index.md): copy/paste-friendly walkthroughs covering the core building blocks.
-- [Intralogistics](guides/intralogistics.md): warehouse layouts, AGV fleets, and material transport.
+- [Intralogistics](guides/intralogistics.md): layouts, AGV fleets, and material transport.
 - [Events, Traces & KPIs](guides/events-and-traces.md): the event bus, reproducible runs, trace recording and KPI collectors.
 - [Agent Skill](development/agent-skill.md): the AI coding agent skill that helps write correct Simulatte simulations.
 - [Experimental](guides/reinforcement-learning.md): unstable APIs (Gymnasium RL wrapper).

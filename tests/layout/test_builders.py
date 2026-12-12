@@ -6,8 +6,10 @@ from dataclasses import fields
 import pytest
 
 from simulatte import Environment, Layout
-from simulatte.intralogistics import Arc, FleetKPIs, LayoutGraph, Node, OrderStatus, build_simple_system
-from simulatte.intralogistics.events import AgvMoveEnded, AgvMoveStarted, OrderStatusChanged
+from simulatte.intralogistics import Arc, FleetKPIs, LayoutGraph, Node
+from simulatte.intralogistics.builders import SimpleSystem, build_simple_system
+from simulatte.intralogistics.mission import MissionState
+from simulatte.intralogistics.events import AgvMoveEnded, AgvMoveStarted, MissionStateChanged
 from simulatte.intralogistics.events import TrafficReserved
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.traffic import FreeFlowController
@@ -26,49 +28,46 @@ def roles(layout, prefix=""):
 
 
 @pytest.mark.parametrize("explicit", [False, True])
-def test_layout_builder_defers_binding_and_preserves_five_tuple(explicit):
+def test_layout_builder_defers_binding_and_returns_a_named_result(explicit):
     env = Environment()
     layout = Layout(env)
-    result = build_simple_system(env, **({"layout": layout} if explicit else {}))
-    fleet, agvs, origin, destination, graph = result
-    assert len(result) == 5 and isinstance(graph, GraphRef) and graph == layout.graph()
+    system = build_simple_system(env, **({"layout": layout} if explicit else {}))
+    fleet, agvs, origin, destination, graph = system.fleet, system.agvs, system.source, system.sink, system.graph
+    assert isinstance(system, SimpleSystem) and isinstance(graph, GraphRef) and graph == layout.graph()
     assert [a.id for a in agvs] == ["vehicle-0", "vehicle-1"]
     assert all(env.entities.is_named(a.id) for a in agvs)
-    for obj, field in ((fleet, "graph"), (agvs[0], "current_node"), (origin, "input_bays")):
+    for obj, field in ((fleet, "graph"), (agvs[0], "current_node"), (origin, "node")):
         with pytest.raises(LayoutNotReady):
             getattr(obj, field)
     assert env.now == 0 and not env._activated
-    for warehouse in (origin, destination):
-        assert layout._coordinator.values.require(("placements", warehouse.id, "obstacle"), explicit=True) is False
+    for buffer in (origin, destination):
+        assert layout._coordinator.values.require(("placements", buffer.id, "obstacle"), explicit=True) is False
     layout.prepare()
     resolved = {n.id: n for n in fleet.graph.nodes}
     assert set(resolved) == set(ROLES)
     assert [(resolved[name].x, resolved[name].y) for name in ROLES] == [(i * 5, 0) for i in range(5)]
-    assert origin.output_bays == (resolved["WH_A_OUT"],)
-    assert destination.input_bays == (resolved["WH_B_IN"],)
+    assert origin.node is resolved["WH_A_OUT"]
+    assert destination.node is resolved["WH_B_IN"]
     assert agvs[0].current_node is fleet.parking_areas[0].node is resolved["N1"]
     assert fleet.charging_stations[0].node is resolved["N2"]
     assert isinstance(fleet.traffic_controller, FreeFlowController)
 
 
 def test_layout_builder_with_a_reservation_controller():
-    """``build_simple_system`` passes the controller and the vehicle length on; the controller binds the layout's
-    graph and the order completes through claims."""
+    """``build_simple_system`` passes the controller and the vehicle length on; the transfer concludes through
+    claims."""
     env = Environment()
     layout = Layout(env)
     controller = ReservationController(env=env, graph=layout.graph())
-    fleet, agvs, origin, destination, _ = build_simple_system(
-        env, n_agvs=1, traffic_controller=controller, agv_length=1.0
-    )
+    system = build_simple_system(env, n_agvs=1, traffic_controller=controller, agv_length=1.0)
     reserved: list[TrafficReserved] = []
     env.bus.subscribe(reserved.append, (TrafficReserved,))
-    order = fleet.create_order(sku=next(iter(origin.inventory)), quantity=1, origin=origin, destination=destination)
-    fleet.submit(order)
+    request = system.transfer()
     env.run()
-    assert fleet.traffic_controller is controller and controller.graph is fleet.graph
-    assert order.status is OrderStatus.COMPLETED
+    assert system.fleet.traffic_controller is controller and controller.graph is system.fleet.graph
+    assert request.mission is not None and request.mission.state is MissionState.CONCLUDED
     assert reserved and reserved[0].resources == ("N1",)
-    assert controller.view.holders(agvs[0].current_node) == (agvs[0],)
+    assert controller.view.holders(system.agvs[0].current_node) == (system.agvs[0],)
 
 
 @pytest.mark.parametrize("union", [False, True])
@@ -82,16 +81,13 @@ def test_two_prefixed_systems_compose_on_caller_network(union):
     a = build_simple_system(env, prefix="a.", nodes=roles(layout, "a." if union else ""))
     b = build_simple_system(env, prefix="b.", nodes=roles(layout, "b." if union else ""))
     assert layout._coordinator.values.explicit_data["network"] == before
-    assert [v.id for v in a[1] + b[1]] == ["a.agv-0", "a.agv-1", "b.agv-0", "b.agv-1"]
-    orders = []
-    for fleet, _, origin, destination, _ in (a, b):
-        order = fleet.create_order(sku=next(iter(origin.inventory)), quantity=2, origin=origin, destination=destination)
-        fleet.submit(order)
-        orders.append(order)
+    assert [v.id for v in a.agvs + b.agvs] == ["a.agv-0", "a.agv-1", "b.agv-0", "b.agv-1"]
+    assert a.coordinator is b.coordinator and a.fleet._coordinator is b.fleet._coordinator  # one coordinator for both
+    requests = [system.transfer() for system in (a, b) for _ in range(2)]
     env.run(until=120)
-    assert all(order.status is OrderStatus.COMPLETED for order in orders)
-    assert a[0].graph is b[0].graph
-    assert len(a[0].graph.nodes) == (10 if union else 5)
+    assert all(r.mission is not None and r.mission.state is MissionState.CONCLUDED for r in requests)
+    assert a.fleet.graph is b.fleet.graph
+    assert len(a.fleet.graph.nodes) == (10 if union else 5)
     assert not layout._resource_managers
 
 
@@ -144,9 +140,9 @@ def test_complete_file_network_is_not_overwritten():
     )
     with pytest.raises(LayoutError, match="nodes"):
         build_simple_system(env)
-    fleet, *_ = build_simple_system(env, nodes=roles(layout))
+    system = build_simple_system(env, nodes=roles(layout))
     layout.prepare()
-    assert {n.id: n.x for n in fleet.graph.nodes}["WH_B_IN"] == 32
+    assert {n.id: n.x for n in system.fleet.graph.nodes}["WH_B_IN"] == 32
 
 
 def test_file_network_patch_moves_named_endpoint(tmp_path):
@@ -162,16 +158,17 @@ def test_file_network_patch_moves_named_endpoint(tmp_path):
                     ],
                 },
             }
-        )
+        ),
+        encoding="utf-8",
     )
     env = Environment()
     layout = Layout(env, file=path)
-    fleet, _, _, destination, _ = build_simple_system(env)
+    system = build_simple_system(env)
     layout.prepare()
-    assert destination.input_bays[0].id == "WH_B_IN"
-    assert destination.input_bays[0].x == 25
-    n3 = next(node for node in fleet.graph.nodes if node.id == "N3")
-    assert fleet.graph.distance(n3, destination.input_bays[0]) == 10
+    assert system.sink.node.id == "WH_B_IN"
+    assert system.sink.node.x == 25
+    n3 = next(node for node in system.fleet.graph.nodes if node.id == "N3")
+    assert system.fleet.graph.distance(n3, system.sink.node) == 10
 
 
 def test_port_mapping_supports_named_file_endpoint_override():
@@ -181,7 +178,7 @@ def test_port_mapping_supports_named_file_endpoint_override():
         {
             "schema_version": "1.0",
             "placements": {
-                "WH-A": {"kind": "warehouse", "position": [-4, 0, 0]},
+                "WH-A": {"kind": "buffer", "position": [-4, 0, 0]},
             },
         },
     )
@@ -189,7 +186,8 @@ def test_port_mapping_supports_named_file_endpoint_override():
     layout.set_network(Explicit(LayoutGraph(nodes, arcs)))
     mapping = roles(layout)
     mapping["WH_A_OUT"] = layout.port("WH-A", "out")
-    fleet, _, origin, _, _ = build_simple_system(env, nodes=mapping)
+    system = build_simple_system(env, nodes=mapping)
+    fleet, origin = system.fleet, system.source
     layout.place(
         origin,
         position=Point(-2, 0),
@@ -199,14 +197,14 @@ def test_port_mapping_supports_named_file_endpoint_override():
         ports={"out": Port(Point(1, 0), Point(1, 0), Connector(target=layout.node("WH_A_OUT")))},
     )
     layout.prepare()
-    assert origin.output_bays[0].x == -3
-    assert origin.output_bays[0] in fleet.graph.nodes
+    assert origin.node.x == -3
+    assert origin.node in fleet.graph.nodes
 
 
-def test_plain_bay_inside_warehouse_obstacle_has_no_owner_exemption():
+def test_plain_bay_inside_buffer_obstacle_has_no_owner_exemption():
     env = Environment()
     layout = Layout(env)
-    _, _, origin, _, _ = build_simple_system(env)
+    origin = build_simple_system(env).source
     layout.place(origin, position=Point(0, 0), rotation=0, footprint=Footprint(2, 2), obstacle=True)
     with pytest.raises(LayoutError, match="block|obstacle"):
         layout.prepare()
@@ -216,19 +214,13 @@ def test_plain_bay_inside_warehouse_obstacle_has_no_owner_exemption():
 def transport():
     with Environment(seed=17, debug=True) as env:
         env.enable_digest()
-        fleet, _, origin, destination, _ = build_simple_system(env, prefix="line.")
-        kpis = FleetKPIs(fleet).attach(env)
+        system = build_simple_system(env, prefix="line.")
+        kpis = FleetKPIs(system.fleet).attach(env)
         trajectory = []
-        env.bus.subscribe(trajectory.append, (AgvMoveStarted, AgvMoveEnded, OrderStatusChanged))
-        orders = []
-        for quantity in (5, 8, 12, 6):
-            order = fleet.create_order(
-                sku=next(iter(origin.inventory)), quantity=quantity, origin=origin, destination=destination
-            )
-            fleet.submit(order)
-            orders.append(order)
+        env.bus.subscribe(trajectory.append, (AgvMoveStarted, AgvMoveEnded, MissionStateChanged))
+        requests = [system.transfer() for _ in range(4)]  # the four orders of 0.18.0, one pallet each
         env.run(until=120)
-        assert all(order.status is OrderStatus.COMPLETED for order in orders)
+        assert all(request.mission is not None and not request.mission.live for request in requests)
         # Event sequence numbers are envelopes, not transport trajectories.
         observed = [
             (
@@ -248,18 +240,33 @@ def test_prefixed_trajectories_and_kpis_reproduce_the_run_both_modes_agreed_on()
     """The fingerprint and KPIs pinned at the last commit with explicit mode (e4afae4), where the same prefixed system
     built with concrete objects gave the same fingerprint, KPIs, trajectory and states; and the run is deterministic.
     The fingerprint is pinned again for the vehicle's ``wait`` and ``route`` (studio map spec §6.2), then for the
-    capacities and the traffic counters (§6.4, §6.6), each time the only change to the run's projection."""
+    capacities and the traffic counters (§6.4, §6.6), then for the eight vehicle states (design W19: the same events
+    with the new state names), then for the system on buffers, its four transfers and the KPIs of the fleet layer
+    (design §5.8, §6.6), then without the vehicle's ``load`` and ``order`` and the fleet's ``pending`` (Task 18), then
+    without the charging station's ``swap_pool`` and the ``mode`` of the charging events (W65), each time the only
+    change to the run's projection."""
     fingerprint, kpis, *_ = outcome = transport()
-    assert fingerprint.digest == "344a89efe685f1e1beb9146e7a1f8aa2136f83b212f2250ddc680a96198b7a1e"
+    assert fingerprint.digest == "9d4246ed5d54904a67b7bb12189736b155074252e069c905343667b2578c8121"
     assert kpis == {
-        "line.fleet/dispatch_delay": 10.488157894736842,
-        "line.fleet/fulfillment_time": 40.383891547049444,
-        "line.fleet/late_fraction": 0.0,
-        "line.fleet/pending_orders": 0.34960526315789475,
+        "line.fleet/charges": 2.0,
+        "line.fleet/empty_leg_time": 11.791666666666666,
+        "line.fleet/energy_charged": 0.0,
+        "line.fleet/energy_consumed": 150.0,
+        "line.fleet/loaded_leg_time": 18.104066985645936,
+        "line.fleet/mission_distance": 32.5,
+        "line.fleet/mission_time": 29.8957336523126,
+        "line.fleet/missions": 4.0,
+        "line.fleet/request_wait": 10.488157894736842,
         "line.fleet/throughput": 0.03333333333333333,
-        "line.fleet/travel_time_empty": 10.791666666666666,
-        "line.fleet/travel_time_loaded": 19.104066985645936,
-        "line.fleet/utilization": 0.4982622275385433,
+        "line.fleet/time_charging": 0.3714401534138376,
+        "line.fleet/time_charging_wait": 0.0,
+        "line.fleet/time_idle": 0.0,
+        "line.fleet/time_loaded_travel": 0.26840111642743225,
+        "line.fleet/time_operational_wait": 0.0,
+        "line.fleet/time_service": 0.06666666666666667,
+        "line.fleet/time_traffic_wait": 0.0,
+        "line.fleet/time_unloaded_travel": 0.29349206349206347,
+        "line.fleet/utilization": 0.6285598465861624,
     }
     assert transport() == outcome
 
@@ -272,7 +279,7 @@ def test_file_unset_does_not_replace_existing_code_network(tmp_path, path):
     layout.set_network(Explicit(LayoutGraph(nodes, arcs)))
     file = tmp_path / "layout.json"
     network = {"type": {"$unset": True}} if path == "type" else {"$unset": True}
-    file.write_text(json.dumps({"schema_version": "1.0", "network": network}))
+    file.write_text(json.dumps({"schema_version": "1.0", "network": network}), encoding="utf-8")
     original = tuple(layout._coordinator._code)
     with pytest.raises(LayoutError, match="network"):
         layout.load(file)

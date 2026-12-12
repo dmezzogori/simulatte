@@ -7,7 +7,7 @@ segment per pair of adjacent nodes, authored zones, derived corridors and dead-e
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -92,8 +92,10 @@ class TrafficNetwork:
 
     Capacity of a node is the first of ``capacities`` (declared with the network), ``facility_capacities`` (the sum over
     the facilities on the node) and ``node_capacity``. ``zones`` are authored (declared with the network); corridors
-    are derived when ``derive_corridors`` is true; ``hold_back_dead_ends`` turns the dead-end rule of :meth:`claim` on
-    or off. ``warnings`` collects the problems found while deriving, in a fixed order.
+    are derived when ``derive_corridors`` is true, except a corridor with a node of ``no_corridor`` among its nodes, its
+    ports included (the reservation controller passes the nodes of the staging rows, ruling R1); ``hold_back_dead_ends``
+    turns the dead-end rule of :meth:`claim` on or off. ``warnings`` collects the problems found while deriving, in a
+    fixed order.
     """
 
     def __init__(
@@ -106,6 +108,7 @@ class TrafficNetwork:
         zones: Sequence[Zone] = (),
         derive_corridors: bool = True,
         hold_back_dead_ends: bool = True,
+        no_corridor: Collection[Node] = (),
     ) -> None:
         explicit = dict(capacities or {})
         facilities = dict(facility_capacities or {})
@@ -169,7 +172,7 @@ class TrafficNetwork:
 
         corridors: list[Corridor] = []
         if derive_corridors:
-            corridors = self._derive_corridors(seen)
+            corridors = self._derive_corridors(seen, frozenset(no_corridor))
             warnings.extend(self._rings(seen))
         self.corridors: tuple[Corridor, ...] = tuple(sorted(corridors, key=lambda c: c.id))
         self._corridor_at: dict[tuple[str, str], tuple[Corridor, int]] = {}
@@ -222,7 +225,9 @@ class TrafficNetwork:
             and not self._segment[_key(u, v)].passing
         )
 
-    def _derive_corridors(self, seen: set[Node]) -> list[Corridor]:
+    def _derive_corridors(self, seen: set[Node], left_out: frozenset[Node]) -> list[Corridor]:
+        """The corridors: maximal two-way chains of interior nodes, without passing, between two ports, except those
+        with a node of `left_out` among their nodes. `seen` gets every interior node walked, left out or not."""
         corridors: list[Corridor] = []
         for port in self.graph.nodes:
             if len(self._around[port]) < 2 or self._is_interior(port):
@@ -234,7 +239,11 @@ class TrafficNetwork:
                     continue
                 keep = path[1].id < path[-1].id if end == port else port.id < end.id
                 chain = [*path, end]
-                if keep and all(self._two_way_plain(u, v) for u, v in zip(chain, chain[1:])):
+                if (
+                    keep
+                    and all(self._two_way_plain(u, v) for u, v in zip(chain, chain[1:]))
+                    and left_out.isdisjoint(chain)
+                ):
                     corridors.append(Corridor(f"corridor:{min(n.id for n in path[1:])}", tuple(chain)))
         return corridors
 

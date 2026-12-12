@@ -130,6 +130,7 @@ def test_descriptor_mutation_and_short_reads_fail_closed(tmp_path, monkeypatch):
 def test_descriptor_change_time_guards_reads_and_verified_cache(tmp_path, monkeypatch, phase):
     import errno
     import os
+    import time
     from simulatte.studio import http
 
     path = tmp_path / "data"
@@ -142,6 +143,24 @@ def test_descriptor_change_time_guards_reads_and_verified_cache(tmp_path, monkey
     def mutate():
         path.write_bytes(b"xyz")
         os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+
+    def mutate_past(held):
+        # The guard compares st_ctime_ns, which the file system refreshes at the clock's tick (about 15.6 ms on
+        # Windows, a few ms on some Linux file systems): a same-size rewrite with the mtime restored inside the
+        # tick that the key already holds leaves it unchanged, and the key then hits without a hash. That is the
+        # guard's resolution limit; the path and identity checks and the hash on a key miss remain. Rewrite until
+        # the change time differs from the held one, so the test asserts the guard and not the clock.
+        deadline = time.monotonic() + 2
+        while True:
+            mutate()
+            fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+            try:
+                if os.fstat(fd).st_ctime_ns != held:
+                    return
+            finally:
+                os.close(fd)
+            assert time.monotonic() < deadline, "the change time did not move within 2 s"
+            time.sleep(0.02)
 
     if phase == "during":
         if os.name == "nt":
@@ -158,12 +177,12 @@ def test_descriptor_change_time_guards_reads_and_verified_cache(tmp_path, monkey
             path.write_bytes(b"xyz")  # Closing the response releases the sharing restriction.
             return
         with pytest.raises(ValueError, match="during read"):
-            with descriptor.open():
-                mutate()
+            with descriptor.open() as (_, key):
+                mutate_past(key[1])
     else:
-        with descriptor.open():
+        with descriptor.open() as (_, key):
             pass
-        mutate()
+        mutate_past(key[1])
         with pytest.raises(ValueError, match="hash mismatch"):
             with descriptor.open():
                 pass

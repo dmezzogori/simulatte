@@ -20,6 +20,9 @@ nav = [
     { "Overview" = "guides/index.md" },
     { "Production Planning & Control" = "guides/production-planning.md" },
     { "Intralogistics" = "guides/intralogistics.md" },
+    { "Pallets, Positions & Missions" = "guides/pallets-and-missions.md" },
+    { "Decision Slots & the Coordinator" = "guides/decisions.md" },
+    { "The Plant Warehouse Model" = "guides/plant.md" },
     { "Events, Traces & KPIs" = "guides/events-and-traces.md" },
     { "Layouts & Networks" = "guides/layout.md" },
     { "The Studio map" = "guides/studio-map.md" },
@@ -38,6 +41,7 @@ nav = [
     { "Gymnasium wrapper (RL)" = "tutorials/gymnasium-wrapper.md" },
     { "Comparing release policies" = "tutorials/comparing-release-policies.md" },
     { "Building an AGV system" = "tutorials/building-an-agv-system.md" },
+    { "The plant warehouse" = "tutorials/plant-warehouse.md" },
   ]},
   { "Examples" = [
     { "Overview" = "examples/index.md" },

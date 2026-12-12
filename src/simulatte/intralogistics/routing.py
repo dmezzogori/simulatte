@@ -19,7 +19,6 @@ from simulatte.intralogistics.route_search import (
     reusable,
 )
 from simulatte.intralogistics.speed import KinematicProfile
-from simulatte.intralogistics.traffic import Disposition
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -34,8 +33,9 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class RouteRequest:
     """What a router is asked (spec §10.1): a route for `agv` from `origin` to `destination` with `load_weight` on
-    board, avoiding the resources and nodes in `avoid`. `purpose` names the travel: ``"travel"``, ``"make_way"``,
-    ``"step_aside"`` or ``"clear_node"``. `agv` may be None for a request that is not made for a vehicle."""
+    board, avoiding the resources and nodes in `avoid`. `purpose` names the travel: ``"travel"``, ``"rest"``,
+    ``"make_way"``, ``"charging"`` or ``"step_aside"``. `agv` may be None for a request that is not made for a
+    vehicle."""
 
     agv: AGV | None
     origin: Node
@@ -308,9 +308,13 @@ class _Timing:
         self.agv_type: AGVType = agv.agv_type
         self.profile = self.agv_type.speed_profile
         self.load_weight = load_weight
-        capacity = agv.battery.capacity
-        # the level now (the pure read, without accounting), as a share of the capacity like `Battery.level_pct`
-        self.level = agv.battery_level_now() / capacity if capacity > 0 else 0.0
+        battery, level = agv.battery, agv.battery_level_now()
+        # the level now (the pure read, without accounting), as a share of the capacity like `Battery.level_pct`; a
+        # vehicle without a battery moves as with a full one
+        if battery is None or level is None:
+            self.level = 1.0
+        else:
+            self.level = level / battery.capacity if battery.capacity > 0 else 0.0
         self.view = view
         self.kin = (
             checked_limits(self.profile, load_weight, self.level)
@@ -652,7 +656,7 @@ fastest router keeps its own."""
 class _Congestion:
     """The penalty of the legs for one request of :class:`CongestionAwareRouter`:
     ``wait_weight * w * exp(-t / horizon)``, with `w` of a leg read from the view once, however many times the search
-    expands it, and infinite where the leg is excluded."""
+    expands it."""
 
     def __init__(self, agv: AGV, view: TrafficView, wait_weight: float, horizon: float) -> None:
         self.agv = agv
@@ -663,16 +667,12 @@ class _Congestion:
 
     def weight(self, u: Node, v: Node) -> float:
         """The largest, over the resources of the leg from `u` to `v` that are inadmissible for the AGV now, of
-        ``(blocking holders + pending claims) * mean_hold``; 0.0 when there are none, infinity when every blocking
-        holder of one of them is stranded."""
+        ``(blocking holders + pending claims) * mean_hold``; 0.0 when there are none."""
         weight = self._weights.get((u, v))
         if weight is None:
             view = self.view
             weight = 0.0
             for resource, holders in view.blockers(self.agv, u, v):
-                if all(view.disposition(holder) is Disposition.STRANDED for holder in holders):
-                    weight = math.inf
-                    break
                 weight = max(weight, (len(holders) + view.pending(resource)) * view.mean_hold(resource))
             self._weights[(u, v)] = weight
         return weight
@@ -691,13 +691,12 @@ class CongestionAwareRouter:
     it will have changed by the time the AGV gets there. `w` is the largest, over the resources of the leg that the
     holders make inadmissible for the requesting AGV now (``view.blockers``, which ignores the queue and the gate), of
     ``(blocking holders + pending claims) * mean_hold``. ``view.pending`` counts the requesting AGV's own queued claim
-    too, so during a reroute the resource it waits for counts one claim more. A leg with such a resource whose
-    blocking holders are all stranded is excluded: no wait for it ends. ``Route.cost`` includes the penalties.
+    too, so during a reroute the resource it waits for counts one claim more. ``Route.cost`` includes the penalties.
 
     The penalty depends on the cost at which a leg is reached, which a shortest-path search does not model, and `w` is
     a snapshot of the traffic now: the route is a good one, not the best one. Without an AGV in the request no penalty
-    applies, and with ``wait_weight`` 0 the result is the base router's (a leg held by stranded AGVs is then not
-    excluded). Where no penalty applies the route and its cost equal the base router's exactly.
+    applies, and with ``wait_weight`` 0 the result is the base router's. Where no penalty applies the route and its cost
+    equal the base router's exactly.
 
     Under this router the reroute ratio of :class:`~simulatte.intralogistics.traffic_policy.StandardTrafficPolicy`
     (``max_detour``) compares costs that include penalties, so it no longer bounds the detour in time.

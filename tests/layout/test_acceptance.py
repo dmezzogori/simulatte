@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_layout_guide_examples_execute(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    guide = (ROOT / "docs/guides/layout.md").read_text()
+    guide = (ROOT / "docs/guides/layout.md").read_text(encoding="utf-8")
     blocks = re.findall(r"```python \{ \.run \}\n(.*?)\n```", guide, re.DOTALL)
     assert len(blocks) == 8, "Every layout use case must remain executable"
     for index, block in enumerate(blocks):

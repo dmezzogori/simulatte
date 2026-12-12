@@ -1,4 +1,4 @@
-import type { Overview, OverviewLine, OverviewOptions } from "@simulatte/scene";
+import type { Overview, OverviewLine, OverviewList, OverviewOptions } from "@simulatte/scene";
 
 // The Overview panel's DOM (spec section 5.6). It uses `createElement` and `textContent` only: a label from a
 // trace never reaches the page as markup. Nothing here depends on React.
@@ -40,8 +40,8 @@ function line(entry: OverviewLine, current: string | null, root: HTMLElement): H
   return button;
 }
 
-function more(hidden: number): HTMLElement | null {
-  return hidden > 0 ? el("p", `${hidden} more not shown. Narrow the list with the filter.`, "ov-more") : null;
+function more(hidden: number, hint = " Narrow the list with the filter."): HTMLElement | null {
+  return hidden > 0 ? el("p", `${hidden} more not shown.${hint}`, "ov-more") : null;
 }
 
 function section(title: string): HTMLElement {
@@ -65,17 +65,29 @@ function build(value: Overview, current: string | null, root: HTMLElement): HTML
     if (rest) vehicles.append(rest);
   }
   const goods = section("Goods");
-  const statuses = Object.entries(value.goods.counts).map(([status, n]) => `${n} ${status.toLowerCase().replaceAll("_", " ")}`);
-  goods.append(el("p", statuses.length ? statuses.join(" · ") : "No open orders", "ov-counts"));
-  for (const entry of value.goods.lines) goods.append(line(entry, current, root));
-  const rest = more(value.goods.hidden);
-  if (rest) goods.append(rest);
+  // the missions under way, by mission state; a 0.18.0 recording records none, whatever its vehicles carry
+  const states = Object.entries(value.goods.counts).map(([state, n]) => `${n} ${state.toLowerCase().replaceAll("_", " ")}`);
+  goods.append(el("p", states.length ? states.join(" · ") : "No recorded missions under way", "ov-counts"));
+  // the transport requests no vehicle has taken: not elements of the map, so plain text and not selectable lines
+  for (const entry of value.goods.requests) goods.append(el("p", entry.text, "ov-request"));
+  // the plant's yard and open orders (W100): not elements of the map, so plain text; a recording without them has neither
+  const shipping = value.shipping ? [listSection("Yard", value.shipping.yard), listSection("Orders", value.shipping.orders)] : [];
   const traffic = section("Traffic");
   traffic.append(el("p", value.traffic));
   const facilities = section("Facilities");
   if (!value.facilities.length) facilities.append(el("p", "No facilities", "ov-empty"));
   for (const entry of value.facilities) facilities.append(line(entry, current, root));
-  return [vehicles, goods, traffic, facilities];
+  return [vehicles, goods, ...shipping, traffic, facilities];
+}
+
+/** A section of a summary and its lines of plain text (the filter does not narrow them). */
+function listSection(title: string, list: OverviewList): HTMLElement {
+  const node = section(title);
+  node.append(el("p", list.text, "ov-counts"));
+  for (const entry of list.lines) node.append(el("p", entry.text, "ov-order"));
+  const rest = more(list.hidden, "");
+  if (rest) node.append(rest);
+  return node;
 }
 
 /** The counts of a group heading, named as the lines name the states: a vehicle at rest on its way is "stopped". */

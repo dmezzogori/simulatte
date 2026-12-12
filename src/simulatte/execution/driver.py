@@ -17,6 +17,7 @@ from simulatte.execution.hashing import canonical_hash
 from simulatte.execution.references import read_document
 from simulatte.execution.schema import ExecutionRequest, ResolvedManifest, request_id, _plain
 from simulatte.execution.snapshot import _identity, _path
+from simulatte.failures import RunFailure
 from simulatte.layout import Layout
 from simulatte.model import get_model_spec, construct_parameters
 from simulatte.stopping import Horizon, stopping_from_dict, execute_until
@@ -209,7 +210,16 @@ def execute(config, raw_request, key, control, spool, send):
                 if inspect.iscoroutine(returned) or inspect.isgenerator(returned):
                     returned.close()
                 raise ValueError("Model build must be synchronous and return None")
-        stop = execute_until(env, stopping, control)
+        try:
+            stop = execute_until(env, stopping, control)
+        except RunFailure:
+            # The failure instant and the KPIs up to it, for the child's error envelope; the run is not touched.
+            scalars = env.fingerprint().kpis
+            control.failure_report = {
+                "time": float(env.now),
+                "kpis": {name: value for name, value in scalars.items() if not request.kpis or name in request.kpis},
+            }
+            raise
         control.phase = "finalizing"
         recorder.close(termination=stop.reason)
         env.close()

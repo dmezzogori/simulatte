@@ -57,5 +57,32 @@ describe('results table', () => {
     expect(markup).toContain('0.75');
     expect(markup).toContain('Missing pairs (1)');
     expect(markup).toMatch(/n=4\/base[^<]*<\/td><td>2<\/td><td>failed/);
+    expect(markup).toContain('<td>—</td><td>—</td><td>—</td></tr>');  // no failure or error fields: an older server
+  });
+  it('shows a failed replication\'s kind, instant and diagnosis', () => {
+    const diagnosis = {time: 443.43, vehicles: ['AB-3', 'AB-4'], missions: [], positions: [], held: [], requested: [],
+      slot: null, inputs: null, decision: null, rule: null, detail: {note: '<img src=x>'}};
+    const failed = {...report, missing: [{...report.missing[0]!, failure_kind: 'deadlock', stopped_at: 443.43, diagnosis}]};
+    const markup = html(failed);
+    expect(markup).toContain('<td>deadlock at 443.43 s</td>');
+    expect(markup).toContain('<summary>vehicles AB-3, AB-4</summary>');
+    expect(markup).toContain('&quot;time&quot;: 443.43');
+    expect(markup).not.toContain('<img');
+    expect(html({...report, missing: [{...report.missing[0]!, failure_kind: '', stopped_at: 1}]})).toContain('<td>—</td>');
+    for (const value of ['text', 7, ['a'], null]) expect(html({...report, missing: [{...report.missing[0]!, diagnosis: value as never}]})).not.toContain('<details><summary>');
+  });
+  it('shows the message of a replication in error, cut to its first line when it is long', () => {
+    const one = (error: unknown) => html({...report, missing: [{...report.missing[0]!, error: error as never}]});
+    expect(one('ValueError: no route')).toContain('<td>ValueError: no route</td></tr>');
+    expect(one('<img src=x>')).not.toContain('<img');
+    // the server sends `str(error)[:4096]`, the exception's message, which may run over several lines
+    const lines = one('no route from n1 to n7 for pallet-3\nblocked: <b>aisle W0</b>');
+    expect(lines).toContain('<summary>no route from n1 to n7 for pallet-3</summary>');
+    expect(lines).toContain('blocked: &lt;b&gt;aisle W0&lt;/b&gt;');
+    expect(one('x'.repeat(200))).toContain(`<summary>${'x'.repeat(80)}…</summary><pre>${'x'.repeat(200)}</pre>`);
+    // the cut counts code points: a character outside the basic plane at the 80th place is kept whole
+    const wide = `${'x'.repeat(79)}${'\u{1F69A}'.repeat(3)}`;
+    expect(one(wide)).toContain(`<summary>${'x'.repeat(79)}\u{1F69A}…</summary>`);
+    for (const value of [null, '', '  \n', 7]) expect(one(value)).toContain('<td>—</td></tr>');
   });
 });

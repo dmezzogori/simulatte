@@ -43,6 +43,7 @@ __all__ = [
     "EntityRetired",
     "FieldSpec",
     "StateSchema",
+    "base_kinds",
     "presentation_of",
 ]
 
@@ -169,11 +170,25 @@ KINDS: Mapping[str, StateSchema] = MappingProxyType(_KINDS)
 
 _PRESENTATION: dict[str, frozenset[str]] = {}
 _NO_FIELDS: frozenset[str] = frozenset()
+_BASES: dict[str, tuple[str, ...]] = {}
 
 
 def presentation_of(kind: str) -> frozenset[str]:
     """Presentation state fields of the registered `kind` (empty for an unknown kind)."""
     return _PRESENTATION.get(kind, _NO_FIELDS)
+
+
+def base_kinds(kind: str) -> tuple[str, ...]:
+    """The kinds of the entity classes `kind`'s class derives from, nearest first (empty for a kind declared on a
+    class with no kind above it, and for an unknown kind).
+
+    Debug mode accepts a field operation on an entity when the event type declares the field for its kind, or for one
+    of these and the entity's own schema has the field (W109): a subclass of
+    :class:`~simulatte.intralogistics.coordinator.Coordinator` with a kind of its own takes the request events'
+    touches of ``coordinator``. A kind declared again must have the same bases (``ValueError``), as it must have the
+    same schema.
+    """
+    return _BASES.get(kind, ())
 
 
 _reserved: re.Pattern[str] | None = None
@@ -204,7 +219,8 @@ class Entity:
 
     Subclasses declare ``kind=...`` in the class statement and a ``state_schema`` class attribute, and call
     ``env.entities.attach(self, ...)`` in their constructor once the state fields exist. Subclasses without
-    ``kind`` inherit their parent's kind. :meth:`snapshot` returns the current state.
+    ``kind`` inherit their parent's kind; a subclass with a kind of its own takes, in debug mode, the touches event
+    types declare for the kinds of its bases (:func:`base_kinds`). :meth:`snapshot` returns the current state.
     """
 
     __slots__ = ()
@@ -225,7 +241,15 @@ class Entity:
             schema = StateSchema({**schema, "label": LABEL_FIELD})
         elif schema["label"] != LABEL_FIELD:
             raise ValueError(f"entity kind {kind!r}: the label field must be {LABEL_FIELD!r}")
+        found = dict.fromkeys(base.__dict__["kind"] for base in cls.__mro__[1:] if "kind" in base.__dict__)
+        bases = tuple(base for base in found if base != kind)
+        known = _BASES.get(kind)
+        if known is not None and known != bases:
+            raise ValueError(
+                f"entity kind {kind!r} is already registered with the base kinds {list(known)}, not {list(bases)}"
+            )
         _register_kind(kind, schema)
+        _BASES[kind] = bases
         cls.kind = kind
         cls.state_schema = schema
 
