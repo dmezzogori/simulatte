@@ -828,7 +828,8 @@ def test_bounded_runs_yield_in_order_stop_a_run_at_its_limit_and_report_a_worker
     )
     assert [end.status for end in ends] == [bounded_runs.CUT, bounded_runs.DONE, bounded_runs.DONE, bounded_runs.CUT]
     assert [end.value for end in ends] == [None] * 4
-    assert 0.3 <= ends[0].wall < 20 and 0.3 <= ends[3].wall < 20
+    # `now >= begun + 0.3` does not give `now - begun >= 0.3` in floating point (0.2999999999999545 on Windows)
+    assert 0.3 - 1e-9 <= ends[0].wall < 20 and 0.3 - 1e-9 <= ends[3].wall < 20
     ends = list(bounded_runs.run_bounded(int, [("x",), ("12",)], [30.0, 30.0], jobs=2))
     assert [end.status for end in ends] == [bounded_runs.RAISED, bounded_runs.DONE]
     assert "ValueError" in ends[0].value and ends[1].value == 12
