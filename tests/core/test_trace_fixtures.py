@@ -8,6 +8,7 @@ reader against the same files. Nothing here needs Node.
 
 from __future__ import annotations
 
+import gzip
 import importlib.util
 import json
 import subprocess
@@ -16,11 +17,19 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from simulatte.trace import Trace
+import pytest
+
+from simulatte.layout import LayoutError
+from simulatte.trace import Trace, TraceCorrupted
 
 TRACES = Path(__file__).resolve().parents[1] / "fixtures" / "traces"
 GENERATED = TRACES / "generated"
 FROZEN = TRACES / "frozen"
+LEGACY = TRACES / "legacy" / "example_traffic-0.18.0.simtrace.gz"
+"""The ``example_traffic`` fixture of the 0.18.0 release (``git show
+v0.18.0:tests/fixtures/traces/generated/example_traffic.simtrace``), warehouses bound to their nodes in its layout,
+stored gzip-compressed: its header names a KPI of 0.18.0's traffic collector that the removal grep of plan 1c, Task 18
+(it reads binary files) must not find in the tree."""
 
 
 def _generate_module() -> ModuleType:
@@ -55,11 +64,15 @@ def test_generated_fixtures_canonically_up_to_date(tmp_path: Path) -> None:
         # Text, not parsed values: in Python -0.0 == 0.0 and 1 == 1.0, so only the canonical text can tell a reader
         # that collapses them from one that does not (ruling R12). The generated fixtures are RNG-free, so their
         # content does not depend on the interpreter or the platform.
+        # The comparisons are made before the assert: the texts are megabytes long, and pytest would diff them.
         fresh = generate.dump(generate.canonical_content(tmp_path / name))
-        assert fresh == generate.dump(generate.canonical_content(GENERATED / name)), name
+        same = fresh == generate.dump(generate.canonical_content(GENERATED / name))
+        assert same, f"{name} is stale: regenerate with tests/fixtures/traces/generate.py"
         expected = name.removesuffix(".simtrace") + ".expected.json"
-        assert _text(tmp_path / expected) == _text(GENERATED / expected), expected
-        assert generate.dump(generate.expected_document(GENERATED / name)) == _text(GENERATED / expected), expected
+        same = _text(tmp_path / expected) == _text(GENERATED / expected)
+        assert same, f"{expected} is stale: regenerate with tests/fixtures/traces/generate.py"
+        same = generate.dump(generate.expected_document(GENERATED / name)) == _text(GENERATED / expected)
+        assert same, f"{expected} does not match {name}: regenerate with tests/fixtures/traces/generate.py"
 
 
 def test_generated_fixtures_use_explicit_seeds() -> None:
@@ -85,7 +98,8 @@ def test_frozen_fixtures_match_the_reference_reader() -> None:
     for name in names:
         document = generate.expected_document(FROZEN / name)
         expected = FROZEN / (name.removesuffix(".simtrace") + ".expected.json")
-        assert generate.dump(document) == _text(expected), name  # text: -0.0 and 1.0 must not collapse
+        same = generate.dump(document) == _text(expected)  # text: -0.0 and 1.0 must not collapse
+        assert same, f"{name} no longer matches {expected.name}"
 
 
 def test_frozen_fixtures_cover_the_hard_cases() -> None:
@@ -97,3 +111,21 @@ def test_frozen_fixtures_cover_the_hard_cases() -> None:
     hostile = json.dumps(_expected(FROZEN / "hostile_keys.expected.json"))
     for key in ("__proto__", "constructor", "prototype", "~x", "~__proto__"):
         assert json.dumps(key) + ":" in hostile, key
+
+
+def test_a_trace_of_0_18_0_with_warehouses_is_refused_naming_the_kind(tmp_path: Path) -> None:
+    """Review Focus 4 (W12, W13), finding I11: the Python reader of 0.19.0 refuses a trace recorded by 0.18.0 whose
+    layout has a warehouse bound to its nodes, with ``TraceCorrupted`` wrapping the ``LayoutError`` (code
+    ``legacy-warehouse``) that names the kind. The message says what the file is and what opens it, not that it is
+    malformed. Studio's reader still opens it (``studio/packages/trace/test/metadata.test.ts``)."""
+    legacy = tmp_path / "example_traffic-0.18.0.simtrace"
+    legacy.write_bytes(gzip.decompress(LEGACY.read_bytes()))
+    with pytest.raises(TraceCorrupted) as refused:
+        Trace.open(legacy)
+    assert str(refused.value) == (
+        "the trace was written by simulatte 0.18.0 with a warehouse in its layout; this version does not read it "
+        "(0.19.0 replaced warehouses with buffers). Studio or simulatte 0.18.0 opens it"
+    )
+    cause = refused.value.__cause__
+    assert isinstance(cause, LayoutError) and "kind 'warehouse'" in str(cause)
+    assert [diagnostic.code for diagnostic in cause.diagnostics] == ["legacy-warehouse"]

@@ -101,7 +101,12 @@ export function buildFloor(input: FloorInput, cache?: StaticMap): MapModel | nul
   let floor = cache?.floor;
   if (!floor || !floorHolds(floor, graph, input.positions)) {
     floor = staticFloor(input, graph, arcs);
-    if (cache) cache.floor = floor;
+    if (cache) {
+      cache.floor = floor;
+      // the geometry of the holders reads the nodes' positions: it is built again with them
+      cache.holders?.clear();
+      cache.generation++;
+    }
   }
 
   const heldIds = new Set<string>();
@@ -132,8 +137,10 @@ export function buildFloor(input: FloorInput, cache?: StaticMap): MapModel | nul
     vehicles: [],
     facilities: [],
     waitLines: [],
-    orders: [],
     fleets: [...fleets].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0)),
     traffic: { waiting: 0, longestWait: 0, waits: null, stuckWaits: null, deadlocks: null },
+    requests: [],
+    parts: [],
+    shipping: null,
   };
 }

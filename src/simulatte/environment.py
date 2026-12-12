@@ -14,15 +14,16 @@ from datetime import UTC, datetime
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Concatenate, Literal, ParamSpec, Protocol, TypeVar, cast, overload
+from typing import TYPE_CHECKING, Any, Concatenate, Literal, NoReturn, ParamSpec, Protocol, TypeVar, cast, overload
 
 import simpy
 from simpy.core import StopSimulation
 
 from simulatte._wire import FrozenMap, Wire, freeze
 from simulatte.digest import Fingerprint, SemanticDigest
-from simulatte.entities import KINDS, EntityRegistry
-from simulatte.events import DomainEvent, Event, EventBus, LogEvent, Op, validate_event
+from simulatte.entities import KINDS, EntityRegistry, base_kinds
+from simulatte.events import DomainEvent, Event, EventBus, LogEvent, Op, RunFailed, validate_event
+from simulatte.failures import Diagnosis, RunFailure, fail
 from simulatte.logsinks import LEVELS, HistorySink, JsonSink, LogSink, SQLiteSink, TextSink
 from simulatte.provenance import (
     Provenance,
@@ -42,6 +43,8 @@ if TYPE_CHECKING:  # pragma: no cover
 SEED_LIMIT = 2**63
 """Seeds are integers in ``[0, SEED_LIMIT)``."""
 _UNBOUND = object()  # sentinel: a stream not bound yet
+SETTLE_LIMIT = 1000
+"""Default of :attr:`Environment.settle_limit`: settle passes allowed at one instant (design W35)."""
 
 _EMITTABLE: set[type] = set()
 """Event classes :meth:`Environment.emit` has checked (registered, or not inheriting a registered type)."""
@@ -50,6 +53,15 @@ InitialState = Mapping[str, Mapping[str, Wire]]
 """Canonical initial state: live entity states as wire values, sorted by id (see `EntityRegistry.snapshot`).
 
 A read-only view: neither the map nor the per-entity field maps can be modified."""
+
+
+def _describe_error(index: int, error: Exception) -> FrozenMap:
+    """What the stalled failure records of a `describe` function that failed."""
+    try:
+        message = str(error)
+    except Exception:
+        message = "<message unavailable>"
+    return FrozenMap({"describe": index, "error": type(error).__name__, "message": message})
 
 
 class Environment(simpy.Environment):
@@ -128,6 +140,7 @@ class Environment(simpy.Environment):
         self._stopping_policy: Wire | None = None
         self._wall_clock_start: str | None = None
         self._run_failed = False  # some run() raised
+        self._failure: RunFailure | None = None  # the failure reported by fail(): the run stops there
         self._interrupted = False  # some run() was stopped by KeyboardInterrupt (see step)
         self._recorders: list[TraceRecorder] = []  # closed by close()
         self._run_seconds = 0.0
@@ -149,6 +162,11 @@ class Environment(simpy.Environment):
         self._initializers_done = False  # set once the initializer loop of activate() finished
         self._activated = False
         self._initial_state: InitialState | None = None
+        self._settle_callbacks: list[Callable[[], object]] = []  # at_settle callbacks, in registration order
+        self._settle_describes: list[Callable[[], Mapping[str, Any]]] = []
+        self._settle_limit = SETTLE_LIMIT
+        self._settle_time: float | None = None  # the instant the passes of _settle_passes were counted at
+        self._settle_passes = 0
         self.bus = EventBus(probe=self._probe if debug else None)
         self.wants: Callable[[type[Event]], bool] = self.bus._interest.__getitem__
         """``wants(event_type)``: whether any subscriber listens to `event_type` (guard event construction with it).
@@ -209,6 +227,8 @@ class Environment(simpy.Environment):
                 entity_kind=self._entity_kind,
                 check_lifecycle=self._check_lifecycle_op,
                 collection_of=self._field_collection,
+                in_schema=self._in_schema,
+                base_kinds=base_kinds,
             )
         object.__setattr__(event, "t", self._now)
         object.__setattr__(event, "seq", self._seq)
@@ -226,6 +246,12 @@ class Environment(simpy.Environment):
     def _entity_kind(self, entity_id: str) -> str | None:
         """Kind of the live entity `entity_id`, or None when unknown (debug validation of touches)."""
         return self.entities.kind_of(entity_id)
+
+    def _in_schema(self, entity_id: str, field: str) -> bool:
+        """Whether `field` is declared in the state schema of the live entity's kind, whatever its wire type (debug)."""
+        kind = self.entities.kind_of(entity_id)
+        schema = None if kind is None else KINDS.get(kind)
+        return schema is not None and field in schema
 
     def _field_collection(self, entity_id: str, field: str) -> str | None:
         """``"list"``, ``"map"`` or ``"scalar"`` for a declared field of a live entity; None otherwise (debug)."""
@@ -466,6 +492,10 @@ class Environment(simpy.Environment):
                     self.__dict__.pop(name, None)
                 else:
                     self.__dict__[name] = value
+            if self._settle_callbacks:  # at_settle() called during the build found step blocked
+                self.__dict__.setdefault("step", self._settling_step)
+            if self._failure is not None:  # a failure reported during the build stops the run all the same
+                self.__dict__["step"] = self._failed_step
 
     def _run_initializer(self, fn: Callable[[], object]) -> None:
         """Call `fn` with scheduling blocked, and fail if it advanced simulated time."""
@@ -510,6 +540,12 @@ class Environment(simpy.Environment):
 
         The stopping policy of the manifest is the one of the last call: a horizon for a numeric `until`,
         exhaustion for ``None``. If it raises, trace recorders report the run as ``failed``.
+
+        A run that has failed (:attr:`failure`) raises its failure, also when SimPy's run ends normally: a process
+        waiting on the event `until` can fail in the step that processes it, ahead of the callback that stops the
+        run, and an `until` event processed already makes SimPy return without a step. A ``RunFailure`` raised
+        without :func:`~simulatte.failures.fail` is reported by the step it reaches (:meth:`step`), or as it reaches
+        this method when it is raised outside a step.
         """
         self._guard_layout_advance()
         try:
@@ -525,11 +561,17 @@ class Environment(simpy.Environment):
                 self._wall_clock_start = datetime.now(UTC).isoformat()
             started = time.perf_counter()
             try:
-                return super().run(until)
+                result = super().run(until)
             finally:
                 self._run_seconds += time.perf_counter() - started
-        except BaseException:
+            failure = self._failure
+            if failure is not None:
+                raise failure
+            return result
+        except BaseException as error:
             self._run_failed = True
+            if isinstance(error, RunFailure) and self._failure is None:
+                self._report_failure(error)
             raise
 
     # -------------------------------------------------------------------------
@@ -642,6 +684,153 @@ class Environment(simpy.Environment):
         del queue[index]
         heapq.heapify(queue)
 
+    # -------------------------------------------------------------------------
+    # Settling
+    # -------------------------------------------------------------------------
+
+    @property
+    def settle_limit(self) -> int:
+        """Settle passes allowed at one instant (default 1000, design W35); the next one fails the run as ``stalled``.
+
+        A hard cap, whether or not the state changed between passes. Settable until activation starts, then
+        `RuntimeError`; a value that is not a positive ``int`` raises `TypeError` or `ValueError`.
+        """
+        return self._settle_limit
+
+    @settle_limit.setter
+    def settle_limit(self, value: int) -> None:
+        if self._activation_started:
+            raise RuntimeError("settle_limit must be set before activation")
+        if isinstance(value, bool):
+            raise TypeError("settle_limit must be an int, not a bool")
+        limit = operator.index(value)
+        if limit < 1:
+            raise ValueError(f"settle_limit must be at least 1, got {limit}")
+        self._settle_limit = limit
+
+    def at_settle(
+        self, callback: Callable[[], object], *, describe: Callable[[], Mapping[str, Any]] | None = None
+    ) -> None:
+        """Run `callback` once the events of each instant are processed, before time advances (design §5.5).
+
+        After :meth:`step` processed an event, a *settle pass* runs when the queue is empty or its next event is
+        later than :attr:`now`: every callback, in registration order, once. If a pass schedules an event at the
+        current instant, that event is processed and another pass follows. A stop event of ``run(until=t)`` ends the
+        run before a pass at ``t``; the pass runs when the run continues. Registering after activation is allowed.
+
+        Passes are counted per instant. One beyond :attr:`settle_limit` at the same instant fails the run with
+        ``RunFailure("stalled")``, whose diagnosis detail holds ``passes`` and every `describe()` result, merged in
+        registration order (``passes`` and ``describe_errors`` win). A `describe` that raises or returns anything but
+        a map of wire values does not replace the failure: ``describe_errors`` lists, for each, its index among the
+        registered `describe` functions, the exception type and its message.
+
+        A pass does not mean that the model did something at that instant: a run resumed after ``run(until=t)`` and
+        the horizon event of a managed run (:func:`simulatte.stopping.execute_until`) can give an instant a pass
+        with no model event. Callbacks must decide from their own state (for example, triggers raised since the last
+        pass) whether there is anything to do.
+
+        Without a callback, :meth:`step` is the class method and the hook costs nothing; the first callback
+        shadows it with the settling step on this instance.
+        """
+        if not self._settle_callbacks:
+            # A model build blocks step() with its own shadow; _building() installs the settling step after it.
+            self.__dict__.setdefault("step", self._settling_step)
+        self._settle_callbacks.append(callback)
+        if describe is not None:
+            self._settle_describes.append(describe)
+
+    def _settling_step(self) -> None:
+        """:meth:`step`, then a settle pass if the instant is over (installed by :meth:`at_settle`).
+
+        A failure reported during the step or by a callback of the pass is raised at once, even when the code that
+        reported it caught it: no pass, and no further callback of the pass, runs after ``run.failed``.
+        """
+        type(self).step(self)
+        if self._failure is not None:
+            raise self._failure
+        queue = self._queue
+        now = self._now
+        if queue and queue[0][0] <= now:
+            return  # more events at this instant
+        if now == self._settle_time:
+            self._settle_passes += 1
+        else:
+            self._settle_time = now
+            self._settle_passes = 1
+        if self._settle_passes > self._settle_limit:
+            self._stalled()
+        try:
+            for callback in self._settle_callbacks:  # a callback registered during the pass runs in it too
+                callback()
+                if self._failure is not None:
+                    raise self._failure
+        except KeyboardInterrupt:
+            self._interrupted = True
+            raise StopSimulation("KeyboardInterrupt")
+        except RunFailure as error:
+            if self._failure is None:
+                self._report_failure(error)
+            raise
+
+    def _stalled(self) -> NoReturn:
+        detail: dict[str, Any] = {}
+        errors: list[FrozenMap] = []
+        for index, describe in enumerate(self._settle_describes):
+            # A describe() that raises or returns no wire map is recorded, never allowed to replace the failure.
+            try:
+                result = freeze(describe())
+                if type(result) is not FrozenMap:
+                    raise TypeError(f"describe() returned {type(result).__name__}, not a map")
+            except Exception as error:
+                errors.append(_describe_error(index, error))
+            else:
+                detail.update(result)
+        passes = self._settle_passes
+        detail["passes"] = passes
+        if errors:
+            detail["describe_errors"] = tuple(errors)
+        fail(
+            self,
+            "stalled",
+            f"settling repeated {passes} times at time {self._now} (settle_limit is {self._settle_limit})",
+            Diagnosis(time=float(self._now), detail=cast(FrozenMap, freeze(detail))),
+        )
+
+    @property
+    def failure(self) -> RunFailure | None:
+        """The :class:`~simulatte.failures.RunFailure` that ended the run, or None (design §5.7).
+
+        Set when :func:`~simulatte.failures.fail` reports it, before it is raised: code that runs while the failure
+        propagates (the ``finally`` of a process) reads it to leave the model as it was at the failure, without catching
+        anything."""
+        return self._failure
+
+    def _report_failure(self, failure: RunFailure) -> None:
+        """Mark the run failed, emit ``run.failed`` when wanted and stop the run at the failure (see
+        :func:`simulatte.failures.fail`).
+
+        The first failure of a run is the run's: it is kept in :attr:`failure`, ``run.failed`` is emitted for it only,
+        and :meth:`step` is shadowed on this instance by a step that processes no further event and raises it again,
+        ahead of the settling step. So nothing happens after the failure, not even the events already scheduled at its
+        instant, and every later :meth:`run` or :meth:`step` raises the same failure; only the other callbacks of the
+        event being processed when the failure was reported still run (SimPy calls them in one step). A later failure
+        among them changes none of this. Until a failure the step is untouched.
+        """
+        self._run_failed = True
+        if self._failure is not None:
+            return
+        self._failure = failure
+        self.__dict__["step"] = self._failed_step
+        if self.wants(RunFailed):
+            diagnosis = cast(FrozenMap, freeze(failure.diagnosis.to_dict()))
+            self.emit(RunFailed(kind=failure.kind, message=failure.message, diagnosis=diagnosis))
+
+    def _failed_step(self) -> NoReturn:
+        """The step of a failed run: it processes nothing and raises the run's failure (:meth:`_report_failure`)."""
+        failure = self._failure
+        assert failure is not None
+        raise failure
+
     def step(self) -> None:
         """
         Process the next event in the queue.
@@ -649,6 +838,10 @@ class Environment(simpy.Environment):
         If user interrupts the simulation via KeyboardInterrupt
         raise a StopSimulation exception to gently pause the simulation; trace recorders then report the run
         as ``cancelled``.
+
+        A ``RunFailure`` that reaches the step without having been reported (raised without
+        :func:`~simulatte.failures.fail`) is reported here, as ``fail`` would have, and raised: the run fails at that
+        step under :meth:`run`, under manual stepping and under :func:`~simulatte.stopping.execute_until` alike.
         """
 
         if not self._activated:
@@ -667,6 +860,11 @@ class Environment(simpy.Environment):
         except KeyboardInterrupt:
             self._interrupted = True
             raise StopSimulation("KeyboardInterrupt")
+        except RunFailure as error:
+            # A failure raised without fail() is the run's from the step it reaches (manual stepping, managed runs).
+            if self._failure is None:
+                self._report_failure(error)
+            raise
 
     def close(self) -> None:
         """Close the trace recorders attached to this environment, then its log sinks. Idempotent.

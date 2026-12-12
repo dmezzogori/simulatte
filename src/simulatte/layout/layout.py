@@ -9,10 +9,11 @@ from typing import TYPE_CHECKING, Any
 
 from .bundle import ResolvedLayout, finalize_layout, validate_file_eligibility
 from .auto import _BOUND_KINDS, AutoLayer, NetworkGeometry, TargetMetadata, auto_layout
-from .binding import _loaded, bind_components
+from .binding import _loaded, bind_components, registered
 from .dependencies import MISSING, DependencyClosure
 from .errors import LayoutDiagnostic, LayoutError, LayoutNotReady, sort_diagnostics
 from .io import load_layout, save_layout
+from .kinds import KINDS_1_2
 from .layers import FileLayer, ResolvedValues, _thaw, resolve_layers
 from .lifecycle import PreparationCoordinator, PreparationState
 from .network import ResolvedNetwork, resolve_network
@@ -36,20 +37,12 @@ _CANONICAL_NODE = (
 )
 """Where the canonical node an AGV moves to comes from (spec §5.4)."""
 
-_BUILTINS = {
-    "server",
-    "psp",
-    "warehouse",
-    "charging_station",
-    "parking_area",
-    "agv",
-    "node",
-    "shopfloor",
-    "router",
-    "fleet",
-    "job",
-    "order",
-}
+_PRODUCTION_KINDS = frozenset({"server", "psp", "node", "shopfloor", "router", "job"})
+"""The kinds of the production layer that are targets; the kinds of components are targets once registered."""
+
+
+def _is_builtin(kind: str) -> bool:
+    return kind in _PRODUCTION_KINDS or registered(kind) is not None
 
 
 def _data(value: Any, owner: object) -> Any:
@@ -132,7 +125,7 @@ class Layout:
             binding_guard=env._scheduling_blocked,
         )
         for entity in env.entities.live():
-            if entity.kind in _BUILTINS:
+            if _is_builtin(entity.kind):
                 self._coordinator.attach_target(entity.id, entity.kind)
         env._layout = self
 
@@ -152,7 +145,7 @@ class Layout:
         result = {
             entity.id: entity.kind
             for entity in self.env.entities.live()
-            if entity.kind in _BUILTINS or entity.id in self._placed
+            if _is_builtin(entity.kind) or entity.id in self._placed
         }
         coordinator = getattr(self, "_coordinator", None)
         if coordinator is not None:
@@ -313,8 +306,7 @@ class Layout:
 
     def _bound_nodes(self, refs: Sequence[NodeRef | PortRef]) -> tuple[str, ...] | None:
         """The ids of the nodes a facility is bound to, in binding order, each once: the ``node_ids`` of its target,
-        the input of its placement (studio map spec §6.3, §6.5). A warehouse lists its input bays, then its output
-        bays."""
+        the input of its placement (studio map spec §6.3, §6.5)."""
         return tuple(dict.fromkeys(self._resolve_node(ref).id for ref in refs))
 
     def _resolve_late_node(self, ref: NodeRef | PortRef) -> Node:
@@ -410,7 +402,7 @@ class Layout:
         if self._binding_node is not None and _binds(obj, self._binding_node):
             return
         coordinator._mutable()
-        if obj.kind in _BUILTINS or entity_id in self._placed:
+        if _is_builtin(obj.kind) or entity_id in self._placed:
             self._attaching_target = (entity_id, obj.kind)
             try:
                 coordinator.attach_target(entity_id, obj.kind)
@@ -447,13 +439,13 @@ class Layout:
         self._resource_owner = owner
         self._custom_managers.append((manager, owner, binder))
 
-    def _validate_fleet(self, members: Sequence[Any], controller: Any) -> None:
+    def validate_fleet(self, members: Sequence[Any], controller: Any) -> None:
         """Check a fleet's members and traffic controller: a controller that does not control occupancy needs no
         registration; a built-in controller registered with this layout must be its resource owner; any other
         controller must be registered with :meth:`register_resource_owner`. The layout's own record of registered
         owners decides (spec §12); the class of the controller only tells a built-in `ReservationController` that
         its constructor set another environment (the layout it registered with) from a controller that was never
-        registered, which is told to register."""
+        registered, which is told to register. Called by every :class:`~simulatte.intralogistics.fleet.Fleet`."""
         for member in members:
             if getattr(member, "env", None) is not self.env or not self.env.entities.is_live(member):
                 raise LayoutError("fleet member must be live in the same environment")
@@ -490,19 +482,28 @@ class Layout:
         required = []
         metadata = {}
         facilities: dict[str, list[NodeRef | PortRef]] = {}
+        components: dict[str, tuple[Any, Any, dict[str, list[NodeRef | PortRef]]]] = {}  # the kinds of 0.19.0
         for entity in self.env.entities.live():
             if entity.id not in coordinator.values.targets:
                 continue
             node_id = None
-            for field in ("node", "input_bays", "output_bays"):
+            spec = registered(entity.kind)
+            by_field: dict[str, list[NodeRef | PortRef]] = {}
+            for field in () if spec is None else spec.nodes:
                 refs = getattr(entity, "_pending_" + field, None)
                 for ref in refs if isinstance(refs, tuple) else (() if refs is None else (refs,)):
                     coordinator._owner(ref)
                     required.append(ref.address)
+                    by_field.setdefault(field, []).append(ref)
                     if entity.kind == "agv":
                         node_id = self._resolve_node(ref).id
                     elif entity.kind in _BOUND_KINDS:
                         facilities.setdefault(entity.id, []).append(ref)
+            if entity.kind in KINDS_1_2:
+                # a target of these kinds needs its node_ids (and an outline) at its creation: built below, once the
+                # network has checked the nodes
+                components[entity.id] = (entity, spec, by_field)
+                continue
             # A vehicle's size comes from its type (studio map spec §6.1); the layout reads it without importing
             # the intralogistics package.
             size = getattr(getattr(entity, "agv_type", None), "size", None) if entity.kind == "agv" else None
@@ -531,12 +532,21 @@ class Layout:
                 },
             )
         for key, refs in facilities.items():
-            metadata[key] = replace(metadata[key], node_ids=self._bound_nodes(refs))
+            if key not in components:
+                metadata[key] = replace(metadata[key], node_ids=self._bound_nodes(refs))
         graph = coordinator.network.graph
         geometry = NetworkGeometry.from_arcs(
             {node.id: Point(node.x, node.y) for node in graph.nodes},
             ((a.id, b.id) for a in graph.nodes for b in graph.neighbors(a)),
         )
+        for key, (entity, spec, by_field) in components.items():
+            node_ids = self._bound_nodes(facilities.get(key, ())) or None
+            outline = None
+            if node_ids is not None and spec is not None and spec.placement == "outlined":
+                outline = spec.outline(
+                    entity, {field: self._bound_nodes(refs) for field, refs in by_field.items()}, geometry
+                )
+            metadata[key] = TargetMetadata(entity.kind, key in self._placed, node_ids=node_ids, outline=outline)
         self._auto = auto_layout(
             metadata,
             snapshot_topology(self.env, tuple(self._flows)),

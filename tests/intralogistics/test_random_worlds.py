@@ -1,9 +1,11 @@
-"""The random worlds of ``random_worlds.py``: a deterministic description, runs that reproduce the fingerprints pinned
-while both modes existed, a monitor that detects a violation."""
+"""The random worlds of ``random_worlds.py``: a deterministic description whose draws are those of 0.18.0, runs on
+fleets, buffers and transport requests whose fingerprints are pinned, the battery mapping, and a monitor that detects a
+violation."""
 
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import os
 import subprocess
 import sys
@@ -12,22 +14,28 @@ from pathlib import Path
 import pytest
 
 from simulatte.environment import Environment
-from simulatte.events import Deltas
+from simulatte.events import Deltas, RunFailed
+from simulatte.failures import Diagnosis, fail
 from simulatte.intralogistics import events as logistics_events
 from simulatte.intralogistics import travel
-from simulatte.intralogistics.fleet import FleetCoordinator
+from simulatte.intralogistics.agv import AGV
+from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.network import Segment
 from simulatte.intralogistics.parking import ParkingArea
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.traffic import Disposition
 from simulatte.intralogistics.traffic_holdings import HoldingsLedger
-from simulatte.intralogistics.travel import TravelOutcome
+from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy
 from tests.intralogistics import random_worlds
-from tests.intralogistics.traffic_support import TravelWorld, claimed_again_twice
+from tests.intralogistics.traffic_support import TrafficInvariants, TravelWorld, claimed_again_twice
 from tests.intralogistics.random_worlds import (
     FEATURES,
+    MEASURES,
+    UNDERSIZED,
+    battery_mapping,
     exercised,
+    measures,
     present,
     run_world,
     world_spec,
@@ -36,57 +44,87 @@ from tests.intralogistics.random_worlds import (
 ROOT = Path(__file__).resolve().parents[2]
 NOT_IN_A_SPEC = {"a traffic wait", "a stuck wait", "a deadlock", "a make-way move"}
 EXERCISED = {
-    26: {"charging", "stranding", "a zone held by two", "a hold-back zone reserved", "the second fleet moves"},
-    88: {"a zone held by two", "a recorded length traversed", "a block piece traversed", "an order cancelled"},
-    182: {"charging", "stranding", "the second fleet moves", "a node of capacity 2 held by two", "parking entered"},
-    236: {"charging", "stranding", "a block piece traversed", "a one-way arc traversed", "a make-way move"},
-    272: {"a passing segment held by two", "stranding", "a recorded length traversed", "a deadlock"},
+    26: {"a hold-back zone reserved", "the second fleet moves", "a zone held by two"},
+    88: {
+        "a zone held by two",
+        "a recorded length traversed",
+        "a block piece traversed",
+        "a request cancelled or a mission revoked",
+    },
+    182: {"the second fleet moves", "a node of capacity 2 held by two", "parking entered"},
+    236: {"a block piece traversed", "a one-way arc traversed", "a node of capacity 2 held by two"},
+    272: {"a recorded length traversed", "a make-way move"},
 }
 """Five worlds and some of what their run under ``ReservationController`` and the default router exercises."""
-FINGERPRINTS = {
-    26: "cc938939357179c17fc8f0c87c98f1902f90e905609b8af62e30cd120ea57e9d",
-    88: "82658ff5f54e644540079687d460a3856e83c580213a0fd1304dd1d19948c044",
-    182: "4b12c6479cd8370e237c4630bf4d9d122f49748544cc823ff94271e36413b637",
-    236: "e1f9c6b69ff8843da0af6676b12fee543abed37e561e885549a82bf79ac6e0cc",
-    272: "38c7e11e45a6c6d2ef8a17343137d5988998ac84c2311169ac472e79af8a9511",
-    619: "db4316f69a5700db09c5e2854706f16c39a33d106e89fb7cb5988dc03358ce23",
+FAILED = {
+    182: ("deadlock", 340.981),
+    272: ("deadlock", 180.452),
 }
-"""``env.fingerprint()`` of the runs of the tests below (619 under ``FreeFlowController`` and the shortest-distance
-router), pinned at the last commit with explicit mode (e4afae4), where the run built with concrete objects and the run
-built through the layout gave equal run records. 619 is pinned again since a parking slot is given back when the trip to
-park turns to charge: its ``parking.left`` comes at 122.0 instead of 220.1, and no other event changes. All six are
-pinned again for the vehicle's ``wait`` and ``route`` (studio map spec §6.2): with those two fields projected out of
-the digest (as presentation fields), each run gives its previous pin. All six are pinned again for the capacities and
-the traffic counters (§6.4, §6.6: ``agv.battery_capacity``, ``parking_area.capacity``, ``charging_station.slots``,
-the ``fleet`` counters ``waits``, ``stuck_waits``, ``deadlocks``), in the same way."""
+"""How the runs of :data:`EXERCISED` that do not run to their end fail: kind and instant (design §5.7). Under the
+battery mapping no battery runs out, and two runs meet a deadlock that no resolution breaks."""
+FINGERPRINTS = {
+    26: "c65e54da58fda395a19f0ab4c6a77ec7420643eb0cfb856843c389f49ae5e14b",
+    88: "16fd64e20b1c33a14e9c6c1bdc3d7670c161829c7f89d4d4b55e2d30bbd790cc",
+    182: "48b487f1f8990d16504cab437663ad25bde5b05e47b5f267bd2ad3621df04058",
+    236: "96b865df7edefe8e1bd23c08dc4d27a59d841bbe7c1d8d4032412b4d08c0c10d",
+    272: "2b4352e624e51060d6566759cc2777870dc89ff68b711fc1079bbdc561667a15",
+}
+"""``env.fingerprint()`` of the runs of the tests below. They were pinned at the last commit with explicit mode
+(e4afae4), where the run built with concrete objects and the run built through the layout gave equal run records, and
+re-pinned for each change of the model since (the vehicle's ``wait`` and ``route``, the capacities and the traffic
+counters, the energy and failure rules, the eight vehicle states, the fleet layer's state). All are pinned again on
+fleets, buffers and transport requests with the battery mapping (plan 1c, Task 13): the worlds are built from the same
+draws, so the networks, vehicles and order times are those of 0.18.0, but every run is a run of the new layer. Pinned
+again when the vehicle's ``load`` and ``order`` and the fleet's ``pending`` left the state (plan 1c, Task 18): the
+events, compared payload by payload, are those of the previous pins. 182 pinned again when ``NearestParking`` left a
+vehicle that has just made way where it stands (D1 of the investigation of the deadlock share). All pinned again when
+the charging station's ``swap_pool`` and the ``mode`` of ``charging.started`` and ``charging.ended`` left the
+projection (W65): the events, initial and final states and ends are those of the previous pins but for those fields.
+88 and 182 pinned again when the stock rest slots took the retry rule of W68 (one decision per mission or charge, a
+vehicle that must move asked again at a release): 182 now meets its unbroken deadlock at 340.981 instead of 316.938."""
+SPEC_DRAWS = "d315166ed39e89e1ff6149ad9f71de3bdcc308a12069edabd27a2c1490cf5e68"
+"""SHA-256 of ``repr(world_spec(seed))`` for seeds 0 to 199, each followed by a newline, taken before the worlds moved
+to the new layer (plan 1c, Task 13): the draws of `world_spec` are unchanged, so seeds stay comparable."""
 
 
 SAFETY = {
     (100017, "reservation", "shortest"): (
-        {"a passing segment held by two", "a deadlock", "charging", "stranding"},
-        "ca88b2ef48726e3f7a7a062bc9752e331f28da5d3c46731d985786fd4a451cb1",
+        {"a passing segment held by two", "a deadlock", "charging"},
+        ("battery_depleted", 658.069),
+        "e3d04954475d9faae3ecfa186db749c2942f1f436ff7f3a88cc1502df27cb224",
     ),
     (100039, "reservation", "congestion"): (
-        {"a zone held by two", "a deadlock", "charging", "stranding"},
-        "d84cca0b1df1e5855939b3feb57c13d1c85a698129eb1513b4e471cb65a86879",
+        {"a zone held by two", "a deadlock"},
+        ("deadlock", 501.632),
+        "94b606ea3690b41081abf38ca64a5025bf3e016ece94ae1cc9b1604ca99064d8",
     ),
     (100083, "reservation", "fastest"): (
-        {"a zone held by two", "a deadlock", "charging", "stranding"},
-        "c2c867346a70c66a7804184b978ec9a1399041f93ca0a4ccb27d861de39719c8",
+        {"a zone held by two", "a deadlock"},
+        None,
+        "cb06a199274f3d6bb3ddef855ee8e43b7668b7203838d28f600a0d026636b802",
     ),
     (100040, "reservation", "fastest"): (
-        {"a zone held by two", "a deadlock", "charging", "stranding"},
-        "510212fb50536e59211affe833c05e47a75afc9b9075dd7a32618b5d83cd3ee9",
+        {"a deadlock"},
+        ("deadlock", 156.432),
+        "5d4a68a4935ae4d4ad75797b97dc6c4bc2b1e96484f4a71c590f983be44799b8",
     ),
     (100045, "free", "fastest"): (
-        {"a passing segment traversed", "parking entered", "charging", "stranding", "the second fleet moves"},
-        "941a4f4a01d38d9ec32e17aef37e02e8c6487671f87fd9082a80f25b87853311",
+        {"a passing segment traversed", "parking entered", "the second fleet moves"},
+        None,
+        "facdfc225031c3e3ce2fa7543140ff7a1373560d0508f7a86dc7db8c8ca27ce4",
     ),
 }
 """Five runs of the safety check (`benchmarks/layout_safety.py`, spec §8.4), by (seed, controller, router): what each
-exercises and its ``env.fingerprint()`` at the commit of the check, pinned again for the vehicle's ``wait`` and
-``route``, then for the capacities and the traffic counters (as :data:`FINGERPRINTS`). Together they exercise charging,
-stranding, a zone and a passing segment held by two, and a deadlock."""
+exercises, how it ends (None when it reaches its end, else the kind and instant of its ``RunFailure``, design §5.7) and
+its ``env.fingerprint()``. Pinned again on fleets, buffers and transport requests with the battery mapping (plan 1c,
+Task 13), and when the vehicle's ``load`` and ``order`` and the fleet's ``pending`` left the state (Task 18, the same
+events), after a history of re-pins on 0.18.0's layer (the vehicle's ``wait`` and ``route``, the capacities and the
+traffic counters, the energy and failure rules, the give-up bound of the traffic policy, the eight vehicle states, the
+fleet layer's state). 100017 is an undersized world (`UNDERSIZED`) and still runs out of battery; 100083 and 100045,
+which did before, now reach their end; 100039 now meets a deadlock no resolution breaks. Together they exercise
+charging, a zone and a passing segment held by two, a deadlock, and both failure kinds, which the monitor checks up to
+the failure. The fingerprints are pinned again when the charging station's ``swap_pool`` and the ``mode`` of the
+charging events left the projection (W65; the same events, states and ends but for those fields)."""
 
 
 def test_world_spec_is_deterministic_per_seed():
@@ -99,6 +137,148 @@ def test_world_spec_is_deterministic_per_seed():
             [sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True, check=True
         )
         assert out.stdout.strip() == repr(world_spec(45))
+
+
+def test_world_spec_draws_are_those_taken_before_the_new_layer():
+    """Every draw of `world_spec` for seeds 0 to 199 is the one taken before the worlds moved to fleets, buffers and
+    requests (:data:`SPEC_DRAWS`): the battery mapping and the buffers are made where a world is built. Three fields
+    that no world applies were renamed when 0.18.0's names went (plan 1c, Task 18); the repr is read with the names
+    they had when the digest was taken."""
+    suffixes = (("low_battery", "_threshold"), ("critical_battery", "_threshold"), ("clear_service", "_nodes"))
+    renamed = [(f"{name}=", f"{name}{suffix}=") for name, suffix in suffixes]
+    digest = hashlib.sha256()
+    for seed in range(200):
+        text = repr(world_spec(seed))
+        for name, then in renamed:
+            text = text.replace(name, then)
+        digest.update(text.encode())
+        digest.update(b"\n")
+    assert digest.hexdigest() == SPEC_DRAWS
+
+
+def test_the_battery_mapping_keeps_the_draws_and_only_ever_raises_a_low_capacity():
+    """A world without a low battery and an undersized world keep their capacity; every other low battery is mapped to
+    at least its drawn capacity, the threshold being ``THRESHOLD``; second fleets keep 1e9."""
+    mapped = 0
+    for seed in [*range(100000, 100200), *sorted(UNDERSIZED)]:
+        spec = world_spec(seed)
+        drawn = spec.fleets[0].vehicle.battery_capacity
+        capacity, threshold = battery_mapping(spec)
+        assert threshold == random_worlds.THRESHOLD
+        if drawn >= 1e9 or seed in UNDERSIZED:
+            assert capacity == drawn, seed
+        else:
+            assert capacity >= drawn, seed
+            mapped += capacity > drawn
+        assert all(fleet.vehicle.battery_capacity == 1e9 for fleet in spec.fleets[1:])
+    assert mapped > 50
+
+
+def test_an_undersized_world_runs_out_of_battery_and_the_same_world_mapped_does_not(monkeypatch):
+    """100041 keeps its drawn battery and fails ``battery_depleted`` under both controllers; with the mapping (the seed
+    taken out of the undersized list) the same world has no failure of that kind."""
+    for controller in ("reservation", "free"):
+        record = run_world(world_spec(100041), controller=controller, router="shortest")
+        assert record.failure is not None and record.failure[0] == "battery_depleted" and not record.violations
+    monkeypatch.setattr(random_worlds, "UNDERSIZED", frozenset())
+    for controller in ("reservation", "free"):
+        record = run_world(world_spec(100041), controller=controller, router="shortest")
+        assert record.failure is None or record.failure[0] != "battery_depleted"
+        assert not record.violations
+
+
+@pytest.mark.parametrize("router", ["shortest", "fastest", "congestion"])
+def test_a_battery_emptied_while_queued_fails_the_run_whatever_the_router(monkeypatch, router):
+    """World 100039 under ``FreeFlowController`` with its drawn battery (the seed put among the undersized worlds):
+    agv-d waits for a place at the station in ``CHARGING_WAIT`` while its idle power empties its battery. Under every
+    router the run fails ``battery_depleted`` at 567.619, the instant its charge travel starts; before the fix of part
+    4, a router that costs by time found no route for a vehicle that cannot move and the run raised ``ValueError``."""
+    monkeypatch.setattr(random_worlds, "UNDERSIZED", frozenset({100039}))
+    record = run_world(world_spec(100039), controller="free", router=router)
+    assert record.failure is not None and (record.failure[0], round(record.failure[1], 3)) == (
+        "battery_depleted",
+        567.619,
+    )
+    assert not record.violations
+
+
+def test_the_battery_mapping_refuses_a_share_that_is_not_positive(monkeypatch):
+    monkeypatch.setattr(random_worlds, "THRESHOLD", 0.1)
+    with pytest.raises(ValueError, match="no capacity"):
+        battery_mapping(world_spec(100005))
+
+
+def test_a_world_whose_fleet_cannot_reach_a_charger_everywhere_gets_a_capacity_for_the_whole_run():
+    """2000877: its only charger lies where 15 of the 20 nodes, among them agv-f's start and every buffer of the fleet,
+    have no route; the threshold rule gave 472.84 (drawn 85.85), which ran out in all six runs. The whole-run rule
+    gives the horizon times the largest power, ``H * (v + p) / (1 - FLOOR)``. 100005, whose fleet reaches its charger
+    from everywhere, keeps the threshold rule."""
+    spec = world_spec(2000877)
+    assert random_worlds.charge_unreachable(spec)
+    assert battery_mapping(spec)[0] == pytest.approx(296224.98142, rel=1e-9)
+    assert not random_worlds.charge_unreachable(world_spec(100005))
+
+
+@pytest.mark.parametrize("controller", ["reservation", "free"])
+@pytest.mark.parametrize("router", ["shortest", "fastest", "congestion"])
+def test_the_world_that_could_not_charge_reaches_its_end_with_the_whole_run_capacity(controller, router):
+    """2000877 failed ``battery_depleted`` in all six runs under the threshold rule (Task 20); mapped for the whole
+    run, every run reaches its end with no violation."""
+    record = run_world(world_spec(2000877), controller=controller, router=router)
+    assert record.failure is None and record.quiescent and not record.violations
+
+
+def test_a_mapped_world_charges_queues_at_a_full_station_and_reaches_its_end():
+    """100005 under ``ReservationController`` and the shortest-distance router: its mapped batteries are charged three
+    times, a vehicle enters ``CHARGING_WAIT`` twice to wait for a place at a full station (W62), and the run reaches its
+    end with no violation."""
+    spec = world_spec(100005)
+    assert spec.fleets[0].vehicle.battery_capacity < battery_mapping(spec)[0]
+    record = run_world(spec, controller="reservation", router="shortest")
+    assert record.failure is None and record.quiescent and not record.violations
+    kinds = [kind for kind, _ in record.events]
+    queued = [
+        f
+        for kind, f in record.events
+        if kind is logistics_events.AgvStateChanged and dict(f)["state"] == "CHARGING_WAIT"
+    ]
+    assert (kinds.count(logistics_events.ChargingStarted), len(queued)) == (3, 2)
+
+
+def test_the_monitor_reports_a_pallet_reservation_owned_by_a_mission_that_is_over(monkeypatch):
+    """The pallet invariants after every event: with every mission read as over, a reservation has no live owner."""
+    from simulatte.intralogistics.mission import Mission
+
+    monkeypatch.setattr(Mission, "live", property(lambda self: False))
+    assert "pallet invariants" in _kinds(run_world(world_spec(88), controller="reservation"))
+
+
+def test_the_monitor_reports_state_durations_that_do_not_sum_to_the_time(monkeypatch):
+    """A vehicle whose accounted duration of a state loses 0.5 when it leaves the state."""
+    from simulatte.intralogistics.agv import AGV
+
+    transition = AGV.transition_to
+
+    def losing(self, new_state):
+        old = self.state
+        transition(self, new_state)
+        self.state_durations[old] -= 0.5
+
+    monkeypatch.setattr(AGV, "transition_to", losing)
+    assert "state durations differ from the time observed" in _kinds(
+        run_world(world_spec(88), controller="reservation")
+    )
+
+
+def test_the_measures_of_a_run_count_its_events():
+    record = run_world(world_spec(88), controller="reservation")
+    found = measures(record)
+    assert list(found) == list(MEASURES)
+    kinds = [kind for kind, _ in record.events]
+    assert found["arcs"] == kinds.count(logistics_events.AgvMoveEnded) > 0
+    assert found["traffic waits"] == kinds.count(logistics_events.TrafficWaitStarted) > 0
+    assert found["missions concluded"] == kinds.count(logistics_events.MissionConcluded) > 0
+    assert found["reached the end"] == 1.0 and found["simulated time"] == record.now
 
 
 def test_no_world_has_two_nodes_at_one_position():
@@ -114,10 +294,12 @@ def test_every_world_has_vehicles_in_every_fleet():
 
 
 @pytest.mark.parametrize("seed", sorted(EXERCISED))
-def test_a_world_reproduces_the_run_both_modes_agreed_on(seed):
+def test_a_world_reproduces_its_pinned_run(seed):
     spec = world_spec(seed)
     layout = run_world(spec, controller="reservation")
-    assert layout.events and layout.quiescent and not layout.violations
+    assert layout.events and not layout.violations
+    failure = None if layout.failure is None else (layout.failure[0], round(layout.failure[1], 3))
+    assert failure == FAILED.get(seed) and layout.quiescent is (failure is None)
     assert layout.fingerprint.digest == FINGERPRINTS[seed]
     assert EXERCISED[seed] <= exercised(spec, layout.events) <= present(spec) | NOT_IN_A_SPEC
 
@@ -235,104 +417,10 @@ def test_the_features_are_named_once():
     assert len(set(FEATURES)) == len(FEATURES) and NOT_IN_A_SPEC <= set(FEATURES)
 
 
-def test_a_trip_to_park_that_turns_to_charge_gives_its_parking_slot_back_as_it_turns():
-    """Seed 619: agv-a takes a slot of P0 at 97.0 as it sets off to park, turns to the charger at 122.0 and gives the
-    slot back then; it charges from 148.6 to 220.1. Until the fix it kept the slot until the charge ended."""
-    record = run_world(world_spec(619), controller="free", router="shortest")
-    assert record.quiescent and not record.violations
-    assert record.fingerprint.digest == FINGERPRINTS[619]
-    events = [(kind, dict(fields)) for kind, fields in record.events if dict(fields).get("agv") == "agv-a"]
-    (entered, *_), (left, *_) = (
-        [fields for kind, fields in events if kind is cls and fields["area"] == "P0"]
-        for cls in (logistics_events.ParkingEntered, logistics_events.ParkingLeft)
-    )
-    turned = next(
-        index
-        for index, (kind, fields) in enumerate(events)
-        if kind is logistics_events.AgvRouted and fields["destination"] == "c08"
-    )
-    (started, *_) = [fields for kind, fields in events if kind is logistics_events.ChargingStarted]
-    assert entered["t"] == pytest.approx(97.003, abs=1e-3)
-    assert events[turned - 2] == (logistics_events.ParkingLeft, left)  # before the turn's state change and route
-    assert left["t"] == events[turned][1]["t"] == pytest.approx(122.048, abs=1e-3)
-    assert started["t"] == pytest.approx(148.587, abs=1e-3)
-
-
 def test_a_parking_slot_held_by_an_agv_resting_elsewhere_is_a_violation(monkeypatch):
     monkeypatch.setattr(ParkingArea, "leave", lambda self, agv: None)  # slots are never given back
     record = run_world(world_spec(619), controller="free", router="shortest")
     assert "parking slot of an AGV resting elsewhere" in {violation[1] for violation in record.violations}
-
-
-@pytest.mark.parametrize(
-    ("seed", "router", "withdrawn", "detected"),
-    [
-        (2000228, "fastest", "agv-a", (("agv-c", "agv-d", "agv-e", "agv-g"), "agv-e", "step_aside")),
-        (52118, "shortest", "agv-f", (("agv-g", "bot-y"), None, "unresolved")),
-    ],
-)
-def test_waits_left_after_a_member_of_an_unresolved_deadlock_was_withdrawn_are_resolved_or_reported(
-    seed, router, withdrawn, detected
-):
-    """Seed 2000228 (`FastestRouter`): the deadlock of agv-a, agv-c, agv-d, agv-e and agv-g is reported unresolved; at
-    433.1 a breakdown withdraws agv-a's wait, and the other four still block each other only. Seed 52118
-    (`ShortestDistanceRouter`): the deadlock of agv-d, agv-f, agv-g, bot-y and bot-z is reported unresolved; at 293.7 a
-    cancellation withdraws agv-f's wait, and agv-g and bot-y still block each other (and wait on a stranded AGV), with
-    reviews that sleep. The controller forgot the set and never looked at these waits again, which were left open with
-    no report. Now the withdrawal runs the detection again, at the same instant, and the run ends with every wait
-    granted, resolved or reported."""
-    record = run_world(world_spec(seed), controller="reservation", router=router)
-    assert record.quiescent and not record.violations
-    events = [(kind, dict(fields)) for kind, fields in record.events]
-    (at,) = [
-        index
-        for index, (kind, fields) in enumerate(events)
-        if kind is logistics_events.TrafficWaitEnded
-        and fields["agv"] == withdrawn
-        and fields["reason"] == "interrupted"
-        and any(
-            kind is logistics_events.TrafficDeadlock and withdrawn in fields["agvs"] for kind, fields in events[:index]
-        )
-        and not any(
-            kind is logistics_events.TrafficWaitEnded and fields["agv"] == withdrawn
-            for kind, fields in events[index + 1 :]
-        )
-    ]
-    ended = events[at][1]
-    kind, fields = next((kind, fields) for kind, fields in events[at + 1 :] if kind is logistics_events.TrafficDeadlock)
-    assert fields["t"] == ended["t"]
-    assert (fields["agvs"], fields["victim"], fields["action"]) == detected
-
-
-def test_a_member_left_outside_a_deadlock_when_its_set_is_forgotten_gets_its_review():
-    """Seed 8103801 (`FastestRouter`): agv-b's wait opens at 844.5 into the unresolved deadlock {agv-a, agv-b}, so it
-    gets no on_blocked call and no review; it is also blocked by agv-e, idle. At 873.8 agv-a's own review reroutes it:
-    the set is forgotten and agv-b alone is no deadlock. agv-b now gets the on_blocked call and the review it did not
-    have, from that instant: the review 30 later reports it stuck. Before, nothing looked at agv-b again and the run
-    ended with its wait open and unreported."""
-    record = run_world(world_spec(8103801), controller="reservation", router="fastest")
-    assert record.quiescent and not record.violations
-    events = [(kind, dict(fields)) for kind, fields in record.events]
-    formed = max(  # the last report of the set: at 844.5, when agv-b's wait opens into it
-        index
-        for index, (kind, fields) in enumerate(events)
-        if kind is logistics_events.TrafficDeadlock and fields["agvs"] == ("agv-a", "agv-b")
-    )
-    assert round(events[formed][1]["t"], 1) == 844.5
-    assert events[formed][1]["action"] == "unresolved"
-    forgotten = next(
-        fields
-        for kind, fields in events[formed:]
-        if kind is logistics_events.TrafficWaitEnded and fields["agv"] == "agv-a"
-    )
-    assert forgotten["reason"] == "rerouted"
-    stuck = next(
-        fields
-        for kind, fields in events[formed:]
-        if kind is logistics_events.TrafficWaitStuck and fields["agv"] == "agv-b"
-    )
-    assert stuck["t"] == forgotten["t"] + 30.0
-    assert dict(stuck["blockers"]) == {"agv-e": "IDLE"}
 
 
 def _forget_to_scan_after_a_release(self, agv, gone):
@@ -352,51 +440,25 @@ def _no_scan_after_a_release(monkeypatch):
     monkeypatch.setattr(ReservationController, "_drop", _forget_to_scan_after_a_release)
 
 
-def _blind_after_a_members_withdrawal(monkeypatch):
-    """Once a member of an unresolved deadlock has its wait withdrawn, the controller neither detects nor reports a
-    wait stuck: a real fault that follows an interruption."""
-    cls = ReservationController
-    withdraw, detect, report = cls.withdraw, cls._detect, cls._report_one
-
-    def blinding_withdraw(self, request):
-        waiting = self._pending.get(request.agv)
-        if (
-            waiting is not None
-            and waiting.request is request
-            and any(request.agv.id in ids for ids in self._unresolved)
-        ):
-            self._blind = True
-        return withdraw(self, request)
-
-    monkeypatch.setattr(cls, "withdraw", blinding_withdraw)
-    monkeypatch.setattr(cls, "_detect", lambda self: [] if getattr(self, "_blind", False) else detect(self))
-    monkeypatch.setattr(
-        cls,
-        "_report_one",
-        lambda self, waiting, blockers: False if getattr(self, "_blind", False) else report(self, waiting, blockers),
-    )
+NO_SCAN_SEED = 9936206
+"""A world whose run under the shortest-distance router reaches its end with an open wait that a release unblocked, when
+releases do not scan. 9931677, used on 0.18.0's layer, no longer shows it on fleets, buffers and requests; this seed is
+the first of 9936200 to 9936499 that does (plan 1c, Task 13)."""
 
 
 @pytest.mark.parametrize(
     ("patch", "seed", "router"),
     [
         (_suppress_stuck_reports, 26, "shortest"),
-        # A deadlock was reported unresolved and a member's wait was withdrawn, and the waits left open are blocked by
-        # an AGV that is stranded or idle (a stuck wait, now unreported).
-        (_suppress_stuck_reports, 2000228, "shortest"),
-        (_suppress_stuck_reports, 2000228, "congestion"),
         # A grant never came: releases do not scan.
-        (_no_scan_after_a_release, 2000255, "shortest"),
-        # After a member's withdrawal the controller is blind to detection and stuck reports, a real fault that follows
-        # an interruption, and some waits are left open with a deadlock that nothing reports.
-        (_blind_after_a_members_withdrawal, 2000173, "fastest"),
-        (_blind_after_a_members_withdrawal, 2000245, "shortest"),
-        (_blind_after_a_members_withdrawal, 2000254, "congestion"),
+        (_no_scan_after_a_release, NO_SCAN_SEED, "shortest"),
     ],
 )
 def test_an_open_wait_with_no_report_is_a_violation(monkeypatch, patch, seed, router):
+    """The check at the end of a run that ran to it."""
     patch(monkeypatch)
     record = run_world(world_spec(seed), controller="reservation", router=router)
+    assert record.failure is None
     assert "open wait with no report" in {violation[1] for violation in record.violations}
 
 
@@ -405,16 +467,14 @@ def _kinds(record):
 
 
 def _report_unresolved_instead_of_stuck(monkeypatch):
-    """A stuck wait is reported as an unresolved deadlock of its AGV alone, and remembered as one: the report would
-    explain the wait at the end of the run, though nothing is deadlocked."""
+    """A stuck wait is reported as an unresolved deadlock of its AGV alone, though nothing is deadlocked."""
     report = ReservationController._report_one
 
     def report_one(self, waiting, blockers):
-        if waiting.stuck or self._unresolved_member(waiting.agv) or self._stuck(waiting, blockers) is None:
+        if waiting.stuck or self._stuck(waiting, blockers) is None:
             return report(self, waiting, blockers)
-        ids = (waiting.agv.id,)
-        self._unresolved.append(ids)
-        self._env.emit(logistics_events.TrafficDeadlock(agvs=ids, victim=None, action="unresolved"))
+        waiting.stuck = True
+        self._env.emit(logistics_events.TrafficDeadlock(agvs=(waiting.agv.id,), victim=None, action="unresolved"))
         return False
 
     monkeypatch.setattr(ReservationController, "_report_one", report_one)
@@ -430,25 +490,6 @@ def _detect_without_the_reduction(monkeypatch):
     )
 
 
-def _forget_unresolved_deadlocks(monkeypatch):
-    """A deadlock that no reaction resolves is neither reported nor remembered: it misses a report. (The controller
-    reports a set only when it does not stand already; the mutant makes it look standing, then forgets it.)"""
-    resolve = ReservationController._resolve
-
-    def silent(self, deadlocked):
-        ids = tuple(sorted(waiting.agv.id for waiting in deadlocked))
-        if ids in self._unresolved:
-            return resolve(self, deadlocked)
-        self._unresolved.append(ids)
-        try:
-            return resolve(self, deadlocked)
-        finally:
-            if ids in self._unresolved:
-                self._unresolved.remove(ids)
-
-    monkeypatch.setattr(ReservationController, "_resolve", silent)
-
-
 def _stuck_reported_with_no_blocker(monkeypatch):
     stuck = ReservationController._stuck
 
@@ -459,9 +500,9 @@ def _stuck_reported_with_no_blocker(monkeypatch):
 
 
 def _stuck_reported_with_dispositions_swapped(monkeypatch):
-    """Each blocker of a stuck report is given another disposition: idle and stranded swapped, the others idle."""
+    """Each blocker of a stuck report is given another disposition: an idle one stalled, the others idle."""
     stuck = ReservationController._stuck
-    swapped = {"IDLE": "STRANDED", "STRANDED": "IDLE", "WAITING": "IDLE", "STALLED": "IDLE"}
+    swapped = {"IDLE": "STALLED", "WAITING": "IDLE", "STALLED": "IDLE"}
 
     def swap(self, waiting, blockers):
         found = stuck(self, waiting, blockers)
@@ -493,7 +534,7 @@ def _stuck_on_direct_blockers_only(monkeypatch):
             motion = blocker.agv.motion
             if motion is not None and motion.get("stalled"):
                 found[blocker.agv.id] = "STALLED"
-            elif blocker.disposition in (Disposition.IDLE, Disposition.STRANDED, Disposition.WAITING):
+            elif blocker.disposition in (Disposition.IDLE, Disposition.WAITING):
                 found[blocker.agv.id] = blocker.disposition.name
             else:
                 return None
@@ -513,7 +554,7 @@ def _stuck_with_a_moving_blocker_left_out(monkeypatch):
         while todo:
             current, current_blockers = todo.pop()
             for blocker in current_blockers:
-                if blocker.disposition not in (Disposition.IDLE, Disposition.STRANDED, Disposition.WAITING):
+                if blocker.disposition not in (Disposition.IDLE, Disposition.WAITING):
                     continue
                 if current is waiting:
                     found[blocker.agv.id] = blocker.disposition.name
@@ -560,7 +601,12 @@ def _resolved_deadlocks_reported_one_member_short(monkeypatch):
 
 def _deadlocks_resolved_in_name_only(monkeypatch):
     """A deadlock is reported once as resolved by its first member giving up, though nothing is staged: every member
-    keeps waiting and the set is not remembered."""
+    keeps waiting, and detection ends there."""
+
+    class Unresolved(Exception):
+        pass
+
+    detect = ReservationController._detect
 
     def resolve(self, deadlocked):
         ids = tuple(sorted(waiting.agv.id for waiting in deadlocked))
@@ -568,9 +614,16 @@ def _deadlocks_resolved_in_name_only(monkeypatch):
         if ids not in faked:
             faked.add(ids)
             self._env.emit(logistics_events.TrafficDeadlock(agvs=ids, victim=ids[0], action="give_up"))
-        return False
+        raise Unresolved
+
+    def detect_in_name_only(self):
+        try:
+            detect(self)
+        except Unresolved:
+            pass
 
     monkeypatch.setattr(ReservationController, "_resolve", resolve)
+    monkeypatch.setattr(ReservationController, "_detect", detect_in_name_only)
 
 
 def _stuck_reported_with_an_unknown_blocker(monkeypatch):
@@ -584,16 +637,15 @@ def _stuck_reported_with_an_unknown_blocker(monkeypatch):
 
 
 def _slot_given_back_at_the_decision(monkeypatch):
-    """The slot of a trip to park is given back as soon as it is taken: the AGV travels to the node without it."""
-    take = FleetCoordinator._take_slot
+    """The place of a trip to park is given back as soon as it is reserved: the AGV travels to the node without it (its
+    move finds no reservation there, so its arrival takes no place)."""
+    reserve = ParkingArea.reserve
 
-    def take_and_give_back(self, agv, target):
-        taken = take(self, agv, target)
-        if taken and any(area.node == target for area in self._slots.get(agv, ())):
-            self._release_slots(agv, target)
-        return taken
+    def reserve_and_give_back(self, agv):
+        reserve(self, agv)
+        self.release(agv, "stopped")
 
-    monkeypatch.setattr(FleetCoordinator, "_take_slot", take_and_give_back)
+    monkeypatch.setattr(ParkingArea, "reserve", reserve_and_give_back)
 
 
 def _every_slot_given_back_twice(monkeypatch):
@@ -607,12 +659,40 @@ def _every_slot_given_back_twice(monkeypatch):
     monkeypatch.setattr(ParkingArea, "leave", twice)
 
 
+def _slot_given_back_as_a_wait_opens(monkeypatch):
+    """The place of a trip to park is given back (``stopped``) as its AGV, still on the way to the area's node, enters a
+    real traffic wait (the wait is open), as if the wait ended the travel; the AGV goes on to the node. Unlike a return
+    to the retry delay of a give-up, which ends the travel (W61, Task 20), the monitor must report it. A later
+    give-back, arrival or departure of a place no longer held is skipped."""
+    areas: list[ParkingArea] = []
+    reserve, release, arrive, leave = ParkingArea.reserve, ParkingArea.release, ParkingArea.arrive, ParkingArea.leave
+    enter = AGV._enter_traffic_wait
+
+    def reserve_and_note(self, agv):
+        if self not in areas:
+            areas.append(self)
+        reserve(self, agv)
+
+    def enter_and_give_back(self):
+        for area in areas:
+            if self in area.reserved and self.current_node != area.node:
+                release(area, self, "stopped")
+        enter(self)
+
+    monkeypatch.setattr(ParkingArea, "reserve", reserve_and_note)
+    monkeypatch.setattr(AGV, "_enter_traffic_wait", enter_and_give_back)
+    monkeypatch.setattr(
+        ParkingArea, "release", lambda self, agv, reason: release(self, agv, reason) if agv in self.reserved else None
+    )
+    monkeypatch.setattr(ParkingArea, "arrive", lambda self, agv: arrive(self, agv) if agv in self.reserved else None)
+    monkeypatch.setattr(ParkingArea, "leave", lambda self, agv: leave(self, agv) if agv in self.parked else None)
+
+
 @pytest.mark.parametrize(
     ("patch", "seed", "router", "kind"),
     [
         (_report_unresolved_instead_of_stuck, 26, "shortest", "deadlock report differs from the deadlocked set"),
         (_detect_without_the_reduction, 26, "shortest", "deadlock report differs from the deadlocked set"),
-        (_forget_unresolved_deadlocks, 2000228, "fastest", "deadlock not reported"),
         (_stuck_reported_with_no_blocker, 26, "shortest", "stuck report with no blocker"),
         (_stuck_reported_with_dispositions_swapped, 26, "shortest", "stuck report gives a blocker another disposition"),
         (_stuck_reported_twice, 26, "shortest", "stuck report repeated for one wait"),
@@ -635,11 +715,23 @@ def _every_slot_given_back_twice(monkeypatch):
         (_stuck_reported_with_an_unknown_blocker, 26, "shortest", "stuck report names an AGV the world does not have"),
         (
             _slot_given_back_at_the_decision,
-            88,
+            26,
             "shortest",
             "parking slot given back during a travel to the area's node",
         ),
-        (_every_slot_given_back_twice, 88, "shortest", "parking slot given back that was not held"),
+        (_every_slot_given_back_twice, 26, "shortest", "parking slot given back that was not held"),
+        (
+            _slot_given_back_as_a_wait_opens,
+            182,
+            "shortest",
+            "parking slot given back during a travel to the area's node",
+        ),
+        (
+            _slot_given_back_as_a_wait_opens,
+            619,
+            "shortest",
+            "parking slot given back during a travel to the area's node",
+        ),
     ],
 )
 def test_a_wrong_or_missing_traffic_report_is_a_violation(monkeypatch, patch, seed, router, kind):
@@ -649,61 +741,52 @@ def test_a_wrong_or_missing_traffic_report_is_a_violation(monkeypatch, patch, se
     assert kind in _kinds(run_world(world_spec(seed), controller="reservation", router=router))
 
 
-def test_a_slot_kept_while_its_agv_travels_to_a_charger_elsewhere_is_a_violation_as_the_travel_starts(monkeypatch):
-    """Seed 619 with the fix of the parking slots undone: agv-a keeps P0's slot when it turns to the charger c08 at
-    122.0, and the monitor reports it then, during the travel, before the charge starts at 148.6."""
-    monkeypatch.setattr(FleetCoordinator, "_release_slots_elsewhere", lambda self, agv, charger: None)
-    record = run_world(world_spec(619), controller="free", router="shortest")
-    (found, *_) = [v for v in record.violations if v[1] == "parking slot held during a travel elsewhere"]
-    assert found[0] == pytest.approx(122.048, abs=1e-3) and found[2:] == ("P0", "agv-a", "c08")
-
-
 def _slot_given_back_after_arrival(monkeypatch, delay):
-    """A trip to park that arrives gives its slot back `delay` later, while the AGV rests on the area's node (0: as it
-    arrives), instead of when it next departs."""
-    travel = FleetCoordinator._idle_travel
+    """A trip to park that arrives gives its place back `delay` later, while the AGV rests on the area's node (0: as
+    it arrives), instead of when it next departs; the departure then finds nothing to give back."""
+    arrive, leave = ParkingArea.arrive, ParkingArea.leave
 
-    def idle_travel(self, agv, target, purpose="travel"):
-        outcome = yield from travel(self, agv, target, purpose)
-        if outcome is TravelOutcome.ARRIVED and agv in self._slots:
+    def arrive_and_leave_later(self, agv):
+        arrive(self, agv)
+        if not self.env.activated:
+            return
 
-            def later():
-                yield self.env.timeout(delay)
-                if agv.current_node == target and agv.state.name == "IDLE":
-                    self._release_slots(agv, target)
+        def later():
+            yield self.env.timeout(delay)
+            if agv in self.parked and agv.current_node == self.node and agv.state.name == "IDLE":
+                leave(self, agv)
 
-            self.env.process(later())
-        return outcome
+        self.env.process(later())
 
-    monkeypatch.setattr(FleetCoordinator, "_idle_travel", idle_travel)
+    def leave_if_parked(self, agv):
+        if agv in self.parked:
+            leave(self, agv)
+
+    monkeypatch.setattr(ParkingArea, "arrive", arrive_and_leave_later)
+    monkeypatch.setattr(ParkingArea, "leave", leave_if_parked)
 
 
-@pytest.mark.parametrize(("delay", "at"), [(0.0, 163.078), (5.0, 168.078)])
+@pytest.mark.parametrize(("delay", "at"), [(0.0, 53.001), (5.0, 58.001)])
 def test_a_slot_given_back_while_its_agv_rests_parked_is_a_violation(monkeypatch, delay, at):
-    """Seed 619 (`FreeFlowController`): agv-b arrives on P1's node at 163.1 and rests there, parked; a slot given back
+    """Seed 619 (`FreeFlowController`): agv-a arrives on P1's node at 53.0 and rests there, parked; a slot given back
     then, or 5 later, is reported at that instant (spec §7.10: it goes back when the AGV next departs)."""
     _slot_given_back_after_arrival(monkeypatch, delay)
     record = run_world(world_spec(619), controller="free", router="shortest")
     (found, *_) = [
         v for v in record.violations if v[1] == "parking slot given back while the AGV rests on the area's node"
     ]
-    assert found[0] == pytest.approx(at, abs=1e-3) and found[2:] == ("P1", "agv-b")
+    assert found[0] == pytest.approx(at, abs=1e-3) and found[2:] == ("P1", "agv-a")
 
 
 def _no_slot_ever_taken(monkeypatch):
-    """A trip to park takes no slot: the area is asked for room and nothing is entered, so the AGV travels to the
-    area's node and rests there without a slot, and no parking event is emitted."""
-
-    def room_only(self, agv, target):
-        areas = [area for area in self.parking_areas if area.node == target]
-        return not areas or any(area.available_capacity > 0 for area in areas)
-
-    monkeypatch.setattr(FleetCoordinator, "_take_slot", room_only)
+    """A trip to park takes no place: the area is asked for room and nothing is reserved, so the AGV travels to the
+    area's node and rests there without a place, and no parking event is emitted."""
+    monkeypatch.setattr(ParkingArea, "reserve", lambda self, agv: None)
 
 
 @pytest.mark.parametrize(
     ("seed", "controller", "at", "node", "agv"),
-    [(619, "free", 86.385, "g0_0", "agv-e"), (88, "reservation", 137.397, "c03", "agv-e")],
+    [(619, "free", 47.521, "g0_0", "agv-a"), (26, "reservation", 158.079, "g0_0", "agv-e")],
 )
 def test_a_trip_to_park_without_a_slot_is_a_violation_as_it_starts(monkeypatch, seed, controller, at, node, agv):
     """Trips to park that take no slot: the first is reported at the instant the AGV is sent to the parking node (spec
@@ -714,34 +797,95 @@ def test_a_trip_to_park_without_a_slot_is_a_violation_as_it_starts(monkeypatch, 
     assert found[0] == pytest.approx(at, abs=1e-3) and found[2:] == (node, agv)
 
 
-def test_a_trip_to_park_without_a_slot_after_a_slot_given_back_in_the_same_instant_is_a_violation(monkeypatch):
-    """What the exception of the give-back check lets through: a trip that did not arrive gives its slot back, the AGV
-    becomes idle, and a new trip to park on the same node in the same instant takes no slot. Seed 4316044
-    (`ReservationController`, shortest): agv-c is sent to g0_2 so at 305.5, which the give-back check excuses and the
-    check of a trip to park reports."""
-    release, take = FleetCoordinator._release_slots, FleetCoordinator._take_slot
-    given: dict[tuple[object, object], float] = {}
+def _instants(record, kind, agv, **fields):
+    """The instants, to the millisecond, of the events of `kind` about `agv` whose fields have the given values."""
+    found = []
+    for event, payload in record.events:
+        values = dict(payload)
+        if event is kind and values["agv"] == agv and all(values[key] == value for key, value in fields.items()):
+            found.append(round(values["t"], 3))
+    return found
 
-    def release_slots(self, agv, node):
-        if any(area.node == node for area in self._slots.get(agv, ())):
-            given[agv, node] = self.env.now
-        release(self, agv, node)
 
-    def take_slot(self, agv, target):
-        if given.get((agv, target)) == self.env.now and any(area.node == target for area in self.parking_areas):
-            return True  # as if the slot were taken
-        return take(self, agv, target)
+def _back_into_the_delay(record, agv):
+    """The instants, to the millisecond, at which a move of `agv` to park gave its slot back (``parking.released`` with
+    reason ``stopped``) and the next state change of `agv`, at that instant and with no mission event of `agv` between,
+    is ``TRAFFIC_WAIT`` from ``UNLOADED_TRAVEL``: the move gave up back into a retry delay still running, not into
+    ``IDLE`` followed by a new give-up of the mission."""
+    found, released = [], None
+    for event, payload in record.events:
+        values = dict(payload)
+        if values.get("agv") != agv:
+            continue
+        if event is logistics_events.ParkingReleased:
+            released = values["t"] if values["reason"] == "stopped" else None
+        elif released is not None and event.type_name.startswith("mission."):
+            released = None
+        elif released is not None and event is logistics_events.AgvStateChanged:
+            if (values["t"], values["state"], values["previous"]) == (released, "TRAFFIC_WAIT", "UNLOADED_TRAVEL"):
+                found.append(round(released, 3))
+            released = None
+    return found
 
-    monkeypatch.setattr(FleetCoordinator, "_release_slots", release_slots)
-    monkeypatch.setattr(FleetCoordinator, "_take_slot", take_slot)
-    record = run_world(world_spec(4316044), controller="reservation", router="shortest")
-    assert [v[1:] for v in record.violations] == [("trip to park without a slot", "g0_2", "agv-c")]
-    assert record.violations[0][0] == pytest.approx(305.459, abs=1e-3)
+
+def test_a_move_to_park_given_up_back_into_its_retry_delay_ends_the_travel():
+    """W61: a vehicle in the retry delay of a mission's give-up is sent to park out of the way; the move gives up in a
+    deadlock, its slot is given back (``stopped``) and the vehicle goes back to ``TRAFFIC_WAIT``, its retry delay, not
+    to ``IDLE``. The travel has ended there: before the fix of Task 20 the monitor reported "parking slot given back
+    during a travel to the area's node" at these instants. In 2000422 fastest the third such give-up, at 76.713, is gone
+    with W63: ``agv-d``'s make-way moves have given up three times since 29.969 (64.215, 72.963, 74.838) with no move
+    arriving and no mission concluded, so its move of 75.838 is offered no give-up and ``agv-c`` reroutes instead. The
+    case of 2000040 shortest (``agv-f`` at 396.493 and 398.195) is gone since ``NearestParking`` leaves a vehicle that
+    has just made way where it stands (D1); no other world found shows it (2000000 to 2000299 shortest, 100000 to
+    100299 under each router)."""
+    record = run_world(world_spec(2000422), controller="reservation", router="fastest")
+    assert _back_into_the_delay(record, "agv-d") == [72.963, 74.838]
+    assert not record.violations
+
+
+def test_a_trip_to_park_pre_empted_in_its_instant_needs_no_slot():
+    """2000575 fastest: agv-a, queued at the full station C0, is sent to park on g3_1 out of the way (slot reserved at
+    991.355); in the same instant a place frees and the charging slot takes it from the queue, which pre-empts the move
+    (W47, ``parking.released`` with reason ``preempted``); the vehicle stops at c04 and is routed to charge. The trip
+    no longer goes to the area: before the fix of Task 20 the monitor reported "trip to park without a slot"."""
+    record = run_world(world_spec(2000575), controller="reservation", router="fastest")
+    assert 991.355 in _instants(record, logistics_events.AgvRouted, "agv-a", reason="make_way", destination="g3_1")
+    assert 991.355 in _instants(record, logistics_events.ParkingReleased, "agv-a", reason="preempted")
+    assert 998.792 in _instants(record, logistics_events.AgvRouted, "agv-a", reason="charging")
+    assert record.failure is None and not record.violations
+
+
+def test_a_trip_to_park_routed_again_after_its_pre_emption_without_a_slot_is_a_violation(monkeypatch):
+    """The exemption of a pre-empted trip lasts until the AGV is routed again: in 2000575 fastest, the pre-emption of
+    agv-a's move to park on g3_1 at 991.355 is followed, in the same instant, by a route of reason ``rest`` back to
+    g3_1 that takes no slot (an ``agv.routed`` the mutant emits after the give-back). That trip is reported."""
+    release = ParkingArea.release
+
+    def release_and_route_back(self, agv, reason):
+        release(self, agv, reason)
+        if reason == "preempted":
+            node = agv.current_node.id
+            self.env.emit(
+                logistics_events.AgvRouted(
+                    agv=agv.id,
+                    origin=node,
+                    destination=self.node.id,
+                    nodes=(node, self.node.id),
+                    cost=0.0,
+                    reason="rest",
+                    deltas=Deltas.build().done(),
+                )
+            )
+
+    monkeypatch.setattr(ParkingArea, "release", release_and_route_back)
+    record = run_world(world_spec(2000575), controller="reservation", router="fastest")
+    found = [v for v in record.violations if v[1] == "trip to park without a slot"]
+    assert found and found[0][0] == pytest.approx(991.355, abs=1e-3) and found[0][2:] == ("g3_1", "agv-a")
 
 
 def test_a_segment_granted_against_a_body_is_a_violation(monkeypatch):
-    """Seed 58: a ledger that ignores agv-a's holdings of single-lane segments admits a vehicle head-on against its
-    body."""
+    """Seed 54: a ledger that ignores agv-a's holdings of single-lane segments admits a vehicle head-on against its
+    body, and the two bodies then lie head-on on the segment."""
     admit = HoldingsLedger.blockers
 
     def blockers(self, agv, item, among=None):
@@ -751,20 +895,22 @@ def test_a_segment_granted_against_a_body_is_a_violation(monkeypatch):
         return found
 
     monkeypatch.setattr(HoldingsLedger, "blockers", blockers)
-    assert "ADMITTED against a body on a segment" in _kinds(run_world(world_spec(58), controller="reservation"))
+    kinds = _kinds(run_world(world_spec(54), controller="reservation"))
+    assert {"ADMITTED against a body on a segment", "PHYSICAL opposite directions on a segment"} <= kinds
 
 
 REVERSAL = (8101904, "fastest")
-"""The run in which agv-c claims ``g0_2~g1_0`` again in its new direction while its body still lies on it as it arrived,
-and agv-g asks for the segment the other way at the same instant (471.171): before the both-directions state of spec
-§7.2, agv-g was granted it and the two bodies lay head-on on it."""
+"""A run in which vehicles claim single-lane segments again in a new direction while their bodies still lie on them
+as they arrived (the first, agv-g on ``c03~g1_0`` at 30.619). On 0.18.0's layer agv-c did so on ``g0_2~g1_0`` at
+471.171 while agv-g asked for the segment the other way, which before the both-directions state of spec §7.2 was
+granted and laid the two bodies head-on; on fleets, buffers and requests no vehicle asks for a segment against a body
+that reverses on it, here or in the 4,500 reservation runs searched for one (plan 1c, Task 13)."""
 
 
 def _undone(monkeypatch: pytest.MonkeyPatch) -> None:
     """The rule undone: a grant never leaves a holder in the both-directions state. The state is cleared after the
     grant's ``traffic.reserved``, so the monitor sees it at that event: a re-claim whose body leaves the segment before
-    the next event is not seen by the check of recorded directions (19 of the 20 re-claims of single-lane segments of
-    8101904 `fastest` are reported)."""
+    the next event is not seen by the check of recorded directions."""
     take = HoldingsLedger.take
 
     def never(self, agv, items):
@@ -774,43 +920,32 @@ def _undone(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(HoldingsLedger, "take", never)
 
 
-def test_with_the_rule_undone_the_monitor_reports_the_admission_before_the_physical_conflict(monkeypatch):
-    """The admission is reported at agv-g's grant (its `traffic.reserved`), three events before agv-g's move starts and
-    the bodies meet; no older kind comes before it. The check of recorded directions against bodies fires earlier,
-    from the first re-claim of the run (30.6)."""
-    _undone(monkeypatch)
-    record = run_world(world_spec(REVERSAL[0]), controller="reservation", router=REVERSAL[1])
-    kinds = [violation[1] for violation in record.violations]
-    older = [kind for kind in kinds if kind != "LEDGER recorded direction against the body"]
-    assert older == ["ADMITTED against a body on a segment", "PHYSICAL opposite directions on a segment"]
-    admitted = next(v for v in record.violations if v[1] == "ADMITTED against a body on a segment")
-    assert admitted[2:] == ("g0_2~g1_0", "agv-c", "forward", "agv-g", "backward")
-    physical = next(v for v in record.violations if v[1] == "PHYSICAL opposite directions on a segment")
-    assert admitted[0] == physical[0] == pytest.approx(471.171, abs=1e-3)
-    assert record.violations[0][1] == "LEDGER recorded direction against the body"
-    assert record.violations[0][0] == pytest.approx(30.619, abs=1e-3)
-
-
 REFUSED = (4412263, "fastest")
-"""A run whose fingerprint the rule changes by an admission it refuses: agv-g waits 1.558 s behind agv-d's state on
-``g1_1~g2_2``. Before the rule that grant was an admission against agv-d's body (at 314.707) with no physical conflict
-after it."""
+"""A second such run (the first re-claim, agv-a on ``c03~c04`` at 61.807). On 0.18.0's layer the rule refused agv-g an
+admission against agv-d's body on ``g1_1~g2_2`` at 314.707; here no vehicle asks for one."""
+
+
+@pytest.mark.parametrize(
+    ("seed", "router", "first"),
+    [(*REVERSAL, (30.619, "c03~g1_0", "agv-g")), (*REFUSED, (61.807, "c03~c04", "agv-a"))],
+)
+def test_with_the_rule_undone_the_monitor_reports_a_body_against_its_recorded_direction(
+    monkeypatch, seed, router, first
+):
+    """With the rule undone the check of recorded directions against bodies fires from the first re-claim of the run,
+    and only it: no vehicle is admitted against a body, so no physical conflict follows."""
+    _undone(monkeypatch)
+    record = run_world(world_spec(seed), controller="reservation", router=router)
+    assert {violation[1] for violation in record.violations} == {"LEDGER recorded direction against the body"}
+    at, segment, agv = first
+    assert record.violations[0][0] == pytest.approx(at, abs=1e-3) and record.violations[0][2:4] == (segment, agv)
 
 
 @pytest.mark.parametrize(("seed", "router"), [REVERSAL, REFUSED])
 def test_a_run_where_a_vehicle_reverses_on_a_segment_admits_no_vehicle_against_its_body(seed, router):
+    """Both runs reach their end with no violation; vehicles reverse on segments in them (above)."""
     record = run_world(world_spec(seed), controller="reservation", router=router)
-    assert record.quiescent and not record.violations
-
-
-def test_with_the_rule_undone_an_admission_against_a_body_is_reported_without_a_physical_conflict(monkeypatch):
-    """The admission check is the one that sees an admission against a body that no physical conflict follows."""
-    _undone(monkeypatch)
-    record = run_world(world_spec(REFUSED[0]), controller="reservation", router=REFUSED[1])
-    kinds = list(dict.fromkeys(violation[1] for violation in record.violations))
-    assert kinds == ["LEDGER recorded direction against the body", "ADMITTED against a body on a segment"]
-    (admitted,) = [v for v in record.violations if v[1] == "ADMITTED against a body on a segment"]
-    assert admitted[0] == pytest.approx(314.707, abs=1e-3) and admitted[2] == "g1_1~g2_2"
+    assert record.failure is None and record.quiescent and not record.violations
 
 
 def _monitor_of_claimed_again_twice() -> tuple[TravelWorld, random_worlds.Monitor]:
@@ -945,18 +1080,6 @@ def _state_unread(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(HoldingsLedger, "blockers", unread)
 
 
-def _no_end_at_a_rest_with_room(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The controller ignores the report of a rest on a node of capacity above 1 (end (c)): the travel executor makes
-    it from its arrival, when the AGV has no motion."""
-    cleared = ReservationController.cleared
-
-    def no_c(self, agv, resources):
-        if agv.motion is not None or sys._getframe(1).f_code.co_name != "_move":
-            cleared(self, agv, resources)
-
-    monkeypatch.setattr(ReservationController, "cleared", no_c)
-
-
 def _state_on_passing_segments(monkeypatch: pytest.MonkeyPatch) -> None:
     """A segment with ``passing`` claimed again in a new direction is put in the state too (against Ruling A3-f)."""
     take = HoldingsLedger.take
@@ -977,85 +1100,209 @@ def _state_on_passing_segments(monkeypatch: pytest.MonkeyPatch) -> None:
         (_state_ends_at_once, REVERSAL, "LEDGER recorded direction against the body"),
         (_no_end_at_the_old_clear_point, REVERSAL, "LEDGER both directions outlived the body"),
         (_cleared_ignored, REVERSAL, "LEDGER both directions outlived the body"),
-        (_state_unread, REVERSAL, "ADMITTED against a body on a segment"),
-        (_no_end_at_a_rest_with_room, (4411251, "fastest"), "LEDGER both directions outlived the body"),
-        (_state_on_passing_segments, (4400003, "shortest"), "LEDGER both directions on a passing segment"),
+        (_state_on_passing_segments, (9936000, "shortest"), "LEDGER both directions on a passing segment"),
     ],
 )
 def test_a_both_directions_state_that_is_wrong_is_a_violation(monkeypatch, mutant, run, first):
     """A state that ends at once fails the check of recorded directions against bodies; one that never ends at the old
-    clear point, that the controller never ends, or that does not end at a rest on a node with room (4411251 `fastest`
-    has such an end), outlives the body; one that admission does not read lets agv-g in against agv-c's body, a second
-    holder of a segment in the state; and a state on a segment with ``passing`` is reported as such."""
+    clear point, or that the controller never ends, outlives the body; and a state on a segment with ``passing`` is
+    reported as such."""
     mutant(monkeypatch)
     record = run_world(world_spec(run[0]), controller="reservation", router=run[1])
     kinds = [violation[1] for violation in record.violations]
     assert kinds and kinds[0] == first
-    if mutant is _state_unread:
-        assert "LEDGER both directions with another holder" in kinds
 
 
-GATE_WAIVER = [(7702388, "shortest")]
+def test_a_both_directions_state_that_admission_does_not_read_lets_a_second_holder_in(monkeypatch):
+    """The world of a segment claimed again twice with the whole monitor: when admission does not read the state, B
+    is granted ``U~V`` at 20.5 while A, in the state since its re-claim, still holds it, and the monitor reports a
+    second holder of a segment in the state. The traffic invariants of that world, which assert the same, are switched
+    off so that the run goes on."""
+    _state_unread(monkeypatch)
+    monkeypatch.setattr(TrafficInvariants, "__call__", lambda self, event: None)
+    w, monitor = _monitor_of_claimed_again_twice()
+    w.env.run()
+    assert monitor.violations[0][:4] == (20.5, "LEDGER both directions with another holder", "U~V", "A")
+
+
+REPLACED = {
+    (7702388, "shortest"): (9933246, "shortest"),
+    (8103231, "shortest"): (9933008, "shortest"),
+    (7701490, "fastest"): (9933024, "fastest"),
+    (4100399, "congestion"): (9936628, "congestion"),
+    (4102230, "shortest"): (9933017, "shortest"),
+    (4103675, "fastest"): (9933172, "fastest"),
+    (4106591, "shortest"): (9933023, "shortest"),
+    (4106711, "congestion"): (9933263, "congestion"),
+    (4109857, "fastest"): (9933174, "fastest"),
+    (4109857, "congestion"): (9933276, "congestion"),
+    (500064, "congestion"): (9933187, "congestion"),
+    (4310551, "congestion"): (9933031, "congestion"),
+    (4312795, "shortest"): (9933041, "shortest"),
+    (4315085, "fastest"): (9933475, "fastest"),
+    (4316274, "shortest"): (9933087, "shortest"),
+    (4410006, "shortest"): (9933142, "shortest"),
+    (4410659, "fastest"): (9933041, "fastest"),
+    (4410659, "shortest"): (9933222, "shortest"),
+    (4411325, "congestion"): (9933295, "congestion"),
+    (4411943, "congestion"): (9933336, "congestion"),
+    (500198, "fastest"): (9933368, "fastest"),
+}
+"""The hole runs that no longer reach their end on fleets, buffers and requests, each replaced by a fresh run from
+9933000 on under the same router (plan 1c, Task 13). All twenty fail with a deadlock no resolution breaks, which the
+battery mapping does not touch. A replacement reaches its end under ``ReservationController`` and needs the fix of its
+hole: with that fix undone it ends with an open wait that carries no report
+(:func:`test_a_replacement_hole_run_needs_the_fix_of_its_hole`). Hole A was fixed by the check of the waits with no
+review left (``ReservationController._check_asleep``), hole R by the cascade of a stuck report to the waits behind
+(``_report_stuck``); the two cover each other, so a run of hole R is chosen that reports with both undone. Among
+seeds 9933000 to 9933359 (1,080 runs) 39 runs need them: 35 in worlds of ``WaitOnly`` (the check alone undone makes
+them report), 4 under ``StandardTrafficPolicy`` (9933162 shortest and congestion, 9933263 and 9933276 congestion: only
+both undone); no run needs the cascade alone, and no run that needs the check has a gate waiver (9933164 fastest, the
+only waiver with waits open at the end, needs neither). The replacements are taken from those 39, distinct seeds but
+one (9933041, under two routers). Task 20: the whole-run battery rule (`battery_mapping`) changes world 9933162, whose
+congestion run no longer shows the case; 4100399 congestion is replaced by 9936628 congestion, a world of ``WaitOnly``
+that reports only with both fixes undone, as no other run under the congestion router of seeds 9933000 to 9933999 and
+9936500 to 9937299 under ``StandardTrafficPolicy`` does but 9933263 and 9933276, taken. The census above was taken
+under the mapping of Task 13: six more replacement worlds are mapped for the whole run since Task 20 (9933008,
+9933041, 9933172, 9933222, 9933293, 9933336); their runs changed and still show their case. W63 (the give-ups of
+rest and make-way moves count against the policy's bound) makes 500198 fastest fail with ``deadlock`` at 292.333:
+``agv-c``'s make-way moves give up at 79.747, 99.935 and 178.307 with no move arriving and no mission concluded
+between, so its make-way move of 180.558 is offered no give-up and the run takes another course. It is replaced by
+9933368 fastest, the first run under the fastest router from 9933000 on whose seed no other replacement uses that
+needs the fixes (a world of ``WaitOnly``, which reports with the check alone undone); no run under
+``StandardTrafficPolicy`` and the fastest router of seeds 9933000 to 9933699 does. W68 (the retry rule of the stock rest
+slots) changes 9933293 fastest, which reaches its end but no longer reports an open wait with the fixes undone; 4315085
+fastest is replaced by 9933475 fastest, the first run under the fastest router from 9933000 on that needs the fixes and
+whose seed no other replacement uses (a world of ``WaitOnly``)."""
+
+
+def _hole(run):
+    return REPLACED.get(run, run)
+
+
+GATE_WAIVER = [_hole((7702388, "shortest"))]
 """The run that ended with a wait left stuck and unreported after a gate waiver (hole A of audit (i)) until the check
-of the waits with no review left (traffic spec §7.9)."""
+of the waits with no review left (traffic spec §7.9), or its replacement (:data:`REPLACED`)."""
 BEHIND_A_REPORTED_WAIT = [
+    _hole(run)
+    for run in (
+        (8102359, "congestion"),
+        (8103231, "shortest"),
+        (100281, "shortest"),
+        (100281, "fastest"),
+        (7700058, "shortest"),
+        (7700058, "fastest"),
+        (7700058, "congestion"),
+        (7701490, "fastest"),
+        (4100399, "congestion"),
+        (4102230, "shortest"),
+        (4103675, "fastest"),
+        (4106591, "shortest"),
+        (4106711, "congestion"),
+        (4109344, "shortest"),
+        (4109857, "fastest"),
+        (4109857, "congestion"),
+    )
+]
+"""The runs that ended with a wait behind a reported wait, stuck and unreported (hole R of audit (i)), pinned by the
+strict monitor before the fix, or their replacements (:data:`REPLACED`)."""
+FOUND_SINCE = [
+    _hole(run)
+    for run in (
+        (4300647, "fastest"),
+        (4301217, "shortest"),
+        (500064, "congestion"),
+        (500198, "fastest"),
+        (4310551, "congestion"),
+        (4312795, "shortest"),
+        (4315085, "fastest"),
+        (4316274, "shortest"),
+        (4320963, "congestion"),
+        (4317874, "shortest"),
+        (4317874, "fastest"),
+        (4317874, "congestion"),
+        (4410006, "shortest"),
+        (4410659, "fastest"),
+        (4410659, "shortest"),
+        (4411303, "shortest"),
+        (4411325, "congestion"),
+        (4411943, "congestion"),
+        (4412497, "fastest"),
+    )
+]
+"""Runs of hole R found by the later tasks and reviews of Assignment 3, each ending with an open wait with no report
+before the fix, or their replacements (:data:`REPLACED`)."""
+
+
+def assert_hole_run(seed, router):
+    """The hole run reaches its end, quiescent and with no violation, so the check of the open waits at the end
+    applies (``Monitor.final``). Returns the record."""
+    record = run_world(world_spec(seed), controller="reservation", router=router)
+    assert record.failure is None and record.quiescent
+    assert not record.violations
+    return record
+
+
+@pytest.mark.parametrize(("seed", "router"), GATE_WAIVER)
+def test_a_run_with_a_gate_waiver_ends_with_every_open_wait_reported(seed, router):
+    assert_hole_run(seed, router)
+
+
+@pytest.mark.parametrize(("seed", "router"), [*BEHIND_A_REPORTED_WAIT, *FOUND_SINCE])
+def test_a_run_with_a_wait_behind_a_reported_wait_ends_with_every_open_wait_reported(seed, router):
+    assert_hole_run(seed, router)
+
+
+def _without_the_check_of_sleeping_waits(monkeypatch):
+    """Hole A's fix undone: the waits with no review left are never checked."""
+    monkeypatch.setattr(ReservationController, "_check_asleep", lambda self: None)
+
+
+def _without_the_cascade(monkeypatch):
+    """Hole R's fix undone: a stuck report reaches no wait behind it."""
+    monkeypatch.setattr(
+        ReservationController, "_report_stuck", lambda self, waiting, blockers: self._report_one(waiting, blockers)
+    )
+
+
+@pytest.mark.parametrize(("replaced", "run"), sorted(REPLACED.items()))
+def test_a_replacement_hole_run_needs_the_fix_of_its_hole(monkeypatch, replaced, run):
+    """With the fix of its hole undone (the check of the sleeping waits for hole A; that check and the cascade for hole
+    R, which cover each other) the replacement ends with an open wait that carries no report; with the fixes it is
+    clean (above)."""
+    _without_the_check_of_sleeping_waits(monkeypatch)
+    if replaced != (7702388, "shortest"):
+        _without_the_cascade(monkeypatch)
+    record = run_world(world_spec(run[0]), controller="reservation", router=run[1])
+    assert record.failure is None and "open wait with no report" in _kinds(record)
+
+
+EAGER_UNSEEN = {
     (8102359, "congestion"),
-    (8103231, "shortest"),
     (100281, "shortest"),
     (100281, "fastest"),
     (7700058, "shortest"),
     (7700058, "fastest"),
     (7700058, "congestion"),
-    (7701490, "fastest"),
-    (4100399, "congestion"),
-    (4102230, "shortest"),
-    (4103675, "fastest"),
-    (4106591, "shortest"),
-    (4106711, "congestion"),
     (4109344, "shortest"),
-    (4109857, "fastest"),
-    (4109857, "congestion"),
-]
-"""The runs that ended with a wait behind a reported wait, stuck and unreported (hole R of audit (i)), pinned by the
-strict monitor before the fix."""
-FOUND_SINCE = [
-    (4300647, "fastest"),
     (4301217, "shortest"),
-    (500064, "congestion"),
-    (500198, "fastest"),
-    (4310551, "congestion"),
-    (4312795, "shortest"),
-    (4315085, "fastest"),
-    (4316274, "shortest"),
-    (4320963, "congestion"),
     (4317874, "shortest"),
     (4317874, "fastest"),
     (4317874, "congestion"),
-    (4410006, "shortest"),
-    (4410659, "fastest"),
-    (4410659, "shortest"),
-    (4411303, "shortest"),
-    (4411325, "congestion"),
-    (4411943, "congestion"),
     (4412497, "fastest"),
-]
-"""Runs of hole R found by the later tasks and reviews of Assignment 3, each ending with an open wait with no report
-before the fix."""
+    *(run for run in REPLACED.values() if run not in {(9933263, "congestion"), (9933276, "congestion")}),
+}
+"""Hole runs in which the eager stuck rule below does not show its fault: twelve runs kept from 0.18.0, which run
+differently on fleets, buffers and requests, and the nineteen replacements in worlds of ``WaitOnly``. The two
+replacements under ``StandardTrafficPolicy`` show it, with three kept runs (Task 20: 9933162 congestion, the third, is
+replaced by 9936628 congestion, of ``WaitOnly``; W63: the kept 500198 fastest, the fourth, is replaced by 9933368
+fastest, of ``WaitOnly``)."""
 
 
-@pytest.mark.parametrize(("seed", "router"), GATE_WAIVER)
-def test_a_run_with_a_gate_waiver_ends_with_every_open_wait_reported(seed, router):
-    record = run_world(world_spec(seed), controller="reservation", router=router)
-    assert record.quiescent and not record.violations
-
-
-@pytest.mark.parametrize(("seed", "router"), [*BEHIND_A_REPORTED_WAIT, *FOUND_SINCE])
-def test_a_run_with_a_wait_behind_a_reported_wait_ends_with_every_open_wait_reported(seed, router):
-    record = run_world(world_spec(seed), controller="reservation", router=router)
-    assert record.quiescent and not record.violations
-
-
-@pytest.mark.parametrize(("seed", "router"), [*GATE_WAIVER, *BEHIND_A_REPORTED_WAIT, *FOUND_SINCE])
+@pytest.mark.parametrize(
+    ("seed", "router"),
+    [run for run in (*GATE_WAIVER, *BEHIND_A_REPORTED_WAIT, *FOUND_SINCE) if run not in EAGER_UNSEEN],
+)
 def test_a_controller_that_reports_waits_stuck_too_eagerly_does_not_clear_the_hole_runs(monkeypatch, seed, router):
     """A wrong fix of the holes: the stuck rule applied to a wait's own blockers only reports the waits of these runs,
     but at instants when a wait behind a blocker is blocked by an AGV that moves or serves. The monitor reports that,
@@ -1069,7 +1316,181 @@ def test_a_controller_that_reports_waits_stuck_too_eagerly_does_not_clear_the_ho
 def test_a_run_of_the_safety_check_returns_with_no_violation(seed, controller, router):
     spec = world_spec(seed)
     record = run_world(spec, controller=controller, router=router)
-    features, digest = SAFETY[seed, controller, router]
-    assert record.quiescent and not record.violations
+    features, failure, digest = SAFETY[seed, controller, router]
+    found = None if record.failure is None else (record.failure[0], round(record.failure[1], 3))
+    assert found == failure and record.quiescent is (failure is None)
+    assert not record.violations
     assert record.fingerprint.digest == digest
     assert features <= exercised(spec, record.events) <= present(spec) | NOT_IN_A_SPEC
+
+
+@pytest.mark.parametrize(
+    ("seed", "router", "victim", "at"),
+    [(100014, "shortest", "agv-g", 486.861), (100076, "shortest", "agv-d", 606.453)],
+)
+def test_a_victim_staged_in_the_round_before_an_unresolved_one_does_not_move(seed, router, victim, at):
+    """At one instant the first round of a deadlock stages a step aside of `victim`, and the set left is unresolved:
+    the run fails there (design §5.7). The staged step aside never runs, and ``run.failed`` is the last event. 100014
+    replaced 100059 (``agv-a`` at 516.902) when ``NearestParking`` left a vehicle that has just made way where it stands
+    (D1): 100059 shortest now reaches its end."""
+    record = run_world(world_spec(seed), controller="reservation", router=router)
+    assert record.failure is not None and (record.failure[0], round(record.failure[1], 3)) == ("deadlock", at)
+    assert not record.violations
+    events = [(kind, dict(fields)) for kind, fields in record.events]
+    t = record.failure[1]
+    reports = [
+        (f["victim"], f["action"]) for kind, f in events if kind is logistics_events.TrafficDeadlock and f["t"] == t
+    ]
+    assert reports[0] == (victim, "step_aside") and reports[-1] == (None, "unresolved")
+    assert events[-1][0] is RunFailed
+    stepped = [f for kind, f in events if kind is logistics_events.AgvRouted and f["agv"] == victim and f["t"] == t]
+    assert not [f for f in stepped if f["reason"] == "step_aside"]
+
+
+def test_the_moves_of_a_vehicle_give_up_to_the_bound_and_the_run_reaches_its_end():
+    """W63: in 100540 congestion the make-way moves of ``agv-a`` give up at 210.404, 246.910 and 617.376, with no move
+    arrived and no mission concluded between (the give-ups at 613.320 and 621.432 are its mission's, counted on the
+    mission); the deadlock of 625.488 offers its next make-way move no give-up and is resolved by ``bot-y`` stepping
+    aside, and the run reaches its end. With the give-ups of moves not counted the run fails with ``deadlock`` at
+    637.7. Until a charge's travel could give up (D2 of the investigation of the deadlock share) this test ran 100381
+    congestion, the world of finding 1 (``agv-f``'s rest moves given up at 969.106, 1029.389 and 1032.997, then the
+    deadlock of 1065.834 resolved by ``bot-y``); there ``agv-b``'s charge travel now gives up at 393.248 and the run
+    takes another course, which reaches its end with or without the count."""
+    record = run_world(world_spec(100540), controller="reservation", router="congestion")
+    assert record.failure is None and record.quiescent and not record.violations
+    reports = [
+        (round(f["t"], 3), f["victim"], f["action"])
+        for kind, f in ((kind, dict(fields)) for kind, fields in record.events)
+        if kind is logistics_events.TrafficDeadlock
+    ]
+    assert [t for t, victim, action in reports if (victim, action) == ("agv-a", "give_up")] == [
+        210.404,
+        246.91,
+        613.32,
+        617.376,
+        621.432,
+    ]
+    assert (625.488, "bot-y", "step_aside") in reports
+
+
+def test_world_9930742_under_the_standard_policy_parks_no_vehicle_that_has_just_made_way_and_returns(monkeypatch):
+    """D1 of the investigation of the deadlock share: world 9930742 draws ``WaitOnly``; under ``StandardTrafficPolicy``
+    and the fastest router its run did not return. From 557 on, ``NearestParking`` sent each vehicle that made way back
+    to the area ``P1`` on ``g0_2`` it had been moved away from, where the vehicles beside it, longer than a block, had
+    to make way again: a rest move every 13.5 s, with no deadlock and no failure (10,925 events by 4000). A vehicle idle
+    at the end of a make-way move that may stay is no longer sent to park: the run returned at 663.093, with 1,952
+    events, as the investigation measured. Under W68 a vehicle that may stay is not decided again at the end of any
+    rest or make-way move, which removes the loop without ``NearestParking``'s own guard: the run returns at 733.755,
+    with 2,035 events, as the retry-rule report forecast."""
+    monkeypatch.setattr(random_worlds, "traffic_policy", lambda seed: StandardTrafficPolicy())
+    record = run_world(world_spec(9930742), controller="reservation", router="fastest", until=1500.0)
+    assert record.failure is None and record.quiescent and not record.violations
+    assert len(record.events) == 2035
+    assert round(max(dict(fields)["t"] for _, fields in record.events), 3) == 733.755
+
+
+def test_a_charge_travel_of_100019_gives_up_keeping_its_place_and_the_run_reaches_its_end():
+    """D2 of the investigation of the deadlock share: in 100019 congestion ``agv-f``, on its way to the station ``C0``
+    on ``s14``, steps aside for ``agv-a`` until its resolutions run out; at 513.599 the policy offers it ``GiveUp``. A
+    charge's travel could not give up, and the run failed there with ``deadlock``. It now gives up, keeps its reserved
+    place and stands in ``CHARGING_WAIT``, is moved out of the way to ``c05`` at once, goes on to the station at the end
+    of that move (519.161) and charges from 525.254; the run reaches its end at 834.898, as the investigation measured
+    with the switch."""
+    record = run_world(world_spec(100019), controller="reservation", router="congestion")
+    assert record.failure is None and record.quiescent and not record.violations
+    events = [(kind, dict(fields)) for kind, fields in record.events]
+    assert (513.599, "agv-f", "give_up") in [
+        (round(f["t"], 3), f["victim"], f["action"]) for kind, f in events if kind is logistics_events.TrafficDeadlock
+    ]
+    assert 513.599 in _instants(record, logistics_events.AgvStateChanged, "agv-f", state="CHARGING_WAIT")
+    assert 513.599 in _instants(record, logistics_events.AgvRouted, "agv-f", reason="make_way", destination="c05")
+    assert 519.161 in _instants(record, logistics_events.AgvRouted, "agv-f", reason="charging", destination="s14")
+    started = min(t for t in _instants(record, logistics_events.ChargingStarted, "agv-f") if t > 513.599)
+    asked = (logistics_events.ChargingReserved, logistics_events.ChargingRequested)
+    assert not [f for kind, f in events if kind in asked and f["agv"] == "agv-f" and 513.599 <= f["t"] <= started]
+    assert started == 525.254 and round(max(f["t"] for _, f in events), 3) == 834.898
+
+
+# --- the instant a failure cuts (design §5.7) ----------------------------------------------------------------------
+
+
+def _closed_at_failure(monkeypatch):
+    """Record each monitor that closes a failure instant, with the failure."""
+    closed = []
+    at_failure = random_worlds.Monitor.at_failure
+
+    def recording(self, failure):
+        closed.append((self, failure))
+        at_failure(self, failure)
+
+    monkeypatch.setattr(random_worlds.Monitor, "at_failure", recording)
+    return closed
+
+
+def test_the_monitor_finds_the_deadlock_a_failure_reports(monkeypatch):
+    """Safety run 100040 fails with an unresolved deadlock at 242.798: the monitor closes that instant, and the set the
+    failure names is a standing unresolved report of AGVs whose open waits its own reduction finds deadlocked."""
+    closed = _closed_at_failure(monkeypatch)
+    record = run_world(world_spec(100040), controller="reservation", router="fastest")
+    assert record.failure is not None and record.failure[0] == "deadlock" and not record.violations
+    ((monitor, failure),) = closed
+    ids = tuple(sorted(failure.diagnosis.vehicles))
+    assert len(ids) >= 2 and ids in monitor.standing
+    assert monitor._deadlocked({agv: monitor.waits[agv].items for agv in ids}) == set(ids)
+
+
+def test_a_deadlock_failure_with_no_report_is_a_violation_at_the_failure(monkeypatch):
+    """The same run with every unresolved ``traffic.deadlock`` dropped: the deadlock that fails the run is reported to
+    nobody (and the replay misses the event's deltas). Nothing follows the failure, so only the closing check of its
+    instant can see that: the deadlock is not reported, it is left at the end of the instant, and the failure's
+    deadlock is not the monitor's."""
+    _deadlock_reports_changed(monkeypatch, lambda event: None if event.action == "unresolved" else event)
+    record = run_world(world_spec(100040), controller="reservation", router="fastest")
+    assert record.failure is not None and record.failure[0] == "deadlock"
+    closing = {violation[1] for violation in record.violations if not violation[1].endswith("replay differs")}
+    assert closing == {
+        "deadlock not reported",
+        "deadlock left at the end of the instant",
+        "deadlock of the failure not found by the monitor",
+    }
+    assert {violation[0] for violation in record.violations if violation[1] in closing} == {record.failure[1]}
+
+
+def _fail_at_the_first_trip_to_park(monkeypatch):
+    """The run fails at the instant of the first move to a parking area, after the move is routed (a process started
+    with it fails at the same instant)."""
+    send = Fleet.send
+
+    def cut(env):
+        yield env.timeout(0)
+        fail(env, "stalled", "cut at a trip to park", Diagnosis(time=float(env.now)))
+
+    def cutting(self, agv, target, purpose):
+        if isinstance(target, ParkingArea) or any(area.node == target for area in self.parking_areas):
+            self.env.process(cut(self.env))
+        return send(self, agv, target, purpose)
+
+    monkeypatch.setattr(Fleet, "send", cutting)
+
+
+@pytest.mark.parametrize(
+    ("seed", "controller", "at", "node", "agv"),
+    [(619, "free", 47.521, "g0_0", "agv-a"), (26, "reservation", 158.079, "g0_0", "agv-e")],
+)
+@pytest.mark.parametrize("slots", [True, False])
+def test_a_trip_to_park_without_a_slot_at_the_failure_instant_is_a_violation(
+    monkeypatch, seed, controller, at, node, agv, slots
+):
+    """The runs of the trips to park without a slot above, failed at the instant of their first trip to park: with
+    the slots taken there is no violation; without, the closing check of the failure instant reports the trip, as the
+    end of the instant does in the run that goes on."""
+    _fail_at_the_first_trip_to_park(monkeypatch)
+    if not slots:
+        _no_slot_ever_taken(monkeypatch)
+    record = run_world(world_spec(seed), controller=controller, router="shortest")
+    assert record.failure is not None and record.failure[0] == "stalled"
+    assert record.failure[1] == pytest.approx(at, abs=1e-3)
+    if slots:
+        assert not record.violations
+    else:
+        assert record.violations == ((record.failure[1], "trip to park without a slot", node, agv),)

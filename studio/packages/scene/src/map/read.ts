@@ -8,6 +8,15 @@ export const object = (v: unknown): Fields =>
   v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Fields) : {};
 /** A finite number, else null. */
 export const finite = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+/** A frame's time as the map reads it: 0 when it is not finite, so that no wait or lateness is computed from NaN. */
+export const finiteTime = (t: number): number => (Number.isFinite(t) ? t : 0);
+/** Characters of a label shown on the map; a longer one ends in an ellipsis (the detail shows it whole). */
+export const MAP_LABEL_CHARS = 32;
+/** A label for the map: at most `MAP_LABEL_CHARS` characters, the last an ellipsis when it is cut. */
+export const clipLabel = (label: string): string => {
+  const chars = [...label];
+  return chars.length > MAP_LABEL_CHARS ? `${chars.slice(0, MAP_LABEL_CHARS - 1).join("")}…` : label;
+};
 /** A string, else null. */
 export const text = (v: unknown): string | null => (typeof v === "string" ? v : null);
 /** A non-empty string, else null. */

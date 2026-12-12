@@ -7,6 +7,7 @@ import playerStyle from "../../player/src/player.css?raw";
 import playerScript from "../../player/dist/player.js?raw";
 import { ExportDialog } from "./export-dialog";
 import { Controller } from "./controller";
+import { legendRemembered } from "./map-legend";
 import {StudioClient, type StudioState, type ConnectionStatus} from "./studio-client";
 import {StudioPlayback} from "./studio-playback";
 import {StudioPanel} from "./studio-panel";
@@ -43,13 +44,15 @@ function App() {
     play = useRef<HTMLButtonElement>(null),
     controller = useRef<Controller | null>(null),
     file = useRef<HTMLInputElement>(null),
-    htmlAbort = useRef<AbortController | null>(null);
+    htmlAbort = useRef<AbortController | null>(null),
+    legendToggle = useRef<HTMLButtonElement>(null);
   const [name, setName] = useState("Open a recorded run"),
     [info, setInfo] = useState("Read-only simulation playback"),
     [error, setError] = useState(""),
     [presentation, setPresentation] = useState(false),
     [help, setHelp] = useState(false),
     [exporting, setExporting] = useState(false),
+    [legend, setLegend] = useState(() => legendRemembered()),
     [media, setMedia] = useState<{recording: RecordingView; presentation: LayoutBundle | null} | null>(null);
   useEffect(() => {
     const c = new Controller(
@@ -66,6 +69,9 @@ function App() {
       setError("");
     };
     c.onError = setError;
+    c.onLegend = setLegend;
+    c.legendToggle = legendToggle.current;
+    setLegend(c.legendShown);
     let secret: string | null = null;
     try {
       secret = sessionStorage.getItem("simulatte-session");
@@ -318,6 +324,14 @@ function App() {
               Fit
             </button>
             <button onClick={() => controller.current?.focus()}>Focus</button>
+            <button
+              ref={legendToggle}
+              aria-pressed={legend}
+              title="What the marks of the map mean"
+              onClick={() => controller.current?.showLegend(!legend)}
+            >
+              Legend
+            </button>
             <button
               aria-label="Zoom out"
               onClick={() => controller.current?.scene?.zoom(1 / 1.2)}

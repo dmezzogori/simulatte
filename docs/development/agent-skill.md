@@ -19,7 +19,7 @@ Install using the Vercel Skills CLI:
 # Production planning (job-shop, release policies, dispatching)
 npx skills add https://github.com/dmezzogori/simulatte/tree/main/skills/simulatte-dev
 
-# Intralogistics (warehouses, AGV fleets, material transport)
+# Intralogistics (pallets, AGV fleets, material transport)
 npx skills add https://github.com/dmezzogori/simulatte/tree/main/skills/simulatte-intralogistics
 ```
 
@@ -48,20 +48,21 @@ Covers job-shop simulation with release control and dispatching:
 - **Gymnasium wrapper** — wrapping simulations as Gymnasium environments for RL training with `SimulatteEnv`
 - **Common pitfalls** — generator hooks, absolute due dates, arrival rate semantics, opaque callables and the global `random` module, entity prefixes, and more
 
-## simulatte-intralogistics — Warehouse and AGV Simulation
+## simulatte-intralogistics — Pallet and AGV Simulation
 
 Covers the `simulatte.intralogistics` subpackage:
 
-- **Layout design** — constructing warehouse graphs with nodes and arcs (lengths, speed limits, passing lanes); avoiding common topology traps (one-way dead ends, placement deadlocks, single lanes without passing places)
-- **Traffic control and routing** — `FreeFlowController` versus `ReservationController`, vehicle length, zones, deadlocks and stuck waits, `TrafficKPIs`; `ShortestDistanceRouter`, `FastestRouter` and `CongestionAwareRouter`
-- **Fleet configuration** — AGV types, trapezoidal speed profiles, battery lifecycle, capacity constraints, managed time parameters (numbers and distributions) versus opaque callables
-- **FleetCoordinator wiring** — the 10-step manual composition sequence for custom systems
-- **Policies** — dispatch strategies (NearestIdle, RoundRobin) and the `DispatchContext` they receive, repositioning, replenishment (ReorderPointPolicy), and load recovery
-- **Battery management** — depletion sanity checks, charging stations, automatic vs custom charging behavior
-- **Capacity checks** — weight AND volume validation for orders and replenishment quantities
-- **Metrics and plots** — `OrderEMACollector`, `FleetTimeSeries`, `FleetKPIs` and `TrafficKPIs` collectors on the event bus, fleet utilization / throughput / inventory plots
-- **Tracking and debugging** — order-to-AGV mapping, diagnosing silent dispatch failures
-- **Common pitfalls** — 7 specific failure modes discovered during development, with fixes
+- **Layout design** — constructing graphs with nodes and arcs (lengths, speed limits, passing lanes); avoiding common topology traps (one-way dead ends, placement deadlocks, single lanes without passing places)
+- **Pallets, buffers and missions** — pallets and positions, `Buffer` as source or sink, a mission per pallet, the `Fleet` commands (`assign`, `revoke`, `replace_pallet`, `send`, `charge`) and the rules they check
+- **Composition** — the manual sequence for a custom system: layout, buffers, vehicle type, fleet, coordinator and controller
+- **Decision slots** — the dispatch, rest and charging slots (`NearestIdle`, `RoundRobin`, `StayInPlace`, `NearestParking`, `ThresholdThenFull`, `EnergyAware`), `Wait`, the view, writing your own slot, and invalid decisions
+- **Traffic control and routing** — `FreeFlowController` versus `ReservationController`, vehicle length, zones, deadlocks, stuck waits and give-ups with retry delays, `WaitOnly` versus `StandardTrafficPolicy`, `TrafficKPIs`; `ShortestDistanceRouter`, `FastestRouter` and `CongestionAwareRouter`
+- **Fleet configuration** — AGV types, trapezoidal speed profiles, battery lifecycle, managed time parameters (numbers and distributions) versus opaque callables
+- **Battery and failures** — no energy planning in travels, `RunFailure` kinds (`invalid_decision`, `deadlock`, `battery_depleted`, `stalled`), sizing a battery against the slots' thresholds
+- **Plant warehouse model** — `simulatte.intralogistics.plant`: `PlantConfig` and its JSON, `size`, `build_plant` and the preflight, the plant's slots and view, the built-in demand generator, the named reference policies, the demand and its trace, `PlantKPIs`, failures and the known limits of its traffic
+- **Metrics and plots** — `FleetKPIs`, `TrafficKPIs` and `FleetTimeSeries` collectors on the event bus
+- **Tracking and debugging** — missions and requests of a run, diagnosing a failed run from its diagnosis
+- **Common pitfalls** — specific failure modes discovered during development, with fixes
 
 ## Skill structure
 

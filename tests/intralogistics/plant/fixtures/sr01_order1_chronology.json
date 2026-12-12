@@ -1,0 +1,1154 @@
+{
+  "scenario": "SR-01",
+  "order": "order-1",
+  "acceptance_case": "AC-55",
+  "source": "specs/research/2026-12-02-warehouse-3-acceptance.md, section 'SR-01 order 1 chronology'; 126 of the 171 events were derived from the companion's rules before any plant run (Task 39); the other 45, A-1's events from A2's wait end on, are those derived values plus 6.3 s since W72 (the aisle's zone): the 6.3 s was observed in a run first, when W72's code was written, and derived after, in the record's section 'W72: the aisle's zone in order 1' (from rest at 0.5 m/s2 the first metre takes 2 s and the remaining 4.3 m at 1 m/s take 4.3 s, from W0:0 at x = 5.6 to W0:out at x = 10.9)",
+  "simultaneous": "Events are listed in the order derived for the run. Times are compared with an absolute tolerance of 1e-9 s, which the test fixes. Events with equal times belong to one causal chain and their order is compared exactly, except the pairs listed in 'unordered', which come from independent chains that meet at one instant in exact arithmetic: the run may give them in either order (and float sums may separate them by less than the tolerance). Within one instant the derived order is: the physical updates of the event (pick-up or drop-off end with its hooks, then the travel that starts from it, including a traffic wait that opens or ends), then the fixed rules of the settle pass (production assignment, then admission), then the decisions of the round in slot order (area assignment, missions A and B, missions C, rest), then the starts of the ready vehicles in fleet order (A, B, C). The orders fixed by F-21 and W50 (physical updates before the settle pass, production before admission, decisions in slot order, starts after decisions) and by causality are compared exactly. The groups listed in 'assumed_order' are ordered as listed only on the assumption that the plant does that work in the holders' picked_up and dropped_off hooks (mission.py, the end of the base pick-up and drop-off) rather than at settle; no rule fixes them, and a difference in their order alone is to be explained, not counted as a wrong value.",
+  "assumed_order": [
+    {"time": 643.5, "events": [{"event": "production.started", "subject": "pallet-3"}, {"event": "traffic.wait_started", "subject": "A2"}]},
+    {"time": 705.2, "events": [{"event": "batch.completed", "subject": "order-1/S1"}, {"event": "traffic.wait_started", "subject": "A4"}]},
+    {"time": 766.8, "events": [{"event": "batch.completed", "subject": "order-1/S2"}, {"event": "traffic.wait_started", "subject": "A6"}]},
+    {"time": 805.2, "events": [{"event": "mission.placed", "subject": "B3"}, {"event": "column.opened", "subject": "area-0.0/10"}, {"event": "mission.concluded", "subject": "B3"}]},
+    {"time": 1896.1, "events": [{"event": "mission.picked_up", "subject": "C3"}, {"event": "column.done", "subject": "area-0.0/11"}]},
+    {"time": 2023.3, "events": [{"event": "mission.picked_up", "subject": "C6"}, {"event": "column.done", "subject": "area-0.0/10"}, {"event": "area.freed", "subject": "area-0.0"}]}
+  ],
+  "labels": "Event names are labels for the derived facts. The subject of traffic.wait_started and traffic.wait_ended is the mission whose travel waits (the generic event names the vehicle, A-1, and carries node A:1, the next node of the route; the vehicle stands on L1). mission.picking_up and mission.dropping_off are the arrivals at the service node; they equal the start of the service only because no lock is contended in order 1. mission.picked_up is the end of the base pick-up (pallet on board), mission.placed the end of the base drop-off.",
+  "unordered": [
+    [
+      {
+        "event": "pallet.created",
+        "subject": "pallet-3"
+      },
+      {
+        "event": "mission.picking_up",
+        "subject": "B1"
+      }
+    ]
+  ],
+  "assignment": {
+    "order": "order-1",
+    "area": "area-0.0",
+    "dock": "dock-D0",
+    "sequence": 1,
+    "time": 600.0
+  },
+  "batches": {
+    "order-1/S1": {
+      "line": "stand-L1",
+      "quantity": 4,
+      "assigned": 600.0,
+      "completed": 705.2
+    },
+    "order-1/S2": {
+      "line": "stand-L1",
+      "quantity": 2,
+      "assigned": 705.2,
+      "completed": 766.8
+    }
+  },
+  "missions": {
+    "A1": {
+      "type": "A",
+      "generic_id": "mission-1",
+      "pallet": "pallet-1",
+      "sku": "S1",
+      "vehicle": "A-1",
+      "start_node": "PA",
+      "origin": "stand-L1/0",
+      "origin_node": "L1",
+      "destination": "rack-W0/0",
+      "destination_node": "W0:0",
+      "level": 0
+    },
+    "A2": {
+      "type": "A",
+      "generic_id": "mission-2",
+      "pallet": "pallet-2",
+      "sku": "S1",
+      "vehicle": "A-1",
+      "start_node": "W0:0",
+      "origin": "stand-L1/0",
+      "origin_node": "L1",
+      "destination": "rack-W0/2",
+      "destination_node": "W0:0",
+      "level": 0
+    },
+    "A3": {
+      "type": "A",
+      "generic_id": "mission-4",
+      "pallet": "pallet-3",
+      "sku": "S1",
+      "vehicle": "A-1",
+      "start_node": "W0:0",
+      "origin": "stand-L1/0",
+      "origin_node": "L1",
+      "destination": "rack-W0/0",
+      "destination_node": "W0:0",
+      "level": 0
+    },
+    "A4": {
+      "type": "A",
+      "generic_id": "mission-6",
+      "pallet": "pallet-4",
+      "sku": "S1",
+      "vehicle": "A-1",
+      "start_node": "W0:0",
+      "origin": "stand-L1/0",
+      "origin_node": "L1",
+      "destination": "rack-W0/4",
+      "destination_node": "W0:1",
+      "level": 0
+    },
+    "A5": {
+      "type": "A",
+      "generic_id": "mission-7",
+      "pallet": "pallet-5",
+      "sku": "S2",
+      "vehicle": "A-1",
+      "start_node": "W0:1",
+      "origin": "stand-L1/0",
+      "origin_node": "L1",
+      "destination": "rack-W0/2",
+      "destination_node": "W0:0",
+      "level": 0
+    },
+    "A6": {
+      "type": "A",
+      "generic_id": "mission-9",
+      "pallet": "pallet-6",
+      "sku": "S2",
+      "vehicle": "A-1",
+      "start_node": "W0:0",
+      "origin": "stand-L1/0",
+      "origin_node": "L1",
+      "destination": "rack-W0/6",
+      "destination_node": "W0:1",
+      "level": 0
+    },
+    "B1": {
+      "type": "B",
+      "generic_id": "mission-3",
+      "pallet": "pallet-1",
+      "vehicle": "B-1",
+      "start_node": "PB",
+      "origin": "rack-W0/0",
+      "origin_node": "W0:0",
+      "destination": "area-0.0/32",
+      "destination_node": "SA0.0:3.11",
+      "row": 3,
+      "column": 11
+    },
+    "B2": {
+      "type": "B",
+      "generic_id": "mission-5",
+      "pallet": "pallet-2",
+      "vehicle": "B-1",
+      "start_node": "SA0.0:3.11",
+      "origin": "rack-W0/2",
+      "origin_node": "W0:0",
+      "destination": "area-0.0/21",
+      "destination_node": "SA0.0:2.11",
+      "row": 2,
+      "column": 11
+    },
+    "B3": {
+      "type": "B",
+      "generic_id": "mission-8",
+      "pallet": "pallet-3",
+      "vehicle": "B-1",
+      "start_node": "SA0.0:2.11",
+      "origin": "rack-W0/0",
+      "origin_node": "W0:0",
+      "destination": "area-0.0/10",
+      "destination_node": "SA0.0:1.11",
+      "row": 1,
+      "column": 11
+    },
+    "B4": {
+      "type": "B",
+      "generic_id": "mission-10",
+      "pallet": "pallet-4",
+      "vehicle": "B-1",
+      "start_node": "SA0.0:1.11",
+      "origin": "rack-W0/4",
+      "origin_node": "W0:1",
+      "destination": "area-0.0/31",
+      "destination_node": "SA0.0:3.10",
+      "row": 3,
+      "column": 10
+    },
+    "B5": {
+      "type": "B",
+      "generic_id": "mission-11",
+      "pallet": "pallet-5",
+      "vehicle": "B-1",
+      "start_node": "SA0.0:3.10",
+      "origin": "rack-W0/2",
+      "origin_node": "W0:0",
+      "destination": "area-0.0/20",
+      "destination_node": "SA0.0:2.10",
+      "row": 2,
+      "column": 10
+    },
+    "B6": {
+      "type": "B",
+      "generic_id": "mission-12",
+      "pallet": "pallet-6",
+      "vehicle": "B-1",
+      "start_node": "SA0.0:2.10",
+      "origin": "rack-W0/6",
+      "origin_node": "W0:1",
+      "destination": "area-0.0/9",
+      "destination_node": "SA0.0:1.10",
+      "row": 1,
+      "column": 10
+    },
+    "C1": {
+      "type": "C",
+      "generic_id": null,
+      "pallet": "pallet-1",
+      "vehicle": "C-1",
+      "start_node": "PC",
+      "origin": "area-0.0/32",
+      "origin_node": "SA0.0:3.11",
+      "destination": "truck-order-1/0",
+      "destination_node": "D0",
+      "row": 3,
+      "column": 11
+    },
+    "C2": {
+      "type": "C",
+      "generic_id": null,
+      "pallet": "pallet-2",
+      "vehicle": "C-1",
+      "start_node": "D0",
+      "origin": "area-0.0/21",
+      "origin_node": "SA0.0:2.11",
+      "destination": "truck-order-1/1",
+      "destination_node": "D0",
+      "row": 2,
+      "column": 11
+    },
+    "C3": {
+      "type": "C",
+      "generic_id": null,
+      "pallet": "pallet-3",
+      "vehicle": "C-1",
+      "start_node": "D0",
+      "origin": "area-0.0/10",
+      "origin_node": "SA0.0:1.11",
+      "destination": "truck-order-1/2",
+      "destination_node": "D0",
+      "row": 1,
+      "column": 11
+    },
+    "C4": {
+      "type": "C",
+      "generic_id": null,
+      "pallet": "pallet-4",
+      "vehicle": "C-1",
+      "start_node": "D0",
+      "origin": "area-0.0/31",
+      "origin_node": "SA0.0:3.10",
+      "destination": "truck-order-1/3",
+      "destination_node": "D0",
+      "row": 3,
+      "column": 10
+    },
+    "C5": {
+      "type": "C",
+      "generic_id": null,
+      "pallet": "pallet-5",
+      "vehicle": "C-1",
+      "start_node": "D0",
+      "origin": "area-0.0/20",
+      "origin_node": "SA0.0:2.10",
+      "destination": "truck-order-1/4",
+      "destination_node": "D0",
+      "row": 2,
+      "column": 10
+    },
+    "C6": {
+      "type": "C",
+      "generic_id": null,
+      "pallet": "pallet-6",
+      "vehicle": "C-1",
+      "start_node": "D0",
+      "origin": "area-0.0/9",
+      "origin_node": "SA0.0:1.10",
+      "destination": "truck-order-1/5",
+      "destination_node": "D0",
+      "row": 1,
+      "column": 10
+    }
+  },
+  "counts": {
+    "pallets": 6,
+    "missions_A": 6,
+    "missions_B": 6,
+    "missions_C": 6,
+    "traffic_waits": 3,
+    "operational_waits": 0,
+    "lane_waits": 0,
+    "stuck_waits": 0,
+    "yard_wait": 0.0,
+    "truck_pallets": 6
+  },
+  "events": [
+    {
+      "event": "order.issued",
+      "subject": "order-1",
+      "time": 600.0
+    },
+    {
+      "event": "order.released",
+      "subject": "order-1",
+      "time": 600.0
+    },
+    {
+      "event": "batch.assigned",
+      "subject": "order-1/S1",
+      "time": 600.0
+    },
+    {
+      "event": "production.started",
+      "subject": "pallet-1",
+      "time": 600.0
+    },
+    {
+      "event": "area.assigned",
+      "subject": "order-1",
+      "time": 600.0
+    },
+    {
+      "event": "pallet.created",
+      "subject": "pallet-1",
+      "time": 605.0
+    },
+    {
+      "event": "mission.confirmed",
+      "subject": "A1",
+      "time": 605.0
+    },
+    {
+      "event": "mission.started",
+      "subject": "A1",
+      "time": 605.0
+    },
+    {
+      "event": "mission.picking_up",
+      "subject": "A1",
+      "time": 616.3
+    },
+    {
+      "event": "mission.picked_up",
+      "subject": "A1",
+      "time": 620.3
+    },
+    {
+      "event": "production.started",
+      "subject": "pallet-2",
+      "time": 620.3
+    },
+    {
+      "event": "pallet.created",
+      "subject": "pallet-2",
+      "time": 625.3
+    },
+    {
+      "event": "mission.dropping_off",
+      "subject": "A1",
+      "time": 627.9
+    },
+    {
+      "event": "mission.placed",
+      "subject": "A1",
+      "time": 631.9
+    },
+    {
+      "event": "mission.concluded",
+      "subject": "A1",
+      "time": 631.9
+    },
+    {
+      "event": "mission.confirmed",
+      "subject": "A2",
+      "time": 631.9
+    },
+    {
+      "event": "mission.confirmed",
+      "subject": "B1",
+      "time": 631.9
+    },
+    {
+      "event": "mission.started",
+      "subject": "A2",
+      "time": 631.9
+    },
+    {
+      "event": "mission.started",
+      "subject": "B1",
+      "time": 631.9
+    },
+    {
+      "event": "mission.picking_up",
+      "subject": "A2",
+      "time": 639.5
+    },
+    {
+      "event": "mission.picked_up",
+      "subject": "A2",
+      "time": 643.5
+    },
+    {
+      "event": "production.started",
+      "subject": "pallet-3",
+      "time": 643.5
+    },
+    {
+      "event": "traffic.wait_started",
+      "subject": "A2",
+      "time": 643.5
+    },
+    {
+      "event": "pallet.created",
+      "subject": "pallet-3",
+      "time": 648.5
+    },
+    {
+      "event": "mission.picking_up",
+      "subject": "B1",
+      "time": 648.5
+    },
+    {
+      "event": "mission.picked_up",
+      "subject": "B1",
+      "time": 652.5
+    },
+    {
+      "event": "traffic.wait_ended",
+      "subject": "A2",
+      "time": 658.8
+    },
+    {
+      "event": "mission.dropping_off",
+      "subject": "A2",
+      "time": 666.4
+    },
+    {
+      "event": "mission.placed",
+      "subject": "A2",
+      "time": 670.4
+    },
+    {
+      "event": "mission.concluded",
+      "subject": "A2",
+      "time": 670.4
+    },
+    {
+      "event": "mission.confirmed",
+      "subject": "A3",
+      "time": 670.4
+    },
+    {
+      "event": "mission.started",
+      "subject": "A3",
+      "time": 670.4
+    },
+    {
+      "event": "mission.picking_up",
+      "subject": "A3",
+      "time": 678.0
+    },
+    {
+      "event": "mission.dropping_off",
+      "subject": "B1",
+      "time": 678.4
+    },
+    {
+      "event": "mission.picked_up",
+      "subject": "A3",
+      "time": 682.0
+    },
+    {
+      "event": "production.started",
+      "subject": "pallet-4",
+      "time": 682.0
+    },
+    {
+      "event": "mission.placed",
+      "subject": "B1",
+      "time": 682.4
+    },
+    {
+      "event": "mission.concluded",
+      "subject": "B1",
+      "time": 682.4
+    },
+    {
+      "event": "mission.confirmed",
+      "subject": "B2",
+      "time": 682.4
+    },
+    {
+      "event": "mission.started",
+      "subject": "B2",
+      "time": 682.4
+    },
+    {
+      "event": "pallet.created",
+      "subject": "pallet-4",
+      "time": 687.0
+    },
+    {
+      "event": "mission.dropping_off",
+      "subject": "A3",
+      "time": 689.6
+    },
+    {
+      "event": "mission.placed",
+      "subject": "A3",
+      "time": 693.6
+    },
+    {
+      "event": "mission.concluded",
+      "subject": "A3",
+      "time": 693.6
+    },
+    {
+      "event": "mission.confirmed",
+      "subject": "A4",
+      "time": 693.6
+    },
+    {
+      "event": "mission.started",
+      "subject": "A4",
+      "time": 693.6
+    },
+    {
+      "event": "mission.picking_up",
+      "subject": "A4",
+      "time": 701.2
+    },
+    {
+      "event": "mission.picked_up",
+      "subject": "A4",
+      "time": 705.2
+    },
+    {
+      "event": "batch.completed",
+      "subject": "order-1/S1",
+      "time": 705.2
+    },
+    {
+      "event": "traffic.wait_started",
+      "subject": "A4",
+      "time": 705.2
+    },
+    {
+      "event": "batch.assigned",
+      "subject": "order-1/S2",
+      "time": 705.2
+    },
+    {
+      "event": "production.started",
+      "subject": "pallet-5",
+      "time": 705.2
+    },
+    {
+      "event": "mission.picking_up",
+      "subject": "B2",
+      "time": 708.3
+    },
+    {
+      "event": "pallet.created",
+      "subject": "pallet-5",
+      "time": 710.2
+    },
+    {
+      "event": "mission.picked_up",
+      "subject": "B2",
+      "time": 712.3
+    },
+    {
+      "event": "traffic.wait_ended",
+      "subject": "A4",
+      "time": 718.6
+    },
+    {
+      "event": "mission.dropping_off",
+      "subject": "A4",
+      "time": 727.1
+    },
+    {
+      "event": "mission.placed",
+      "subject": "A4",
+      "time": 731.1
+    },
+    {
+      "event": "mission.concluded",
+      "subject": "A4",
+      "time": 731.1
+    },
+    {
+      "event": "mission.confirmed",
+      "subject": "A5",
+      "time": 731.1
+    },
+    {
+      "event": "mission.started",
+      "subject": "A5",
+      "time": 731.1
+    },
+    {
+      "event": "mission.dropping_off",
+      "subject": "B2",
+      "time": 739.0
+    },
+    {
+      "event": "mission.picking_up",
+      "subject": "A5",
+      "time": 739.6
+    },
+    {
+      "event": "mission.placed",
+      "subject": "B2",
+      "time": 743.0
+    },
+    {
+      "event": "mission.concluded",
+      "subject": "B2",
+      "time": 743.0
+    },
+    {
+      "event": "mission.confirmed",
+      "subject": "B3",
+      "time": 743.0
+    },
+    {
+      "event": "mission.started",
+      "subject": "B3",
+      "time": 743.0
+    },
+    {
+      "event": "mission.picked_up",
+      "subject": "A5",
+      "time": 743.6
+    },
+    {
+      "event": "production.started",
+      "subject": "pallet-6",
+      "time": 743.6
+    },
+    {
+      "event": "pallet.created",
+      "subject": "pallet-6",
+      "time": 748.6
+    },
+    {
+      "event": "mission.dropping_off",
+      "subject": "A5",
+      "time": 751.2
+    },
+    {
+      "event": "mission.placed",
+      "subject": "A5",
+      "time": 755.2
+    },
+    {
+      "event": "mission.concluded",
+      "subject": "A5",
+      "time": 755.2
+    },
+    {
+      "event": "mission.confirmed",
+      "subject": "A6",
+      "time": 755.2
+    },
+    {
+      "event": "mission.started",
+      "subject": "A6",
+      "time": 755.2
+    },
+    {
+      "event": "mission.picking_up",
+      "subject": "A6",
+      "time": 762.8
+    },
+    {
+      "event": "mission.picked_up",
+      "subject": "A6",
+      "time": 766.8
+    },
+    {
+      "event": "batch.completed",
+      "subject": "order-1/S2",
+      "time": 766.8
+    },
+    {
+      "event": "traffic.wait_started",
+      "subject": "A6",
+      "time": 766.8
+    },
+    {
+      "event": "mission.picking_up",
+      "subject": "B3",
+      "time": 769.7
+    },
+    {
+      "event": "mission.picked_up",
+      "subject": "B3",
+      "time": 773.7
+    },
+    {
+      "event": "traffic.wait_ended",
+      "subject": "A6",
+      "time": 780.0
+    },
+    {
+      "event": "mission.dropping_off",
+      "subject": "A6",
+      "time": 788.5
+    },
+    {
+      "event": "mission.placed",
+      "subject": "A6",
+      "time": 792.5
+    },
+    {
+      "event": "mission.concluded",
+      "subject": "A6",
+      "time": 792.5
+    },
+    {
+      "event": "mission.dropping_off",
+      "subject": "B3",
+      "time": 801.2
+    },
+    {
+      "event": "mission.placed",
+      "subject": "B3",
+      "time": 805.2
+    },
+    {
+      "event": "column.opened",
+      "subject": "area-0.0/10",
+      "time": 805.2
+    },
+    {
+      "event": "mission.concluded",
+      "subject": "B3",
+      "time": 805.2
+    },
+    {
+      "event": "mission.confirmed",
+      "subject": "B4",
+      "time": 805.2
+    },
+    {
+      "event": "mission.started",
+      "subject": "B4",
+      "time": 805.2
+    },
+    {
+      "event": "mission.picking_up",
+      "subject": "B4",
+      "time": 831.8
+    },
+    {
+      "event": "mission.picked_up",
+      "subject": "B4",
+      "time": 835.8
+    },
+    {
+      "event": "mission.dropping_off",
+      "subject": "B4",
+      "time": 859.6
+    },
+    {
+      "event": "mission.placed",
+      "subject": "B4",
+      "time": 863.6
+    },
+    {
+      "event": "mission.concluded",
+      "subject": "B4",
+      "time": 863.6
+    },
+    {
+      "event": "mission.confirmed",
+      "subject": "B5",
+      "time": 863.6
+    },
+    {
+      "event": "mission.started",
+      "subject": "B5",
+      "time": 863.6
+    },
+    {
+      "event": "mission.picking_up",
+      "subject": "B5",
+      "time": 888.3
+    },
+    {
+      "event": "mission.picked_up",
+      "subject": "B5",
+      "time": 892.3
+    },
+    {
+      "event": "mission.dropping_off",
+      "subject": "B5",
+      "time": 917.8
+    },
+    {
+      "event": "mission.placed",
+      "subject": "B5",
+      "time": 921.8
+    },
+    {
+      "event": "mission.concluded",
+      "subject": "B5",
+      "time": 921.8
+    },
+    {
+      "event": "mission.confirmed",
+      "subject": "B6",
+      "time": 921.8
+    },
+    {
+      "event": "mission.started",
+      "subject": "B6",
+      "time": 921.8
+    },
+    {
+      "event": "mission.picking_up",
+      "subject": "B6",
+      "time": 946.4
+    },
+    {
+      "event": "mission.picked_up",
+      "subject": "B6",
+      "time": 950.4
+    },
+    {
+      "event": "mission.dropping_off",
+      "subject": "B6",
+      "time": 975.8
+    },
+    {
+      "event": "mission.placed",
+      "subject": "B6",
+      "time": 979.8
+    },
+    {
+      "event": "mission.concluded",
+      "subject": "B6",
+      "time": 979.8
+    },
+    {
+      "event": "truck.arrived",
+      "subject": "truck-order-1",
+      "time": 1800.0
+    },
+    {
+      "event": "truck.admitted",
+      "subject": "truck-order-1",
+      "time": 1800.0
+    },
+    {
+      "event": "mission.confirmed",
+      "subject": "C1",
+      "time": 1800.0
+    },
+    {
+      "event": "mission.started",
+      "subject": "C1",
+      "time": 1800.0
+    },
+    {
+      "event": "mission.picking_up",
+      "subject": "C1",
+      "time": 1811.3
+    },
+    {
+      "event": "mission.picked_up",
+      "subject": "C1",
+      "time": 1815.3
+    },
+    {
+      "event": "mission.dropping_off",
+      "subject": "C1",
+      "time": 1823.9
+    },
+    {
+      "event": "truck.travel_in_ended",
+      "subject": "C1",
+      "time": 1830.7
+    },
+    {
+      "event": "mission.placed",
+      "subject": "C1",
+      "time": 1834.7
+    },
+    {
+      "event": "mission.leaving",
+      "subject": "C1",
+      "time": 1834.7
+    },
+    {
+      "event": "mission.concluded",
+      "subject": "C1",
+      "time": 1841.5
+    },
+    {
+      "event": "mission.confirmed",
+      "subject": "C2",
+      "time": 1841.5
+    },
+    {
+      "event": "mission.started",
+      "subject": "C2",
+      "time": 1841.5
+    },
+    {
+      "event": "mission.picking_up",
+      "subject": "C2",
+      "time": 1850.9
+    },
+    {
+      "event": "mission.picked_up",
+      "subject": "C2",
+      "time": 1854.9
+    },
+    {
+      "event": "mission.dropping_off",
+      "subject": "C2",
+      "time": 1864.3
+    },
+    {
+      "event": "truck.travel_in_ended",
+      "subject": "C2",
+      "time": 1871.1
+    },
+    {
+      "event": "mission.placed",
+      "subject": "C2",
+      "time": 1875.1
+    },
+    {
+      "event": "mission.leaving",
+      "subject": "C2",
+      "time": 1875.1
+    },
+    {
+      "event": "mission.concluded",
+      "subject": "C2",
+      "time": 1881.9
+    },
+    {
+      "event": "mission.confirmed",
+      "subject": "C3",
+      "time": 1881.9
+    },
+    {
+      "event": "mission.started",
+      "subject": "C3",
+      "time": 1881.9
+    },
+    {
+      "event": "mission.picking_up",
+      "subject": "C3",
+      "time": 1892.1
+    },
+    {
+      "event": "mission.picked_up",
+      "subject": "C3",
+      "time": 1896.1
+    },
+    {
+      "event": "column.done",
+      "subject": "area-0.0/11",
+      "time": 1896.1
+    },
+    {
+      "event": "mission.dropping_off",
+      "subject": "C3",
+      "time": 1906.3
+    },
+    {
+      "event": "truck.travel_in_ended",
+      "subject": "C3",
+      "time": 1913.1
+    },
+    {
+      "event": "mission.placed",
+      "subject": "C3",
+      "time": 1917.1
+    },
+    {
+      "event": "mission.leaving",
+      "subject": "C3",
+      "time": 1917.1
+    },
+    {
+      "event": "mission.concluded",
+      "subject": "C3",
+      "time": 1923.9
+    },
+    {
+      "event": "mission.confirmed",
+      "subject": "C4",
+      "time": 1923.9
+    },
+    {
+      "event": "mission.started",
+      "subject": "C4",
+      "time": 1923.9
+    },
+    {
+      "event": "mission.picking_up",
+      "subject": "C4",
+      "time": 1933.7
+    },
+    {
+      "event": "mission.picked_up",
+      "subject": "C4",
+      "time": 1937.7
+    },
+    {
+      "event": "mission.dropping_off",
+      "subject": "C4",
+      "time": 1947.5
+    },
+    {
+      "event": "truck.travel_in_ended",
+      "subject": "C4",
+      "time": 1954.3
+    },
+    {
+      "event": "mission.placed",
+      "subject": "C4",
+      "time": 1958.3
+    },
+    {
+      "event": "mission.leaving",
+      "subject": "C4",
+      "time": 1958.3
+    },
+    {
+      "event": "mission.concluded",
+      "subject": "C4",
+      "time": 1965.1
+    },
+    {
+      "event": "mission.confirmed",
+      "subject": "C5",
+      "time": 1965.1
+    },
+    {
+      "event": "mission.started",
+      "subject": "C5",
+      "time": 1965.1
+    },
+    {
+      "event": "mission.picking_up",
+      "subject": "C5",
+      "time": 1975.7
+    },
+    {
+      "event": "mission.picked_up",
+      "subject": "C5",
+      "time": 1979.7
+    },
+    {
+      "event": "mission.dropping_off",
+      "subject": "C5",
+      "time": 1990.3
+    },
+    {
+      "event": "truck.travel_in_ended",
+      "subject": "C5",
+      "time": 1997.1
+    },
+    {
+      "event": "mission.placed",
+      "subject": "C5",
+      "time": 2001.1
+    },
+    {
+      "event": "mission.leaving",
+      "subject": "C5",
+      "time": 2001.1
+    },
+    {
+      "event": "mission.concluded",
+      "subject": "C5",
+      "time": 2007.9
+    },
+    {
+      "event": "mission.confirmed",
+      "subject": "C6",
+      "time": 2007.9
+    },
+    {
+      "event": "mission.started",
+      "subject": "C6",
+      "time": 2007.9
+    },
+    {
+      "event": "mission.picking_up",
+      "subject": "C6",
+      "time": 2019.3
+    },
+    {
+      "event": "mission.picked_up",
+      "subject": "C6",
+      "time": 2023.3
+    },
+    {
+      "event": "column.done",
+      "subject": "area-0.0/10",
+      "time": 2023.3
+    },
+    {
+      "event": "area.freed",
+      "subject": "area-0.0",
+      "time": 2023.3
+    },
+    {
+      "event": "mission.dropping_off",
+      "subject": "C6",
+      "time": 2034.7
+    },
+    {
+      "event": "truck.travel_in_ended",
+      "subject": "C6",
+      "time": 2041.5
+    },
+    {
+      "event": "mission.placed",
+      "subject": "C6",
+      "time": 2045.5
+    },
+    {
+      "event": "mission.leaving",
+      "subject": "C6",
+      "time": 2045.5
+    },
+    {
+      "event": "mission.concluded",
+      "subject": "C6",
+      "time": 2052.3
+    },
+    {
+      "event": "truck.departed",
+      "subject": "truck-order-1",
+      "time": 2052.3
+    },
+    {
+      "event": "order.completed",
+      "subject": "order-1",
+      "time": 2052.3
+    }
+  ]
+}

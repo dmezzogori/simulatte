@@ -1,21 +1,25 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from simpy.events import ProcessGenerator
-from simpy.resources.resource import Request
 
 from simulatte._wire import wire_float
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.events import Deltas
-from simulatte.layout.binding import node_input, pending, readonly
-from simulatte.intralogistics._resources import NotifyingContainer, NotifyingResource
-from simulatte.intralogistics.events import AgvBatteryChanged, ChargingEnded, ChargingPoolChanged, ChargingStarted
+from simulatte.layout.binding import ComponentKind, node_input, pending, readonly, register_kind
+from simulatte.intralogistics.events import (
+    AgvBatteryChanged,
+    ChargingEnded,
+    ChargingLeft,
+    ChargingRequested,
+    ChargingReserved,
+    ChargingStarted,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-    from simpy.resources.container import ContainerAmount
 
     from simulatte.environment import Environment
     from simulatte.layout.refs import NodeRef, PortRef
@@ -24,30 +28,36 @@ if TYPE_CHECKING:
     from simulatte.rng import SamplerDescription
 
 
-class _SlotRequest(Request):
-    """A slot request of a charging station that names the AGV and the mode (``"recharge"`` or ``"swap"``).
+@dataclass(frozen=True)
+class StationUse:
+    """How the places of a charging station are used now: vehicles on their places (charging or not), places
+    reserved, requests queued and the number of places."""
 
-    Both are set before SimPy's constructor runs, because a free slot is granted inside it.
-    """
-
-    def __init__(self, resource: NotifyingResource, agv: AGV, mode: str) -> None:
-        self.agv = agv
-        self.mode = mode
-        super().__init__(resource)
+    occupied: int
+    reserved: int
+    queued: int
+    places: int
 
 
 class ChargingStation(Entity, kind="charging_station"):
-    """Models a battery charging/swapping facility placed on a graph node.
+    """Models a battery charging facility placed on a graph node.
 
-    AGVs navigate to this station when their battery is low. The station
-    provides concurrent charging slots (modeled as a ``simpy.Resource``) and
-    optionally supports battery swapping via a finite pool of pre-charged
-    batteries (modeled as a ``simpy.Container``). Its id is ``name``.
+    AGVs navigate to this station when their battery is low. The station has `n_slots` places, at least one. Its id is
+    ``name``.
 
-    Events (spec §6.4): ``charging.started`` when an AGV is granted a slot and ``charging.ended`` when it releases
-    it, ``charging.pool_changed`` whenever the swap pool changes, and ``agv.battery_changed`` after a recharge or a
-    swap. Idle power (spec §9.5) does not drain while the AGV is charging: a recharge brings the level up to date when
-    its slot is granted and the time after that is not accounted.
+    The places of a fleet's vehicles (design §5.2, W48, companion E-05 to E-07): a place is reserved at the decision of
+    a charge (:meth:`reserve`), taken on arrival (:meth:`arrive`) and freed when the vehicle has left the station's node
+    (:meth:`leave`), even after its level is reached; available places are ``n_slots - len(occupants) -
+    len(reserved)``. A charge that finds no place available joins the station's queue (:meth:`request`), first in first
+    out, and reserves nothing; when a place is freed the oldest request gets it reserved. :meth:`recharge` charges an
+    occupant on its place.
+
+    Events (spec §6.4): ``charging.reserved``, ``charging.requested``, ``charging.started`` when an AGV arrives on its
+    place, ``charging.ended`` when its charge on that place ends (no place is freed by it, design W65),
+    ``charging.left`` when it leaves the station's node, and ``agv.battery_changed`` after a recharge. Idle power (spec
+    §9.5) does not drain while the AGV is charging: a recharge brings the level up to date when it starts and the time
+    after that is not accounted. Recorded state: ``slots_in_use`` (vehicles on their places, charging or not),
+    ``reserved``, ``queue`` (oldest first) and ``slots``.
 
     ``recharge_time`` is a distribution description or a number (managed) or a callable
     ``(current_level, target_level) -> float`` (opaque), bound to the stream ``<name>/recharge``; without it the
@@ -55,7 +65,12 @@ class ChargingStation(Entity, kind="charging_station"):
     """
 
     state_schema: ClassVar[StateSchema] = StateSchema(
-        {"slots_in_use": FieldSpec("int"), "swap_pool": FieldSpec("float", nullable=True), "slots": FieldSpec("int")}
+        {
+            "slots_in_use": FieldSpec("int"),
+            "reserved": FieldSpec("str", collection="list"),
+            "queue": FieldSpec("str", collection="list"),
+            "slots": FieldSpec("int"),
+        }
     )
 
     def __init__(
@@ -66,31 +81,21 @@ class ChargingStation(Entity, kind="charging_station"):
         node: NodeRef | PortRef,
         n_slots: int,
         recharge_time: SamplerDescription[float] | float | Callable[[float, float], float] | None = None,
-        supports_swap: bool = False,
-        swap_pool_size: int = 0,
-        swap_time: float = 0.0,
-        swap_recharge_time: float = 0.0,
         label: str | None = None,
     ) -> None:
+        if n_slots < 1:
+            raise ValueError(f"ChargingStation {name!r}: n_slots must be at least 1, got {n_slots!r}")
         self.env = env
         self.name = name
         self._node, self._pending_node = node_input(env, node, component="ChargingStation", parameter="node")
-        self.supports_swap = supports_swap
-        self.swap_time = swap_time
-        self.swap_recharge_time = swap_recharge_time
 
-        self._slots = NotifyingResource(env, capacity=n_slots, on_change=self._slot_changed)
-        self._n_slots = int(self._slots.capacity)  # the state's constant, read once (studio map spec §6.4)
-
-        self._swap_pool: NotifyingContainer | None = None
-        if supports_swap:
-            self._swap_pool = NotifyingContainer(
-                env, capacity=max(swap_pool_size, 1), init=swap_pool_size, on_change=self._pool_changed
-            )
+        self._n_slots = int(n_slots)  # the state's constant (studio map spec §6.4)
+        self._occupants: list[AGV] = []  # on their places, charging or not: the slots in use
+        self._reserved: list[AGV] = []
+        self._queue: list[AGV] = []  # the requests, oldest first
 
         # Metrics
         self.total_recharges: int = 0
-        self.total_swaps: int = 0
         self.total_occupied_time: float = 0.0
         env.entities.attach(self, name=name, label=label)
         self._recharge_time: Callable[..., float] | None = (
@@ -113,141 +118,200 @@ class ChargingStation(Entity, kind="charging_station"):
     @property
     def n_slots(self) -> int:
         """The number of charging slots."""
-        return int(self._slots.capacity)
+        return self._n_slots
 
     def snapshot(self) -> dict[str, Any]:
-        """Current entity state: slots in use, the swap-pool level (None without battery swapping) and the number of
-        slots, a constant written once in the initial state (studio map spec §6.4), as read at construction."""
-        pool = self._swap_pool
+        """Current entity state: the places in use (vehicles on their places, charging or not), the ids of the AGVs with
+        a reserved place and of those whose request is queued (oldest first), and the number of slots, a constant
+        written once in the initial state (studio map spec §6.4)."""
         return {
-            "slots_in_use": self._slots.count,
-            "swap_pool": None if pool is None else wire_float(pool.level),
+            "slots_in_use": len(self._occupants),
+            "reserved": [agv.id for agv in self._reserved],
+            "queue": [agv.id for agv in self._queue],
             "slots": self._n_slots,
             "label": self.label,
         }
 
+    @property
+    def available(self) -> int:
+        """The places neither taken nor reserved: ``n_slots - len(occupants) - len(reserved)``."""
+        return self.n_slots - len(self._occupants) - len(self._reserved)
+
+    @property
+    def occupants(self) -> tuple[AGV, ...]:
+        """The AGVs on their places, charging or not, in order of arrival."""
+        return tuple(self._occupants)
+
+    @property
+    def reserved(self) -> tuple[AGV, ...]:
+        """The AGVs for which a place is reserved, in order of reservation."""
+        return tuple(self._reserved)
+
+    @property
+    def queue(self) -> tuple[AGV, ...]:
+        """The AGVs whose charge waits for a place, oldest request first."""
+        return tuple(self._queue)
+
+    def _holds(self, agv: AGV) -> bool:
+        return agv in self._reserved or agv in self._occupants or any(queued is agv for queued in self._queue)
+
+    def reserve(self, agv: AGV) -> None:
+        """Reserve a place for `agv`, at the decision of a charge; emits ``charging.reserved``.
+
+        ``ValueError``, changing nothing, when no place is available or `agv` holds a place or a request here.
+        """
+        if self._holds(agv):
+            raise ValueError(f"{self.id}: {agv.id} already holds a place or a request here")
+        if self.available < 1:
+            raise ValueError(f"{self.id}: no place is available for {agv.id}")
+        self._reserved.append(agv)
+        env = self.env
+        if env.wants(ChargingReserved):
+            index = len(self._reserved) - 1
+            env.emit(
+                ChargingReserved(
+                    station=self.id,
+                    agv=agv.id,
+                    from_queue=False,
+                    deltas=Deltas.build().insert(self.id, "reserved", index, agv.id).done(),
+                )
+            )
+
+    def request(self, agv: AGV) -> None:
+        """Queue the request of `agv` to charge at a station with no place available; emits ``charging.requested``.
+        ``ValueError``, changing nothing, when a place is available or `agv` holds a place or a request here. The level
+        it charges to is kept by whoever charges it (the fleet's executor)."""
+        if self._holds(agv):
+            raise ValueError(f"{self.id}: {agv.id} already holds a place or a request here")
+        if self.available > 0:
+            raise ValueError(f"{self.id}: a place is available for {agv.id}: reserve it")
+        queue = self._queue
+        queue.append(agv)
+        env = self.env
+        if env.wants(ChargingRequested):
+            env.emit(
+                ChargingRequested(
+                    station=self.id,
+                    agv=agv.id,
+                    deltas=Deltas.build().insert(self.id, "queue", len(queue) - 1, agv.id).done(),
+                )
+            )
+
+    def arrive(self, agv: AGV) -> None:
+        """`agv` arrived on its reserved place, which it now occupies, and its charge starts; emits
+        ``charging.started``. ``ValueError``, changing nothing, for a vehicle without a reserved place here."""
+        if agv not in self._reserved:
+            raise ValueError(f"{self.id}: {agv.id} has no reserved place here")
+        self._reserved.remove(agv)
+        occupants = self._occupants
+        occupants.append(agv)
+        env = self.env
+        if env.wants(ChargingStarted):
+            env.emit(
+                ChargingStarted(
+                    station=self.id,
+                    agv=agv.id,
+                    deltas=Deltas.build()
+                    .remove(self.id, "reserved", agv.id)
+                    .set(self.id, "slots_in_use", len(occupants))
+                    .done(),
+                )
+            )
+
+    def leave(self, agv: AGV) -> AGV | None:
+        """`agv` left the station's node: its place is free (``charging.left``). The oldest request then gets the place
+        reserved (``charging.reserved`` with `from_queue`), and its vehicle is returned; None when the queue is empty.
+
+        ``ValueError``, changing nothing, for a vehicle that does not occupy a place reserved for it here.
+        """
+        if agv not in self._occupants:
+            raise ValueError(f"{self.id}: {agv.id} occupies no place here")
+        occupants = self._occupants
+        occupants.remove(agv)
+        env = self.env
+        if env.wants(ChargingLeft):
+            env.emit(
+                ChargingLeft(
+                    station=self.id,
+                    agv=agv.id,
+                    deltas=Deltas.build().set(self.id, "slots_in_use", len(occupants)).done(),
+                )
+            )
+        if not self._queue:
+            return None
+        granted = self._queue.pop(0)
+        self._reserved.append(granted)
+        if env.wants(ChargingReserved):
+            env.emit(
+                ChargingReserved(
+                    station=self.id,
+                    agv=granted.id,
+                    from_queue=True,
+                    deltas=Deltas.build()
+                    .remove(self.id, "queue", granted.id)
+                    .insert(self.id, "reserved", len(self._reserved) - 1, granted.id)
+                    .done(),
+                )
+            )
+        return granted
+
     def recharge(self, agv: AGV, target_pct: float = 1.0) -> ProcessGenerator:
-        """Acquire a slot, recharge the AGV battery, and release the slot.
+        """Recharge the battery of `agv`, on its place (:meth:`arrive`), to `target_pct` of its capacity, then emit
+        ``charging.ended``; the vehicle keeps its place until it leaves the station's node (:meth:`leave`).
 
-        Uses the station's ``recharge_time`` if set, otherwise falls back to the
-        AGV battery's own ``recharge_time`` method. Interrupting the operation cancels its waiting request or
-        releases its granted slot.
+        ``ValueError``, before the charge starts, for a vehicle that occupies no place reserved for it here. Uses the
+        station's ``recharge_time`` if set, otherwise falls back to the AGV battery's own ``recharge_time`` method. Idle
+        power that would drain the battery below zero before the charge starts fails the run (design §5.7). The time of
+        the charge, ended or interrupted, does not drain idle power, whatever the vehicle's state (a fleet's vehicle is
+        in ``CHARGING``, a direct caller's need not be): the level is declared up to date when it ends.
         """
-        req = _SlotRequest(self._slots, agv, "recharge")
+        if agv not in self._occupants:
+            raise ValueError(f"{self.id}: {agv.id} occupies no place here: reserve one and arrive before recharging")
         try:
-            yield req
-            agv.accrue_idle_power()  # the level the charge starts from (in the CHARGING state nothing accrues)
-            target_level = target_pct * agv.battery.capacity
-
-            if target_level <= agv.battery.level:
-                duration = 0.0
-            elif self._recharge_time is not None:
-                duration = self._recharge_time(agv.battery.level, target_level)
-            else:
-                duration = agv.battery.recharge_time(target_pct)
-
-            start = self.env.now
-            yield self.env.timeout(duration)
-
-            # Restore battery level
-            recharge_amount = target_level - agv.battery.level
-            if recharge_amount > 0:
-                agv.battery.recharge(recharge_amount)
-                self._battery_changed(agv)
-
-            occupied = self.env.now - start
-            self.total_occupied_time += occupied
-            self.total_recharges += 1
+            yield from self._charge(agv, target_pct)
         finally:
-            if req.triggered:
-                agv.skip_idle_power()  # the time since the slot was granted was spent charging: it does not drain
-                self._slots.release(req)
-            else:
-                req.cancel()
+            if self.env.failure is None:  # a failed run is left as it was at the failure (design §5.7)
+                agv.skip_idle_power()  # the time since the charge started was spent charging: it does not drain
+        env = self.env
+        if env.failure is None and env.wants(ChargingEnded):
+            env.emit(ChargingEnded(station=self.id, agv=agv.id, deltas=Deltas.EMPTY))
 
-    def swap(self, agv: AGV) -> ProcessGenerator:
-        """Swap the AGV's depleted battery with a pre-charged one from the pool.
+    def _charge(self, agv: AGV, target_pct: float) -> ProcessGenerator:
+        """The charge itself, on a place: from the level now to `target_pct` of the capacity."""
+        battery = agv.battery
+        assert battery is not None  # a vehicle without a battery is never charged
+        agv.accrue_idle_power()  # the level the charge starts from (while charging nothing accrues)
+        target_level = target_pct * battery.capacity
 
-        Raises ``RuntimeError`` if this station does not support swapping. Interrupting before the swap
-        completes returns any reserved charged battery to the pool and releases or cancels the slot.
-        """
-        if not self.supports_swap:
-            raise RuntimeError("Swap not supported by this station")
+        if target_level <= battery.level:
+            duration = 0.0
+        elif self._recharge_time is not None:
+            duration = self._recharge_time(battery.level, target_level)
+        else:
+            duration = battery.recharge_time(target_pct)
 
-        req = _SlotRequest(self._slots, agv, "swap")
-        try:
-            yield req
-            start = self.env.now
+        start = self.env.now
+        yield self.env.timeout(duration)
 
-            # Always wait for a battery to be available in the pool
-            assert self._swap_pool is not None
-            battery = self._swap_pool.get(1)
-            try:
-                yield battery
-                # Until this wait completes the charged battery still belongs to the pool.
-                yield self.env.timeout(self.swap_time)
-            except BaseException:
-                if battery.triggered:
-                    self._swap_pool.put(1)
-                else:
-                    battery.cancel()
-                raise
-
-            # Set AGV battery to full
-            agv.battery.level = agv.battery.capacity
-            agv.skip_idle_power()  # the level was replaced: idle power counts again from here
+        # Restore battery level
+        recharge_amount = target_level - battery.level
+        if recharge_amount > 0:
+            battery.recharge(recharge_amount)
             self._battery_changed(agv)
 
-            occupied = self.env.now - start
-            self.total_occupied_time += occupied
-            self.total_swaps += 1
-
-            # Kick off background recharge of the depleted battery
-            self.env.process(self._replenish_pool())
-        finally:
-            if req.triggered:
-                self._slots.release(req)
-            else:
-                req.cancel()
+        occupied = self.env.now - start
+        self.total_occupied_time += occupied
+        self.total_recharges += 1
 
     def _battery_changed(self, agv: AGV) -> None:
-        """Emit ``agv.battery_changed`` after a recharge or a swap changed the AGV's battery level."""
+        """Emit ``agv.battery_changed`` after a recharge changed the AGV's battery level."""
         env = self.env
-        if env.wants(AgvBatteryChanged):
-            level = wire_float(agv.battery.level)
+        battery = agv.battery
+        if battery is not None and env.wants(AgvBatteryChanged):
+            level = wire_float(battery.level)
             env.emit(
                 AgvBatteryChanged(agv=agv.id, battery=level, deltas=Deltas.build().set(agv.id, "battery", level).done())
             )
 
-    def _slot_changed(self, request: Request, granted: bool) -> None:
-        """Emit ``charging.started`` after a slot was granted and ``charging.ended`` after it was released."""
-        env = self.env
-        cls = ChargingStarted if granted else ChargingEnded
-        if env.wants(cls):
-            slot = cast("_SlotRequest", request)
-            in_use = self._slots.count
-            env.emit(
-                cls(
-                    station=self.id,
-                    agv=slot.agv.id,
-                    mode=slot.mode,
-                    deltas=Deltas.build().set(self.id, "slots_in_use", in_use).done(),
-                )
-            )
 
-    def _pool_changed(self, pool: NotifyingContainer, amount: ContainerAmount) -> None:
-        """Emit ``charging.pool_changed`` after a swap took a battery or ``_replenish_pool`` returned one."""
-        env = self.env
-        if env.wants(ChargingPoolChanged):
-            level = wire_float(pool.level)
-            env.emit(
-                ChargingPoolChanged(
-                    station=self.id, swap_pool=level, deltas=Deltas.build().set(self.id, "swap_pool", level).done()
-                )
-            )
-
-    def _replenish_pool(self) -> ProcessGenerator:
-        """Background process: recharge a depleted battery and return it to the pool."""
-        yield self.env.timeout(self.swap_recharge_time)
-        assert self._swap_pool is not None
-        yield self._swap_pool.put(1)
+register_kind(ComponentKind("charging_station", nodes=("node",), placement="centred"))

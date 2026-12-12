@@ -1,23 +1,20 @@
-"""Advanced intralogistics across released 0.12.0 and SP1 (spec §14, ruling R28). Report only.
+"""The advanced intralogistics example on buffers, scaled up (workload ``intralogistics-buffers-v1``). Report only.
 
-The layout, SKUs, warehouses, AGV type, parking, charging, strategies and the reorder-point replenishment are those of
-``examples/intralogistics_advanced.py`` (16 nodes, 16 arcs, 5 SKUs, 3 warehouses). On the branch the graph is declared
-on ``env.layout`` and every component takes handles, as the example does; released 0.12.0 has no layout and gets the
-graph and its nodes. The scale-up is in three numbers:
-more AGVs (the example's five starting nodes are reused cyclically), a shorter outbound order interval and a longer
-horizon; defaults are 20 AGVs, orders every 30 to 60 time units and 20 shifts of 28,800 time units. The run is
-deterministic: the compatibility shim uses the same three named RNG streams in both versions.
-Modes ``none``, ``default`` and ``default_logging`` also run on released 0.12.0. Its mandatory collector
-uses a no-op ``record`` in ``none``/``default_logging``; the method-call overhead remains in that baseline.
-See ``intralogistics-baseline.md`` for comparison commands and compatibility limits.
+The layout, SKUs, AGV type, parking, charging, slots and the example's own replenishment process are those of
+``examples/intralogistics_advanced.py`` (16 nodes, 16 arcs, 5 SKUs): one transport request per pallet, an outbound order
+of one to three pallets from bulk storage to dispatch, a replenishment order of a SKU's reorder quantity from receiving
+into bulk storage when the SKU's pallets in bulk storage and on their way there fall below 10. So that the long horizon
+keeps the stock flowing, receiving is a source buffer (it refills each position) and dispatch a sink buffer (it removes
+each pallet); bulk storage holds 30 pallets of each SKU at the start, as in the example. The scale-up is in three
+numbers: more AGVs (the example's five starting nodes are reused cyclically), a shorter outbound order interval and a
+longer horizon; defaults are 20 AGVs, orders every 30 to 60 time units and 20 shifts of 28,800 time units. The run is
+deterministic: the outbound orders draw from three named RNG streams of a fixed seed.
 
-Modes, as in ``feeder.py`` (the fleet coordinator replaces the shop floor):
+Modes, as in ``feeder.py`` (the coordinator and its fleet replace the shop floor); no collector is attached by default:
 
-- ``none``: ``default_metrics=False`` and no collector.
-- ``default``: the coordinator's default ``OrderEMACollector``.
-- ``default_logging``: ``none`` with the default log sinks checked active (they are in every mode, see ``feeder.py``).
+- ``none``: no collector and no domain-event subscriber.
 - ``bare``: ``none`` with the default log sinks closed (diagnostic floor for the logging cost).
-- ``kpi``: ``TraceRecorder(level="kpi")``, the default ``OrderEMACollector`` and a ``FleetKPIs`` collector.
+- ``kpi``: ``TraceRecorder(level="kpi")`` and a ``FleetKPIs`` collector.
 - ``digest`` and ``full``: ``none`` plus ``env.enable_digest()`` or a ``TraceRecorder`` (default limits).
 
 Usage::
@@ -25,7 +22,7 @@ Usage::
     python benchmarks/intralogistics.py --mode none --warmup 1 --repeat 5 --processes 3 --json il-none.json
 
 The JSON has the keys of ``run.py`` that ``compare.py`` and ``summarize.py`` read, with workload path
-``intralogistics-advanced``.
+``intralogistics-buffers``.
 """
 
 from __future__ import annotations
@@ -36,7 +33,6 @@ import hashlib
 import json
 import os
 import platform
-import random
 import subprocess
 import sys
 import tempfile
@@ -53,40 +49,43 @@ from simulatte.intralogistics import (
     SKU,
     AGVType,
     Arc,
+    Buffer,
     ChargingStation,
-    FleetCoordinator,
+    Controller,
+    Coordinator,
+    Fleet,
     LayoutGraph,
-    NearestParkingPolicy,
+    NearestParking,
     Node,
-    OrderStatus,
     ParkingArea,
-    ReorderPointPolicy,
-    ReturnToOrigin,
-    RoundRobinStrategy,
+    RoundRobin,
+    ThresholdThenFull,
+    TransportRequest,
     TrapezoidalProfile,
-    Warehouse,
 )
+from simulatte.layout import Explicit
 
-MODES = ("none", "default", "default_logging", "bare", "kpi", "digest", "full")
+MODES = ("none", "bare", "kpi", "digest", "full")
 SHIFT = 28800.0
 SEED = 42
-HAS_TRACE = feeder.has_trace()
+WORKLOAD = "intralogistics-buffers-v1"
 
 
-class _NoOrderMetrics:
-    """0.12.0 always calls ``record``; disable its EMA arithmetic without patching package code."""
+class _Order:
+    """An order: its SKU, kind, creation time, due date, transport requests and the pallets it was short of."""
 
-    def record(self, order: Any) -> None:
-        pass
+    __slots__ = ("created_at", "due_date", "kind", "requests", "short", "sku")
+
+    def __init__(self, sku: SKU, kind: str, created_at: float, due_date: float | None = None) -> None:
+        self.sku, self.kind, self.created_at, self.due_date = sku, kind, created_at, due_date
+        self.requests: list[TransportRequest] = []
+        self.short = 0
+
+    def open(self) -> bool:
+        return any(r.mission is None or r.mission.concluded_at is None for r in self.requests)
 
 
-def _legacy_rng(name: str) -> random.Random:
-    """Match SP1's simulatte-rng-v1 derivation without importing a branch-only module."""
-    encoded = f"simulatte-rng-v1\0{SEED}\0{name}".encode()
-    return random.Random(int.from_bytes(hashlib.blake2b(encoded, digest_size=16).digest(), "big"))
-
-
-def _layout() -> tuple[LayoutGraph, dict[str, Node]]:
+def _layout() -> LayoutGraph:
     coordinates = {
         "RCV_IN": (0, 30),
         "RCV_OUT": (20, 30),
@@ -125,40 +124,68 @@ def _layout() -> tuple[LayoutGraph, dict[str, Node]]:
         Arc(nodes[a], nodes[b], bidirectional=False)
         for a, b in (("B2", "B4"), ("B4", "B5"), ("B5", "B6"), ("B6", "B3"))
     ]
-    return LayoutGraph(list(nodes.values()), arcs), nodes
+    return LayoutGraph(list(nodes.values()), arcs)
 
 
-def _order_stream(
-    env: Any, coordinator: Any, source: Any, sink: Any, skus: list[SKU], agv_type: Any, interval: tuple[float, float]
+def _place(coordinator: Coordinator, order: _Order, quantity: int, sources: list[Buffer], to: Buffer) -> None:
+    """Request `quantity` pallets of the order's SKU from the first of `sources` that has one, to `to`."""
+    for _ in range(quantity):
+        pallet = next((p for p in (b.available(order.sku) for b in sources) if p is not None), None)
+        if pallet is None:
+            order.short += 1
+        else:
+            order.requests.append(coordinator.request(pallet, to))
+
+
+def _outbound(
+    env: Any,
+    coordinator: Coordinator,
+    bulk: list[Buffer],
+    dispatch: Buffer,
+    skus: list[SKU],
+    limits: tuple[float, float],
+    interval: tuple[float, float],
+    orders: list[_Order],
 ):
-    if HAS_TRACE:
-        rng = env.rng("outbound-orders")
-        gap = env.bind(Uniform(*interval), kind="scalar", stream="outbound-orders/interval", owner="outbound-orders")
-        due = env.bind(Uniform(1800, 3600), kind="scalar", stream="outbound-orders/due", owner="outbound-orders")
-    else:
-        rng = _legacy_rng("outbound-orders")
-        gap_rng, due_rng = _legacy_rng("outbound-orders/interval"), _legacy_rng("outbound-orders/due")
-
-        def gap():
-            return gap_rng.uniform(*interval)
-
-        def due():
-            return due_rng.uniform(1800, 3600)
-
+    rng = env.rng("outbound-orders")
+    gap = env.bind(Uniform(*interval), kind="scalar", stream="outbound-orders/interval", owner="outbound-orders")
+    due = env.bind(Uniform(1800, 3600), kind="scalar", stream="outbound-orders/due", owner="outbound-orders")
     while True:
         yield env.timeout(gap())
         sku = rng.choice(skus)
-        max_qty = min(
-            max(1, int(agv_type.weight_capacity // sku.weight)), max(1, int(agv_type.volume_capacity // sku.volume))
-        )
-        order = coordinator.create_order(
-            sku=sku,
-            quantity=rng.randint(1, min(3, max_qty)),
-            origin=source,
-            destination=sink,
-            due_date=env.now + due(),
-        )
-        coordinator.submit(order)
+        max_qty = min(max(1, int(limits[0] // sku.weight)), max(1, int(limits[1] // sku.volume)))
+        quantity = rng.randint(1, min(3, max_qty))
+        order = _Order(sku, "outbound", env.now, env.now + due())
+        _place(coordinator, order, quantity, bulk, dispatch)
+        orders.append(order)
+
+
+def _replenishment(
+    env: Any,
+    coordinator: Coordinator,
+    receiving: Buffer,
+    bulk: list[Buffer],
+    quantities: dict[SKU, int],
+    orders: list[_Order],
+):
+    open_orders: list[_Order] = []
+    while True:
+        yield env.timeout(60.0)
+        open_orders = [order for order in open_orders if order.open()]
+        for sku, quantity in quantities.items():
+            on_hand = sum(len(buffer.pallets(sku)) for buffer in bulk)
+            incoming = sum(
+                1
+                for order in open_orders
+                if order.sku == sku
+                for r in order.requests
+                if r.mission is None or r.mission.concluded_at is None
+            )
+            if on_hand + incoming < 10:
+                order = _Order(sku, "replenishment", env.now)
+                _place(coordinator, order, quantity, [receiving], bulk[-1])
+                orders.append(order)
+                open_orders.append(order)
 
 
 def run(args: argparse.Namespace, *, mode: str, trace_path: Path | None) -> dict[str, Any]:
@@ -166,7 +193,7 @@ def run(args: argparse.Namespace, *, mode: str, trace_path: Path | None) -> dict
     gc.collect()
     horizon = args.shifts * SHIFT
     start = time.perf_counter()
-    env = Environment(seed=SEED) if HAS_TRACE else Environment()
+    env = Environment(seed=SEED)
     if mode == "digest":
         env.enable_digest()
     elif mode in ("full", "kpi"):
@@ -177,20 +204,8 @@ def run(args: argparse.Namespace, *, mode: str, trace_path: Path | None) -> dict
     elif mode == "bare":
         for sink in env.sinks:
             sink.close()
-    graph, nodes = _layout()
-    if HAS_TRACE:
-        from simulatte.layout import Explicit
-
-        env.layout.set_network(Explicit(graph))
-        graph_arg: Any = env.layout.graph()
-
-        def at(name: str) -> Any:
-            return env.layout.node(name)
-    else:
-        graph_arg = graph
-
-        def at(name: str) -> Any:
-            return nodes[name]
+    env.layout.set_network(Explicit(_layout()))
+    at = env.layout.node
 
     skus = [
         SKU(id="Pallet-A-Heavy", weight=120.0, volume=0.5),
@@ -199,36 +214,20 @@ def run(args: argparse.Namespace, *, mode: str, trace_path: Path | None) -> dict
         SKU(id="Pallet-D-Bulky", weight=30.0, volume=1.2),
         SKU(id="Pallet-E-Small", weight=5.0, volume=0.1),
     ]
-
-    def times(pick: tuple[float, float], put: tuple[float, float]):
-        return (lambda sku, qty: pick[0] + qty * pick[1]), (lambda sku, qty: put[0] + qty * put[1])
-
-    def warehouse(name: str, bays: tuple[str, str], slots: int, stock: int, pick, put) -> Warehouse:
-        pick_time, put_time = times(pick, put)
-        return Warehouse(
+    receiving = Buffer(env=env, name="Receiving", node=at("RCV_OUT"), capacity=200, source=skus, pick_time=23.0)
+    bulk = [
+        Buffer(
             env=env,
-            name=name,
-            input_bays=[at(bays[0])],
-            output_bays=[at(bays[1])],
-            n_slots=slots,
-            products=skus,
-            initial_inventory={sku: stock for sku in skus},
-            **(
-                {"pick_time": pick_time, "put_time": put_time}
-                if HAS_TRACE
-                else {"pick_time_fn": pick_time, "put_time_fn": put_time}
-            ),
-        )
-
-    receiving = warehouse("Receiving", ("RCV_IN", "RCV_OUT"), 3, 200, (20.0, 3.0), (10.0, 2.0))
-    bulk = warehouse("Bulk Storage", ("BULK_IN", "BULK_OUT"), 4, 30, (25.0, 4.0), (15.0, 3.0))
-    dispatch = warehouse("Dispatch", ("DSP_IN", "DSP_OUT"), 3, 0, (15.0, 2.0), (10.0, 2.0))
-
-    load_options: dict[str, Any] = (
-        {"load_time": 12.0, "unload_time": 10.0}
-        if HAS_TRACE
-        else {"load_time_fn": lambda: 12.0, "unload_time_fn": lambda: 10.0}
-    )
+            name="Bulk Storage",
+            node=at("BULK_OUT"),
+            capacity=150,
+            initial={sku: 30 for sku in skus},
+            pick_time=29.0,
+            put_time=18.0,
+        ),
+        Buffer(env=env, name="Bulk Storage In", node=at("BULK_IN"), capacity=150, pick_time=29.0, put_time=18.0),
+    ]
+    dispatch = Buffer(env=env, name="Dispatch", node=at("DSP_IN"), capacity=200, sink=True, put_time=12.0)
     agv_type = AGVType(
         name="heavy-duty",
         speed_profile=TrapezoidalProfile(
@@ -239,82 +238,71 @@ def run(args: argparse.Namespace, *, mode: str, trace_path: Path | None) -> dict
             load_speed_factor_fn=lambda weight: max(0.5, 1.0 - weight / 300),
         ),
         battery_capacity=100.0,
-        weight_capacity=150.0,
-        volume_capacity=1.5,
         depletion_fn=lambda distance, load_weight, speed: distance * 0.02 * (1.0 + load_weight / 200),
-        low_battery_threshold=0.2,
-        critical_battery_threshold=0.05,
-        **load_options,
+        load_time=12.0,
+        unload_time=10.0,
     )
     starting = [at(n) for n in ("PARK", "BULK_OUT", "B1", "R1", "B3")]
     agvs = [
         AGV(env=env, agv_type=agv_type, agv_id=f"AGV-{i + 1}", initial_node=starting[i % len(starting)])
         for i in range(args.agvs)
     ]
-    metrics_options: dict[str, Any] = (
-        {"default_metrics": mode in ("default", "kpi")}
-        if HAS_TRACE
-        else {"order_metrics_collector": None if mode == "default" else _NoOrderMetrics()}
-    )
-    coordinator = FleetCoordinator(
+    fleet = Fleet(
         env=env,
-        graph=graph_arg,
-        fleet=agvs,
-        warehouses=[receiving, bulk, dispatch],
+        graph=env.layout.graph(),
+        vehicles=agvs,
         charging_stations=[ChargingStation(env=env, name="Charger", node=at("CHRG"), n_slots=2)],
         parking_areas=[ParkingArea(env=env, name="Parking", node=at("PARK"), capacity=3)],
-        dispatch_strategy=RoundRobinStrategy(),
-        repositioning_policy=NearestParkingPolicy(),
-        load_recovery_strategy=ReturnToOrigin(),
-        **metrics_options,
+    )
+    coordinator = Coordinator(
+        env=env,
+        fleets=[fleet],
+        controller=Controller(charging=ThresholdThenFull(threshold=0.2), dispatch=RoundRobin(), rest=NearestParking()),
     )
     if mode == "kpi":
         from simulatte.intralogistics import FleetKPIs
 
-        FleetKPIs(coordinator).attach(env)
-    coordinator.add_replenishment_policy(
-        ReorderPointPolicy(
-            thresholds={sku: 10 for sku in skus},
-            reorder_quantity=dict(zip(skus, (1, 1, 5, 1, 10), strict=True)),
-        ),
-        bulk,
-    )
-    orders: list[Any] = []
-    coordinator.on_order_submitted(orders.append)
-    env.process(_order_stream(env, coordinator, bulk, dispatch, skus, agv_type, (args.interval_min, args.interval_max)))
+        FleetKPIs(fleet).attach(env)
+    orders: list[_Order] = []
+    interval = (args.interval_min, args.interval_max)
+    # an order's quantity is bounded by the weight and volume a vehicle of 0.18.0 carried (150 kg, 1.5 m3)
+    env.process(_outbound(env, coordinator, bulk, dispatch, skus, (150.0, 1.5), interval, orders))
+    quantities = dict(zip(skus, (1, 1, 5, 1, 10), strict=True))
+    env.process(_replenishment(env, coordinator, receiving, bulk, quantities, orders))
     feeder._check_logging(env, active=mode != "bare")
-    if HAS_TRACE:
-        if mode in ("none", "default_logging", "bare", "digest", "full") and coordinator.metrics is not None:
-            raise RuntimeError(f"mode {mode!r} must run without the default metrics")
-        if mode in ("none", "default_logging", "bare") and feeder._domain_subscribers(env.bus):
-            raise RuntimeError(f"mode {mode!r} must run without domain-event subscribers")
+    if mode in ("none", "bare") and feeder._domain_subscribers(env.bus):
+        raise RuntimeError(f"mode {mode!r} must run without domain-event subscribers")
     env.run(until=horizon)
     env.close()
     wall = time.perf_counter() - start
 
-    counts = {status.name: sum(1 for o in orders if o.status is status) for status in OrderStatus}
     trajectory = hashlib.sha256()
     inputs = hashlib.sha256()
+    by_status = {"completed": 0, "open": 0, "short": 0}
     for index, o in enumerate(orders):
-        # 0.12.0 uses random UUID order ids. Submission indices are the equivalent
-        # identity here; every physical input and lifecycle timestamp is retained.
-        request = (index, o.sku.id, o.quantity, o.origin.name, o.destination.name, float(o.created_at), o.due_date)
+        request = (index, o.kind, o.sku.id, len(o.requests) + o.short, float(o.created_at), o.due_date)
         inputs.update((json.dumps(request) + "\n").encode())
-        row = (
-            *request,
-            o.status.name,
-            o.dispatched_at,
-            o.picked_at,
-            o.delivered_at,
-            o.assigned_agv.agv_id if o.assigned_agv is not None else None,
-        )
-        trajectory.update((json.dumps(row) + "\n").encode())
+        status = "short" if o.short else "open" if o.open() else "completed"
+        by_status[status] += 1
+        missions = [
+            None
+            if r.mission is None
+            else (
+                r.pallet.id,
+                r.mission.agv.id,
+                r.mission.confirmed_at,
+                r.mission.picked_up_at,
+                r.mission.concluded_at,
+            )
+            for r in o.requests
+        ]
+        trajectory.update((json.dumps([*request, status, missions]) + "\n").encode())
     digest = env.fingerprint().digest if mode in ("digest", "full", "kpi") else None
     return {
         "wall_s": wall,
         "counts": {
             "orders": len(orders),
-            "by_status": {k: v for k, v in counts.items() if v},
+            "by_status": {k: v for k, v in by_status.items() if v},
             "inputs": inputs.hexdigest(),
             "trajectory": trajectory.hexdigest(),
         },
@@ -338,7 +326,7 @@ def _in_process(args: argparse.Namespace) -> dict[str, Any]:
         trace_bytes = os.path.getsize(trace_path) if args.mode in ("kpi", "full") else None
     q1, median, q3 = quartiles(samples)
     interval = f"{args.interval_min}-{args.interval_max}"
-    spec = f"intralogistics-advanced-v2 agvs={args.agvs} shifts={args.shifts} interval={interval}"
+    spec = f"{WORKLOAD} agvs={args.agvs} shifts={args.shifts} interval={interval}"
     return {
         "label": args.label or feeder.default_label(),
         "simulatte_version": _version(),
@@ -352,7 +340,7 @@ def _in_process(args: argparse.Namespace) -> dict[str, Any]:
         "platform": {"system": platform.system(), "machine": platform.machine(), "node": platform.node()},
         **provenance(),
         "workload": {
-            "path": "intralogistics-advanced",
+            "path": "intralogistics-buffers",
             "sha256": hashlib.sha256(spec.encode()).hexdigest(),
             "params": {
                 "agvs": args.agvs,
@@ -440,8 +428,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--memory", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--memory-probe", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
-    if not HAS_TRACE and args.mode not in ("none", "default", "default_logging"):
-        parser.error(f"mode {args.mode!r} needs SP1; 0.12.0 supports none, default and default_logging")
     if args.agvs < 1 or args.shifts <= 0 or not 0 < args.interval_min <= args.interval_max:
         parser.error("use positive AGV count, horizon and ordered positive interval bounds")
     if args.repeat < 1 or args.warmup < 0 or args.processes < 1:

@@ -21,7 +21,7 @@ _WINDOWS = os.name == "nt"
 def _identity(info):
     # Windows stat/lstat retain creation time in the deprecated ctime fields,
     # while modern CPython fstat reports metadata change time there. Birthtime
-    # is comparable across both APIs; Python 3.11 still uses ctime for both.
+    # is comparable across both APIs, and every supported Python reports it on Windows.
     timestamp = getattr(info, "st_birthtime_ns", info.st_ctime_ns) if _WINDOWS else info.st_ctime_ns
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, timestamp
 

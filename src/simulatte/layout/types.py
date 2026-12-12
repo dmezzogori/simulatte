@@ -11,6 +11,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
 from .errors import LayoutError
+from .kinds import PLACEMENTS
 from .refs import Address, NodeRef
 
 if TYPE_CHECKING:
@@ -451,11 +452,10 @@ class PlacementDefaults:
 
 @lru_cache(maxsize=256)  # a pure function of its arguments, called once per target and per placement
 def placement_defaults(kind: str, *, explicitly_placed: bool = False) -> PlacementDefaults:
-    if kind in ("shopfloor", "router", "fleet", "job", "order"):
+    if kind in ("shopfloor", "router", "fleet", "coordinator", "plant_coordinator", "job", "truck"):
         return PlacementDefaults(False, False, None)
     return PlacementDefaults(
         True,
-        kind in ("server", "psp", "warehouse", "charging_station", "parking_area")
-        or (explicitly_placed and kind not in ("agv", "node")),
+        kind in ("server", "psp") or kind in PLACEMENTS or (explicitly_placed and kind not in ("agv", "node")),
         Footprint(0.1, 0.1) if kind == "node" else Footprint(1, 1),
     )

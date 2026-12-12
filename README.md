@@ -27,9 +27,9 @@ Discrete-event simulation framework for production planning and control and intr
 
 ## What is Simulatte?
 
-Simulatte is a Python library for simulating manufacturing job-shops with integrated intralogistics. It models production servers, warehouses, AGVs, and material flow in a unified framework. Use it to evaluate scheduling policies, analyze bottlenecks, and study system performance under stochastic conditions.
+Simulatte is a Python library for simulating manufacturing job-shops with integrated intralogistics. It models production servers, pallets and buffers, AGVs, and material flow in a unified framework. Use it to evaluate scheduling policies, analyze bottlenecks, and study system performance under stochastic conditions.
 
-The library provides ready-to-use components for common manufacturing scenarios while remaining extensible for custom requirements. Whether you're researching release control policies, optimizing warehouse layouts, or teaching discrete-event simulation, Simulatte offers a clean API built on proven SimPy foundations.
+The library provides ready-to-use components for common manufacturing scenarios while remaining extensible for custom requirements. Whether you're researching release control policies, optimizing storage and transport layouts, or teaching discrete-event simulation, Simulatte offers a clean API built on proven SimPy foundations.
 
 ---
 
@@ -64,17 +64,19 @@ The library provides ready-to-use components for common manufacturing scenarios 
 - Built-in lifecycle guards, seeding support, and resource cleanup
 
 ### Intralogistics
-- **Warehouse** with per-SKU inventory, finite pick/put slots, input/output bays
-- **AGV fleet** with trapezoidal speed profiles, battery lifecycle, and charging stations
-- **FleetCoordinator** orchestrating dispatch, travel, pick, transit, deliver, reposition, and charge
-- Traffic control: free flow by default, or `ReservationController` with claims on nodes, lane segments, zones and corridors, deadlock detection and resolution, and vehicles that pass nodes at speed
+- **Pallets** as individual objects held in positions of **holders** (`Buffer`, with an endless source or sink); a **mission** moves one pallet with one vehicle, and conservation is checked at every event
+- **AGV fleet** (`Fleet`) with trapezoidal speed profiles, battery lifecycle, parking areas and charging stations with a first-in-first-out queue; vehicles do no energy planning, and an emptied battery ends the run with a typed `RunFailure`
+- **Coordinator and decision slots**: a `Coordinator` asks a `Controller` of three slots (dispatch, rest, charging) at the end of each instant, validates every decision and applies it; stock slots `NearestIdle`, `RoundRobin`, `StayInPlace`, `NearestParking`, `ThresholdThenFull` and `EnergyAware`, or your own
+- Traffic control: free flow by default, or `ReservationController` with claims on nodes, lane segments, zones and corridors, deadlock detection and resolution (`StandardTrafficPolicy`) or none (`WaitOnly`), give-ups with retry delays, and vehicles that pass nodes at speed
 - Routers by distance (default), by travel time (`FastestRouter`) or by congestion (`CongestionAwareRouter`, a heuristic)
-- Pluggable policies: dispatch (`NearestIdleStrategy`, `RoundRobinStrategy`), repositioning, replenishment (`ReorderPointPolicy`), load recovery
-- Time-series metrics with `plot_fleet_utilization()`, `plot_throughput()`, `plot_pending_orders()`, `plot_inventory()`, and traffic KPIs (`TrafficKPIs`)
-- Four progressive [examples](https://github.com/dmezzogori/simulatte/tree/main/examples): simple setup, manufacturing plant floor, multi-warehouse distribution hub, traffic control on a two-way corridor
+- Window-aware KPIs (`FleetKPIs`, `TrafficKPIs`: time by vehicle state, missions, mission times, energy, waits and deadlocks) and time series with `plot_fleet_utilization()`, `plot_throughput()`, `plot_open_requests()` and `plot_buffer_fill()`
+- Ten progressive [examples](https://github.com/dmezzogori/simulatte/tree/main/examples): simple setup, manufacturing plant floor, multi-buffer distribution hub, traffic control on a two-way corridor, holder components (a stand, a rack, a staging area and a dock with trucks), and five plant warehouse examples, the first a mini warehouse that records its run for Studio, the last a realistic plant of 1,080 rack slots and 22 vehicles sized from target utilisations
+
+### Plant warehouse
+The finished-goods warehouse of a production plant, built on the layers above: production lines that deliver pallets, a block of racks, staging areas, docks with trucks and three fleets of AGVs, with a built-in demand generator, named reference policies for every decision slot (area assignment, storage, retrieval, missions, rest, charging and traffic) and the plant's own KPIs. It is a first version of a benchmark: it exists to compare the policies that fill those slots, the reference ones or your own, on the same plant, the same demand and the same seeds, and to report the comparison as replication-level KPIs with confidence intervals and paired differences. Start with the [tutorial](https://simulatte.dev/tutorials/plant-warehouse/), which takes it from a configuration to a compared experiment; `import simulatte` does not load it.
 
 ### Events, Traces and Logging
-- Typed events with state deltas for every component (Server, ShopFloor, Router, Warehouse, AGV, traffic, charging), delivered on a per-environment event bus
+- Typed events with state deltas for every component (Server, ShopFloor, Router, Buffer, pallets, missions, AGV, traffic, charging), delivered on a per-environment event bus
 - Per-environment RNG streams derived from the seed, a semantic digest and a run manifest for reproducibility
 - `TraceRecorder` writes a run to a seekable trace file; `Trace` replays, seeks and verifies it
 - Log sinks: text or JSON output, SQLite, and a queryable in-memory history with filtering by component, level, time range
@@ -89,6 +91,8 @@ The library provides ready-to-use components for common manufacturing scenarios 
 
 ## Installation
 
+Simulatte requires Python 3.12 or later and `simpy>=4.1.2`.
+
 ```bash
 pip install simulatte
 ```
@@ -96,19 +100,21 @@ pip install simulatte
 or with [uv](https://docs.astral.sh/uv/):
 
 ```bash
+uv init --bare   # `uv add` needs a project: this makes a pyproject.toml, skip it in an existing one
 uv add simulatte
 ```
 
 The base install includes production and intralogistics simulation, collectors, traces, and `Runner`.
-Plotting and reinforcement learning are optional:
+Plotting, reinforcement learning and Studio are optional:
 
 ```bash
-pip install "simulatte[plot]"  # Collector plot_* methods and plotting examples
-pip install "simulatte[rl]"    # Experimental SimulatteEnv Gymnasium wrapper
-pip install "simulatte[all]"   # Both integrations
+pip install "simulatte[plot]"    # Collector plot_* methods and plotting examples
+pip install "simulatte[rl]"      # Experimental SimulatteEnv Gymnasium wrapper
+pip install "simulatte[studio]"  # Studio: the trace viewer (simulatte view) and the local server (simulatte studio)
+pip install "simulatte[all]"     # All three integrations
 ```
 
-With uv, use `uv add "simulatte[plot]"`, `uv add "simulatte[rl]"`, or `uv add "simulatte[all]"`.
+With uv, use `uv add "simulatte[plot]"`, `uv add "simulatte[rl]"`, `uv add "simulatte[studio]"`, or `uv add "simulatte[all]"`.
 Starting in 0.13, existing applications that plot or use `SimulatteEnv` must select the corresponding extra.
 Collecting time series and KPIs does not require plotting dependencies.
 
@@ -186,10 +192,10 @@ If you use Simulatte in your research, please cite it via its [Zenodo record](ht
 
 ## Contributing
 
-Contributions are welcome — please read [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow (branching, PR requirements, merge process).
+Contributions are welcome — please read [CONTRIBUTING.md](https://github.com/dmezzogori/simulatte/blob/main/CONTRIBUTING.md) for the workflow (branching, PR requirements, merge process).
 
 ---
 
 ## License
 
-Simulatte is released under the [MIT License](LICENSE).
+Simulatte is released under the [MIT License](https://github.com/dmezzogori/simulatte/blob/main/LICENSE).

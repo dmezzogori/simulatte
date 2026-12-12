@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 const fixture = resolve(
@@ -7,6 +7,28 @@ const fixture = resolve(
 const traffic = resolve(
   "../tests/fixtures/traces/generated/example_traffic.simtrace",
 );
+/**
+ * The first and last columns of a canvas where the floor's strips are drawn (`PALETTE.strip`, 0xcbd5e1, within 6 per
+ * channel), and its width, in canvas pixels; -1 for no strip. The canvas keeps its drawing buffer.
+ */
+const strips = (canvas: Locator) =>
+  canvas.evaluate((source: HTMLCanvasElement) => {
+    const copy = document.createElement("canvas");
+    copy.width = source.width;
+    copy.height = source.height;
+    const context = copy.getContext("2d")!;
+    context.drawImage(source, 0, 0);
+    const { data } = context.getImageData(0, 0, copy.width, copy.height);
+    let left = -1,
+      right = -1;
+    for (let i = 0; i < data.length; i += 4)
+      if (Math.abs(data[i]! - 0xcb) <= 6 && Math.abs(data[i + 1]! - 0xd5) <= 6 && Math.abs(data[i + 2]! - 0xe1) <= 6) {
+        const x = (i / 4) % copy.width;
+        if (left < 0 || x < left) left = x;
+        if (x > right) right = x;
+      }
+    return { left, right, width: copy.width };
+  });
 const csp =
   "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'";
 test("production viewer loads, steps, seeks and presents under CSP", async ({
@@ -208,27 +230,160 @@ test("the Overview panel is docked with the Inspector, which stays the active ta
   await expect(page.getByRole("tab", { name: "Overview", exact: true })).toHaveAttribute("aria-selected", "false");
 });
 
-test("the scene legend keeps clear of the scale bar in the bottom-left corner of the canvas", async ({ page }) => {
+test("the map's legend is hidden until shown, takes its own room beside the map and is remembered", async ({ page }) => {
   await page.goto("/");
   await page.locator("input[type=file]").setInputFiles(traffic);
   await expect(page.locator(".status")).toHaveText("paused");
-  const legend = page.locator(".scene-legend");
-  await expect(legend).toContainText("Lane width is nominal.");
+  const legend = page.locator(".map-legend");
+  const toggle = page.getByRole("button", { name: "Legend", exact: true });
+  const tab = page.getByRole("tab", { name: "Legend", exact: true });
+  const scene = page.locator(".scene-host > canvas");
+  await expect(legend).toBeHidden();
+  await expect(tab).toHaveCount(0);
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  const alone = (await scene.boundingBox())!;
+  await toggle.click();
+  await expect(legend).toBeVisible();
+  await expect(tab).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(legend).toContainText("Its width is nominal");
+  await expect(legend).toContainText("one rack is the two faces of one aisle");
+  // a swatch is drawn: some pixel of the first one is not transparent
+  const painted = await legend.locator("canvas").first().evaluate((canvas: HTMLCanvasElement) => {
+    const data = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
+    return data.some((value, i) => i % 4 === 3 && value > 0);
+  });
+  expect(painted).toBe(true);
+  // a panel of its own right of the map: the scene's canvas narrows to make room, and nothing of it is covered
+  await expect.poll(async () => (await scene.boundingBox())!.width).toBeLessThan(alone.width - 200);
   const box = (await legend.boundingBox())!;
-  const canvas = (await page.locator(".scene-host canvas").boundingBox())!;
-  // the scale bar and its length: 16 px from the left and bottom edges, at most 150 px long
-  const corner = { left: canvas.x, right: canvas.x + 180, top: canvas.y + canvas.height - 40, bottom: canvas.y + canvas.height };
-  const intersects =
-    box.x < corner.right && box.x + box.width > corner.left && box.y < corner.bottom && box.y + box.height > corner.top;
-  expect(intersects, JSON.stringify({ legend: box, canvas })).toBe(false);
-  // inside the canvas, so that it cannot reach the dock's tab strip
-  expect(
-    box.x >= canvas.x && box.y >= canvas.y && box.x + box.width <= canvas.x + canvas.width && box.y + box.height <= canvas.y + canvas.height,
-    JSON.stringify({ legend: box, canvas }),
-  ).toBe(true);
-  const tab = (await page.getByRole("tab", { name: "Scene", exact: true }).boundingBox())!;
-  const overTab = box.x < tab.x + tab.width && box.x + box.width > tab.x && box.y < tab.y + tab.height && box.y + box.height > tab.y;
-  expect(overTab, JSON.stringify({ legend: box, tab })).toBe(false);
+  const canvas = (await scene.boundingBox())!;
+  expect(box.x >= canvas.x + canvas.width, JSON.stringify({ legend: box, canvas })).toBe(true);
+  // remembered across a reload, and hidden again by the legend's own button
+  await page.reload();
+  await page.locator("input[type=file]").setInputFiles(traffic);
+  await expect(page.locator(".status")).toHaveText("paused");
+  await expect(legend).toBeVisible();
+  await page.getByRole("button", { name: "Hide the legend", exact: true }).click();
+  await expect(legend).toBeHidden();
+  await expect(tab).toHaveCount(0);
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  // the focus goes back to the toolbar's toggle, a hidden legend holds no swatch, and the map has its room back
+  await expect(toggle).toBeFocused();
+  await expect(page.locator(".map-legend canvas")).toHaveCount(0);
+  await expect(page.locator(".scene-host canvas")).toHaveCount(1);
+  await expect.poll(async () => (await scene.boundingBox())!.width).toBeCloseTo(alone.width, 0);
+  // Escape inside the legend hides it too
+  await toggle.click();
+  await legend.focus();
+  await page.keyboard.press("Escape");
+  await expect(legend).toBeHidden();
+  await expect(toggle).toBeFocused();
+  // and so does closing its tab, which the toolbar's toggle and a reload follow
+  await toggle.click();
+  await expect(legend).toBeVisible();
+  await tab.hover();
+  await tab.locator(".dv-default-tab-action").click();
+  await expect(legend).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await page.reload();
+  await page.locator("input[type=file]").setInputFiles(traffic);
+  await expect(page.locator(".status")).toHaveText("paused");
+  await expect(legend).toBeHidden();
+  await expect(tab).toHaveCount(0);
+});
+
+test("the map's legend refits a fitted map to the room it leaves, and keeps a map the user has moved", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("input[type=file]").setInputFiles(traffic);
+  await expect(page.locator(".status")).toHaveText("paused");
+  const toggle = page.getByRole("button", { name: "Legend", exact: true });
+  const scene = page.locator(".scene-host > canvas");
+  // fitted when opened: the floor stands clear of both edges of the canvas
+  const fitted = await strips(scene);
+  expect(fitted.left, JSON.stringify(fitted)).toBeGreaterThan(20);
+  expect(fitted.right, JSON.stringify(fitted)).toBeLessThan(fitted.width - 20);
+  // the legend narrows the canvas, and the fitted map is fitted again to it: still clear of the right edge
+  await toggle.click();
+  await expect.poll(async () => (await strips(scene)).width).toBeLessThan(fitted.width - 200);
+  await expect.poll(async () => {
+    const now = await strips(scene);
+    return now.width - now.right;
+  }).toBeGreaterThan(20);
+  // hidden again, the map is fitted to the whole canvas as at first
+  await toggle.click();
+  await expect.poll(async () => (await strips(scene)).width).toBe(fitted.width);
+  await expect.poll(async () => strips(scene)).toEqual(fitted);
+  // a map dragged 40 pixels to the right is not fitted again: the legend leaves its camera, and so its left side, alone
+  const box = (await scene.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.up();
+  const moved = await strips(scene);
+  expect(Math.abs(moved.left - fitted.left - 40), JSON.stringify({ moved, fitted })).toBeLessThanOrEqual(1);
+  await toggle.click();
+  await expect.poll(async () => (await strips(scene)).width).toBeLessThan(fitted.width - 200);
+  const narrowed = await strips(scene);
+  expect(narrowed.left).toBe(moved.left);
+  expect(narrowed.right).toBe(narrowed.width - 1);
+});
+
+/** Opens the traffic trace, fitted, and gives its canvas, its fitted strips and its centre. */
+async function fittedScene(page: Page) {
+  await page.goto("/");
+  await page.locator("input[type=file]").setInputFiles(traffic);
+  await expect(page.locator(".status")).toHaveText("paused");
+  const scene = page.locator(".scene-host > canvas");
+  const fitted = await strips(scene);
+  const box = (await scene.boundingBox())!;
+  return { scene, fitted, centre: { x: box.x + box.width / 2, y: box.y + box.height / 2 } };
+}
+
+/** The legend narrows the canvas, and a map still fitted is fitted again to it: clear of the right edge. */
+async function expectRefitByLegend(page: Page, scene: Locator, fitted: { width: number }) {
+  await page.getByRole("button", { name: "Legend", exact: true }).click();
+  await expect.poll(async () => (await strips(scene)).width).toBeLessThan(fitted.width - 200);
+  await expect.poll(async () => {
+    const now = await strips(scene);
+    return now.width - now.right;
+  }).toBeGreaterThan(20);
+}
+
+test("a click that jitters a pixel is a selection, not a pan: the legend still refits the map", async ({ page }) => {
+  const { scene, fitted, centre } = await fittedScene(page);
+  await page.mouse.move(centre.x, centre.y);
+  await page.mouse.down();
+  await page.mouse.move(centre.x + 1, centre.y + 1);
+  await page.mouse.up();
+  expect(await strips(scene)).toEqual(fitted);
+  await expectRefitByLegend(page, scene, fitted);
+});
+
+test("a wheel of no delta zooms by 1 and leaves the map fitted: the legend still refits it", async ({ page }) => {
+  const { scene, fitted, centre } = await fittedScene(page);
+  await scene.dispatchEvent("wheel", { deltaY: 0, clientX: centre.x, clientY: centre.y });
+  expect(await strips(scene)).toEqual(fitted);
+  await expectRefitByLegend(page, scene, fitted);
+});
+
+test("a wheel that zooms keeps the map's camera from the legend", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("input[type=file]").setInputFiles(traffic);
+  await expect(page.locator(".status")).toHaveText("paused");
+  const toggle = page.getByRole("button", { name: "Legend", exact: true });
+  const scene = page.locator(".scene-host > canvas");
+  const fitted = await strips(scene);
+  const box = (await scene.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  // a zoom out by about a third, about the centre
+  await page.mouse.wheel(0, 200);
+  await expect.poll(async () => (await strips(scene)).left).toBeGreaterThan(fitted.left + 20);
+  const zoomed = await strips(scene);
+  await toggle.click();
+  await expect.poll(async () => (await strips(scene)).width).toBeLessThan(fitted.width - 200);
+  const narrowed = await strips(scene);
+  expect(narrowed.left, JSON.stringify({ narrowed, zoomed })).toBe(zoomed.left);
 });
 
 test("the Overview panel written while it was hidden shows the current frame when its tab is chosen", async ({ page }) => {
@@ -263,6 +418,8 @@ test("a seek into a recorded wait shows it in the detail and the Overview withou
     .filter({ has: page.getByRole("heading", { name: "Traffic", exact: true }) })
     .locator("p");
   await expect(trafficLine).toHaveText(/^1 waiting/);
+  // the requests nobody has taken (W64): the coordinator's recorded `requests` at the cursor
+  await expect(page.locator(".overview .ov-request")).toHaveText(["request-3 · waiting for a vehicle", "request-4 · waiting for a vehicle"]);
   expect((await page.locator(".status").textContent())?.trim()).toBe("paused"); // still paused: nothing played since the seek
   expect(errors).toEqual([]);
 });
@@ -297,9 +454,10 @@ test("a vehicle chosen in the entity list shows its readable detail, and the off
   await offline.getByRole("button", { name: "Next event", exact: true }).click();
   await expect(offline.locator("output")).toContainText("seq");
   await expect(offline.locator("canvas")).toHaveCount(1);
-  // The player's selection shows the readable detail above its raw state view (spec section 5.8): click a warehouse
-  // where the canvas draws it, found by its fill colour (packages/scene/src/draw/palette.ts, warehouse).
-  const warehouse = await offline.locator("canvas").evaluate((source: HTMLCanvasElement) => {
+  // The player's selection shows the readable detail above its raw state view (spec section 5.8): click a buffer
+  // where the canvas draws it, found by its fill colour (packages/scene/src/draw/palette.ts, buffer): one of the two
+  // sinks, which hold no pallet (the sources are filled with the pallet colour).
+  const buffer = await offline.locator("canvas").evaluate((source: HTMLCanvasElement) => {
     const copy = document.createElement("canvas");
     copy.width = source.width;
     copy.height = source.height;
@@ -308,7 +466,7 @@ test("a vehicle chosen in the entity list shows its readable detail, and the off
     const { data } = context.getImageData(0, 0, copy.width, copy.height);
     const rect = source.getBoundingClientRect();
     for (let i = 0; i < data.length; i += 4)
-      if (Math.abs(data[i]! - 0xfd) <= 4 && Math.abs(data[i + 1]! - 0xe6) <= 4 && Math.abs(data[i + 2]! - 0x8a) <= 4) {
+      if (Math.abs(data[i]! - 0xfe) <= 4 && Math.abs(data[i + 1]! - 0xf3) <= 4 && Math.abs(data[i + 2]! - 0xc7) <= 4) {
         const x = (i / 4) % copy.width,
           y = Math.floor(i / 4 / copy.width);
         // a few pixels inside the first fill pixel met, row by row
@@ -316,9 +474,66 @@ test("a vehicle chosen in the entity list shows its readable detail, and the off
       }
     return null;
   });
-  expect(warehouse).not.toBeNull();
-  await offline.mouse.click(warehouse!.x, warehouse!.y);
-  await expect(offline.locator("#detail .detail-line").first()).toContainText("warehouse");
+  expect(buffer).not.toBeNull();
+  await offline.mouse.click(buffer!.x, buffer!.y);
+  await expect(offline.locator("#detail .detail-line").first()).toHaveText(/^(?:West|East)-In · buffer$/);
+  // the player's legend (D1): hidden until its button shows it, drawn under the player's CSP, in a column right of the
+  // map, which narrows to make room for it
+  await expect(offline.locator("#legend")).toBeHidden();
+  const map = offline.locator("#stage > canvas");
+  const alone = (await map.boundingBox())!;
+  await offline.getByRole("button", { name: "Legend", exact: true }).click();
+  await expect(offline.locator("#legend")).toContainText("one rack is the two faces of one aisle");
+  await expect(offline.locator("#legend canvas").first()).toBeVisible();
+  await expect.poll(async () => (await map.boundingBox())!.width).toBeLessThan(alone.width - 200);
+  // the fitted map is fitted again to the narrower canvas: the legend hides nothing of it
+  await expect.poll(async () => {
+    const now = await strips(map);
+    return now.width - now.right;
+  }).toBeGreaterThan(20);
+  const column = (await offline.locator("#legend").boundingBox())!,
+    narrowed = (await map.boundingBox())!;
+  expect(column.x >= narrowed.x + narrowed.width, JSON.stringify({ legend: column, map: narrowed })).toBe(true);
+  await offline.getByRole("button", { name: "Legend", exact: true }).click();
+  await expect(offline.locator("#legend")).toBeHidden();
+  await expect(offline.locator("canvas")).toHaveCount(1);
+  await expect.poll(async () => (await map.boundingBox())!.width).toBeCloseTo(alone.width, 0);
   expect(requests).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("the rack of the components example reads the same after a seek back to the start and forward again", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/");
+  await page.locator("input[type=file]").setInputFiles(resolve("../tests/fixtures/traces/generated/example_components.simtrace"));
+  await expect(page.locator(".status")).toHaveText("paused");
+  const seek = async (t: number): Promise<void> => {
+    await page.locator("input[type=range]").fill(String(t));
+    await expect(page.locator("output")).toContainText(`t = ${t.toLocaleString("en-US")}`);
+  };
+  const overview = page.locator(".overview");
+  const rackLine = overview.locator('.ov-line[data-id="Rack"]');
+  const detailLine = page.locator(".detail .detail-line").nth(1);
+  // the rack is full at 1340 s: its line and its detail are read there
+  await seek(1340);
+  await page.locator(".entities").getByRole("button", { name: "Rack", exact: true }).click();
+  await expect(detailLine).toHaveText(/^Occupied /);
+  const detailThen = await detailLine.textContent();
+  await page.getByRole("tab", { name: "Overview", exact: true }).click();
+  // one line for each facility of the example: three chargers, three parking areas, the rack, the staging area, the dock and the line
+  const facilities = overview.locator(".ov-section").filter({ has: page.getByRole("heading", { name: "Facilities", exact: true }) });
+  await expect(facilities.locator(".ov-line")).toHaveCount(10);
+  await expect(rackLine).toContainText("Rack · 23 / 24 occupied");
+  const lineThen = await rackLine.textContent();
+  // at the start the rack is empty; after the seek forward again it reads as before
+  await seek(0);
+  await expect(rackLine).toContainText("Rack · 0 / 24 occupied");
+  await page.getByRole("tab", { name: "Inspector", exact: true }).click();
+  await expect(detailLine).toHaveText(/^Occupied 0 of 24/);
+  await seek(1340);
+  await expect(detailLine).toHaveText(detailThen!);
+  await page.getByRole("tab", { name: "Overview", exact: true }).click();
+  await expect(rackLine).toHaveText(lineThen!);
   expect(errors).toEqual([]);
 });

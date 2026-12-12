@@ -33,9 +33,9 @@ layout, which every model has.
 The repository includes two small examples:
 
 ```bash
-uv run python examples/studio_recording.py /tmp/shop.simtrace --model shop
-uv run python examples/studio_recording.py /tmp/fleet.simtrace --model fleet
-uv run --extra studio simulatte view /tmp/fleet.simtrace
+uv run python examples/studio_recording.py shop.simtrace --model shop
+uv run python examples/studio_recording.py fleet.simtrace --model fleet
+uv run --extra studio simulatte view fleet.simtrace
 ```
 
 ## Navigate and inspect
@@ -48,8 +48,8 @@ selected to navigate. The entity list provides selection without canvas picking.
 
 From 0.18 a recording of an intralogistics model is drawn as a map: the floor to scale with a scale bar,
 a sprite for each kind of element, the floor held by traffic and the vehicles that wait. The **Overview**
-panel, docked with the Inspector, lists the vehicles by fleet, the open orders, the traffic counters and the
-facilities, one line each. Selecting an element shows a readable description in the Inspector, with the
+panel, docked with the Inspector, lists the vehicles by fleet, the missions under way and the open transport requests, a plant's yard and open orders,
+the traffic counters and the facilities, one line each. Selecting an element shows a readable description in the Inspector, with the
 raw recorded fields below it. See [the Studio map](../guides/studio-map.md) for how to read the map, what
 older recordings show, and how to give vehicles sizes and facilities positions.
 
@@ -171,18 +171,18 @@ function of the frame: it reads recorded state fields by name and never reduces 
 seek gives the same model as one reached by playing. It holds the floor strips, the nodes, the vehicles, the
 facilities, the wait lines, the open and closed orders, the zones and the traffic summary. Its pieces, one file
 each: `floor.ts` (strips, lane width, the level-of-detail threshold), `vehicles.ts` (shown state, heading,
-load, wait, route, what the vehicle is doing), `facilities.ts` (bays, stock, badge), `overlay.ts` (what a
+load, wait, route, what the vehicle is doing), `facilities.ts` (bays, stock, badge), `shipping.ts` (a plant's yard and
+open orders from its coordinator, W100, and the naming of an order for a dock or an area), `overlay.ts` (what a
 selection highlights), `overview.ts` (the lines of the Overview panel), `describe.ts` (the lines of the click
 detail) and `model.ts` (the types and the shared helpers). The Overview panel's DOM is
 `apps/viewer/src/overview-panel.ts`; the detail is written by `renderDetail` in `map/detail-view.ts`. The panel and
 the detail are built from the model, not from the scene, so the map, the panel and the detail cannot disagree.
 Every displayed name goes through `nameOf`, and every figure that two views show (the seconds of a wait, a
-warehouse's stock, a vehicle's position on its route) is computed once in the model.
+buffer's fill, a vehicle's position on its route) is computed once in the model.
 
 A trace without a layout, and a layout without a network, have no map model: the scene draws the glyphs it drew
 before the map, with the scale bar added when there is a layout. The layout editor builds its own projection with
-no map model and so keeps those glyphs. Orders and fleets are in the model for the panel and are not drawn on a map,
-unless a renderer is registered for their kind.
+no map model and so keeps those glyphs. Missions are fields of their vehicles and appear in the panel as counts by state; fleets and coordinators are not drawn on a map, unless a renderer is registered for their kind.
 
 ### Layers and the level of detail
 
@@ -190,7 +190,7 @@ unless a renderer is registered for their kind.
 `overlay.ts`, `scale-bar.ts`), the picking in `pick.ts` and every colour and pixel size in `palette.ts` and
 `map/model.ts` (`SYMBOL_PX`). Layers, bottom to top: grid, floor strips, held tint with the stronger tint of a
 selection, facilities and their bay lines, ports, nodes, the selected vehicle's route, other glyphs and vehicles,
-wait lines, the selection overlay (the selected vehicle's thicker wait line, the order's arrow), labels, the scale
+wait lines, the selection overlay (the selected vehicle's thicker wait line, its mission's arrow), labels, the scale
 bar and the decorative trails. The route and the stronger tint are below the vehicles so that a route does not
 hide the vehicle ahead. The grid and the floor strips are drawn
 into one graphics object that is redrawn only when its signature changes (the camera, the canvas size, the level
@@ -202,6 +202,80 @@ One number, the zoom in pixels per metre, selects the level: `detailAt(model, sc
 and `"symbol"` below it. At symbol level vehicles and facilities are symbols of fixed pixel size centred on
 their true position, nodes are hidden unless selected and a lane is at least 10 px wide. Symbols that share a
 position are fanned out by a pixel offset in natural id order.
+
+### Label placement
+
+Facility names, facility counts and node ids are placed by `placeLabels` in `draw/labels.ts`, a pure function in
+pixels with no dependency on Pixi: requests in priority order, each with candidate anchors (or a place beside a label
+placed before it), an owner id and a width from a `measure(content, bold, size)` function; obstacles are rectangles
+with an owner. A request takes its first candidate that overlaps no placed label and, unless it ignores obstacles, no
+obstacle of another owner and none that holds its `inside` point more than `INSIDE_PX` (1 px) inside its edges;
+otherwise it is hidden, or shown at its first candidate when forced. `placeLabels` places into a `LabelField`, the
+obstacles and the labels placed so far; a field may lie over a `base` field that its requests avoid too and that it
+never changes, and `add` puts obstacles into a field after its labels are placed. `draw/map-labels.ts`
+(`mapLabels`) builds the requests and obstacles of the whole map in pixels from the world's origin at the current
+scale, so the result does not depend on where the camera looks: the candidates come from `facilityLabels` through
+`facilityLabelCandidates`, the obstacles are each facility's box (grown by the selection outline when it carries one),
+its bay squares and a line's output square, and the order and the exceptions are those of the guide (the selected
+node's id and the selected facility's name are forced; node ids ignore obstacles; facilities drawn as plain glyphs keep
+their unplaced labels). The scene keeps the result, and its field, in a `MapLabelCache` while the scale, the level of
+detail, the selection and its outlined set
+(the selected facility and its related vehicles), `staticGeneration`, the
+number of labelled nodes and every facility's label, count and box are unchanged, and draws only the texts on the
+canvas (`onCanvas`). In the scene `measure` is Pixi's `CanvasTextMetrics.measureText`, cached by weight, size and
+content; tests pass `estimateWidth`. Collisions are looked up in a hashed grid of 64 px cells; a rectangle that covers
+more than 64 cells (a long rack at a high zoom) is kept in a list that every query scans. Placing a whole map at true
+size, measured in Node on bigboss with the cache cold (boxes included, median of 15): 0.4 to 0.7 ms for `plant100`
+(554 nodes), 0.8 to 0.9 ms for `lanes1000` (100 nodes, 200 buffers) and 1.8 to 2.0 ms for the world of
+`benchmarks/large_fleet.py` (2,562 nodes), at 30 and 120 px/m.
+
+Vehicle labels are placed on every frame by `vehicleLabels`, after the map's texts: the cache's field gets the marks
+of parking areas and charging stations (`markObstacles`) once its texts are placed, and each frame places the labels
+in a fresh field over a read-only view of it (`MapLabelCache.field` answers `blocks` only), so a vehicle label never
+moves or hides a facility text or node id and the cached placement is not touched. The vehicles labelled are those
+within 480 by 220 px of the canvas (wider than the 200 by 100 px within which vehicles are drawn, since a label beside
+its vehicle reaches about 250 px further), and only the labels on the canvas are drawn. The order is the selected
+vehicle, then the others in model order (natural id order). A vehicle's candidates are its old place (below the
+symbol, 1 px past its reach; above the vehicle at true size, 2 px past it), the other side, then right and left of it
+on its line; its obstacles are every text placed before it (facility names and counts, node ids, vehicle labels), the
+facilities' obstacles and marks, and the vehicles' bodies (each body's axis-aligned box, not a waiting vehicle's ring);
+its `inside` point is its centre, so it may cover what it stands in (a rack whose aisle it is in, a staging area, a
+dock it is inside, a parking area), but a vehicle on a box's edge, as at a dock's mouth, stands outside it.
+
+Two rules keep the labels steady and off texts. Hysteresis: the scene keeps the candidate each vehicle's label took
+on the last frame (`VehicleText.candidate`, by vehicle id, only the vehicles labelled on that frame) and passes it as
+`held`; a request's `prefer` candidate is tried first and kept while it is free, else the candidates go in order. The
+memory is dropped when the level of detail changes (the places above and below swap order) and kept across a change
+of scale and across a seek, so the same instant can show a label on another side after a seek than when played up to,
+and an export, which builds its own scene and starts with no memory, can differ from the viewer by a label's side.
+`vehicleLabels` stays pure. No fit: every vehicle label is forced with `clearOfLabels`, so with no free place it
+takes a candidate that meets no placed label (the held one first, then in order), over a footprint, a mark or a body,
+and only when every candidate meets a label its held candidate, else its first; hiding it would make it blink as
+vehicles pass one another, and its text has no other place on the map. Labels still change side as a vehicle moves,
+whenever the held place stops being free. Sweeping one vehicle 900 px along x, one pixel a frame, with
+`estimateWidth`, on six chosen strips (fitted: the plant's `A-1` and `C-1`, the components' `C-2`; at 30 px/m: the
+plant's `A-1`, the components' `C-2` and `A-1`), the label changed place 39 times without memory and 22 with it (24 to
+14 on the fitted three, the test's bound, and 15 to 8 at 30 px/m, measured again after the fit of a plant began to
+widen its margin for the yard's text and a dock's count to name its order), and stays shorter than 16 px fell from 8
+to 1 (9 to 1 before). These are not worst cases:
+a wider sweep by the reviewer, before the held place was also preferred in the fallbacks, counted 139 changes
+without memory and 119 with it on the components at 30 px/m.
+Placing the labels of 100 vehicles, measured in Node on bigboss (`estimateWidth` behind a cache, four
+frames of each recording in turn, median of 50 after 10 warm-up, all vehicles placed, 1-minute load 1.13 to 1.16):
+0.14 to 0.18 ms for `plant100` and `fleet100` at 8, 30 and 120 px/m, and 1.2 to 1.7 ms for the 1,000 vehicles of
+`lanes1000`.
+
+The placement is a drawing concern: `MapModel` does not change. `test/label-placer.test.ts` checks the rule as data,
+the field over a base, the `inside` point, `clearOfLabels` and `prefer`, and the grid against a scan of every pair;
+`test/map-labels.test.ts` checks the fixtures at the harness's views, the obstacles of a facility, that a sweep of pans
+changes no text's place, the vehicle labels on the plant, the components and the warehouse row, and the sweep of a
+moving vehicle with and without memory. `draw/fit.ts` holds the fit of
+`Scene.fit`, which those tests share; on a map with a yard it widens the margin on the yard's side to what the yard's
+text reaches past the docks' closed end (`yardReach` in `draw/map-labels.ts`). The text is `yardReserve`, the widest
+the yard shows for up to 99 trucks (`yard · 99 trucks · 99 late`), measured by `estimateWidth` and never
+with the host's fonts, so the fitted camera is the same on every host and a seek from the fit's frame cuts no yard text,
+except on a canvas under about 487 pixels wide (the widened margin is at most half the canvas) and with 100 or more
+trucks waiting.
 
 ### The per-layout cache
 
@@ -232,19 +306,23 @@ The page also takes query parameters (`frame`, `scale`, `x`, `y`, `select`, `lab
 
 ### The screenshot comparison
 
-`studio/browser/map.spec.ts` opens the harness for seven shots with labels hidden (the corridor at symbol level
-and at true size, a selection, the advanced example, a recording without a layout, a production model and the
-sprite row). Every browser checks that the canvas holds at least 20 pixels of each palette colour the shot
+`studio/browser/map.spec.ts` opens the harness for thirteen shots with labels hidden (the corridor at symbol level
+and at true size, a selection, the advanced example, a recording without a layout, a production model, the
+sprite row, and for the warehouse kinds the hand-built row at symbol level, a rack at true size, a selected
+vehicle, the components example, the reference plant, and the plant's yard and dock at true size,
+`plant-yard-true`). Every browser checks that the canvas holds at least 20 pixels of each palette colour the shot
 must show. On Chromium on Linux the canvas is also compared with a stored image in
 `studio/browser/map.spec.ts-snapshots/`, with `maxDiffPixels: 300`, which is fewer than one vehicle symbol, so a
 missing sprite fails and antialiasing does not. When the stored image is absent the comparison is skipped with a
 message. Firefox and WebKit assert the palette check and no page error only, because pixels are not promised across
 browsers.
 
-The seven images were made in the Playwright container of the pinned version, on the native linux/arm64 image,
+The images were made in the Playwright container of the pinned version, on the native linux/arm64 image,
 because amd64 emulation crashes Chromium on Apple Silicon. CI runs on x86_64 and has not been verified against
-them, so the first CI run may need them refreshed. To regenerate the baselines, and for the container recipe,
-the files to commit and what to do when CI differs, see `studio/browser/README-baselines.md`.
+them, so the first CI run may find differences in antialiasing and need them refreshed (from the CI run's
+`playwright-results` artifact, which the `trace-ts` job uploads from `studio/test-results` when a step fails: each
+failed shot's actual, expected and diff images). To regenerate the baselines, and for the container recipe, the files to commit and
+what to do when CI differs, see `studio/browser/README-baselines.md`.
 
 ### The bench
 
@@ -256,6 +334,91 @@ renderer that reads each frame back on the main thread, and that wait lands in t
 figures are about ten times too high. On macOS `run.mjs` launches Chromium with the flags for the Metal renderer
 and every result reports `webglRenderer` and `softwareRendered`; do not report the seek or frame figures of a
 run with `softwareRendered` true. See `studio/bench/README.md` for the commands and the page options.
+
+## The map (0.19)
+
+0.19.0 draws the warehouse kinds on the map: racks, staging areas, docks (with their trucks), stands and production
+lines. The design is in the amendment at the end of `specs/2026-11-25-studio-map-design.md`, and the evidence in
+`specs/research/2026-12-02-warehouse-5-acceptance.md`. What a reader sees is in [the Studio map](../guides/studio-map.md).
+
+### Holders in the map model
+
+`map/holders.ts` reads the recorded state of each kind into a shape on its facility item (`RackShape`,
+`StagingShape`, `DockShape`, `LineShape`; a truck is the dock's `shape.truck`, and the pallet on a line's stand the line's
+`shape.output`).
+A part is not an item of its own. `MapModel.parts` holds the stands of lines; the truck of a dock is the dock's
+`shape.truck`, and its plain glyph is skipped by `UNPLACEABLE` (`draw/pick.ts`). The scene and `pickMap` skip the glyphs
+of both, and the selection resolves them to their owner (`ownerOf`). The layout-only part of a shape (the aisle points
+of a rack and the cells of a staging area, with their constants) belongs to the `StaticMap`, built once per layout
+object; the recorded state of a frame never enters it. The bands of a rack are computed when it is drawn
+(`rackLocal` in `draw/holders.ts`). A rack whose state lacks `bay_width`, `depth` or
+`aisle_width` (P1) has no bands and is drawn as its outline.
+
+### The fill cache
+
+The fill of a holder (`map/fill.ts`: occupied, reserved and leaving positions, by SKU, and for a rack by vertical)
+is computed from its `pallets`, `reserved`, `exits`, `skus` and `capacity` by `HolderFills`, which the `Projector`
+holds and which keeps one entry for each entity id (P3). An entry is valid while those maps are the same objects it
+was computed from. This is sound because the trace's delta reader (`trace/src/deltas.ts`) replaces a map on every
+change and never edits one in place, and the incremental replay (`Replay.advance`) keeps untouched entities by
+reference, so a holder that did not change keeps its objects and its fill. A seek replays from a chunk's snapshot and
+yields new objects. A forward cursor that crosses into another chunk does the same, because the replay restarts from
+that chunk's snapshot: every fill is recomputed once at each chunk boundary (chunks hold 2,000 events in the example
+fixture), and nothing invalidates an entry by hand. Equal content in a new object recomputes, which is correct and
+only slower. Entries of entities that a frame no longer holds are dropped.
+
+### The static layer and its signature
+
+The frames of the outlined kinds (rack bands and cross bars, staging outlines and empty cells, dock brackets) are
+drawn into the static layer with the floor (P9), and fills, trucks and selection outlines are drawn each frame. The
+layer is redrawn only when its signature changes: the camera, the canvas size, the level of detail, the strips,
+`staticGeneration(model)` and `outlinedSignature` (in `draw/holders.ts`: the ids of the outlined items, a dock's size and each rack's merge
+factor). `staticGeneration` counts the builds of the `Projector`'s static geometry (a new layout object, or constants
+that differ, or nodes that moved), so the signature costs the same for 2,000 slots as for none. The count reaches the
+scene through a `WeakMap` filled by `project`, outside the compared model, so equal frames of different `Projector`s
+stay equal. The camera is part of the signature, so the frames of a rack at true size are redrawn on each pan.
+
+### The level of detail of the outlined kinds
+
+The small kinds (buffer, stand, line) keep the rule of the 0.18 map: a symbol of fixed pixel size when zoomed out
+(`SYMBOL_PX`). The outlined kinds are drawn at their footprint at both levels (P2), each side at least `OUTLINE_MIN_PX`
+(8 px), and at symbol level their inner cells are merged so that none is narrower than `CELL_MIN_PX` (3 px)
+(`mergeFactor`). The reason is that a rack of 60 m is far larger than any symbol, so a symbol of fixed size would hide
+the floor plan it is part of. Drawing is in `draw/holders.ts` (`rackBands`, `drawOutlinedFrame`, `drawOutlinedFill`,
+`truckBox`; `drawTruck` draws a truck in any rectangle, its front at the rectangle's +x end, and is shared by the
+truck at a dock, turned by `truckFrame` so that its cab is at the closed end, and the yard's mark; `drawBracket` is
+an empty dock; both are drawn by the map's legend, `draw/legend.ts`, whose swatches the map's drawing functions
+draw on a 2D canvas through `draw/canvas-pen.ts`, the subset of Pixi's `Graphics` they call, and whose DOM is
+`map/legend-view.ts`, shared by the viewer and the offline player; the viewer shows it in a dock panel right of the
+Scene, which exists while the legend is shown, and the player in a column right of its map, so that it covers nothing
+of the map) and `draw/facility.ts` for the small kinds
+(`lineMark`, `outputBox`); `DRAWN` lists the kinds that have a sprite, and a kind that is not in it keeps the plain glyph.
+
+### Fixtures and shots
+
+`warehouse-sprites` is a hand-built frame (`warehouse_sprites_frame()` in `tests/fixtures/traces/generate_map_frames.py`;
+no simulation): two racks, a staging area, two docks with one truck, two stands, a buffer, three lines with their
+stands and eight vehicles, with a hostile label on the second rack. `components` is the recorded frame of the components
+example at 1,340 s and holds one of each kind. `plant` is the recorded frame of the reference plant
+(`examples/plant_warehouse.py`, seed 19) at 1,912 s, the first whole second at which its line is not free, a truck at
+its dock holds at least two pallets with a vehicle inside it, the rack at least four and both staging areas hold
+pallets. `plant-yard` is SR-01's plant with the tests' controller and three fixed orders (`record_yard()`, seed
+9,950,200) at 2,480 s: two trucks wait in the yard, a third is at the dock, two open orders are past their deadlines and
+one staging area was freed and holds the next order. The harness shots are `warehouse-symbol`, `warehouse-true-rack`,
+`warehouse-true-dock`, `warehouse-select-vehicle`, `components-fit`, `components-true`, `plant-fit`, `plant-true`,
+`plant-yard-fit`, `plant-yard-true`, `plant-yard-panel` and `plant-yard-dock-detail` (the last two with the Overview
+panel or the dock's detail beside the canvas, in a wider page); the first, second,
+fourth, fifth, seventh and tenth (`plant-yard-true`) are among the thirteen compared canvases of
+`browser/map.spec.ts`, and
+`docs/assets/studio-map-warehouse.png` is the `warehouse-symbol` render with labels on.
+
+### The `plant100` bench
+
+`plant100` in `studio/bench/glyphs.py` is a plant of four racks (2,000 slots), four staging areas, four docks, eight
+stands (line outputs) and 100 vehicles on a network declared by `Explicit` under `ReservationController`, recorded
+for 1,800 s. Its scene p95 on bigboss (Apple M4 Pro, ANGLE on Metal) is 6.2 to 6.4 ms in three runs (2026-12-10, `d6887ebf`, load 2.4 to 2.8, with the yard and the trucks drawn; 5.8 ms before them) against the budget of 16.7 ms, and
+`fleet100` 4.4 to 4.6 ms (with the vehicle labels placed too, `51b41de7`, 1-minute load 3.8 to 4.2; 5.9 and 4.4 to 4.5
+with the facility labels only, `78bef16e`; 5.8 to 5.9 and 4.5 to 4.7 before any placement); the figures and the shot are in the acceptance record, and the commands in `studio/bench/README.md`.
 
 ## Model metadata and stopping (0.16)
 

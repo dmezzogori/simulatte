@@ -8,6 +8,7 @@ import math
 from typing import Any
 
 from simulatte._wire import MAX_SAFE_INT
+from simulatte.failures import RunFailure
 
 
 def _finite(value: Any, name: str) -> float:
@@ -163,6 +164,13 @@ class Population:
         return not self.open and not self._active and not self._pending
 
 
+def _raise_failure(env: Any) -> None:
+    """Raise the failure of `env`'s run, if it has failed (:attr:`Environment.failure`)."""
+    failure = env.failure
+    if failure is not None:
+        raise failure
+
+
 def execute_until(env: Any, policy: Horizon | FinitePopulation, control: Any = None) -> StopResult:
     """Advance one step at a time with independent wall-time cancellation checks.
 
@@ -215,7 +223,13 @@ def execute_until(env: Any, policy: Horizon | FinitePopulation, control: Any = N
             if control is not None:
                 control()
             if isinstance(policy, FinitePopulation):
+                # The checks below precede the next step, which would raise a failure the last one reported while
+                # returning normally (a process or callback that caught it): raise it here instead. The checks of
+                # `reached` need no guard: the step that sets it processes only the driver's own event, and under a
+                # settling step (Environment.at_settle) it also runs a pass, which is safe because _settling_step
+                # raises a failure reported in that pass.
                 if population.drained:
+                    _raise_failure(env)
                     return StopResult(policy, "drained", float(env.now))
                 if reached:
                     raise StoppingError("safety_limit: population did not drain")
@@ -226,12 +240,17 @@ def execute_until(env: Any, policy: Horizon | FinitePopulation, control: Any = N
                     and len(env._queue) <= len(owned)
                     and not any(event not in owned for _, _, _, event in env._queue)
                 ):
+                    _raise_failure(env)
                     raise StoppingError("population_incomplete: event queue exhausted before drain")
             elif reached:
                 return StopResult(policy, "horizon", float(env.now))
             env.step()
-    except BaseException:
+    except BaseException as error:
         env._run_failed = True
+        # A RunFailure raised without fail() outside any step (an activation initializer) is reported here, as
+        # Environment.run does; one raised in a step was reported by the step.
+        if isinstance(error, RunFailure) and env.failure is None:
+            env._report_failure(error)
         raise
     finally:
         env._run_seconds += time.perf_counter() - started

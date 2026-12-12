@@ -24,10 +24,14 @@ This skill helps you write correct Simulatte code. Read
 `references/api-reference.md` (in this skill's directory) whenever you need
 exact constructor signatures, parameter types, or configuration structures.
 
-> **Intralogistics** (`simulatte.intralogistics`) — warehouses, AGV fleets,
-> and material transport — is covered by the `simulatte-intralogistics` skill.
-> Use that skill for warehouse layouts, fleet coordination, and transport
-> policies.
+> **Intralogistics** (`simulatte.intralogistics`) — pallets and buffers, AGV
+> fleets, missions, and material transport — is covered by the
+> `simulatte-intralogistics` skill. Use that skill for layouts, fleets, the
+> coordinator's decision slots, and traffic control. The plant warehouse model
+> (`simulatte.intralogistics.plant`: a configuration, the sizer, a warehouse of
+> lines, racks, staging areas and docks, a built-in demand generator or a demand
+> trace, named reference policies for every slot and the plant's KPIs) is
+> covered there too.
 
 ## Understanding the request
 

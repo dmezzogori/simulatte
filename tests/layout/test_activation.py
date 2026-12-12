@@ -13,7 +13,8 @@ from simulatte.builders import build_immediate_release_system
 from simulatte.job import ProductionJob
 from simulatte.scenario import Scenario
 from simulatte.server import Server
-from tests.layout.test_binding import SKU_A, line, system, vehicle
+from simulatte.intralogistics.coordinator import Coordinator
+from tests.layout.test_binding import line, system, transfer, vehicle
 import pytest
 from typing import Any
 
@@ -94,11 +95,8 @@ def test_failed_preparation_leaves_initial_and_command_queue_untouched(failure):
     env = Environment()
     layout = line(env)
     fleet, _, origin, destination, *_ = system(env, layout)
-    from tests.layout.test_binding import SKU_A
-
-    order = fleet.create_order(sku=SKU_A, quantity=1, origin=origin, destination=destination)
-    fleet.submit(order)
-    fleet.cancel(order)
+    request = transfer(env, fleet, origin, destination)
+    Coordinator.of(env).cancel(request)
     if failure == "missing":
         vehicle(env, layout.node("absent"))
     elif failure == "binding":
@@ -115,22 +113,21 @@ def test_failed_preparation_leaves_initial_and_command_queue_untouched(failure):
     with pytest.raises(ValueError):
         env.activate()
     assert env._commands == before and env._initial_state is None and env.now == 0
-    assert order.status.name == "PENDING_ACTIVATION"
+    assert not request.open and request.mission is None  # closed at once: nothing waits for the activation
 
 
-def test_layout_submit_cancel_fifo_and_initial_placement():
+def test_layout_request_cancel_and_initial_placement():
+    """A request cancelled before the run is closed at once, with no mission (0.18.0's order stayed pending until the
+    activation and was then cancelled at time 0); the vehicle is placed where it starts."""
     env = Environment(debug=True)
     layout = line(env)
     fleet, cart, origin, destination, *_ = system(env, layout, start="B")
-    from tests.layout.test_binding import SKU_A
-
-    order = fleet.create_order(sku=SKU_A, quantity=1, origin=origin, destination=destination)
-    fleet.submit(order)
-    fleet.cancel(order)
+    request = transfer(env, fleet, origin, destination)
+    Coordinator.of(env).cancel(request)
     layout.prepare()
-    assert order.status.name == "PENDING_ACTIVATION" and order.dispatched_at is None
+    assert not request.open and request.mission is None
     env.run()
-    assert order.status.name == "CANCELLED" and order.dispatched_at == 0
+    assert request.mission is None and Coordinator.of(env).requests == ()
     assert env.initial_state[cart.id]["node"] == "B"
 
 
@@ -324,7 +321,8 @@ def test_facade_file_roundtrip_load_once_flows_and_validation(tmp_path):
     server = Server(env=env, capacity=1, name="machine")
     path = tmp_path / "layout.json"
     path.write_text(
-        json.dumps({"schema_version": "1.0", "placements": {"machine": {"kind": "server", "position": [4, 5, 0]}}})
+        json.dumps({"schema_version": "1.0", "placements": {"machine": {"kind": "server", "position": [4, 5, 0]}}}),
+        encoding="utf-8",
     )
     layout = Layout(env, file=path)
     layout.flow([server, "future"])
@@ -333,11 +331,11 @@ def test_facade_file_roundtrip_load_once_flows_and_validation(tmp_path):
     layout.set_network(Lattice((0, 0, 1, 0)))
     layout.override(NetworkOverride("first", {"kind": "row", "j": 0}, {"capacity": 2}))
     layout.override(NetworkOverride("second", {"kind": "column", "i": 1}, {"capacity": 3}))
-    path.write_text('{"schema_version":"1.0"}')
+    path.write_text('{"schema_version":"1.0"}', encoding="utf-8")
     assert "machine" in layout.to_dict()["placements"]  # loaded once
     layout.save(path)
     layout.load(path)
-    assert json.loads(path.read_text()) == layout.to_dict()
+    assert json.loads(path.read_text(encoding="utf-8")) == layout.to_dict()
     result = layout.prepare()
     assert result.values.data["placements"]["machine"]["position"] == (4, 5, 0)
     assert result.auto.topology.flows == (("machine", "future"),)
@@ -687,7 +685,7 @@ def test_an_unobserved_run_builds_no_bundle_and_a_read_builds_it_once(monkeypatc
     def model(env):
         layout = line(env)
         fleet, _, origin, destination, *_ = system(env, layout)
-        fleet.submit(fleet.create_order(sku=SKU_A, quantity=1, origin=origin, destination=destination))
+        transfer(env, fleet, origin, destination)
         return layout
 
     env = Environment()
@@ -713,9 +711,9 @@ def test_a_bundle_read_late_describes_the_layout_as_prepared():
     def model():
         env = Environment(seed=3)
         layout = line(env)
-        fleet, _, origin, destination, *_ = system(env, layout)
+        fleet, _, origin, destination, *_ = system(env, layout, pallets=3)
         for _ in range(3):
-            fleet.submit(fleet.create_order(sku=SKU_A, quantity=1, origin=origin, destination=destination))
+            transfer(env, fleet, origin, destination)
         Server(env=env, capacity=1, name="machine")
         return env, layout
 

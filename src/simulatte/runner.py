@@ -16,7 +16,8 @@ if TYPE_CHECKING:  # pragma: no cover
 
     from simulatte.typing import Builder
 
-# pre-PEP 695 backport (was `class Runner[S, T]`) so the package parses on 3.11.
+# The `Generic` form rather than PEP 695's `class Runner[S, T]`, kept from before the 3.12 floor (pyproject.toml
+# ignores UP046).
 S = TypeVar("S")
 T = TypeVar("T")
 

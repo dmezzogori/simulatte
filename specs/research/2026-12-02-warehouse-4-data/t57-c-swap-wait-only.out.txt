@@ -1,0 +1,22 @@
+0.0d 00:02:3.10 | ERROR    | ReservationController | deadlock among B-1, B-2: no resolution succeeded
+0.0d 00:02:3.10 | ERROR    | ReservationController | deadlock among B-1, B-2: no resolution succeeded
+swap delay=0: deadlock swap at 123.100, orders -, stuck waits -, traffic_wait_open_max -, time_since_last_mission -, wall 0.1 s
+0.0d 00:02:3.10 | ERROR    | ReservationController | deadlock among B-1, B-2: no resolution succeeded
+swap delay=1: deadlock swap at 123.100, orders -, stuck waits -, traffic_wait_open_max -, time_since_last_mission -, wall 0.1 s
+swap delay=2: deadlock swap at 123.100, orders -, stuck waits -, traffic_wait_open_max -, time_since_last_mission -, wall 0.1 s
+family swap (part -, traffic wait-only, policy test_swap, invariants False; commit d945c01d1e71327d00d8988206c3001f44552f74):
+  runs 3, to the horizon 0 (completed 0, stood still 0), failed 3, cut 0, step cap 0, raised 0; interpreter CPython 3.14.3 darwin
+  failures by kind and shape: deadlock/swap 3
+  failure rate 3/3 (100.0 %); W71's first residual 0, other 3
+    delay=0 (seed 20261129) deadlock swap at 123.100: vehicles ['B-1', 'B-2'] on {'B-1': None, 'B-2': None}; held {'B-1': ['B:base-'], 'B-2': ['B:base+']}; requested {'B-1': ['B:0~B:base-', 'B:0', 'B:0~B:base+', 'B:base+', 'B:base+~B:charge', 'B:charge', 'B:charge~SB', 'SB'], 'B-2': ['B:0~B:base+', 'B:0', 'B:0~B:base-', 'B:base-', 'B:base-~B:park', 'B:park', 'B:park~PB', 'PB']}
+    delay=1 (seed 20261129) deadlock swap at 123.100: vehicles ['B-1', 'B-2'] on {'B-1': None, 'B-2': None}; held {'B-1': ['B:base-'], 'B-2': ['B:base+']}; requested {'B-1': ['B:0~B:base-', 'B:0', 'B:0~B:base+', 'B:base+', 'B:base+~B:charge', 'B:charge', 'B:charge~SB', 'SB'], 'B-2': ['B:0~B:base+', 'B:0', 'B:0~B:base-', 'B:base-', 'B:base-~B:park', 'B:park', 'B:park~PB', 'PB']}
+    delay=2 (seed 20261129) deadlock swap at 123.100: vehicles ['B-1', 'B-2'] on {'B-1': None, 'B-2': None}; held {'B-1': ['B:base-'], 'B-2': ['B:base+']}; requested {'B-1': ['B:0~B:base-', 'B:0', 'B:0~B:base+', 'B:base+', 'B:base+~B:charge', 'B:charge', 'B:charge~SB', 'SB'], 'B-2': ['B:0~B:base+', 'B:0', 'B:0~B:base-', 'B:base-', 'B:base-~B:park', 'B:park', 'B:park~PB', 'PB']}
+  stood still (W82, limit 600 s): 0
+  cut, past the step cap or raised: -
+  means over the 0 runs to the horizon (count KPIs 0 when absent, W81):
+    orders completed - (of - issued; coordinator/orders_completed -)
+    mission time A / B / C (s, the mean of per-run means over the runs that have it) - / - / -
+    traffic waits -, stuck waits -, give-ups - (summed over fleets); deadlocks resolved - (each traffic.deadlock once)
+    lines' wait for a pick-up: - s summed over the lines, a share - of the window per line
+  wall seconds per run: median 0.1, most 0.1
+3 runs, jobs 4 (a fresh process per run), 0 s; exit status 0

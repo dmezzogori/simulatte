@@ -54,12 +54,12 @@ def test_square_fallback_ignores_grid_and_shuffled_maps():
 def test_pinned_bounds_do_not_enlarge_cells_and_rotated_auto_bounds_do():
     data = values(
         {
-            "p": {"kind": "warehouse", "position": [0, 0, 0], "footprint": {"width": 20, "depth": 20}},
+            "p": {"kind": "buffer", "position": [0, 0, 0], "footprint": {"width": 20, "depth": 20}},
             "a": {"kind": "server", "footprint": {"width": 2, "depth": 4}, "rotation": 90},
         }
     )
     result = auto_layout(
-        {**targets("a", "b"), "p": TargetMetadata("warehouse")}, StaticTopology(flows=(("a", "b"),)), data
+        {**targets("a", "b"), "p": TargetMetadata("buffer")}, StaticTopology(flows=(("a", "b"),)), data
     )
     assert positions(result) == {"a": (0, 16, 0), "b": (6, 16, 0)}
     assert "position" not in result.data["placements"]["p"]
@@ -73,7 +73,7 @@ def test_custom_optin_and_graph_derived_positions_are_separate():
         "node": TargetMetadata("node", graph_position=Point(20, 10)),
         "agv": TargetMetadata("agv", node_id="node"),
         "free-agv": TargetMetadata("agv"),
-        **{kind: TargetMetadata(kind) for kind in ("fleet", "job", "order", "router", "shopfloor")},
+        **{kind: TargetMetadata(kind) for kind in ("fleet", "job", "coordinator", "router", "shopfloor")},
     }
     result = auto_layout(metadata, StaticTopology(), values())
     assert set(positions(result)) == {"a", "custom"}
@@ -275,11 +275,11 @@ def test_small_target_can_reuse_a_row_skipped_by_large_target():
     explicit = values(
         {
             "a": {"kind": "server", "footprint": {"width": 1, "depth": 20}},
-            "pin": {"kind": "warehouse", "position": [0, 10, 0]},
+            "pin": {"kind": "buffer", "position": [0, 10, 0]},
         }
     )
     result = auto_layout(
-        {**targets("a", "b"), "pin": TargetMetadata("warehouse")}, StaticTopology(flows=(("a", "b", "a"),)), explicit
+        {**targets("a", "b"), "pin": TargetMetadata("buffer")}, StaticTopology(flows=(("a", "b", "a"),)), explicit
     )
     assert positions(result) == {"a": (0, 44, 0), "b": (0, 22, 0)}
 
@@ -330,17 +330,15 @@ def test_nonfinite_rotated_sizes_position_overflow_and_precision_fail():
     huge = values({"a": {"kind": "server", "footprint": {"width": 1e308, "depth": 1}}})
     with pytest.raises(LayoutError, match="finite float64"):
         auto_layout(targets(*"abc"), StaticTopology(flows=(("a", "b", "c"),)), huge)
-    pinned = values(
-        {"pin": {"kind": "warehouse", "position": [0, 1e100, 0], "footprint": {"width": 1, "depth": 2e100}}}
-    )
+    pinned = values({"pin": {"kind": "buffer", "position": [0, 1e100, 0], "footprint": {"width": 1, "depth": 2e100}}})
     with pytest.raises(LayoutError, match="precision"):
-        auto_layout({**targets("a"), "pin": TargetMetadata("warehouse")}, StaticTopology(), pinned)
+        auto_layout({**targets("a"), "pin": TargetMetadata("buffer")}, StaticTopology(), pinned)
 
 
 def test_successive_rows_skip_prior_occupants_with_static_routing_edges():
-    explicit = values({"pin": {"kind": "warehouse", "position": [0, 0, 0], "footprint": {"width": 10, "depth": 10}}})
+    explicit = values({"pin": {"kind": "buffer", "position": [0, 0, 0], "footprint": {"width": 10, "depth": 10}}})
     result = auto_layout(
-        {**targets(*"abc"), "pin": TargetMetadata("warehouse")},
+        {**targets(*"abc"), "pin": TargetMetadata("buffer")},
         StaticTopology(shopfloors=(("a", "b"),), routings=(("b", "c", "a"),)),
         explicit,
     )

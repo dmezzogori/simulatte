@@ -1,15 +1,52 @@
 import type { Graphics } from "pixi.js";
 import type { Point } from "../project";
-import { SYMBOL_PX, type Detail, type FacilityItem, type MapModel, type MapNode, type Shown } from "../map/model";
+import {
+  OUTLINED,
+  SYMBOL_PX,
+  naturalCompare,
+  type Detail,
+  type FacilityItem,
+  type FacilityKind,
+  type Fill,
+  type LineShape,
+  type MapModel,
+  type MapNode,
+  type Shown,
+} from "../map/model";
+import { dashedPolygon, footprintBox } from "./holders";
 import { PALETTE } from "./palette";
 import { bolt } from "./vehicle";
 
-/** Pixels of the white square drawn on each node a warehouse is bound to. */
+/**
+ * The kinds that have a sprite. Any other kind keeps the plain glyph of a kind the map does not know: the scene and
+ * `pickMap` draw and pick the items of those as glyphs, since `drawFacility` would draw them as a charging station.
+ * The outlined kinds (`OUTLINED`) are drawn by `holders.ts`, not by `drawFacility`.
+ */
+export const DRAWN: ReadonlySet<FacilityKind> = new Set<FacilityKind>([
+  "buffer",
+  "parking_area",
+  "charging_station",
+  "rack",
+  "staging_area",
+  "dock",
+  "stand",
+  "production_line",
+]);
+
+/**
+ * The nodes that a facility sprite covers: those of the small kinds (a buffer's or stand's bay square, a line's
+ * output square, the inside of a parking area or charging station). The nodes of an outlined kind stay drawn at true size.
+ */
+export const boundToSprite = (sprites: readonly FacilityItem[]): Set<string> =>
+  new Set(sprites.filter((f) => !OUTLINED.has(f.kind)).flatMap((f) => f.nodes));
+
+/** Pixels of the white square drawn on the node a buffer or stand is bound to. */
 export const BAY_PX = 10;
-/** Pixels kept between a warehouse symbol and the bay squares of its own nodes. */
+/** Pixels kept between a small symbol (buffer, stand, production line) and the bay square of its node. */
 const CLEAR_PX = 4;
-/** Pixels of a warehouse symbol across the direction to its first bay (the long side is `SYMBOL_PX.facility`). */
-const WAREHOUSE_SHORT_PX = 28;
+/** Pixels kept between the symbols of two small kinds bound to one node, and the rounding error allowed in it. */
+const SMALL_GAP_PX = 2;
+const TOUCH_PX = 1e-6;
 /** Pixels of the height of an empty parking or charging symbol. */
 const HOLDER_PX = 30;
 /** Pixels between the vehicles standing on a parking or charging symbol and its outline, along the row. */
@@ -17,24 +54,36 @@ const HOLDER_PAD_PX = 4;
 /** Pixels from the node to the bottom of such a symbol with vehicles on it, and of the row of its mark. */
 const HOLDER_REACH_PX = 14;
 const MARK_ROW_PX = 18;
+/** Metres of the output square of a production line at true-size level (the footprint of a stand's default). */
+const OUTPUT_M = 1;
 /** Pixels between a box and its texts, and of a line of text. */
 const TEXT_GAP_PX = 2;
 const LINE_PX = 14;
-/** Pixels between the shelf lines of a warehouse. */
-const SHELF_PX = 6;
-/** Pixels of the radius of the badge of waiting orders. */
-export const BADGE_PX = 7;
 
-/** Where a facility is drawn, in metres: a rectangle `2 hw` by `2 hh` centred on (x, y), turned by `rotation`. */
-export interface FacilityBox extends Point {
+/** A rectangle in metres: `2 hw` by `2 hh` centred on (x, y), turned by `rotation`. */
+export interface Rect extends Point {
   hw: number;
   hh: number;
   rotation: number;
+}
+/** Where a facility is drawn, in metres. */
+export interface FacilityBox extends Rect {
   /** The centre of the "P" or the bolt, and its height. */
   mark: Point;
   markSize: number;
   /** Symbol level: vehicles fanned out on the facility's position stand in the symbol, below its mark. */
   holds: boolean;
+}
+
+/**
+ * The half sides in pixels of the symbol of a small kind (design §7): a buffer, a stand or a production line, which
+ * stand beside their node, clear of its bay square, with their fan-out offset; null for any other kind.
+ */
+export function smallHalf(kind: FacilityKind): { hw: number; hh: number } | null {
+  if (kind === "buffer") return { hw: SYMBOL_PX.buffer / 2, hh: SYMBOL_PX.buffer / 2 };
+  if (kind === "stand") return { hw: SYMBOL_PX.stand / 2, hh: SYMBOL_PX.stand / 2 };
+  if (kind === "production_line") return { hw: SYMBOL_PX.line / 2, hh: SYMBOL_PX.line / 4 };
+  return null;
 }
 
 /** The shown states of a vehicle standing at a parking area or charging station rather than passing it. */
@@ -49,12 +98,103 @@ export const boundNodes = (facility: FacilityItem, nodes: ReadonlyMap<string, Ma
     return node ? [node] : [];
   });
 
+/** The facilities whose symbols or texts would meet, as indexes of one model. */
+interface Groups {
+  /** The small kinds bound to each node (their first), in natural id order. */
+  byNode: Map<string, FacilityItem[]>;
+  /**
+   * The group of each facility, itself included: those sharing its position and, for a small kind, the small kinds
+   * bound to its node; by fan-out offset, then natural id.
+   */
+  texts: Map<string, FacilityItem[]>;
+}
+/** The groups of a model, built once per model object: the scene asks for every facility on every frame. */
+const groupsOf = new WeakMap<MapModel, Groups>();
+function groups(map: MapModel): Groups {
+  let found = groupsOf.get(map);
+  if (found) return found;
+  const byKey = new Map<string, FacilityItem[]>(),
+    byNode = new Map<string, FacilityItem[]>();
+  const add = (index: Map<string, FacilityItem[]>, k: string, f: FacilityItem) =>
+    (index.get(k) ?? index.set(k, []).get(k)!).push(f);
+  for (const f of map.facilities) {
+    add(byKey, key(f), f);
+    if (smallHalf(f.kind) && f.nodes[0] !== undefined) add(byNode, f.nodes[0], f);
+  }
+  for (const members of byNode.values()) members.sort((a, b) => naturalCompare(a.id, b.id));
+  const texts = new Map<string, FacilityItem[]>();
+  for (const f of map.facilities) {
+    const members = new Set(byKey.get(key(f)));
+    if (smallHalf(f.kind) && f.nodes[0] !== undefined)
+      for (const other of byNode.get(f.nodes[0])!) members.add(other);
+    texts.set(f.id, [...members].sort((a, b) => a.offset.x - b.offset.x || naturalCompare(a.id, b.id)));
+  }
+  found = { byNode, texts };
+  groupsOf.set(map, found);
+  return found;
+}
+
 /**
- * The rectangle a facility is drawn in. True-size level: its footprint. Symbol level: a symbol of fixed pixel
- * size at its position plus its fan-out offset; a warehouse symbol that would cover one of its bay squares is
- * moved along the direction from that node to its centre until it is `CLEAR_PX` clear; a parking area or
- * charging station that is not fanned out grows to hold the vehicles fanned out on its position, its mark in a
- * row above them.
+ * The centre of a small kind's symbol in pixels, x right and y up, relative to its position (design §7): its position
+ * plus its fan-out offset, moved along the direction from its node until it is `CLEAR_PX` clear of the node's bay
+ * square; then moved on in that direction until it is `SMALL_GAP_PX` clear of the symbols of the small kinds bound to
+ * the same node before it in natural id order, so that those of one node form a row away from it.
+ */
+function smallCentre(
+  facility: FacilityItem,
+  map: MapModel,
+  nodes: ReadonlyMap<string, MapNode>,
+  scale: number,
+): Point {
+  const first = facility.nodes[0];
+  const bay = first === undefined ? undefined : nodes.get(first);
+  const origin = bay ?? facility;
+  const group = (first === undefined ? undefined : groups(map).byNode.get(first)) ?? [facility];
+  const placed: (Point & { hw: number; hh: number })[] = [];
+  let own: Point = { x: 0, y: 0 };
+  for (const item of group) {
+    const { hw, hh } = smallHalf(item.kind)!;
+    // pixels, relative to the node
+    let c = { x: (item.x - origin.x) * scale + item.offset.x, y: (item.y - origin.y) * scale - item.offset.y };
+    const length = Math.hypot(c.x, c.y);
+    const d = length > 0 ? { x: c.x / length, y: c.y / length } : { x: 0, y: 1 };
+    // moves along `d` from a point until the symbol is clear by `dx` across and `dy` up, the first axis to be so
+    const out = (from: Point, dx: number, dy: number): Point => {
+      const t = Math.min(d.x ? dx / Math.abs(d.x) : Infinity, d.y ? dy / Math.abs(d.y) : Infinity);
+      return { x: from.x + d.x * t, y: from.y + d.y * t };
+    };
+    const reachX = hw + BAY_PX / 2 + CLEAR_PX,
+      reachY = hh + BAY_PX / 2 + CLEAR_PX;
+    if (bay && Math.abs(c.x) < reachX && Math.abs(c.y) < reachY) c = out({ x: 0, y: 0 }, reachX, reachY);
+    // A move puts the symbol `SMALL_GAP_PX` beyond the one it met, along its own direction from the node; a symbol it
+    // then meets is met on a later pass. Closer than that by more than a rounding error counts as meeting, so that a
+    // symbol just moved is not met again by its own rounding (which would leave the later ones untested).
+    const apartOf = (p: { hw: number; hh: number }) => ({
+      x: hw + p.hw + SMALL_GAP_PX,
+      y: hh + p.hh + SMALL_GAP_PX,
+    });
+    const meets = (p: Point & { hw: number; hh: number }) => {
+      const apart = apartOf(p);
+      return Math.abs(c.x - p.x) < apart.x - TOUCH_PX && Math.abs(c.y - p.y) < apart.y - TOUCH_PX;
+    };
+    for (let pass = 0; pass < 4 * (placed.length + 1); pass++) {
+      const hit = placed.find(meets);
+      if (!hit) break;
+      const apart = apartOf(hit);
+      c = out(hit, apart.x, apart.y);
+    }
+    placed.push({ ...c, hw, hh });
+    if (item.id === facility.id) own = c;
+  }
+  return { x: own.x - (facility.x - origin.x) * scale, y: own.y - (facility.y - origin.y) * scale };
+}
+
+/**
+ * The rectangle a facility is drawn in. An outlined kind (rack, staging area, dock): its footprint at both levels, each
+ * side at least `OUTLINE_MIN_PX` pixels (P2). Otherwise, true-size level: its footprint. Symbol level: a symbol of fixed pixel
+ * size at its position plus its fan-out offset; that of a small kind (buffer, stand, production line) is placed by
+ * `smallCentre`; a parking area or charging
+ * station that is not fanned out grows to hold the vehicles fanned out on its position, its mark in a row above them.
  */
 export function facilityBox(
   facility: FacilityItem,
@@ -63,6 +203,7 @@ export function facilityBox(
   scale: number,
   detail: Detail,
 ): FacilityBox {
+  if (OUTLINED.has(facility.kind)) return footprintBox(facility, scale);
   if (detail === "true") {
     const size = Math.min(facility.width, facility.depth) * 0.25,
       c = Math.cos(facility.rotation),
@@ -89,25 +230,10 @@ export function facilityBox(
     markY = 0,
     markSize = 16,
     holds = false;
-  if (facility.kind === "warehouse") {
-    const bays = boundNodes(facility, nodes);
-    const first = bays[0];
-    const across = first ? Math.abs(facility.x - first.x) >= Math.abs(facility.y - first.y) : false;
-    hw = (across ? WAREHOUSE_SHORT_PX : SYMBOL_PX.facility) / 2;
-    hh = (across ? SYMBOL_PX.facility : WAREHOUSE_SHORT_PX) / 2;
-    const reachX = hw + BAY_PX / 2 + CLEAR_PX,
-      reachY = hh + BAY_PX / 2 + CLEAR_PX;
-    for (const bay of bays) {
-      const rx = (facility.x - bay.x) * scale + cx,
-        ry = (facility.y - bay.y) * scale + cy;
-      if (Math.abs(rx) >= reachX || Math.abs(ry) >= reachY) continue;
-      const length = Math.hypot(rx, ry),
-        dx = length > 0 ? rx / length : 0,
-        dy = length > 0 ? ry / length : 1;
-      const distance = Math.min(dx ? reachX / Math.abs(dx) : Infinity, dy ? reachY / Math.abs(dy) : Infinity);
-      cx = (bay.x - facility.x) * scale + dx * distance;
-      cy = (bay.y - facility.y) * scale + dy * distance;
-    }
+  const small = smallHalf(facility.kind);
+  if (small) {
+    ({ x: cx, y: cy } = smallCentre(facility, map, nodes, scale));
+    ({ hw, hh } = small);
   } else {
     const here = facility.offset.x === 0 && facility.offset.y === 0 ? key(facility) : null;
     // only vehicles at rest there: one passing through or waiting to cross does not resize the symbol
@@ -139,17 +265,19 @@ export function facilityBox(
   };
 }
 
-/** Where a facility's name, count and badge go, in metres; `anchorY` 1 puts a text above its point, 0 below. */
+/** Where a facility's name and count go, in metres; `anchorY` 1 puts a text above its point, 0 below. */
 export interface FacilityLabels {
   name: Point & { anchorY: number };
   count: Point & { anchorY: number };
-  badge: Point;
 }
 
 /**
- * The name above the box and the count below it; both on the side away from the first bay when the bay is
- * above or below the box, and both above a symbol that holds vehicles (their short labels are below). The name clears the badge; of facilities sharing a position, every second one moves
- * its texts out by a line, so that the names of a fan-out do not overlap.
+ * The name above the box and the count below it; both on the side away from a buffer's node when the node is
+ * above or below the box, and both above a symbol that holds vehicles (their short labels are below). Of the
+ * facilities of a group (those sharing a position, and the small kinds bound to one node), every second one moves its
+ * texts out by a line, so that their names do not overlap; the small kinds of one node in a row above or below it put
+ * their texts beyond the end of the row, two lines each in natural id order, so that no text lies on another buffer
+ * of the row.
  */
 export function facilityLabels(
   facility: FacilityItem,
@@ -157,10 +285,11 @@ export function facilityLabels(
   map: MapModel,
   nodes: ReadonlyMap<string, MapNode>,
   scale: number,
+  detail: Detail = "symbol",
 ): FacilityLabels {
-  const px = 1 / scale,
-    { top, bottom, corner } = boxExtent(box);
-  const bay = facility.kind === "warehouse" ? boundNodes(facility, nodes)[0] : undefined;
+  const px = 1 / scale;
+  let { top, bottom } = boxExtent(box);
+  const bay = smallHalf(facility.kind) ? boundNodes(facility, nodes)[0] : undefined;
   const side = box.holds
     ? "above"
     : bay && Math.abs(box.y - bay.y) > Math.abs(box.x - bay.x)
@@ -168,31 +297,51 @@ export function facilityLabels(
         ? "above"
         : "below"
       : "split";
-  const group = map.facilities
-    .filter((f) => key(f) === key(facility))
-    .sort((a, b) => a.offset.x - b.offset.x);
-  const out = (group.findIndex((f) => f.id === facility.id) % 2) * LINE_PX;
-  const badge = facility.kind === "warehouse" && facility.badge > 0 ? BADGE_PX : 0;
-  const above = top + (TEXT_GAP_PX + badge) * px,
+  const group = groups(map).texts.get(facility.id) ?? [facility];
+  const index = group.findIndex((f) => f.id === facility.id);
+  let out = (index % 2) * LINE_PX;
+  if (smallHalf(facility.kind) && side !== "split" && group.length > 1) {
+    for (const other of group) {
+      if (other.id === facility.id) continue;
+      const extent = boxExtent(facilityBox(other, map, nodes, scale, detail));
+      top = Math.max(top, extent.top);
+      bottom = Math.min(bottom, extent.bottom);
+    }
+    out = 2 * index * LINE_PX;
+  }
+  const above = top + TEXT_GAP_PX * px,
     below = bottom - TEXT_GAP_PX * px;
   const place = (y: number, anchorY: number) => ({ x: box.x, y, anchorY });
-  if (side === "above")
-    return {
-      count: place(above + out * px, 1),
-      name: place(above + (out + LINE_PX) * px, 1),
-      badge: corner,
-    };
-  if (side === "below")
-    return {
-      name: place(below - out * px, 0),
-      count: place(below - (out + LINE_PX) * px, 0),
-      badge: corner,
-    };
-  return { name: place(above + out * px, 1), count: place(below - out * px, 0), badge: corner };
+  if (side === "above") return { count: place(above + out * px, 1), name: place(above + (out + LINE_PX) * px, 1) };
+  if (side === "below") return { name: place(below - out * px, 0), count: place(below - (out + LINE_PX) * px, 0) };
+  return { name: place(above + out * px, 1), count: place(below - out * px, 0) };
+}
+
+/** A text's point in metres: `anchorY` 1 puts the text above it, 0 below. */
+export type TextAnchor = Point & { anchorY: number };
+
+/**
+ * Where a facility's name and count may go, in metres, in the order the label placer tries them (`labels.ts`). The
+ * name: where `facilityLabels` puts it, then a line further out, then on the other side of the box. The count: where
+ * `facilityLabels` puts it, then a line further out; the placer tries beside the name last.
+ */
+export function facilityLabelCandidates(
+  labels: FacilityLabels,
+  box: Rect,
+  scale: number,
+): { name: TextAnchor[]; count: TextAnchor[] } {
+  const px = 1 / scale;
+  const further = (t: TextAnchor): TextAnchor => ({ ...t, y: t.y + (t.anchorY === 1 ? LINE_PX : -LINE_PX) * px });
+  const { top, bottom } = boxExtent(box);
+  const opposite: TextAnchor =
+    labels.name.anchorY === 1
+      ? { x: box.x, y: bottom - TEXT_GAP_PX * px, anchorY: 0 }
+      : { x: box.x, y: top + TEXT_GAP_PX * px, anchorY: 1 };
+  return { name: [labels.name, further(labels.name), opposite], count: [labels.count, further(labels.count)] };
 }
 
 /** The point lies inside the drawn rectangle. */
-export function hitsFacility(box: FacilityBox, point: Point): boolean {
+export function hitsFacility(box: Rect, point: Point): boolean {
   const dx = point.x - box.x,
     dy = point.y - box.y,
     c = Math.cos(box.rotation),
@@ -201,12 +350,12 @@ export function hitsFacility(box: FacilityBox, point: Point): boolean {
 }
 
 /** A point of the box's frame, `a` along its width and `b` along its depth from its centre. */
-const local = (box: FacilityBox, a: number, b: number): Point => {
+const local = (box: Rect, a: number, b: number): Point => {
   const c = Math.cos(box.rotation),
     s = Math.sin(box.rotation);
   return { x: box.x + a * c - b * s, y: box.y + a * s + b * c };
 };
-const corners = (box: FacilityBox): number[] =>
+const corners = (box: Rect): number[] =>
   [
     [-1, -1],
     [1, -1],
@@ -217,15 +366,128 @@ const corners = (box: FacilityBox): number[] =>
     return [p.x, p.y];
   });
 
-/** The highest and lowest y of the box and its top-right corner, for labels and the badge. */
-export function boxExtent(box: FacilityBox): { top: number; bottom: number; corner: Point } {
+/** The highest and lowest y of the box and its top-right corner. */
+export function boxExtent(box: Rect): { top: number; bottom: number; corner: Point } {
   const ys = corners(box).filter((_, i) => i % 2 === 1);
   return { top: Math.max(...ys), bottom: Math.min(...ys), corner: local(box, box.hw, box.hh) };
 }
 
 /**
- * A facility (spec section 5.4): a warehouse with its shelf pattern, bays and badge circle; a parking area as a
- * dashed outline with a "P"; a charging station as a filled outline with a bolt. Text is the caller's.
+ * The bar of a buffer (design §7): the lower part of its box, filled to `occupied / capacity` from its lower edge;
+ * null when it holds nothing or its fill is not known.
+ */
+export function bufferBar(facility: { fill: Pick<Fill, "occupied" | "capacity"> | null }, box: Rect): Rect | null {
+  const fill = facility.fill;
+  if (fill === null || !(fill.capacity > 0) || !(fill.occupied > 0)) return null;
+  const hh = box.hh * Math.min(1, fill.occupied / fill.capacity),
+    centre = local(box, 0, hh - box.hh);
+  return { x: centre.x, y: centre.y, hw: box.hw, hh, rotation: box.rotation };
+}
+
+/** What a stand's square shows: `occupied` when a pallet stands on it, `reserved` when a mission holds it. */
+const squareOf = (fill: Fill | null): "occupied" | "reserved" | "free" =>
+  fill !== null && fill.occupied > 0 ? "occupied" : fill !== null && fill.reserved > 0 ? "reserved" : "free";
+
+/**
+ * A stand's square (design §7), also the output square of a production line: filled with the pallet colour when a
+ * pallet stands on it, outlined in the pallet colour when a mission holds it, empty when free.
+ */
+function drawSquare(g: Graphics, flat: number[], fill: Fill | null, px: number): void {
+  const state = squareOf(fill);
+  g.poly(flat).fill(state === "occupied" ? PALETTE.pallet : PALETTE.bay);
+  outlined(g, flat, state === "reserved" ? PALETTE.pallet : PALETTE.stand, px, state === "reserved" ? 2.5 : 1.5);
+}
+
+/** The output square of a production line: a stand's square on the line's first node (the line's centre without one). */
+export function outputBox(
+  item: FacilityItem,
+  nodes: ReadonlyMap<string, MapNode>,
+  scale: number,
+  detail: Detail,
+): Rect | null {
+  if (item.shape?.kind !== "production_line") return null;
+  const at = boundNodes(item, nodes)[0] ?? item,
+    half = detail === "true" ? OUTPUT_M / 2 : SYMBOL_PX.stand / 2 / scale;
+  return { x: at.x, y: at.y, hw: half, hh: half, rotation: 0 };
+}
+
+/**
+ * The mark of a production line (design §7): `play` while it produces, `pause` while a pallet awaits pickup, none when
+ * it is free, in a state this map does not know, or for any other item.
+ */
+export function lineMark(item: FacilityItem): "play" | "pause" | null {
+  if (item.shape?.kind !== "production_line") return null;
+  return item.shape.state === "producing" ? "play" : item.shape.state === "awaiting_pickup" ? "pause" : null;
+}
+
+/**
+ * The body of a production line: three roller lines across it, at the end away from its mark, and the mark of its
+ * state (`lineMark`) at the other, in the frame of its box whose longer side is its length.
+ */
+function drawLineBody(g: Graphics, item: FacilityItem, box: FacilityBox, px: number): void {
+  const long = box.hw >= box.hh,
+    length = long ? box.hw : box.hh,
+    width = long ? box.hh : box.hw;
+  // a point `u` along the length and `v` across it, from the centre, in metres
+  const at = (u: number, v: number): Point => (long ? local(box, u, v) : local(box, v, u));
+  g.poly(corners(box)).fill(PALETTE.line);
+  for (const u of [-0.7, -0.45, -0.2]) {
+    const from = at(u * length, -width),
+      to = at(u * length, width);
+    g.moveTo(from.x, from.y).lineTo(to.x, to.y);
+  }
+  g.stroke({ color: PALETTE.lineOutline, width: 1 * px });
+  const mark = lineMark(item),
+    s = width * 0.55,
+    c = length * 0.5;
+  if (mark === "play")
+    g.poly(flatOf([at(c - 0.6 * s, -s), at(c + s, 0), at(c - 0.6 * s, s)])).fill(PALETTE.lineProducing);
+  if (mark === "pause")
+    for (const side of [-1, 1]) {
+      const left = c + side * 0.7 * s - 0.25 * s,
+        right = c + side * 0.7 * s + 0.25 * s;
+      g.poly(flatOf([at(left, -s), at(right, -s), at(right, s), at(left, s)])).fill(PALETTE.lineAwaiting);
+    }
+  outlined(g, corners(box), PALETTE.lineOutline, px);
+}
+const flatOf = (points: readonly Point[]): number[] => points.flatMap((p) => [p.x, p.y]);
+
+/**
+ * A small footprint (design §7): a buffer as its box with the bar of its pallets in `PALETTE.pallet` and the bay
+ * square on its node; a stand as a square (`drawSquare`) with the bay square; a production line as its body with the
+ * output square on its node, where a bay square would be. Text is the caller's.
+ */
+export function drawSmall(
+  g: Graphics,
+  item: FacilityItem,
+  box: FacilityBox,
+  nodes: ReadonlyMap<string, MapNode>,
+  scale: number,
+  detail: Detail = "symbol",
+): void {
+  const px = 1 / scale;
+  if (item.kind === "production_line") {
+    drawLineBody(g, item, box, px);
+    const output = outputBox(item, nodes, scale, detail),
+      shape = item.shape as LineShape;
+    if (output && boundNodes(item, nodes).length > 0) drawSquare(g, corners(output), shape.output, px);
+  } else if (item.kind === "stand") drawSquare(g, corners(box), item.fill, px);
+  else {
+    g.poly(corners(box)).fill(PALETTE.buffer);
+    const bar = bufferBar(item, box);
+    if (bar) g.poly(corners(bar)).fill(PALETTE.pallet);
+    outlined(g, corners(box), PALETTE.bufferOutline, px);
+  }
+  // the first node of a line carries its output square, not a bay square
+  for (const bay of boundNodes(item, nodes).slice(item.kind === "production_line" ? 1 : 0))
+    g.rect(bay.x - (BAY_PX / 2) * px, bay.y - (BAY_PX / 2) * px, BAY_PX * px, BAY_PX * px)
+      .fill(PALETTE.bay)
+      .stroke({ color: item.kind === "buffer" ? PALETTE.bufferOutline : PALETTE.stand, width: 2 * px });
+}
+
+/**
+ * A facility (spec section 5.4): a buffer, a stand or a production line as a small footprint (`drawSmall`); a parking
+ * area as a dashed outline with a "P"; a charging station as a filled outline with a bolt. Text is the caller's.
  */
 export function drawFacility(
   g: Graphics,
@@ -233,29 +495,11 @@ export function drawFacility(
   box: FacilityBox,
   nodes: ReadonlyMap<string, MapNode>,
   scale: number,
+  detail: Detail = "symbol",
 ): void {
   const px = 1 / scale;
-  if (facility.kind === "warehouse") {
-    const bays = boundNodes(facility, nodes);
-    g.poly(corners(box)).fill(PALETTE.warehouse);
-    const spacing = SHELF_PX * px;
-    for (let b = -box.hh + spacing; b < box.hh - spacing / 2; b += spacing) {
-      const from = local(box, -box.hw, b),
-        to = local(box, box.hw, b);
-      g.moveTo(from.x, from.y).lineTo(to.x, to.y);
-    }
-    g.stroke({ color: PALETTE.warehouseShelf, width: 2 * px });
-    outlined(g, corners(box), PALETTE.warehouseOutline, px);
-    for (const bay of bays)
-      g.rect(bay.x - (BAY_PX / 2) * px, bay.y - (BAY_PX / 2) * px, BAY_PX * px, BAY_PX * px)
-        .fill(PALETTE.bay)
-        .stroke({ color: PALETTE.warehouseOutline, width: 2 * px });
-    if (facility.badge > 0) {
-      const { corner } = boxExtent(box);
-      g.circle(corner.x, corner.y, BADGE_PX * px)
-        .fill(PALETTE.badge)
-        .stroke({ color: PALETTE.outline, width: 1.5 * px });
-    }
+  if (smallHalf(facility.kind)) {
+    drawSmall(g, facility, box, nodes, scale, detail);
     return;
   }
   if (facility.kind === "parking_area") {
@@ -273,8 +517,8 @@ export function drawFacility(
 }
 
 /**
- * A thin line from each bay of a warehouse to its centre, drawn below every facility: the building and the bay
- * squares cover its ends, so only the part where they do not touch shows.
+ * A thin line from the bay square of a small kind to its centre, drawn below every facility: the box and the bay
+ * square (the output square of a line) cover its ends, so only the part where they do not touch shows.
  */
 export function drawBayLines(
   g: Graphics,
@@ -283,18 +527,18 @@ export function drawBayLines(
   nodes: ReadonlyMap<string, MapNode>,
   scale: number,
 ): void {
-  if (facility.kind !== "warehouse") return;
+  if (!smallHalf(facility.kind)) return;
   const bays = boundNodes(facility, nodes);
   for (const bay of bays) g.moveTo(bay.x, bay.y).lineTo(box.x, box.y);
-  if (bays.length) g.stroke({ color: PALETTE.warehouseOutline, width: 1.5 / scale });
+  if (bays.length) g.stroke({ color: facility.kind === "buffer" ? PALETTE.bufferOutline : PALETTE.stand, width: 1.5 / scale });
 }
 
 /** A coloured outline over a wider white one: the light outline every sprite carries. */
-function outlined(g: Graphics, flat: number[], color: number, px: number): void {
+function outlined(g: Graphics, flat: number[], color: number, px: number, width = 1.5): void {
   g.poly(flat)
     .stroke({ color: PALETTE.outline, width: 3.5 * px })
     .poly(flat)
-    .stroke({ color, width: 1.5 * px });
+    .stroke({ color, width: width * px });
 }
 
 /** A bold "P" drawn with lines, `height` metres tall, centred on `at`. */
@@ -308,34 +552,4 @@ function drawP(g: Graphics, at: Point, height: number, stroke: number): void {
     .arc(at.x + h * 0.05, at.y + h - bowl, bowl, Math.PI / 2, -Math.PI / 2, true)
     .lineTo(left, at.y)
     .stroke({ color: PALETTE.parking, width: stroke, cap: "butt", join: "round" });
-}
-
-/** Dashes along a closed polygon given as flat coordinates, `dash` long and `gap` apart; the caller strokes them. */
-function dashedPolygon(g: Graphics, flat: readonly number[], dash: number, gap: number): void {
-  const n = flat.length / 2,
-    period = dash + gap;
-  // where the walk is within the current dash and gap; dashes continue across corners
-  let phase = 0;
-  for (let i = 0; i < n; i++) {
-    const ax = flat[2 * i]!,
-      ay = flat[2 * i + 1]!,
-      bx = flat[(2 * i + 2) % flat.length]!,
-      by = flat[(2 * i + 3) % flat.length]!,
-      length = Math.hypot(bx - ax, by - ay);
-    if (!(length > 0) || !(period > 0)) continue;
-    let d = 0;
-    // at most two steps per period, plus one: a bound that rounding cannot break
-    for (let steps = Math.ceil((2 * length) / period) + 2; steps > 0 && d < length; steps--) {
-      const on = phase < dash,
-        run = Math.min((on ? dash : period) - phase, length - d);
-      if (on)
-        g.moveTo(ax + ((bx - ax) * d) / length, ay + ((by - ay) * d) / length).lineTo(
-          ax + ((bx - ax) * (d + run)) / length,
-          ay + ((by - ay) * (d + run)) / length,
-        );
-      d += run;
-      phase += run;
-      if (phase >= period - 1e-9 * period) phase = 0;
-    }
-  }
 }

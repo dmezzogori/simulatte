@@ -30,7 +30,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     pausing it is safe and worth it.
 
     The marked tests are whole simulations whose lines the rest of the suite covers. Where coverage traces every line
-    with a tracer (CPython 3.11 to 3.13) it costs a world run five times its time, so they run with coverage paused.
+    with a tracer (CPython 3.12 and 3.13) it costs a world run five times its time, so they run with coverage paused.
     From CPython 3.14 coverage measures with ``sys.monitoring``, which costs little, and pausing it does not work in a
     whole run: ``tests/execution/test_imports.py::test_import_time_declared_data_read_is_rejected`` runs the child's
     bootstrap in this process and leaves its audit hook traceable, and once it has, resuming the monitor from a test

@@ -14,7 +14,7 @@ def test_schema_valid():
 
 @pytest.mark.parametrize("path", sorted(FIXTURES.glob("*.json")), ids=lambda p: p.stem)
 def test_fixtures_agree(path):
-    value = json.loads(path.read_text())
+    value = json.loads(path.read_text(encoding="utf-8"))
     valid = path.stem.startswith("valid")
     assert Draft202012Validator(schema()).is_valid(value) == valid
     if valid:

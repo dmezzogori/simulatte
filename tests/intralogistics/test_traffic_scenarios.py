@@ -1,17 +1,18 @@
 """Acceptance scenarios of traffic control, part A (spec §17 and Appendix A).
 
-Each test runs a complete world through ``FleetCoordinator`` with real orders under ``ReservationController`` and
-asserts what the spec says about it. Every world runs :class:`FullReplay` (replayed deltas equal the live state of every
-entity after every event) and :class:`TrafficInvariants` (node, segment, zone and corridor holdings, spec §17) and
-``assert_ran`` checks that the invariants were evaluated. What the unit tests of ``test_travel``, ``test_deadlock``,
-``test_idle_traffic``, ``test_traffic_termination`` and ``tests/layout/test_traffic_fields`` already pin is not
-repeated; the acceptance record ``specs/research/2026-11-21-agv-traffic-acceptance.md`` names the test that covers
-each item of §17.
+Each test runs a complete world of fleets and buffers with real transport requests under ``ReservationController``
+and asserts what the spec says about it. Every world runs :class:`FullReplay` (replayed deltas equal the live state of
+every entity after every event) and :class:`TrafficInvariants` (node, segment, zone and corridor holdings, spec §17)
+and ``assert_ran`` checks that the invariants were evaluated. What the unit tests of ``test_travel``,
+``test_deadlock``, ``test_idle_traffic``, ``test_traffic_termination`` and ``tests/layout/test_traffic_fields``
+already pin is not repeated; the acceptance record ``specs/research/2026-11-21-agv-traffic-acceptance.md`` names the
+test that covers each item of §17.
 """
 
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import inspect
 import math
 import os
@@ -30,27 +31,30 @@ import simulatte.intralogistics as intralogistics
 import simulatte.intralogistics.builders as builders
 from simulatte import Layout
 from simulatte.environment import Environment
+from simulatte.failures import RunFailure
 from simulatte.intralogistics import (
     AGV,
     AGVType,
     Arc,
-    FleetCoordinator,
     FreeFlowController,
     LayoutGraph,
     Node,
-    OrderStatus,
     ReservationController,
     SKU,
     TrapezoidalProfile,
-    Warehouse,
-    build_simple_system,
 )
+from simulatte.intralogistics.buffer import Buffer
+from simulatte.intralogistics.builders import SimpleSystem, build_simple_system
+from simulatte.intralogistics.control import Controller
+from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.events import (
     AgvMoveEnded,
     AgvMoveStarted,
     AgvRouted,
-    OrderAssigned,
-    OrderStatusChanged,
+    ChargingEnded,
+    ChargingStarted,
+    MissionConfirmed,
+    MissionStateChanged,
     TrafficDeadlock,
     TrafficReleased,
     TrafficReserved,
@@ -58,10 +62,16 @@ from simulatte.intralogistics.events import (
     TrafficWaitStarted,
     TrafficWaitStuck,
 )
+from simulatte.intralogistics.fleet import Fleet
+from simulatte.intralogistics.mission import MissionState
+from simulatte.intralogistics.pallet import Pallet, Position
+from simulatte.intralogistics.policies import NearestIdle, StayInPlace, ThresholdThenFull
 from simulatte.intralogistics.reservation import SegmentBinding, ZoneBinding
 from simulatte.intralogistics.travel import TravelOutcome
+from simulatte.intralogistics.view import View
 from simulatte.trace import Trace, TraceRecorder
-from tests.intralogistics.test_idle_traffic import SKU_A, Mission, mission_world
+from tests.intralogistics.pallet_support import PalletInvariants
+from tests.intralogistics.test_idle_traffic import SKU_A, MissionWorld, Order, mission_world
 from tests.intralogistics.test_travel import steady, vehicle, world
 from tests.intralogistics.test_travel_motion import straight
 from tests.intralogistics.traffic_support import (
@@ -84,7 +94,7 @@ ROOT = Path(__file__).resolve().parents[2]
 class Spots:
     """Where each AGV physically stood when each of its waits started: ``(event, node id)`` in order."""
 
-    def __init__(self, m: Mission) -> None:
+    def __init__(self, m: MissionWorld) -> None:
         self.m = m
         self.seen: list[tuple[TrafficWaitStarted, str]] = []
         m.env.bus.subscribe(self, (TrafficWaitStarted,))
@@ -98,22 +108,35 @@ class Spots:
         return next(item for item in self.seen if item[0].agv == agv)
 
 
-def scenario(*args: Any, **kwargs: Any) -> tuple[Mission, TrafficInvariants]:
-    """``mission_world`` plus a checked :class:`TrafficInvariants` of this file's own."""
+def scenario(*args: Any, **kwargs: Any) -> tuple[MissionWorld, TrafficInvariants]:
+    """``mission_world`` (default rest slot ``StayInPlace``, 0.18.0's default clearing) plus a checked
+    :class:`TrafficInvariants` of this file's own."""
+    kwargs.setdefault("rest", StayInPlace())
     m = mission_world(*args, **kwargs)
     return m, TrafficInvariants(m.env, m.controller)
 
 
-def assert_ran(m: Mission, invariants: TrafficInvariants, *, orders: int) -> None:
-    """The run finished by itself with `orders` orders, all completed; nothing failed, deadlocked for good or stuck."""
+def concluded(m: MissionWorld) -> bool:
+    """Every request's mission concluded and no request open: what "every order completed" was."""
+    return m.coordinator.requests == () and all(order.concluded for order in m.orders)
+
+
+def mission_states(m: MissionWorld) -> list[MissionState | None]:
+    """The state of each order's mission, None for a request without one."""
+    return [None if order.mission is None else order.mission.state for order in m.orders]
+
+
+def assert_ran(m: MissionWorld, invariants: TrafficInvariants, *, orders: int) -> None:
+    """The run finished by itself with `orders` requests, every one's mission concluded and none open; nothing failed,
+    deadlocked for good or stuck."""
     assert invariants.checked > 0 and m.replay.events
     assert len(m.orders) == orders
-    assert [o.status for o in m.orders] == [OrderStatus.COMPLETED] * orders
+    assert concluded(m)
     assert not m.events(TrafficWaitStuck)
     assert all(e.action != "unresolved" for e in m.events(TrafficDeadlock))
 
 
-def departures(m: Mission, agv: str, *, until: float = float("inf")) -> dict[str, float]:
+def departures(m: MissionWorld, agv: str, *, until: float = float("inf")) -> dict[str, float]:
     """The time at which `agv` started an arc from each node, for the nodes it left once, before `until`."""
     started = [e for e in m.events(AgvMoveStarted, agv=agv) if e.t < until]
     assert len({e.from_node for e in started}) == len(started)
@@ -121,52 +144,34 @@ def departures(m: Mission, agv: str, *, until: float = float("inf")) -> dict[str
 
 
 def timeline(replay: FullReplay) -> list[tuple[str, float, str]]:
-    """The arrivals and the order transitions of a run, as ``(kind, time, what)``."""
+    """The arrivals and the mission transitions of a run, as ``(kind, time, what)``."""
     arrivals = [("arrived", float(e.t), f"{e.agv}@{e.node}") for e in replay.of(AgvMoveEnded)]
-    statuses = [("order", float(e.t), f"{e.order}:{e.status}") for e in replay.of(OrderStatusChanged)]
+    statuses = [("mission", float(e.t), f"{e.mission}:{e.state}") for e in replay.of(MissionStateChanged)]
     return sorted(arrivals + statuses, key=lambda item: (item[1], item[0], item[2]))
 
 
 # --- spec Appendix A ---------------------------------------------------------------------------------------------
 
 
-def appendix_a(env: Environment, *, observed: bool = True, **type_options: Any) -> tuple[Mission, TrafficInvariants]:
-    """The graph and fleet of Appendix A under ``ReservationController`` with ``length=0.0`` and its three orders, none
-    submitted yet (see :func:`run_appendix_a`). The replay and the invariants are attached unless `observed` is false,
-    in which case ``Mission.replay`` and the invariants are ``None`` and the world subscribes to nothing. `type_options`
+def appendix_a(
+    env: Environment, *, observed: bool = True, **type_options: Any
+) -> tuple[MissionWorld, TrafficInvariants]:
+    """The graph and fleet of Appendix A under ``ReservationController`` with ``length=0.0``, its warehouses as buffers
+    (``Storage`` a source on STORE_OUT with its pick time, ``Line`` a sink on LINE_IN with its put time, each with the
+    warehouse's three slots as positions) and a coordinator with ``NearestIdle`` and ``StayInPlace``; no request opened
+    yet (see :func:`run_appendix_a`). The replay and the invariants are attached unless `observed` is false, in which
+    case ``MissionWorld.replay`` and the invariants are ``None`` and the world subscribes to nothing. `type_options`
     replace or add ``AGVType`` fields (the appendix has none)."""
     declared = t_layout(env)
     controller = ReservationController(env=env, graph=declared.graph)
     sku = SKU(id="A", weight=5.0, volume=0.2)
-    storage = Warehouse(
-        env=env,
-        name="Storage",
-        input_bays=[declared.ref("STORE_OUT")],
-        output_bays=[declared.ref("STORE_OUT")],
-        n_slots=3,
-        products=[sku],
-        initial_inventory={sku: 50},
-        pick_time=5.0,
-        put_time=3.0,
-    )
-    line = Warehouse(
-        env=env,
-        name="Line",
-        input_bays=[declared.ref("LINE_IN")],
-        output_bays=[declared.ref("LINE_IN")],
-        n_slots=3,
-        products=[sku],
-        initial_inventory={},
-        pick_time=2.0,
-        put_time=2.0,
-    )
+    storage = Buffer(env=env, name="Storage", node=declared.ref("STORE_OUT"), capacity=3, source=[sku], pick_time=5.0)
+    line = Buffer(env=env, name="Line", node=declared.ref("LINE_IN"), capacity=3, sink=True, put_time=2.0)
     kind = AGVType(
         **{
             "name": "std",
             "speed_profile": TrapezoidalProfile(max_speed=1.5, acceleration=0.8, deceleration=0.8),
             "battery_capacity": 1000.0,
-            "weight_capacity": 50.0,
-            "volume_capacity": 2.0,
             "load_time": 5.0,
             "unload_time": 5.0,
             "length": 0.0,
@@ -177,37 +182,47 @@ def appendix_a(env: Environment, *, observed: bool = True, **type_options: Any) 
         AGV(env=env, agv_type=kind, initial_node=declared.ref(start)) for start in ("C1", "PARK")
     ]  # agv-0, agv-1
     agvs = {agv.id: agv for agv in vehicles}
-    fleet = FleetCoordinator(
-        env=env,
-        graph=declared.graph,
-        fleet=vehicles,
-        warehouses=[storage, line],
-        charging_stations=[],
-        traffic_controller=controller,
-        default_metrics=False,
+    fleet = Fleet(env=env, graph=declared.graph, vehicles=vehicles, traffic_controller=controller)
+    coordinator = Coordinator(
+        env=env, fleets=[fleet], controller=Controller(dispatch=NearestIdle(), rest=StayInPlace())
     )
     replay = FullReplay(env, from_snapshot=True) if observed else cast(FullReplay, None)
     invariants = TrafficInvariants(env, controller) if observed else cast(TrafficInvariants, None)
-    orders = [fleet.create_order(sku=sku, quantity=2, origin=storage, destination=line) for _ in range(3)]
-    nodes = {node.id: node for node in declared.canonical_graph().nodes}  # prepares the layout, after the orders
-    m = Mission(env, fleet, nodes, agvs, {"Storage": storage, "Line": line}, {}, {}, replay)
-    m.orders = orders
+    if observed:
+        PalletInvariants(env)
+    nodes = {node.id: node for node in declared.canonical_graph().nodes}  # prepares the layout
+    m = MissionWorld(env, fleet, coordinator, nodes, agvs, {"Storage": storage, "Line": line}, {}, {}, replay)
     return m, invariants
 
 
-def run_appendix_a(number: int, m: Mission) -> None:
-    """Submit the orders of scenario `number` as the appendix says and run to its horizon: scenario 1 submits all three
-    before activation and runs until 400, scenario 2 submits at 0, 9 and 1509 and runs until 3000."""
-    first, second, third = m.orders
+def run_appendix_a(number: int, m: MissionWorld) -> None:
+    """Open the requests of scenario `number` as the appendix submits its orders and run to its horizon: scenario 1
+    opens all three before activation and runs until 400, scenario 2 opens them at 0, 9 and 1509 and runs until
+    3000."""
     if number == 1:
-        for order in m.orders:
-            m.fleet.submit(order)
+        storage, line = m.buffers["Storage"], m.buffers["Line"]
+        for _ in range(3):
+            order = Order(storage, line, 0.0)
+            pallet = storage.available(storage.source[0])
+            assert pallet is not None
+            order.request = m.coordinator.request(pallet, line)
+            m.orders.append(order)
         m.env.run(until=400.0)
     else:
-        m.at(0.0, lambda: m.fleet.submit(first))
-        m.at(9.0, lambda: m.fleet.submit(second))
-        m.at(1509.0, lambda: m.fleet.submit(third))
+        for at in (0.0, 9.0, 1509.0):
+            m.order("Storage", "Line", at=at)
         m.env.run(until=3000.0)
+
+
+def both_ways(bays: dict[str, str]) -> dict[str, dict[str, str]]:
+    """The buffers of warehouses that were both an origin and a destination: a source named as the warehouse and a sink
+    named ``<name>-IN`` on each node of `bays`."""
+    return {"sources": dict(bays), "sinks": {f"{name}-IN": node for name, node in bays.items()}}
+
+
+def concluded_at(m: MissionWorld) -> list[float | None]:
+    """When each order's mission concluded (0.18.0's ``delivered_at``)."""
+    return [None if order.mission is None else order.mission.concluded_at for order in m.orders]
 
 
 def test_appendix_a_scenario_1_completes_every_order() -> None:
@@ -217,10 +232,9 @@ def test_appendix_a_scenario_1_completes_every_order() -> None:
         m, invariants = appendix_a(env)
         run_appendix_a(1, m)
         assert invariants.checked > 0
-        assert [o.status for o in m.orders] == [OrderStatus.COMPLETED] * 3
-        assert not [e for e in m.events(OrderStatusChanged) if e.status == "FAILED"]
+        assert concluded(m)
         assert not m.events(TrafficWaitStuck)
-        assert m.orders[0].delivered_at == pytest.approx(47.61, abs=0.005)  # 51.52 when every arc ended at rest
+        assert concluded_at(m)[0] == pytest.approx(47.61, abs=0.005)  # 51.52 when every arc ended at rest
         assert [(e.agvs, e.victim, e.action) for e in m.events(TrafficDeadlock)] == [
             (("agv-0", "agv-1"), "agv-0", "step_aside")
         ]
@@ -232,8 +246,7 @@ def test_appendix_a_scenario_2_completes_every_order_and_the_idle_agv_makes_way_
         spots = Spots(m)
         run_appendix_a(2, m)
         assert invariants.checked > 0
-        assert [o.status for o in m.orders] == [OrderStatus.COMPLETED] * 3
-        assert not [e for e in m.events(OrderStatusChanged) if e.status == "FAILED"]
+        assert concluded(m)
         assert not m.events(TrafficWaitStuck) and not m.events(TrafficDeadlock)
 
         # The later AGV waits at PARK under the dead-end rule while agv-0 picks, not at C1: it stands on PARK and asks
@@ -277,7 +290,7 @@ def heading_change(first: AgvMoveStarted, second: AgvMoveStarted, nodes: dict[st
     return min(delta, 2 * math.pi - delta)
 
 
-def node_events(m: Mission) -> list[tuple[AgvMoveStarted, AgvMoveStarted, float]]:
+def node_events(m: MissionWorld) -> list[tuple[AgvMoveStarted, AgvMoveStarted, float]]:
     """For every node an AGV left after arriving over an arc: the arc it came over, the arc it took, and the time it
     spent at the node (0 when it passed the node at speed)."""
     arrived: dict[str, AgvMoveEnded] = {}
@@ -306,8 +319,7 @@ def test_appendix_a_with_corner_caps_turn_waits_and_idle_power_completes_every_o
         spots = Spots(m)
         run_appendix_a(number, m)
         assert invariants.checked > 0
-        assert [o.status for o in m.orders] == [OrderStatus.COMPLETED] * 3
-        assert not [e for e in m.events(OrderStatusChanged) if e.status == "FAILED"]
+        assert concluded(m)
         assert not m.events(TrafficWaitStuck)
         assert all(e.action != "unresolved" for e in m.events(TrafficDeadlock))
 
@@ -342,17 +354,17 @@ def test_appendix_a_with_corner_caps_turn_waits_and_idle_power_completes_every_o
 
         # Idle power: the same world with idle_power 0 takes the same times (the estimate ignores idle power) and each
         # AGV ends with exactly idle_power times the time accounted so far less (lazily, up to its last event).
-        delivered = [o.delivered_at for o in m.orders]
-        levels = {agv_id: agv.battery.level for agv_id, agv in m.agvs.items()}
+        delivered = concluded_at(m)
+        levels = {agv_id: cast(Any, agv.battery).level for agv_id, agv in m.agvs.items()}
         accounted = {agv_id: float(agv._accrued_at) for agv_id, agv in m.agvs.items()}
     with Environment(debug=True) as env:
         free, _ = appendix_a(env, **{**MOTION_OPTIONS, "idle_power": 0.0})
         run_appendix_a(number, free)
-        assert [o.delivered_at for o in free.orders] == delivered
+        assert concluded_at(free) == delivered
         for agv_id, agv in free.agvs.items():
             assert accounted[agv_id] > 0.0
             assert levels[agv_id] == pytest.approx(
-                agv.battery.level - MOTION_OPTIONS["idle_power"] * accounted[agv_id], abs=1e-9
+                cast(Any, agv.battery).level - MOTION_OPTIONS["idle_power"] * accounted[agv_id], abs=1e-9
             )
 
 
@@ -365,7 +377,7 @@ def run_motion_world(*, observed: bool, trace: Path | None = None) -> tuple[str,
             TraceRecorder(env, trace)
         m, _ = appendix_a(env, observed=observed, **MOTION_OPTIONS)
         run_appendix_a(1, m)
-        assert [o.status for o in m.orders] == [OrderStatus.COMPLETED] * 3
+        assert concluded(m)
         digest = env.fingerprint().digest
         assert digest is not None
         return digest, env.entities.snapshot()
@@ -418,7 +430,8 @@ def test_following_on_a_subdivided_one_way_line() -> None:
     m, invariants = scenario(
         lambda env: one_way_line(env, capacities={"N1": 2}),  # the end of the line takes both vehicles
         {"A": "N0", "B": "S"},
-        bays={"W0": "N0", "W1": "N1"},
+        sources={"W0": "N0"},
+        sinks={"W1": "N1"},
         agv_type=vehicle(length=1.0),
     )
     m.order("W0", "W1")
@@ -442,7 +455,8 @@ def test_head_on_in_a_corridor_the_second_agv_waits_before_its_port() -> None:
     m, invariants = scenario(
         two_junction_corridor,
         {"A": "x1", "B": "x2"},
-        bays={"X1": "x1", "X2": "x2", "Y1": "y1", "Y2": "y2"},
+        sources={"X1": "x1", "X2": "x2"},
+        sinks={"Y1": "y1", "Y2": "y2"},
     )
     spots = Spots(m)
     m.order("X1", "Y2")  # A: x1, J1, a, b, J2, y2
@@ -459,16 +473,16 @@ def test_head_on_in_a_corridor_the_second_agv_waits_before_its_port() -> None:
     (ended,) = m.events(TrafficWaitEnded, agv="B")
     assert ended.reason == "granted"
     # (A clears the bay y2 after its delivery through J2 and b: only the order travels count)
-    delivered = float(m.orders[0].delivered_at or 0.0)
+    delivered = float(concluded_at(m)[0] or 0.0)
     assert float(ended.t) == departures(m, "A", until=delivered)["J2"] == departures(m, "B", until=delivered)["x2"]
 
 
 def test_a_swap_with_a_second_route_is_resolved_by_reroute() -> None:
     """``S1 -> S2`` and ``S2 -> S1`` over the corridor ``J1, L, J2``: A waits for S2 inside the corridor while B holds
     S2 and waits for the corridor. The victim takes the other chain."""
-    m, invariants = scenario(loop_with_side_node, {"A": "S1", "B": "S2"}, bays={"W1": "S1", "W2": "S2"})
-    m.order("W1", "W2")
-    m.order("W2", "W1")
+    m, invariants = scenario(loop_with_side_node, {"A": "S1", "B": "S2"}, **both_ways({"W1": "S1", "W2": "S2"}))
+    m.order("W1", "W2-IN")
+    m.order("W2", "W1-IN")
     m.env.run()
     assert_ran(m, invariants, orders=2)
     (deadlock,) = m.events(TrafficDeadlock)
@@ -488,10 +502,10 @@ def test_a_swap_without_another_route_is_resolved_by_step_aside() -> None:
             [("J1", "U"), ("U", "J2"), ("J1", "S1"), ("J2", "S2"), ("J1", "X1"), ("J2", "X2")],
         ),
         {"A": "S1", "B": "S2"},
-        bays={"W1": "S1", "W2": "S2"},
+        **both_ways({"W1": "S1", "W2": "S2"}),
     )
-    m.order("W1", "W2")
-    m.order("W2", "W1")
+    m.order("W1", "W2-IN")
+    m.order("W2", "W1-IN")
     m.env.run()
     assert_ran(m, invariants, orders=2)
     (deadlock,) = m.events(TrafficDeadlock)
@@ -541,15 +555,16 @@ def stream_world(env: Environment, **network: Any) -> Declared:
     )
 
 
-def stream(port: int, *, clear_service_nodes: bool) -> tuple[Mission, TrafficInvariants]:
+def stream(port: int, *, clear_service: bool) -> tuple[MissionWorld, TrafficInvariants]:
     """The fairness scenario on :func:`stream_world` with the port J2 of capacity `port`: forward stream A1 (x1 to y2)
     and A2 (y1 to w2), W the other way (x2 to u1), and A3 (z1 to v2) at 20, after the corridor is held forward."""
     m, invariants = scenario(
         lambda env: stream_world(env, capacities={"J2": port}),
         {"A1": "x1", "A2": "y1", "W": "x2", "A3": "z1"},
-        bays={name.upper(): name for name in ("x1", "y1", "z1", "u1", "x2", "y2", "w2", "v2")},
+        sources={name.upper(): name for name in ("x1", "y1", "z1", "x2")},
+        sinks={name.upper(): name for name in ("u1", "y2", "w2", "v2")},
         parking={"P1": ("p1", 4), "P2": ("p2", 4)},
-        clear_service_nodes=clear_service_nodes,
+        rest=StayInPlace() if clear_service else None,
     )
     m.order("X1", "Y2")  # A1
     m.order("Y1", "W2")  # A2
@@ -558,7 +573,7 @@ def stream(port: int, *, clear_service_nodes: bool) -> tuple[Mission, TrafficInv
     return m, invariants
 
 
-def corridor_grants(m: Mission) -> list[str]:
+def corridor_grants(m: MissionWorld) -> list[str]:
     return [e.agv for e in m.events(TrafficReserved) if "corridor:a" in e.resources]
 
 
@@ -573,7 +588,7 @@ def test_a_stream_does_not_delay_an_opposite_waiter_beyond_the_vehicles_already_
     The AGVs do not clear service nodes here. With clearing on, A1 leaves its delivery bay y2 for the parking area
     through J2 while W still waits, and takes a slot of J2 without holding the corridor: a third party, for which the
     gate does not apply (see the next test). This test is about the stream vehicles only."""
-    m, invariants = stream(port, clear_service_nodes=False)
+    m, invariants = stream(port, clear_service=False)
     spots = Spots(m)
     m.env.run()
     assert_ran(m, invariants, orders=4)
@@ -596,13 +611,13 @@ def test_known_lapse_a_vehicle_outside_the_corridor_on_the_waiters_port_lets_the
     above at port capacity 2 with service-node clearing on, A1 delivers at the bay y2 and its clearance travel to the
     parking area p2 passes J2 at 42.731, when A2's claim ahead holds the other slot. W is then blocked on J2 by A1,
     which holds no corridor, so the gate does not hold A3 back and A3 enters before W."""
-    m, invariants = stream(2, clear_service_nodes=True)
+    m, invariants = stream(2, clear_service=True)
     m.env.run()
     assert_ran(m, invariants, orders=4)
     assert corridor_grants(m) == ["A1", "A2", "A3", "W"]
     (granted,) = [e for e in m.events(TrafficReserved) if e.agv == "A3" and "corridor:a" in e.resources]
     assert float(granted.t) == pytest.approx(42.731, abs=1e-3)
-    assert ("clear_node", "y2", "p2") in m.routed("A1")
+    assert ("rest", "y2", "p2") in m.routed("A1")
 
 
 def passing_place(env: Environment, kind: str, **network: Any) -> Declared:
@@ -632,10 +647,10 @@ def test_two_agvs_head_on_at_a_node_of_capacity_two_complete_through_one_resolve
     m, invariants = scenario(
         lambda env: passing_place(env, kind, capacities={"P": 2}),
         {"A": "x1", "B": "x2"},
-        bays={"WA": "x1", "WB": "x2"},
+        **both_ways({"WA": "x1", "WB": "x2"}),
     )
-    m.order("WA", "WB")  # A
-    m.order("WB", "WA")  # B
+    m.order("WA", "WB-IN")  # A
+    m.order("WB", "WA-IN")  # B
     m.env.run()
     assert_ran(m, invariants, orders=2)
     assert [e.action for e in m.events(TrafficDeadlock)] == ["step_aside"]
@@ -648,31 +663,34 @@ def test_a_vehicle_does_not_wait_on_a_roomy_port_where_a_resting_agv_holds_the_o
     m, invariants = scenario(
         lambda env: two_junction_corridor(env, capacities={"J2": 2}),
         {"S1": "J2", "W": "x2", "S2": "x1"},
-        bays={"WA": "x1", "WB": "x2", "WC": "y2"},
+        sources={"WA": "x1", "WB": "x2"},
+        sinks={"WA-IN": "x1", "WC": "y2"},
     )
     m.order("WA", "WC", at=1.0)  # S2, through the corridor and J2
-    m.order("WB", "WA", at=1.0)  # W, the other way
+    m.order("WB", "WA-IN", at=1.0)  # W, the other way
     m.env.run()
     assert_ran(m, invariants, orders=2)
 
 
 def test_a_swap_past_a_resting_agv_on_a_roomy_root_is_a_reported_deadlock() -> None:
     """The reviewer's second plug: ``x1, a, P, b, x2`` with an AGV parked on the parking area of capacity 2 on P, and
-    two AGVs swapping ends. There is no way past: the deadlock is reported unresolved, once, and the run returns."""
+    two AGVs swapping ends. There is no way past: the deadlock is reported unresolved, once, and the run fails
+    (design §5.7)."""
     m, invariants = scenario(
         lambda env: passing_place(env, "dead_ends"),
         {"I": "P", "A": "x1", "B": "x2"},
-        bays={"WA": "x1", "WB": "x2"},
+        **both_ways({"WA": "x1", "WB": "x2"}),
         parking={"PK": ("P", 2)},
     )
-    m.order("WA", "WB", at=1.0)
-    m.order("WB", "WA", at=1.0)
-    m.env.run()
+    m.order("WA", "WB-IN", at=1.0)
+    m.order("WB", "WA-IN", at=1.0)
+    with pytest.raises(RunFailure) as caught:
+        m.env.run()
+    assert (caught.value.kind, caught.value.diagnosis.vehicles) == ("deadlock", ("A", "B"))
     assert invariants.checked > 0
-    assert m.env.peek() == float("inf")
     assert [(e.agvs, e.action) for e in m.events(TrafficDeadlock)][-1:] == [(("A", "B"), "unresolved")]
     assert len([e for e in m.events(TrafficDeadlock) if e.action == "unresolved"]) == 1
-    assert [o.status for o in m.orders] == [OrderStatus.IN_TRANSIT] * 2
+    assert mission_states(m) == [MissionState.LOADED_TRAVEL] * 2
 
 
 def test_an_agv_parked_on_a_roomy_port_is_dispatched_through_the_empty_corridor_at_once() -> None:
@@ -682,7 +700,8 @@ def test_an_agv_parked_on_a_roomy_port_is_dispatched_through_the_empty_corridor_
     m, invariants = scenario(
         two_junction_corridor,
         {"I1": "x1", "I2": "y1"},
-        bays={"A": "x1", "D": "y1", "B": "x2", "C": "y2"},
+        sources={"D": "y1"},
+        sinks={"A": "x1", "B": "x2", "C": "y2"},
         parking={"P": ("J2", 2)},
     )
     nodes = m.nodes
@@ -704,10 +723,11 @@ def test_a_standstill_behind_waiting_blockers_on_a_roomy_port_is_reported_stuck(
     m, invariants = scenario(
         lambda env: two_junction_corridor(env, capacities={"J2": 2}),
         {"I1": "J2", "I2": "J2", "S2": "x1"},
-        bays={"WA": "x1", "WB": "x2", "WC": "y2", "WD": "y1"},
+        sources={"WA": "x1", "WD": "y1"},
+        sinks={"WA-IN": "x1", "WB": "x2", "WC": "y2"},
     )
     m.order("WA", "WC", at=1.0)  # S2: x1 to y2 through the corridor
-    m.order("WD", "WA", at=3.0)  # I1: J2 to y1 through the corridor
+    m.order("WD", "WA-IN", at=3.0)  # I1: J2 to y1 through the corridor
     m.env.run()
     assert invariants.checked > 0
     assert m.env.peek() == float("inf")
@@ -717,7 +737,7 @@ def test_a_standstill_behind_waiting_blockers_on_a_roomy_port_is_reported_stuck(
         ("I1", {"S2": "WAITING"}),
         ("S2", {"I1": "WAITING", "I2": "IDLE"}),
     ]
-    assert [o.status for o in m.orders] == [OrderStatus.IN_TRANSIT, OrderStatus.DISPATCHED]
+    assert mission_states(m) == [MissionState.LOADED_TRAVEL, MissionState.UNLOADED_TRAVEL]
 
 
 def long_corridor(env: Environment) -> Declared:
@@ -775,21 +795,26 @@ class Waivers(ReservationController):
 
 
 def test_a_gate_that_would_complete_a_cycle_is_waived() -> None:
-    """Three AGVs meet at the far junction ``J2`` of a corridor: A1 and A2 carry to ``y2``, where A0 stands and wants to
-    go the other way. At 18.08 their waiting claims form a cycle that exists only through a fairness gate: no
-    ``traffic.deadlock`` is reported, the gate is waived and A0 is granted at once. The deadlock reported later, when
-    a cycle stands without gates, is a real one and is resolved by a step aside."""
+    """Three AGVs meet at the far junction ``J2`` of a corridor: A0 and A2 carry to ``y2``, where A1 stands and wants to
+    go the other way. At 16.21 their waiting claims form a cycle that exists only through a fairness gate: no
+    ``traffic.deadlock`` is reported, the gate is waived and A1 is granted at once. The deadlock reported later, when
+    a cycle stands without gates, is a real one and is resolved by a step aside.
+
+    The vehicles of 0.18.0's A0 (on ``y2``) and A1 (on ``b``) swap names: the coordinator's round starts the ready
+    vehicles in id order, and the order in which the two pick up at 1.0, and so queue for the corridor, is the one the
+    scenario needs, 0.18.0's dispatch order."""
     sites = ["x1", "y1", "z1", "x2", "y2", "z2", "a", "b", "c"]
     m, invariants = scenario(
         long_corridor,
-        {"A0": "y2", "A1": "b", "A2": "z2"},
-        bays={f"B{site}": site for site in sites},
+        {"A1": "y2", "A0": "b", "A2": "z2"},
+        sources={f"B{site}": site for site in ("b", "c", "y2")},
+        sinks={f"B{site}-IN": site for site in sites if site not in ("b", "c")},
         parking={"P1": ("p1", 4), "P2": ("p2", 4)},
         controller_type=Waivers,
     )
-    m.order("Bb", "By2")  # A1
-    m.order("Bc", "By2")  # A2
-    m.order("By2", "By1")  # A0
+    m.order("Bb", "By2-IN")  # A0
+    m.order("Bc", "By2-IN")  # A2
+    m.order("By2", "By1-IN")  # A1
     m.env.run()
     assert_ran(m, invariants, orders=3)
 
@@ -799,10 +824,10 @@ def test_a_gate_that_would_complete_a_cycle_is_waived() -> None:
     assert members == ("A0", "A1", "A2")
     # At that instant no deadlock is reported and the claim that gated the others is granted.
     assert not [e for e in m.events(TrafficDeadlock) if float(e.t) == when]
-    assert [(e.agv, e.reason) for e in m.events(TrafficWaitEnded) if float(e.t) == when] == [("A0", "granted")]
+    assert [(e.agv, e.reason) for e in m.events(TrafficWaitEnded) if float(e.t) == when] == [("A1", "granted")]
     # The one deadlock of the run comes later, without gates, and is resolved.
     assert [(e.agvs, e.victim, e.action) for e in m.events(TrafficDeadlock)] == [
-        (("A0", "A1", "A2"), "A0", "step_aside")
+        (("A0", "A1", "A2"), "A1", "step_aside")
     ]
     assert all(float(e.t) > when for e in m.events(TrafficDeadlock))
 
@@ -814,129 +839,143 @@ def test_a_reroute_asked_of_an_agv_on_its_goal_during_a_step_aside_does_not_rais
     m, invariants = scenario(
         long_corridor,
         {"A0": "a", "A1": "c", "A2": "b", "A3": "x1"},
-        bays={f"B{site}": site for site in sites},
+        sources={f"B{site}": site for site in ("a", "b")},
+        sinks={f"B{site}-IN": site for site in sites},
         parking={"P1": ("p1", 4), "P2": ("p2", 4)},
     )
-    m.order("Ba", "Bb")
-    m.order("Ba", "Bx1")
-    m.order("Bb", "Ba")
+    m.order("Ba", "Bb-IN")
+    m.order("Ba", "Bx1-IN")
+    m.order("Bb", "Ba-IN")
     m.env.run(until=3000.0)
     assert invariants.checked > 0
-    assert [o.status for o in m.orders] == [OrderStatus.COMPLETED] * 3
-    assert not [e for e in m.events(OrderStatusChanged) if e.status == "FAILED"]
+    assert concluded(m)
     assert all(e.action != "unresolved" for e in m.events(TrafficDeadlock))
     arrived = [e for e in m.events(AgvRouted) if e.agv == "A1" and e.nodes == ("b",)]
     assert [(e.origin, e.destination, e.cost, e.reason) for e in arrived] == [("b", "b", 0.0, "blocked")]
     assert {agv.id: (agv.state.name, agv.current_node.id) for agv in m.agvs.values()} == {
         "A0": ("IDLE", "p1"),
         "A1": ("IDLE", "p1"),
-        "A2": ("IDLE", "x1"),
+        "A2": ("IDLE", "p1"),  # moved off the bay x1 by the rest slot once it found a way (stage 2 ruling 23)
         "A3": ("IDLE", "p1"),
     }
 
 
-def test_the_default_builder_completes_twenty_transfer_orders_with_no_deadlock_and_no_stuck_wait() -> None:
-    """``build_simple_system`` with its two AGVs: its parking node N1 and charging node N2 have capacity 2 and are the
-    passing places. The orders go from A to B, so each AGV charges when its battery asks for it."""
+BUILDER_BATTERY = 200.0
+"""A battery for the builder's AGVs that covers a mission from the level at which they charge at rest (0.18.0's builder
+had 100 and relied on charging in the middle of a mission, which travels no longer do, design §5.7)."""
+
+
+def builder_world(**options: Any) -> tuple[Environment, SimpleSystem, FullReplay, TrafficInvariants]:
+    """``build_simple_system`` under a ``ReservationController`` (vehicles of length 1.0), with a full replay, the
+    traffic invariants and the pallet invariants; `options` go to the builder."""
     env = Environment(debug=True)
     layout = Layout(env)
     replay = FullReplay(env)
     controller = ReservationController(env=env, graph=layout.graph())
     invariants = TrafficInvariants(env, controller)
-    fleet, _, origin, destination, _ = build_simple_system(env, traffic_controller=controller, agv_length=1.0)
-    sku = next(iter(origin.inventory))
-    orders = [fleet.create_order(sku=sku, quantity=1, origin=origin, destination=destination) for _ in range(20)]
-    for order in orders:
-        fleet.submit(order)
+    system = build_simple_system(env, traffic_controller=controller, agv_length=1.0, **options)
+    PalletInvariants(env)
+    return env, system, replay, invariants
+
+
+def reverse_buffers(env: Environment, sku: SKU, *, layout: Layout | None = None) -> tuple[Buffer, Buffer]:
+    """For transfers from B to A on the builder's line: a source of `sku` on ``WH_B_IN`` (100 positions, pick 1.0) and a
+    sink on ``WH_A_OUT`` (2 positions, put 1.0), the other half of 0.18.0's two warehouses."""
+    node = (env.layout if layout is None else layout).node
+    source = Buffer(env=env, name="WH-B-OUT", node=node("WH_B_IN"), capacity=100, source=[sku], pick_time=1.0)
+    sink = Buffer(env=env, name="WH-A-IN", node=node("WH_A_OUT"), capacity=2, sink=True, put_time=1.0)
+    return source, sink
+
+
+def test_the_default_builder_completes_twenty_transfer_orders_with_no_deadlock_and_no_stuck_wait() -> None:
+    """``build_simple_system`` with its two AGVs: its parking node N1 and charging node N2 have capacity 2 and are the
+    passing places. The transfers go from A to B, so each AGV charges when the builder's charging slot asks for it:
+    every charge started is ended."""
+    env, system, replay, invariants = builder_world(agv_battery_capacity=BUILDER_BATTERY)
+    requests = [system.transfer() for _ in range(20)]
     env.run()
-    assert [o.status for o in orders] == [OrderStatus.COMPLETED] * 20
+    assert system.coordinator.requests == ()
+    assert all(r.mission is not None and r.mission.state is MissionState.CONCLUDED for r in requests)
     assert not replay.of(TrafficDeadlock, TrafficWaitStuck)
     assert replay.of(TrafficWaitStarted) and invariants.checked > 0  # it did queue: the line is shared
+    assert len(replay.of(ChargingStarted)) == len(replay.of(ChargingEnded)) == CHARGES
+
+
+CHARGES = 7
+"""The charges of the twenty transfers above: the builder's charging slot charges at 0.6 of the capacity (plan 1c,
+Task 12), where 0.18.0's builder charged at the type's low threshold, 0.2, four times."""
 
 
 def test_the_default_builder_with_orders_in_both_directions() -> None:
     """Head-on meetings on the builder's line, with a battery that never runs low so that only traffic is tested: the
     AGVs pass each other on N1 and N2 and no wait outlasts them."""
-    env = Environment(debug=True)
-    layout = Layout(env)
-    replay = FullReplay(env)
-    controller = ReservationController(env=env, graph=layout.graph())
-    invariants = TrafficInvariants(env, controller)
     sku = SKU("A", 1.0, 0.1)
-    fleet, _, a, b, _ = build_simple_system(
-        env,
-        traffic_controller=controller,
-        agv_length=1.0,
-        agv_battery_capacity=1.0e5,
-        products=[sku],
-        initial_inventory_a={sku: 100},
-        initial_inventory_b={sku: 100},
-    )
-    orders = []
+    env, system, replay, invariants = builder_world(agv_battery_capacity=1.0e5, products=[sku])
+    b_out, a_in = reverse_buffers(env, sku)
+    requests = []
     for index in range(20):
-        origin, destination = (a, b) if index % 2 == 0 else (b, a)
-        orders.append(fleet.create_order(sku=sku, quantity=1, origin=origin, destination=destination))
-        fleet.submit(orders[-1])
+        if index % 2 == 0:
+            requests.append(system.transfer(sku))
+        else:
+            pallet = b_out.available(sku)
+            assert pallet is not None
+            requests.append(system.coordinator.request(pallet, a_in))
     env.run()
-    assert [o.status for o in orders] == [OrderStatus.COMPLETED] * 20
+    assert system.coordinator.requests == ()
+    assert all(r.mission is not None and r.mission.state is MissionState.CONCLUDED for r in requests)
     assert not replay.of(TrafficDeadlock, TrafficWaitStuck)
     assert replay.of(TrafficWaitStarted) and invariants.checked > 0
 
 
 def test_two_fleets_share_a_controller() -> None:
-    """Two fleets on one graph and one ``ReservationController`` meet head-on in a corridor: the second waits for the
-    first, whatever fleet it belongs to."""
+    """Two fleets on one graph, one ``ReservationController`` and one coordinator meet head-on in a corridor: the second
+    waits for the first, whatever fleet it belongs to. Each fleet's type is compatible only with its own pallets and
+    buffers, so that each request is carried by the fleet whose order it was in 0.18.0."""
     env = Environment(debug=True)
     declared = two_junction_corridor(env)
     controller = ReservationController(env=env, graph=declared.graph)
-    kind = vehicle(length=0.0)
-
-    def bay(name: str, node: str) -> Warehouse:
-        return Warehouse(
-            env=env,
-            name=name,
-            input_bays=[declared.ref(node)],
-            output_bays=[declared.ref(node)],
-            n_slots=2,
-            products=[SKU_A],
-            initial_inventory={SKU_A: 10},
-            pick_time=1.0,
-            put_time=1.0,
-        )
-
-    sites = {name: bay(name, node) for name, node in (("X1", "x1"), ("Y2", "y2"), ("X2", "x2"), ("Y1", "y1"))}
-    fleets = {
-        "first": FleetCoordinator(
-            env=env,
-            graph=declared.graph,
-            fleet=[AGV(env=env, agv_type=kind, agv_id="A", initial_node=declared.ref("x1"))],
-            warehouses=[sites["X1"], sites["Y2"]],
-            charging_stations=[],
-            traffic_controller=controller,
-            default_metrics=False,
-            name="first",
-        ),
-        "second": FleetCoordinator(
-            env=env,
-            graph=declared.graph,
-            fleet=[AGV(env=env, agv_type=kind, agv_id="B", initial_node=declared.ref("x2"))],
-            warehouses=[sites["X2"], sites["Y1"]],
-            charging_stations=[],
-            traffic_controller=controller,
-            default_metrics=False,
-            name="second",
-        ),
+    sku_b = SKU(id="SKU-B", weight=5.0, volume=0.1)
+    sources = {
+        name: Buffer(env=env, name=name, node=declared.ref(node), capacity=2, source=[sku], pick_time=1.0)
+        for name, node, sku in (("X1", "x1", SKU_A), ("X2", "x2", sku_b))
     }
+    sinks = {
+        name: Buffer(env=env, name=name, node=declared.ref(node), capacity=2, sink=True, put_time=1.0)
+        for name, node in (("Y2", "y2"), ("Y1", "y1"))
+    }
+
+    def kind(sku: SKU, sink: Buffer) -> AGVType:
+        def compatible(item: Pallet | Position) -> bool:
+            return item.sku == sku if isinstance(item, Pallet) else item.holder is sink
+
+        return dataclasses.replace(vehicle(length=0.0), compatible=compatible)
+
+    fleets = {
+        name: Fleet(
+            env=env,
+            graph=declared.graph,
+            vehicles=[AGV(env=env, agv_type=kind(sku, sinks[sink]), agv_id=agv, initial_node=declared.ref(start))],
+            traffic_controller=controller,
+            name=name,
+        )
+        for name, agv, start, sku, sink in (("first", "A", "x1", SKU_A, "Y2"), ("second", "B", "x2", sku_b, "Y1"))
+    }
+    coordinator = Coordinator(env=env, fleets=list(fleets.values()), controller=Controller(dispatch=NearestIdle()))
     replay = FullReplay(env, from_snapshot=True)
     invariants = TrafficInvariants(env, controller)
-    orders = [
-        fleets["first"].create_order(sku=SKU_A, quantity=1, origin=sites["X1"], destination=sites["Y2"]),
-        fleets["second"].create_order(sku=SKU_A, quantity=1, origin=sites["X2"], destination=sites["Y1"]),
-    ]
-    for fleet, order in zip(fleets.values(), orders, strict=True):
-        fleet.submit(order)
+    PalletInvariants(env)
+    requests = []
+    for source, sink in (("X1", "Y2"), ("X2", "Y1")):
+        pallet = sources[source].available(sources[source].source[0])
+        assert pallet is not None
+        requests.append(coordinator.request(pallet, sinks[sink]))
     env.run()
-    assert [o.status for o in orders] == [OrderStatus.COMPLETED] * 2
+    assert coordinator.requests == ()
+    missions = [r.mission for r in requests]
+    assert [(m.fleet.id, m.agv.id, m.state) for m in missions if m is not None] == [
+        ("first", "A", MissionState.CONCLUDED),
+        ("second", "B", MissionState.CONCLUDED),
+    ]
     assert not replay.of(TrafficDeadlock, TrafficWaitStuck)
     (wait,) = replay.of(TrafficWaitStarted)
     assert (wait.agv, wait.node, wait.blockers) == ("B", "J2", ("A",))  # across fleets, as within one
@@ -954,16 +993,16 @@ def test_a_lone_agv_arrives_at_the_same_times_under_both_controllers_on_the_appe
         m = mission_world(
             t_layout,
             {"A": "C1"},
-            bays={"S": "STORE_OUT", "L": "LINE_IN", "P": "PARK"},
+            **both_ways({"S": "STORE_OUT", "L": "LINE_IN", "P": "PARK"}),
             reserve=reserve,
             agv_type=vehicle(length=length, profile=profile),
-            clear_service_nodes=False,  # the one difference by design: an idle AGV leaves a bay only under reservation
+            rest=None,  # the one difference by design: an idle AGV leaves a bay only under reservation
         )
-        m.order("S", "L")
-        m.order("L", "P", at=200.0)
-        m.order("P", "S", at=400.0)
+        m.order("S", "L-IN")
+        m.order("L", "P-IN", at=200.0)
+        m.order("P", "S-IN", at=400.0)
         m.env.run()
-        assert [o.status for o in m.orders] == [OrderStatus.COMPLETED] * 3
+        assert concluded(m)
         runs.append(timeline(m.replay))
     assert len(runs[0]) > 20
     assert runs[0] == runs[1]
@@ -979,15 +1018,14 @@ def test_a_lone_agv_arrives_at_the_same_times_under_both_controllers_on_a_line_s
         m = mission_world(
             lambda env: declare(env, graph),
             {"A": "L0"},
-            bays={"W0": "L0", "W1": "L1"},
+            **both_ways({"W0": "L0", "W1": "L1"}),
             reserve=reserve,
             agv_type=vehicle(length=1.0),
-            clear_service_nodes=False,
         )
-        m.order("W0", "W1")
-        m.order("W1", "W0", at=500.0)
+        m.order("W0", "W1-IN")
+        m.order("W1", "W0-IN", at=500.0)
         m.env.run()
-        assert [o.status for o in m.orders] == [OrderStatus.COMPLETED] * 2
+        assert concluded(m)
         assert len(m.events(AgvMoveEnded)) == 2 * pieces
         runs.append(timeline(m.replay))
     assert runs[0] == runs[1]
@@ -1013,11 +1051,18 @@ def test_a_straight_line_split_into_arcs_takes_the_single_arc_time_under_both_co
 
 
 def test_free_flow_creates_no_segment_or_zone_entity_and_emits_no_traffic_event() -> None:
-    m = mission_world(t_layout, {"A": "C1", "B": "PARK"}, bays={"S": "STORE_OUT", "L": "LINE_IN"}, reserve=False)
+    m = mission_world(
+        t_layout,
+        {"A": "C1", "B": "PARK"},
+        sources={"S": "STORE_OUT"},
+        sinks={"L": "LINE_IN"},
+        reserve=False,
+        rest=StayInPlace(),
+    )
     m.order("S", "L")
     m.order("S", "L")
     m.env.run()
-    assert [o.status for o in m.orders] == [OrderStatus.COMPLETED] * 2
+    assert concluded(m)
     assert not [e for e in m.env.entities.live() if isinstance(e, (SegmentBinding, ZoneBinding))]
     assert not [e for e in m.replay.events if e.type_name.startswith("traffic.")]
 
@@ -1029,17 +1074,22 @@ def test_a_lone_agv_arrives_at_the_same_times_under_both_controllers_on_the_buil
         layout = Layout(env)
         replay = FullReplay(env)
         controller = ReservationController(env=env, graph=layout.graph()) if reserve else FreeFlowController()
-        fleet, _, a, b, _ = build_simple_system(env, n_agvs=1, traffic_controller=controller, agv_length=1.0)
-        fleet.clear_service_nodes = False  # an idle AGV leaves a bay only under reservation, by design
-        sku = next(iter(a.inventory))
-        orders = [
-            fleet.create_order(sku=sku, quantity=1, origin=origin, destination=destination)
-            for origin, destination in ((a, b), (a, b), (b, a))
-        ]
-        for order in orders:
-            fleet.submit(order)
+        system = build_simple_system(
+            env,
+            n_agvs=1,
+            traffic_controller=controller,
+            agv_length=1.0,
+            # no rest slot: an idle AGV leaves a bay only under reservation, by design; 0.18.0's low-battery rule
+            controller=Controller(charging=ThresholdThenFull(), dispatch=NearestIdle()),
+        )
+        sku = system.source.source[0]
+        b_out, a_in = reverse_buffers(env, sku, layout=layout)
+        requests = [system.transfer(), system.transfer()]
+        pallet = b_out.available(sku)
+        assert pallet is not None
+        requests.append(system.coordinator.request(pallet, a_in))
         env.run()
-        assert [o.status for o in orders] == [OrderStatus.COMPLETED] * 3
+        assert all(r.mission is not None and r.mission.state is MissionState.CONCLUDED for r in requests)
         runs.append(timeline(replay))
     assert len(runs[0]) > 20
     assert runs[0] == runs[1]
@@ -1050,11 +1100,11 @@ def test_a_lone_agv_arrives_at_the_same_times_under_both_controllers_on_the_buil
 
 @contextlib.contextmanager
 def under_reservation() -> Iterator[list[tuple[FullReplay, TrafficInvariants]]]:
-    """Run the examples of ``examples/`` with every coordinator on its own ``ReservationController`` (vehicle length 0)
-    with a full replay and the invariants attached; yields the pairs, one per coordinator."""
+    """Run the examples of ``examples/`` with every fleet on its own ``ReservationController`` (vehicle length 0)
+    with a full replay and the invariants attached; yields the pairs, one per fleet."""
     pairs: list[tuple[FullReplay, TrafficInvariants]] = []
 
-    class Reserved(FleetCoordinator):
+    class Reserved(Fleet):
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             controller = ReservationController(env=kwargs["env"], graph=kwargs["graph"])
             super().__init__(*args, **{**kwargs, "traffic_controller": controller})
@@ -1067,7 +1117,7 @@ def under_reservation() -> Iterator[list[tuple[FullReplay, TrafficInvariants]]]:
 
     with pytest.MonkeyPatch.context() as patch:
         for module in (intralogistics, builders):
-            patch.setattr(module, "FleetCoordinator", Reserved)
+            patch.setattr(module, "Fleet", Reserved)
             patch.setattr(module, "AGVType", with_length)
         yield pairs
 
@@ -1117,101 +1167,34 @@ def test_the_examples_hold_the_traffic_invariants_under_a_reservation_controller
 
 
 def path_length_rankings(patch: pytest.MonkeyPatch) -> None:
-    """Put back, through `patch`, the rankings of the end of part B: the dispatch of ``NearestIdleStrategy``, the
-    choice of ``NearestParkingPolicy``, the bays and both charger searches rank by ``graph.path_distance`` of
-    ``graph.shortest_path`` (the chords), the bays through the warehouse's chord helper."""
-    from simulatte.intralogistics.policies import NearestIdleStrategy, NearestParkingPolicy
-    from simulatte.intralogistics.speed import KinematicProfile
-    from simulatte.intralogistics.travel import estimate_arc_energy
+    """Put back, through `patch`, the rankings of the end of part B: by ``graph.path_distance`` of
+    ``graph.shortest_path`` (the chords). On the new layer (Appendix A) the view's ``route_cost``, which the dispatch
+    and parking slots rank by, is replaced by that chord path length. (The patches of 0.18.0's dispatch strategy,
+    parking policy, bays and charger searches went with those classes in plan 1c, Task 18: no run reached them.)"""
 
     def distance(graph: LayoutGraph, origin: Node, destination: Node) -> float:
         path = graph.shortest_path(origin, destination)
         return math.inf if path is None else graph.path_distance(path)
 
-    def select(self: Any, order: Any, fleet: Any, context: Any) -> AGV | None:
-        graph = context.graph
-        candidates = [
-            agv
-            for agv in fleet
-            if agv.state.name == "IDLE" and agv.current_node is not None and agv.can_carry(order.sku, order.quantity)
-        ]
-        if not candidates:
-            return None
+    def route_cost(self: View, agv: AGV, origin: Any, destination: Any, **options: Any) -> float:
+        graph = cast(Fleet, agv.fleet).graph
+        return distance(graph, getattr(origin, "node", origin), getattr(destination, "node", destination))
 
-        def key(agv: AGV) -> tuple[float, str]:
-            assert agv.current_node is not None
-            bay = order.origin.nearest_output_bay(agv.current_node, graph)
-            return (distance(graph, agv.current_node, bay), agv.agv_id)
-
-        best = min(candidates, key=key)
-        return None if key(best)[0] == math.inf else best
-
-    def reposition(self: Any, agv: AGV, context: Any) -> Node | None:
-        available = [area for area in context.parking_areas if area.available_capacity > 0]
-        if not available or agv.current_node is None:
-            return None
-        current = agv.current_node
-        return min(available, key=lambda area: distance(context.graph, current, area.node)).node
-
-    def best_bay(self: FleetCoordinator, agv: AGV, bays: Any, *, load_weight: float = 0.0) -> Node:
-        assert agv.current_node is not None
-        return Warehouse._nearest_bay(agv.current_node, bays, self.graph)
-
-    def nearest_charger(self: FleetCoordinator, agv: AGV) -> Any:
-        if not self.charging_stations or agv.current_node is None:
-            return None
-        current = agv.current_node
-        best = min(self.charging_stations, key=lambda cs: distance(self.graph, current, cs.node))
-        return best if distance(self.graph, current, best.node) < math.inf else None
-
-    def reachable_charger(self: FleetCoordinator, agv: AGV) -> Any:
-        if not self.charging_stations or agv.current_node is None:
-            return None
-        reachable = []
-        for cs in self.charging_stations:
-            path = self.graph.shortest_path(agv.current_node, cs.node)
-            if path is None:
-                continue
-            total = self.graph.path_distance(path)
-            profile = agv.agv_type.speed_profile
-            if isinstance(profile, KinematicProfile):
-                kin = profile.limits(0.0, agv.battery.level_pct)
-                needed = math.fsum(
-                    estimate_arc_energy(
-                        agv.battery,
-                        kin,
-                        self.graph.length(u, v),
-                        0.0,
-                        cast(Arc, self.graph.arc_between(u, v)).speed_limit,
-                    )
-                    for u, v in zip(path, path[1:])
-                )
-            else:
-                time = profile.travel_time(total, 0.0, agv.battery.level_pct)
-                needed = agv.battery.estimate_energy(total, 0.0, total / time if time > 0 else 0.0)
-            if agv.battery.level >= needed:
-                reachable.append((total, cs))
-        return min(reachable, key=lambda item: item[0])[1] if reachable else None
-
-    patch.setattr(NearestIdleStrategy, "select", select)
-    patch.setattr(NearestParkingPolicy, "reposition", reposition)
-    patch.setattr(FleetCoordinator, "best_bay", best_bay)
-    patch.setattr(FleetCoordinator, "_find_nearest_charger", nearest_charger)
-    patch.setattr(FleetCoordinator, "_find_reachable_charger", reachable_charger)
+    patch.setattr(View, "route_cost", route_cost)
 
 
 def decisions(name: str, capsys: pytest.CaptureFixture[str]) -> list[tuple[Any, ...]]:
-    """The ``order.assigned`` and ``agv.routed`` events of the example or Appendix A scenario `name`, in order."""
+    """The ``mission.confirmed`` and ``agv.routed`` events of the example or Appendix A scenario `name`, in order."""
     seen: list[tuple[Any, ...]] = []
 
     def record(env: Environment) -> None:
         def handler(event: Any) -> None:
-            if isinstance(event, OrderAssigned):
-                seen.append((float(env.now), "assigned", event.order, event.agv))
+            if isinstance(event, MissionConfirmed):
+                seen.append((float(env.now), "assigned", event.mission, event.agv, event.origin, event.destination))
             else:
                 seen.append((float(env.now), "routed", event.agv, event.nodes, event.cost, event.reason))
 
-        env.bus.subscribe(handler, (OrderAssigned, AgvRouted))
+        env.bus.subscribe(handler, (MissionConfirmed, AgvRouted))
 
     if name.startswith("appendix_a_"):
         with Environment() as env:

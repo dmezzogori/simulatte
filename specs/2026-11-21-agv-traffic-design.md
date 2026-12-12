@@ -1331,3 +1331,196 @@ The same design's §12 adds two things to the amendment above.
   it, as that loop checks it. When a cost is NaN or is not exactly a `float` or an `int`, the candidates are not ordered
   and the search examines them in node order, as that loop does, and every candidate reaches the checks that read the
   controller and the fleet.
+
+## Warehouse amendment (2026-12-03)
+
+The [warehouse design](2026-12-02-warehouse-design.md) (W8, W17 to W19, W28, W33, W34, W42, W43, W47, W48, W56, W60 to
+W62, §5.3, §5.4, §5.7, §5.8) and plan 1 of its work amend this specification. What follows states the rules of the code
+at the end of plan 1; the [acceptance record](research/2026-12-02-warehouse-1-acceptance.md) holds their evidence and
+lists the rulings made during the work that await Davide's confirmation (its last section). `FleetCoordinator` is
+removed. Where the text above names it, its part is now split between three objects: a `Fleet` owns the vehicles and
+validates the commands; its `MissionExecutor` is the host of the fleet's travels (`TravelHost`) and answers the hooks of
+a wait; the environment's one `Coordinator` runs the decision round and the make-way moves.
+
+- **The fleet's part in waits (§7.1, §7.9).** The traffic module's `Wait` is named `TrafficWait` (W33). `WaitHooks`
+  gains `give_ups()`, the give-ups that count against the policy's bound (a mission's so far; for a rest or make-way
+  move, the vehicle's give-ups of moves since one of its moves arrived or one of its missions concluded, W63), and its
+  `give_up` takes the retry delay of the `GiveUp`; `TrafficWait` carries `give_ups`. `loaded` means a pallet on board. The
+  `give_up` hook is the host's `may_give_up(agv, retry_after)`: refused with a pallet on board and for the travel of a
+  charge; accepted for the unloaded travel of a mission, which keeps the delay, and for a rest or make-way move, which
+  ends with no delay. The coordinator calls the controller's `idle(agv)` at the end of each decision round for the
+  vehicles raised idle in it and for those whose mission came back from a give-up; a fleet without a coordinator calls
+  it itself. The travel executor still calls it when a run stalls.
+- **Give-ups and retry delays (§8.2 "Giving up", W28, W43).** A travel ends as `ARRIVED` or `GAVE_UP`. A mission whose
+  unloaded travel gives up returns to `confirmed` at the head of its vehicle's queue, keeps its pallet and destination
+  and counts the give-up; the vehicle stands out the delay in `TRAFFIC_WAIT` where it stopped, then is `IDLE` and the
+  mission starts again (with a coordinator, the vehicle is raised ready). During the delay the mission may be revoked or
+  reassigned, a charge ends the delay, and the vehicle may be moved out of the way (below). The re-queue of an order and
+  `FleetCoordinator(max_traffic_requeues=)` are gone: the bound belongs to the policy,
+  `StandardTrafficPolicy(*, reroute_after=30.0, max_detour=1.5, max_resolutions=8, max_give_ups=3, retry_after=1.0)`.
+  Its `on_deadlock` offers `GiveUp(retry_after)` to an unloaded member at the bound on resolutions only while that
+  member's `give_ups` is below `max_give_ups` (with `max_give_ups=0`, to no member), then `Reroute`
+  and `StepAside` to the members below the bound, as before. `GiveUp(retry_after)` raises `ValueError` for a delay that
+  is not positive and finite, and so does the policy at construction. The give-ups of a vehicle's rest and make-way
+  moves count against the same bound, per vehicle (W63, Davide's ruling of 2026-12-03 on the 100381 livelock): the
+  executor counts them and resets the count when a move of that vehicle arrives or a mission of it concludes, and a
+  move's `give_ups()` answers that count; a mission's give-ups stay its own (W28). Past the bound the policy offers the
+  move no give-up: when no other reaction resolves the deadlock it stands, and the run fails with
+  `RunFailure(deadlock)`. Without it, a rest slot that sent a vehicle into the same deadlock after each give-up repeated
+  it until the battery ran out (seed 100381, congestion router).
+- **`on_blocked` (§7.9).** With no stranded state there is no stranded-blocker branch: the first call keeps waiting with
+  `KeepWaiting(reroute_after)`, and a review offers `Reroute(avoid=blocked resources, max_cost_ratio=max_detour)` while
+  the wait's resolutions are below `max_resolutions`, then `KeepWaiting(reroute_after)`.
+- **`WaitOnly` and `StayIdle` (W8, W34).** `make_way_target` may answer `StayIdle()`: the idle blocker is not asked to
+  move, its fleet is not called, and the waits behind it are checked for the stuck condition as when the fleet refuses.
+  `WaitOnly`, the reference traffic policy of the warehouse design, answers `KeepWaiting(None)` to every blocked vehicle
+  (no review), tries nothing in a deadlock, and answers `StayIdle()` to `make_way_target`. Under it every deadlock fails
+  the run, and a wait behind an idle vehicle that nothing moves is reported stuck and the run goes on.
+  `ReservationController` keeps `StandardTrafficPolicy()` as its default.
+- **Make way through the coordinator (§7.10, W47, W61, W62).** The controller still calls
+  `blocker.fleet.make_way(blocker, target, concerned=...)`; `Fleet.make_way` passes the call to its coordinator,
+  `Coordinator.make_way`, and answers False without one. The coordinator sends the move with
+  `Fleet.send(agv, goal, "make_way")`: a move without a pallet, in `UNLOADED_TRAVEL`, routed with reason `make_way`. It
+  refuses, as 0.18.0 did, a vehicle that is not `IDLE`, has something in progress or has a queued mission, with two
+  exceptions: a vehicle in `CHARGING_WAIT` whose charge request is queued at a full station and that stands still,
+  whatever its queue, and a vehicle standing out the retry delay of a give-up (W61), whose delay keeps running during
+  the move (when the move ends first the vehicle waits in `TRAFFIC_WAIT` for the rest of the delay; when the delay ends
+  first it is ready where the move ends). It also refuses a target that is the vehicle's node, that the router cannot
+  reach, a parking node whose areas are all full, any move when the vehicle's previous make-way move ended at the
+  current time on the node it started from, and a target from which the router finds no route to where it must go next
+  (the station of its queued or reserved charge, or the origin of the mission whose delay it stands out:
+  `MissionExecutor.reaches_next`; the search leaves such a node out and searches again). A target on a parking node
+  reserves a place of the first area there with one available (W48), and a move pre-empted by a mission or a charge
+  (W47) releases it at once. A vehicle whose charge is queued may be made way to a parking node; it is the rest slot
+  that never parks it (W62).
+- **The make-way chain (§7.10; controller ruling, awaiting Davide's confirmation).** The chain of a vehicle's make-way
+  moves ends when it starts a mission, or when it is idle where it blocks no wait *and may stay there*, off a service
+  node; while the chain lasts, the nodes it made way from are no target of a make-way move, no rest target
+  (`View.standard_target`, the areas of `NearestParking`), and no node a move may start from. `View.made_way_from(agv)`
+  gives those nodes (the view's 26th query). A vehicle with a chain may therefore stay on a service node while a free
+  rest node exists, when that node is one it made way from (the "no target" exception below); it keeps the chain until
+  it starts a mission or rests elsewhere.
+- **Service nodes and parking (§7.10 T12, T13; W56).** `clear_service_nodes` is gone. Under a controller that controls
+  occupancy no vehicle may rest on a service node (every holder's service node and the nodes of the fleet's charging
+  stations): the rest slot must move it, and when the controller has a rest slot, a vehicle left idle on one at the end
+  of a round, or a `Stay` there, fails the run with `invalid_decision` (`stay_on_service_node`). Two exceptions: a
+  vehicle for which the standard search finds no target stays (ruling 23 of the stage 2 result), and a vehicle whose
+  last rest move ended at this instant without leaving its node is not failed at that instant (controller ruling,
+  awaiting Davide's confirmation). The stock rest slots move a vehicle that must move whenever they are asked, answer
+  `Wait(now + retry_after)` while it has no target and some vehicle is making progress, skip a vehicle whose rest move
+  came back at this instant (`View.move_returned`), and move a vehicle whose charge is queued only off a service node,
+  never to park (W62). Parking places are reserved at the decision, occupied on arrival and released when the vehicle
+  leaves the node or the move ends elsewhere (W48); `ParkingArea.enter` is gone. The decision "after a charge on the
+  way" of T12 and T13 no longer exists: a travel does not charge.
+- **Stranded blockers (§7.9, §7.10).** The `STRANDED` state is removed (W17), and with it the stranded-blocker rules:
+  the review a stranding triggered and the stranded case of the stuck rule. A vehicle in `CHARGING_WAIT`, or in
+  `TRAFFIC_WAIT` without an open wait (a retry delay), has the disposition `IDLE` and may be asked to make way.
+- **The travel executor (§8.1, §8.3).** `travel.py` serves any `TravelHost` and reads only its members. A router that
+  finds no route raises `ValueError` naming the router (W42), after the battery check below; `NO_ROUTE` is removed, and
+  so are `RETRY_FROM_CURRENT_POSITION` and `BATTERY_STRANDED`. A claim that leaves the vehicle waiting puts it in
+  `TRAFFIC_WAIT` (W19); the controller gives it its travel state back when it ends the wait, right after
+  `traffic.wait_ended`. The only interrupt left is the pre-emption of a rest or make-way move by a mission or a charge
+  (W47): the move stops at `TravelExecutor.stop_node` and the new work starts there. Battery stop requests are gone.
+- **No energy planning (§8.1 step 4, §8.3, §9.5; W17).** A run plans to its claim horizon whatever the battery: there is
+  no energy horizon, no critical-battery stop and no diversion to a charger, and charging is the charging slot's
+  decision before a mission or when a vehicle is idle. Each arc still drains on arrival and idle power still accrues
+  lazily. Idle power, which 0.18.0 did not drain while a vehicle waited for a charging slot, now drains in
+  `CHARGING_WAIT` too; only `CHARGING` stops it (W48). The default speed profile still slows a vehicle with its battery
+  level (W60).
+- **`RunFailure(deadlock)` (§7.8, §8.4; W8, W18).** A deadlocked set that no attempt breaks is no longer remembered and
+  left standing: after `traffic.deadlock` with action `unresolved` the run fails with `RunFailure(deadlock)`, whose
+  diagnosis names the vehicles of the set, what each holds and what its claim still needs, in vehicle id order, and the
+  vehicles whose attempts were tried (`detail["victims_tried"]`). Nothing is released. The paragraphs on remembered sets
+  and on the waits that opened into them no longer apply. A stuck wait is still a report, not a failure.
+- **`RunFailure(battery_depleted)` (§8.4, §9.5; W8, W60).** A drain beyond the level fails the run at that event (an
+  arc's arrival, an accrual of idle power, a phase of a service), with no clamping. A run that starts at rest with a
+  level of 0, or with a level that does not cover the next arc, fails as it starts. Added during plan 1 (controller
+  rulings, awaiting Davide's confirmation): an emptied battery also fails when a decision looks at the vehicle's route,
+  whatever the router. A vehicle whose idle power has overdrawn its battery, or whose level is exactly 0, fails
+  `battery_depleted` at the first request to move it (a make-way request, a travel that finds no route on either of its
+  two no-route paths, the standard search for a rest move, `View.standard_target` and so the move off a service node of
+  W62) and at the first route query about it (`View.route_cost`, `View.energy`, the fleet's route checks). One exception
+  covers route queries only: a vehicle at exactly 0 on the node of a charging station of its fleet is not failed by a
+  route query, which answers that no route leads from there to another node, under every router (it can charge where it
+  stands); a request to move it fails. A vehicle that nothing looks at keeps the lazy rule and fails at its next
+  accrual.
+- **§8.4 termination.** The pending retry loop is gone: a request that no vehicle can serve stays open, and the dispatch
+  slots skip it. The known limit of an order whose destination lies beyond a full charge is replaced by a
+  `battery_depleted` failure.
+- **§11 and §14.** The eight exclusive states of W19 replace the 0.18.0 states. The reason of `agv.routed` is the move's
+  purpose (`rest`, `make_way`, `charging`) or `travel`; `clear_node` is gone. Removed with `FleetCoordinator`:
+  `max_traffic_requeues`, `clear_service_nodes`, `best_bay`, `DispatchContext`, `RepositioningContext` and the other
+  0.18.0 strategies; added: `TrafficWait`, `StayIdle`, `WaitOnly`, `GiveUp(retry_after)`, the two parameters of
+  `StandardTrafficPolicy`, `Fleet.make_way` and `Coordinator.make_way`.
+- **§17 (acceptance).** The traffic evidence, the §17 items, Appendix A and the lone-vehicle parity were run again on
+  the reworked fleet: acceptance record, "Evidence", Task 20.
+
+## Warehouse components amendment (2026-12-05)
+
+The [warehouse design](2026-12-02-warehouse-design.md) (W16, W37, §5.6) and plan 2 of its work amend this specification
+for staging rows. What follows states the rules of the code at the end of plan 2; the
+[acceptance record](research/2026-12-02-warehouse-2-acceptance.md) holds the evidence (its "Lane evidence") and the
+rulings made during the work. The traffic code (`ReservationController`, `TrafficNetwork`, the policies) is unchanged: a
+lane is made of the existing zone, hold-back and service-node mechanisms.
+
+- **Lane zones (§6.4, §7.2; W16, W37).** A row of a staging area is a chain of nodes: its start access node, the
+  nodes of its positions and its end access node, each access node joined to an aisle at a junction outside the area. The
+  network declares for each row one zone of capacity 1 with `hold_back` whose node members are exactly the row's nodes,
+  access nodes included (the segments between consecutive row nodes may be members too). The companion's first draft put
+  the zone over the positions only; with it the claim of the leg onto the access node carries the zone, a vehicle waiting
+  for an occupied row stands on the junction, the row's only way out, and the wait ends in a deadlock (evidence: plan 2,
+  Task 27, Step 1, `RunFailure("deadlock")` under `WaitOnly`). `StagingArea` refuses any other declaration at activation.
+- **The junction as the waiting limit (D1, D2).** `TrafficNetwork._ahead` adds a held-back zone to the claim of leg `k`
+  exactly when leg `k + 1` is in the same route and enters the zone, and no leg `0..k` of that route lies in the zone.
+  With the access nodes in the zone the claim of the leg onto the junction carries it, so a vehicle waits on the node
+  before the junction and the junction stays free. This holds only when the legs onto the junction and into the row belong
+  to one travel, which the fleet layer ensures by composing the route (plan 2, Task 26; the routers know nothing of
+  rows). A travel that starts on the junction claims the zone with its first leg and would wait where it blocks the way
+  out, so a junction is a service node (D2) and no vehicle rests there. The rule keeps the waits for a row off the
+  junctions in every case examined and in the stress, which checks it after every event; it does not establish it for
+  every wait. A vehicle can wait on a junction for something else (in the stress, one that stepped aside along an aisle
+  waits on a junction for the next aisle node), and while it does it blocks that row's way out.
+- **Where a vehicle waits when junctions are consecutive.** The node before row `r`'s junction may be row `r - 1`'s
+  junction: a vehicle waiting for row `r` then stands on the other row's way out. D1 keeps free the junction of the row
+  waited for, not one that is the node before another row's junction; a layout with a node between consecutive junctions
+  avoids it.
+- **The step aside (§7.9, §7.10).** The standard search of a step aside is not an idle search, so it
+  could choose a junction, a service node by D2, and the vehicle then waited on it for the row (ten violations in the
+  first run of the stress). The search of a step aside by a vehicle whose travel has a tail leaves out the lane nodes and
+  the two junctions of the row the tail enters (`Lane.junctions`, found from the tail and the host's graph); a travel with
+  no tail searches as before. A first rule that left out every node joined to a lane node removed every in-aisle target
+  from two-way aisles and turned resolvable deadlocks into failures, and was narrowed to this one. A reroute or a step
+  aside is not offered while the vehicle stands inside a row (on its head or on the tail of its travel).
+- **Two-way aisles (a limit).** Through traffic toward a vehicle that waits for a row on a two-way aisle closes a cycle:
+  the waiter stands before the junction, the through vehicle takes the junction and waits for the waiter's node, the
+  waiter waits for the row, and the vehicle in the row waits for the junction. Under `WaitOnly` the run fails
+  `RunFailure("deadlock")` (`test_lanes.py::test_through_traffic_toward_a_waiter_on_a_two_way_aisle_closes_a_cycle`); the
+  standard policy resolves it by a reroute. Aisles of one-way loops, with the rows the only two-way pieces, close no such
+  cycle. In the lane stress every deadlock that involves a row under `WaitOnly` is in a world with two-way aisles. The
+  plant's layout (plan 3) is to be checked against this limit.
+- **No corridor through a row (§6.4).** Without a rule, a corridor would be derived over a row as over any chain between
+  two ports, junction to junction. In the cases of §9 such a corridor changes nothing, because with D1's zone its claim
+  from its port and the zone's held-back claim fall on the same leg. In the stress, under `WaitOnly`, a corridor that a
+  vehicle keeps while it stands on a row's junction blocks the way out of a vehicle in the row by its other end, and some
+  rows stayed held to the horizon (seed 9940056: 861.5 s with the corridors, none without). Davide ruled on 2026-12-05
+  (warehouse design W67, ruling R1 of the acceptance record) for the remedy the design's §5.6 names: when it builds its
+  `TrafficNetwork` at activation, the `ReservationController` passes the nodes of every lane of the live holders
+  (`Holder.lanes()`) as `no_corridor`, and no corridor with one of them among its nodes, interior or port, is derived.
+  Corridors that touch no row are unchanged, so a model without a staging area keeps its results; no layout-file field
+  is added (files keep 1.0 and 1.1, W36) and bundles do not change. Because ports count, a corridor that touches a row only at a port is not derived
+  either, and a chain through a row is dropped whole: when a row's junction has only two neighbours, the chain's
+  stretch outside the row gets neither a corridor nor a zone, and two vehicles may meet head-on there (a known limit,
+  ruling R11 of the acceptance record).
+- **A row held by a vehicle with no mission.** The round does not fail it: a vehicle for which the standard search finds
+  no node at the instant it becomes idle may stay, and the stock rest slots retry while some vehicle is busy outside a
+  wait or ready, its mission about to start (W66 in part). A vehicle in the retry delay of a mission or a charge holds its row as well, and the rest slots leave it. The
+  stress counts these episodes (`HELD_BOUND` = 60 s); on the final tree it found 21 in 21 `WaitOnly` runs of 2,000 worlds
+  and none under the standard policy (27 in 27 and one in a second range), against 42 in 39 and one before R1 and W66
+  in part, so `WaitOnly` still holds rows without a mission.
+- **Evidence.** The cases of §9 (one vehicle for each lane, the way out held, two rows of one area, both sides at once,
+  through traffic passing a junction while a vehicle waits for its row, the two-way cycle) are tests under both policies;
+  two stresses of 2,000 random worlds each under both policies have no monitor violation (measured on `7dfd1933`, seeds
+  9940000 and 9942000); the failure counts of the traffic
+  evidence of the base are unchanged (`layout_safety.py --worlds 100`: 73 `deadlock` and 18 `battery_depleted`; W66 in part
+  moves the traffic waits from 10,631 to 10,624 and the resolved deadlocks from 3,098 to 3,097). Figures and their commit are in the
+  acceptance record.

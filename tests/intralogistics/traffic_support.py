@@ -17,12 +17,21 @@ import simpy
 from simulatte.environment import Environment
 from simulatte.events import DomainEvent, apply_deltas
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
-from simulatte.intralogistics.fleet import FleetCoordinator
+from simulatte.intralogistics.control import Controller
+from simulatte.intralogistics.coordinator import Coordinator
+from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node, NodeBinding
 from simulatte.intralogistics.reservation import ReservationController, SegmentBinding, ZoneBinding
 from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
 from simulatte.intralogistics.speed import TrapezoidalProfile
-from simulatte.intralogistics.traffic import FreeFlowController, Reaction, StepAside, TrafficView, Wait, WaitHooks
+from simulatte.intralogistics.traffic import (
+    FreeFlowController,
+    Reaction,
+    StepAside,
+    TrafficView,
+    TrafficWait,
+    WaitHooks,
+)
 from simulatte.intralogistics.travel import TravelOutcome
 from simulatte.layout import Explicit, GraphRef, NodeRef
 
@@ -105,16 +114,6 @@ def loop_with_side_node(env: Environment, **network: Any) -> World:
         [("J1", "U"), ("U", "J2"), ("J1", "L"), ("L", "J2"), ("J1", "S1"), ("J2", "S2")],
         **network,
     )
-
-
-class StillFleet(FleetCoordinator):
-    """A coordinator whose idle AGVs never make way (spec §7.10): an idle blocker stays where it stands.
-
-    For tests of the travel executor and of waits, which hold a blocker in place on purpose or drive travels without
-    taking the AGV out of ``IDLE``, as a mission does."""
-
-    def make_way(self, agv: AGV, target: Node | None = None, *, concerned: Sequence[AGV] = ()) -> bool:
-        return False
 
 
 class FullReplay:
@@ -205,9 +204,9 @@ class FakeHooks(WaitHooks):
     calls: list[tuple[str, tuple[Any, ...]]] = field(default_factory=list)
 
 
-def fake_hooks(route: Sequence[Node] = (), loaded: bool = False, resolutions: int = 0) -> FakeHooks:
-    """Hooks returning `route`, `loaded` and `resolutions`; ``try_reroute``, ``try_step_aside`` and ``give_up`` stage
-    nothing and return false."""
+def fake_hooks(route: Sequence[Node] = (), loaded: bool = False, resolutions: int = 0, give_ups: int = 0) -> FakeHooks:
+    """Hooks returning `route`, `loaded`, `resolutions` and `give_ups`; ``try_reroute``, ``try_step_aside`` and
+    ``give_up`` stage nothing and return false."""
     calls: list[tuple[str, tuple[Any, ...]]] = []
 
     def recording(name: str, value: Any) -> Any:
@@ -221,6 +220,7 @@ def fake_hooks(route: Sequence[Node] = (), loaded: bool = False, resolutions: in
         route=recording("route", tuple(route)),
         loaded=recording("loaded", loaded),
         resolutions=recording("resolutions", resolutions),
+        give_ups=recording("give_ups", give_ups),
         try_reroute=recording("try_reroute", False),
         try_step_aside=recording("try_step_aside", False),
         give_up=recording("give_up", False),
@@ -238,8 +238,6 @@ def vehicle(length: float | None = 0.0, profile: Any = None, battery: float = 10
         name="cart",
         speed_profile=profile if profile is not None else steady(),
         battery_capacity=battery,
-        weight_capacity=100.0,
-        volume_capacity=10.0,
         length=length,
     )
 
@@ -249,7 +247,7 @@ class TravelWorld:
     """A world of travels: one fleet on a declared graph, with a full replay of its events; see :func:`world`."""
 
     env: Environment
-    fleet: FleetCoordinator
+    fleet: Fleet
     nodes: dict[str, Node]
     agvs: dict[str, AGV]
     replay: FullReplay
@@ -268,9 +266,9 @@ class TravelWorld:
         def mission() -> Any:
             if at:
                 yield env.timeout(at - env.now)
-            vehicle.transition_to(AGVState.TRAVELING_EMPTY)
+            vehicle.transition_to(AGVState.UNLOADED_TRAVEL)
             try:
-                self.outcomes[agv] = yield from self.fleet._executor.travel(
+                self.outcomes[agv] = yield from self.fleet.executor.travels.travel(
                     vehicle, self.nodes[goal], loaded=False, purpose=purpose
                 )
             except simpy.Interrupt as interrupt:
@@ -301,6 +299,25 @@ class TravelWorld:
         return self.controller._pending[self.agvs[agv]].request.hooks
 
 
+def may_give_up(fleet: Fleet) -> Callable[[AGV, float], bool]:
+    """The rule of whether a travel of `fleet` may give up, for :func:`world`: the library's own rule
+    (``MissionExecutor.may_give_up``, which also keeps a mission's retry delay) for a vehicle with a mission or a move
+    in progress (``fleet.executor.busy``), and 0.18.0's rule, never with a pallet on board and otherwise always, for a
+    travel driven directly (:meth:`TravelWorld.go`), outside any mission or move. Three tests need that raw-travel
+    answer: ``test_travel.py::test_hooks_of_a_waiting_travel``,
+    ``test_wait_route_state.py::test_every_end_of_a_wait_clears_it[gave_up]`` and
+    ``test_wait_route_state.py::test_giving_up_clears_the_route_at_the_next_state_change``."""
+    executor = fleet.executor
+    library = executor.may_give_up
+
+    def rule(agv: AGV, retry_after: float) -> bool:
+        if executor.busy(agv):
+            return library(agv, retry_after)
+        return not agv.loaded
+
+    return rule
+
+
 def world(
     shape: Callable[[Environment], World],
     agvs: dict[str, str],
@@ -312,10 +329,17 @@ def world(
     lookahead_margin: float = 0.0,
     **options: Any,
 ) -> TravelWorld:
-    """An activated world: `agvs` maps each AGV id to its start node id; one fleet with all the AGVs. Idle AGVs make
-    way only with `make_way` (spec §7.10; tests of idle traffic have their own file). `shape` declares the graph on the
-    environment's layout (a builder of this module or of a test file, its other arguments bound); `options` go to
-    the ``ReservationController``. ``World.nodes`` holds the canonical nodes of the resolved network."""
+    """An activated world: `agvs` maps each AGV id to its start node id; one `Fleet` with all the AGVs, of one type.
+
+    Idle AGVs make way only with `make_way`, which adds a `Coordinator` with an empty ``Controller()`` (spec §7.10;
+    tests of idle traffic have their own file); without it the fleet has no coordinator and refuses every make-way
+    request, so an idle blocker stays where it stands. The fleet's ``executor.may_give_up`` is :func:`may_give_up`:
+    the library's rule for a vehicle with a mission or a move in progress, and 0.18.0's rule (``not agv.loaded``) for
+    a travel driven directly (:meth:`TravelWorld.go`), outside any mission, which ``MissionExecutor.may_give_up`` would
+    never let give up. `shape`
+    declares the graph on the environment's layout (a builder of this module or of a test file, its other arguments
+    bound); `options` go to the ``ReservationController``. ``World.nodes`` holds the canonical nodes of the resolved
+    network."""
     env = Environment(debug=True)
     replay = FullReplay(env)
     declared = shape(env)
@@ -326,17 +350,17 @@ def world(
     vehicles = {
         name: AGV(env=env, agv_type=kind, agv_id=name, initial_node=declared.ref(start)) for name, start in agvs.items()
     }
-    fleet = (FleetCoordinator if make_way else StillFleet)(
+    fleet = Fleet(
         env=env,
         graph=declared.graph,
-        fleet=list(vehicles.values()),
-        warehouses=[],
-        charging_stations=[],
+        vehicles=list(vehicles.values()),
         traffic_controller=controller,
         router=router,
-        default_metrics=False,
         lookahead_margin=lookahead_margin,
     )
+    fleet.executor.may_give_up = may_give_up(fleet)
+    if make_way:
+        Coordinator(env=env, fleets=[fleet], controller=Controller())
     if reserve:
         TrafficInvariants(env, controller)
     env.activate()
@@ -351,8 +375,6 @@ def reverser(turn: Callable[[float], float] | None = None) -> AGVType:
         name="cart",
         speed_profile=profile,
         battery_capacity=1e9,
-        weight_capacity=100.0,
-        volume_capacity=10.0,
         length=3.0,
         turn_time=turn,
     )
@@ -369,7 +391,7 @@ class AsideOnce:
     def __init__(self) -> None:
         self.done = False
 
-    def on_blocked(self, wait: Wait, view: TrafficView) -> tuple[Reaction, ...]:
+    def on_blocked(self, wait: TrafficWait, view: TrafficView) -> tuple[Reaction, ...]:
         if wait.agv.id == "A" and not self.done:
             self.done = True
             return (StepAside(next(n for n in view.graph.nodes if n.id == "U")),)
@@ -378,7 +400,7 @@ class AsideOnce:
     def on_deadlock(self, waits: Any, view: TrafficView) -> list[tuple[AGV, Reaction]]:
         return []
 
-    def make_way_target(self, blocker: AGV, wait: Wait, view: TrafficView) -> Node | None:
+    def make_way_target(self, blocker: AGV, wait: TrafficWait, view: TrafficView) -> Node | None:
         return None
 
 
@@ -397,11 +419,12 @@ class AroundOnRequest(ShortestDistanceRouter):
         return super().route(request, view)
 
 
-def claimed_again_twice() -> tuple[TravelWorld, AroundOnRequest]:
+def claimed_again_twice(*, make: Callable[..., TravelWorld] | None = None) -> tuple[TravelWorld, AroundOnRequest]:
     """The world of the test of a segment claimed again twice (``test_travel``, spec §7.2, Ruling A3-n), activated,
-    with its travels scheduled; the router is told to go round at 19.9."""
+    with its travels scheduled; the router is told to go round at 19.9. `make` builds the world, :func:`world` by
+    default."""
     router = AroundOnRequest()
-    w = world(
+    w = (world if make is None else make)(
         lambda env: build(
             env,
             [("U", 0, 0), ("V", 10, 0), ("W", 12.5, 0), ("Q", 22.5, 0), ("K", 6, -8)],

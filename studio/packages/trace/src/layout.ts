@@ -3,12 +3,20 @@ import { validateLayoutDefinition, validateLayoutPatch } from "./layout-schema";
 import type { Wire } from "./wire";
 
 export type LayoutBundle = Readonly<Record<string, Wire>> & { readonly schema_version: string };
-const VERSIONS: readonly string[] = ["1.0", "1.1"];
+/** The bundle versions: 1.1 adds `passing` and the zones to the network records, 1.2 is a bundle with a target of a kind of 0.19.0 (same records as 1.1). */
+const VERSIONS: readonly string[] = ["1.0", "1.1", "1.2"];
+/** The versions of a layout file, and so of the file layer and the code patches a bundle saves: a file is never 1.2. */
+const FILE_VERSIONS: readonly string[] = ["1.0", "1.1"];
 /** True for the layout schema versions this reader validates and the viewer draws from the recorded bundle. */
 export const isKnownLayoutVersion = (version: unknown): boolean => typeof version === "string" && VERSIONS.includes(version);
-/** The names of the automatic placement: `layered-v2` exactly when a target carries `size` or `node_ids` (studio map spec §6.5). */
-const AUTO_ALGORITHMS: readonly string[] = ["layered-v1", "layered-v2"];
-const BOUND_KINDS: readonly string[] = ["warehouse", "parking_area", "charging_station"];
+const isFileVersion = (version: unknown): boolean => typeof version === "string" && FILE_VERSIONS.includes(version);
+/** The names of the automatic placement: `layered-v3` exactly when a target is of a kind of 0.19.0, else `layered-v2` exactly when a target carries `size` or `node_ids` (studio map spec §6.5). */
+const AUTO_ALGORITHMS: readonly string[] = ["layered-v1", "layered-v2", "layered-v3"];
+/** The kinds of 0.19.0 (the same table as `simulatte.layout.kinds.KINDS_1_2`): each needs `node_ids`, and a bundle with one is schema 1.2. */
+const KINDS_1_2: readonly string[] = ["stand", "rack", "staging_area", "dock", "production_line"];
+/** The kinds placed by their own outline (`PLACEMENTS` of `simulatte.layout.kinds`): their target carries one, and needs one. */
+const OUTLINED_KINDS: readonly string[] = ["rack", "staging_area", "dock"];
+const BOUND_KINDS: readonly string[] = ["warehouse", "buffer", "parking_area", "charging_station", ...KINDS_1_2];
 const FIELDS = "schema_version algorithms stages topology targets layers dependencies resolved network aliases bindings diagnostics auto leaves required_paths full_hash physical_hash layers_hash".split(" ");
 type Map = Readonly<Record<string, Wire>>;
 function map(value: unknown): Map {
@@ -40,16 +48,17 @@ export function layoutOf(value: unknown): LayoutBundle {
   for (const name of ["stages", "topology", "targets", "layers", "dependencies", "resolved", "auto", "bindings"]) map(data[name]);
   for (const name of ["aliases", "diagnostics", "leaves", "required_paths"]) array(data[name]);
   const layers = map(data["layers"]);
-  if (!isKnownLayoutVersion(map(layers["file"])["schema_version"])) throw new TypeError("invalid saved file layer");
+  if (!isFileVersion(map(layers["file"])["schema_version"])) throw new TypeError("invalid saved file layer");
   const code = array(layers["code"]);
   for (const item of code) {
     const pair = array(item);
     if (pair.length !== 2) throw new TypeError("invalid saved code layer");
     string(pair[0]);
-    if (!isKnownLayoutVersion(map(pair[1])["schema_version"])) throw new TypeError("invalid saved code patch");
+    if (!isFileVersion(map(pair[1])["schema_version"])) throw new TypeError("invalid saved code patch");
   }
   const named = Object.values(map(data["targets"])).map((value) => target(value, true));
   if (algorithmOf(named) !== algorithms["auto"]) throw new TypeError("layout algorithm disagrees with its targets");
+  if ((version === "1.2") !== named.some((item) => item.component)) throw new TypeError("layout schema 1.2 is exactly a bundle with a target of a kind of 0.19.0");
   const closure = map(data["dependencies"]);
   if (closure["sealed"] !== true) throw new TypeError("layout dependency closure must be sealed");
   map(closure["bindings"]);
@@ -88,13 +97,21 @@ function strings(value: Wire | undefined): void { array(value).forEach(string); 
 function point(value: Wire | undefined): void { validateLayoutDefinition(value, "point"); }
 function address(value: Wire | undefined): void { validateLayoutDefinition(value, "address"); }
 function patch(value: Wire | undefined): void { validateLayoutPatch(value); }
-/** `layered-v2` when one of the targets carries one of its inputs. */
-function algorithmOf(versioned: readonly boolean[]): string {
-  return AUTO_ALGORITHMS[versioned.includes(true) ? 1 : 0]!;
+/** What a target says of the bundle: `versioned` carries an input of `layered-v2` (`size` or `node_ids`), `component` is of a kind of 0.19.0. */
+interface TargetInfo { readonly versioned: boolean; readonly component: boolean }
+/** `layered-v3` when one of the targets is of a kind of 0.19.0, else `layered-v2` when one carries one of its inputs. */
+function algorithmOf(targets: readonly TargetInfo[]): string {
+  return AUTO_ALGORITHMS[targets.some((item) => item.component) ? 2 : targets.some((item) => item.versioned) ? 1 : 0]!;
 }
-/** Validates a target; true when it carries an input of `layered-v2` (`size` or `node_ids`). */
-function target(value: Wire | undefined, named: boolean): boolean {
-  const t = keys(value, "kind explicitly_placed" + (named ? " explicitly_named" : ""), "graph_position node_id size node_ids");
+/** The squared length of the side from `a` to `b`: it must be positive and finite, else the outline is refused. */
+function squaredSide(a: Wire, b: Wire): number {
+  const [ax, ay] = a as readonly number[], [bx, by] = b as readonly number[];
+  const dx = bx! - ax!, dy = by! - ay!;
+  return dx * dx + dy * dy;
+}
+/** Validates a target and says what it carries. */
+function target(value: Wire | undefined, named: boolean): TargetInfo {
+  const t = keys(value, "kind explicitly_placed" + (named ? " explicitly_named" : ""), "graph_position node_id size node_ids outline");
   validateLayoutDefinition(t["kind"], "id");
   if (typeof t["explicitly_placed"] !== "boolean" || (named && typeof t["explicitly_named"] !== "boolean")) throw new TypeError("invalid target eligibility");
   if (t["graph_position"] !== undefined) {
@@ -115,7 +132,19 @@ function target(value: Wire | undefined, named: boolean): boolean {
     if (!BOUND_KINDS.includes(t["kind"] as string) || ids.length === 0) throw new TypeError("node ids require a facility target and ids");
     ids.forEach((id) => validateLayoutDefinition(id, "id"));
   }
-  return t["size"] !== undefined || t["node_ids"] !== undefined;
+  const kind = t["kind"] as string, component = KINDS_1_2.includes(kind);
+  if (component && t["node_ids"] === undefined) throw new TypeError("a target of a kind of 0.19.0 requires node_ids");
+  if (t["outline"] !== undefined) {
+    if (!OUTLINED_KINDS.includes(kind)) throw new TypeError("outline requires a rack, staging_area or dock target");
+    const outline = array(t["outline"]);
+    if (outline.length !== 4) throw new TypeError("outline must be four points");
+    outline.forEach(point);
+    for (const [a, b] of [[0, 1], [1, 2]] as const) {
+      const length = squaredSide(outline[a]!, outline[b]!);
+      if (!(length > 0) || !Number.isFinite(length)) throw new TypeError("outline sides must have positive length");
+    }
+  } else if (OUTLINED_KINDS.includes(kind)) throw new TypeError("a target of this kind requires an outline");
+  return { versioned: t["size"] !== undefined || t["node_ids"] !== undefined, component };
 }
 function topology(value: Wire | undefined): void {
   for (const group of Object.values(keys(value, "flows shopfloors routings"))) for (const sequence of array(group)) for (const id of array(sequence)) validateLayoutDefinition(id, "id");

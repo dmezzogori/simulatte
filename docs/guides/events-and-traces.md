@@ -19,7 +19,7 @@ from simulatte import (
 )
 ```
 
-Component classes (`Server`, `ShopFloor`, `FleetCoordinator` and so on) stay importable from their modules.
+Component classes (`Server`, `ShopFloor`, `Fleet`, `Coordinator` and so on) stay importable from their modules.
 
 ## 1) The event bus
 
@@ -71,22 +71,55 @@ Build the payload from data you already have; building an event must not call us
 
 ### The event catalog
 
-Every `@event_type` is registered in a global catalog with its payload fields, their wire types and the entity fields its deltas may touch. The built-in types are:
+Every `@event_type` is registered in a global catalog with its payload fields, their wire types and the entity fields its deltas may touch. A field declared for a kind may also be changed on an entity whose class derives from that kind's class with a kind of its own (`simulatte.entities.base_kinds`): a subclass of `Coordinator` with its own kind takes the touches of `coordinator` in the request events, and debug mode accepts them. The built-in types are:
 
 | Area | Types | Defined in |
 |---|---|---|
 | Lifecycle | `entity.created`, `entity.retired` | `simulatte.entities` |
+| Runs | `run.failed` | `simulatte.events` |
 | Pre-shop pool | `psp.entered`, `psp.exited` | `simulatte.psp` |
 | Shop floor | `shopfloor.entered`, `operation.started`, `operation.completed`, `shopfloor.wip_updated`, `job.finished` | `simulatte.shopfloor` |
 | Server | `job.queued`, `job.granted`, `job.queue_left`, `job.released`, `server.queue_reordered`, `server.work_credited` | `simulatte.server` |
 | Release policies | `policy.decision` | `simulatte.policies` |
-| Fleet and orders | `fleet.agv_added`, `fleet.pending_changed`, `order.status_changed`, `order.assigned`, `order.unassigned` | `simulatte.intralogistics.events` |
-| AGVs | `agv.state_changed`, `agv.placed`, `agv.move_started`, `agv.move_ended`, `agv.move_interrupted`, `agv.load_changed`, `agv.battery_changed`, `agv.stranded`, `agv.routed` | `simulatte.intralogistics.events` |
+| Fleet | `fleet.agv_added` | `simulatte.intralogistics.events` |
+| AGVs | `agv.state_changed`, `agv.placed`, `agv.move_started`, `agv.move_ended`, `agv.move_interrupted`, `agv.battery_changed`, `agv.routed` | `simulatte.intralogistics.events` |
+| Pallets and positions | `pallet.created`, `pallet.moved`, `pallet.removed`, `position.reserved`, `position.released` | `simulatte.intralogistics.events` |
+| Missions and services | `mission.confirmed`, `mission.started`, `mission.state_changed`, `mission.revoked`, `mission.concluded`, `service.started`, `service.phase`, `service.ended` | `simulatte.intralogistics.events` |
+| Trucks | `truck.arrived`, `truck.departed` | `simulatte.intralogistics.events` |
+| Coordinator | `request.opened`, `request.closed`, `decision.applied` | `simulatte.intralogistics.events` |
 | Traffic | `traffic.reserved`, `traffic.released`, `traffic.wait_started`, `traffic.wait_ended`, `traffic.wait_stuck`, `traffic.deadlock` | `simulatte.intralogistics.events` |
-| Facilities | `warehouse.inventory_changed`, `warehouse.slot_changed`, `charging.started`, `charging.ended`, `charging.pool_changed`, `parking.entered`, `parking.left` | `simulatte.intralogistics.events` |
+| Plant orders and production | `order.issued`, `order.released`, `order.assigned`, `order.staged`, `order.loaded`, `order.completed`, `batch.assigned`, `production.started`, `production.finished`, `batch.completed`, `column.opened`, `column.done`, `area.freed`, `commitment.made`, `commitment.released`, `truck.yard_arrived`, `truck.admitted`, `dedication.started`, `dedication.ended` | `simulatte.intralogistics.plant.events` |
+| Charging and parking | `charging.reserved`, `charging.requested`, `charging.started`, `charging.ended`, `charging.left`, `parking.reserved`, `parking.entered`, `parking.left`, `parking.released` | `simulatte.intralogistics.events` |
 | Observer events | `log`, `kpi.sample` | `simulatte.events` |
 
 The [Logging tutorial](../tutorials/logging.md#3-built-in-events-and-component-logs) lists the payload of each production and intralogistics event.
+
+### The fleet layer
+
+0.19.0 changes the intralogistics catalog. The events of pallets, missions, services, requests, decisions, places and trucks are new (`pallet.*`, `position.*`, `mission.*`, `service.*`, `request.*`, `decision.applied`, `charging.reserved`, `charging.requested`, `charging.left`, `parking.reserved`, `parking.released`, `truck.arrived`, `truck.departed`); `order.*`, `fleet.pending_changed`, `warehouse.*` and `agv.load_changed` are gone, with the entity kinds `warehouse` and `order`. A few points about the new ones:
+
+- `pallet.moved` is emitted at the end of a service, when the physical event happens, at the end of the base time and of the holder's `before` phase; a `pallet.moved` onto a vehicle (a pick-up) and one into a position (a drop-off) are the two it has. A source buffer's `pallet.created` and a sink's `pallet.removed` follow the `pallet.moved` of the same service.
+- A revocation emits `mission.revoked` and no `mission.state_changed`: a mission that has not started has no vehicle state to change. `mission.started` is followed by the `mission.state_changed` into `unloaded_travel`, and `mission.concluded` is preceded by the one into `concluded`.
+- `service.*` events are emitted only for a service with a phase or a lock; a service of the base time only emits none. A rack's service above the floor has the phases `lift` and `descent`, a truck's the phases `travel_in` and `travel_out` (`service.phase` names the phase; the base time is `base`), and both holders record the vehicle being served: `service.started` sets and `service.ended` clears a rack's `serving` entry for the position and a truck's `inside`, with the change in the event's deltas.
+- `truck.arrived` (`truck`, `dock`) is emitted when a `Truck` is made at an empty dock, after `entity.created`, and sets the dock's `truck`; `truck.departed` (`truck`, `dock`, `pallets`) comes at the end of `Truck.depart()`, after one `pallet.removed` for each pallet, clears it, and is followed by `entity.retired`.
+- The pallet and position events (`pallet.created`, `pallet.moved`, `pallet.removed`, `position.reserved`, `position.released`) touch the `pallets`, `skus`, `reserved` and `exits` of every holder kind: `buffer`, `stand`, `rack`, `staging_area` and `truck`. The initial state of a rack, a staging area, a truck and a dock holds the constants of the kind, and no event writes them.
+- A lane (a row of a staging area) has no events of its own: its zone is an ordinary `zone` entity of the traffic controller, so a wait for a row is a `traffic.wait_started` whose `resources` name the row's zone.
+- `charging.ended` carries no delta: a vehicle that reached its level keeps its place until it leaves the station's node (`charging.left`).
+- Missions, pallets and positions are plain objects: the recorded state of a vehicle carries its current mission and queue, and the state of a holder maps each position to its pallet and SKU. Their payloads are listed in the [Logging tutorial](../tutorials/logging.md#the-fleet-layer-and-agvs) and the guide to [pallets, positions and missions](pallets-and-missions.md).
+
+### The plant's events
+
+A model built with `build_plant` (see [the plant guide](plant.md)) adds the events of `simulatte.intralogistics.plant.events` to those above; they are registered when the plant package is imported. Orders, batches, pallets' commitments and trucks in the yard are plain objects, not entities. The plant's coordinator (kind `plant_coordinator`) records the open orders and the yard, so the events of an order's life and of its truck in the yard change its state; the four production events (`batch.assigned`, `production.started`, `production.finished`, `batch.completed`) change the recorded state of the `production_line` entity of a line; the other plant events touch no entity state.
+
+- A `production_line` (id `line-L<i>`, a schema 1.2 kind placed beside its node) records `state` (`free`, `producing` or `awaiting_pickup`), `batch` (`null` or the map `id`, `order`, `sku`, `quantity`, `produced`), `since` (the instant the state began), `until` (the end of the pallet in production, or `null`) and the constants `stand` and `index`.
+- The plant's coordinator, id `coordinator`, is of kind `plant_coordinator` (W100): its state holds the generic coordinator's `requests`; `yard`, the trucks in the yard in the order the plant serves them (by arrival, then order sequence), each the map `{order, arrival}`; `orders`, the open orders by id, each the map of `appointment`, `deadline`, `release`, `state` (the furthest of `issued`, `released`, `assigned`, `in_yard` and `at_dock`), `quantity`, `staged` (drop-offs made for it in its area), `loaded` (pallets on its truck), `area`, `dock`, `area_freed`, `truck_arrival` and `truck` (null until known); and the counts `completed` and `completed_late` (the orders completed since the start of the run, warm-up included, and, of those, the ones with `loading_end` after the deadline; neither is a KPI: `orders_due_completed` counts the completed orders whose deadline is in the observation window (M-02), and `orders_completed` the orders whose `loading_end` is in the window, whatever their deadline (M-15)). `order.issued`, `order.released`, `order.assigned`, `area.freed`, `truck.yard_arrived` and `truck.admitted` put the order's record, the last two also insert into and remove from `yard`; `order.staged` (`order`, `area`, `position`, `pallet`) and `order.loaded` (`order`, `truck`, `position`, `pallet`) follow the `pallet.moved` of a drop-off for the order in its area or into its truck; `order.completed` deletes the record and sets the two counts. `truck.admitted` comes after the truck's `entity.created` and `truck.arrived`, so at those two events the recorded state still shows the order in `yard`; it leaves it at `truck.admitted`. No event marks a deadline: an open order is past it when the time is.
+- `order.issued` (`order`, `sequence`, `issue`, `composition`, `appointment`, `deadline`) is emitted at the order's issue and carries no deviation: a slot sees the truck's actual arrival only when `truck.yard_arrived` happens at it. `truck.admitted` (`order`, `dock`, `truck`) follows the dock's admission and comes just after the `entity.created` and `truck.arrived` of the truck `truck-order-<n>`; the generic `truck.departed` is followed by `order.completed` (`order`, `loading_end`, `truck`) at the same instant.
+- `order.assigned` (`order`, `area`, `dock`, `sequence`) and `area.freed` (`area`, `order`) bracket the time an area belongs to an order; `column.opened` and `column.done` follow the columns of the area.
+- A mission's type follows from the holder its pallet starts from: a stand is an A mission, a rack a B mission, a staging area a C mission. Pallet and position ids are `<holder id>/<index>`.
+- **A mission's pallet after a replacement.** `Fleet.replace_pallet` emits no event that names the mission's new pallet. A reader learns a queued mission's pallet from `mission.confirmed`, and after a replacement either pairs the `position.released` (`reason` `replaced`, `exit` true) with the `position.reserved` of the same mission, or reads the plant's `commitment.released` (`reason` `replaced`) followed by `commitment.made`, which name the order, the pallet and the mission. Only B missions are replaced.
+- The orders' composition and deviation are not all in the events; the run's demand is the demand trace, a separate canonical file whose hash identifies it (see [the demand trace](plant.md#the-demand-trace)).
+
+A trace recorded by 0.18.0 with a warehouse carries `warehouse` and `order` entities, and the Python reader of 0.19.0 does not read it: `Trace.open` raises `TraceCorrupted` naming the kind, and the layout bundle of such a trace raises `LayoutError`. Studio still opens these traces and draws their map without the warehouses and orders.
 
 ## 2) Entities and ids
 
@@ -119,18 +152,17 @@ Distributions (`Exponential`, `Erlang`, `Uniform`, ...) and routings are *descri
 
 An environment is **prepared** until it is activated. Activation runs the registered initializers, captures the initial state and starts the semantic projection. `env.run()` activates on first use; call `env.activate()` yourself to inspect the activated system first, and use `env.on_activate(fn)` to register an initializer (a plain function that must not schedule events or advance time).
 
-Components can defer commands until activation. `FleetCoordinator.submit` and `cancel` called before activation are queued, and the order reports `OrderStatus.PENDING_ACTIVATION` until the queue drains at time 0, in call order, before any scheduled event runs. `create_order` is not deferred: the order has its id at once. A `submit` followed by a `cancel` before activation therefore dispatches the order at time 0 and then cancels it, with the full event trail of both steps; this is by design.
+Components can be given work before activation. A transport request opened with `Coordinator.request` before activation is an open request like any other: the coordinator raises its trigger at time 0, and the first decision round, in the settle pass after the events of time 0, decides the requests in the order they were opened. The commands of a `Fleet` (`assign`, `send`, `charge`) are different: they need the vehicles' nodes, which the layout binds when it is prepared, so before activation they raise `LayoutNotReady`. Call `env.activate()` first when a script drives the fleet by hand.
 
 ```python
-from simulatte.intralogistics import SKU, build_simple_system
+from simulatte.intralogistics import build_simple_system
 
 env = Environment(seed=1)
-coordinator, agvs, wh_a, wh_b, graph = build_simple_system(env)
-order = coordinator.create_order(sku=SKU("A", weight=1.0, volume=0.1), quantity=5, origin=wh_a, destination=wh_b)
-coordinator.submit(order)
-print(order.id, order.status)  # order-0 OrderStatus.PENDING_ACTIVATION
-env.activate()
-print(order.status)  # OrderStatus.DISPATCHED
+system = build_simple_system(env)
+request = system.transfer()  # a request for one pallet of the first product, from WH-A to WH-B
+print(request.id, request.open, request.mission)  # request-0 True None
+env.run(until=10.0)
+print(request.open, request.mission.state.value)  # False loaded_travel
 ```
 
 If you drive the simulation manually with `env.step()` instead of `env.run()`, call `env.activate()` first; `step()` does not activate.
@@ -214,9 +246,9 @@ The format is a documented container (MessagePack records with CRC32 checksums a
 
 ## 8) KPIs and collectors
 
-A **collector** subscribes to the bus, keeps its own state and exposes results as attributes. Each is bound to an owner entity (a shop floor, a server or a fleet coordinator) and sees only that owner's events, so two systems in one environment never mix results. Scalars and samples are keyed `"<scope id>/<kpi name>"`.
+A **collector** subscribes to the bus, keeps its own state and exposes results as attributes. Each is bound to an owner entity (a shop floor, a server or a fleet) and sees only that owner's events, so two systems in one environment never mix results. Scalars and samples are keyed `"<scope id>/<kpi name>"`.
 
-The built-in collectors are `EMACollector` (attached by default to every `ShopFloor` as `shopfloor.metrics`), `ShopFloorTimeSeries`, `CurrentWorkloadCollector`, `ServerTimeSeries` and `ShopFloorKPIs` in `simulatte.collectors`, and `OrderEMACollector` (default on a `FleetCoordinator`), `FleetTimeSeries`, `FleetKPIs` and `TrafficKPIs` in `simulatte.intralogistics`. `env.collectors` lists the attached ones. Every production `build_*_system` accepts `default_metrics=False`; `FleetCoordinator(ema_alpha=0.05)` changes its default order EMA smoothing factor.
+The built-in collectors are `EMACollector` (attached by default to every `ShopFloor` as `shopfloor.metrics`), `ShopFloorTimeSeries`, `CurrentWorkloadCollector`, `ServerTimeSeries` and `ShopFloorKPIs` in `simulatte.collectors`, and `FleetTimeSeries`, `FleetKPIs` and `TrafficKPIs` in `simulatte.intralogistics`; a fleet attaches none by default. `env.collectors` lists the attached ones. Every production `build_*_system` accepts `default_metrics=False`.
 
 Window-aware KPIs honour the warm-up: set it before activation with `env.configure_kpis(warmup=...)`. Job KPIs average the jobs completed after the warm-up; time-weighted KPIs (utilization, jobs in the system) integrate from the start of the window and are clipped at its end.
 

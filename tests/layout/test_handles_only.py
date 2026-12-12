@@ -13,21 +13,21 @@ import pytest
 
 from simulatte import Environment
 from simulatte.intralogistics.agv import AGV, AGVType
+from simulatte.intralogistics.buffer import Buffer
 from simulatte.intralogistics.builders import build_simple_system
 from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.events import AgvPlaced
-from simulatte.intralogistics.fleet import FleetCoordinator
+from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
-from simulatte.intralogistics.order import OrderStatus
+from simulatte.intralogistics.mission import MissionState
 from simulatte.intralogistics.parking import ParkingArea
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.sku import SKU
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.traffic import FreeFlowController
-from simulatte.intralogistics.warehouse import Warehouse
 from simulatte.layout import Explicit, Layout, LayoutError, LayoutNotReady, Point
 
-CART = AGVType("cart", TrapezoidalProfile(2, 1, 1), 100, 100, 100, length=0.5)
+CART = AGVType("cart", TrapezoidalProfile(2, 1, 1), 100, length=0.5)
 GRAPH_FIX = "takes layout.graph(); declare the graph with env.layout.set_network(Explicit(graph))"
 NODE_FIX = "takes layout.node(id) or layout.port(...) handles, not Node objects"
 
@@ -42,28 +42,18 @@ def _declared(env: Environment) -> Layout:
     return env.layout
 
 
-def _warehouse(env: Environment, name: str = "wh", *, input_bays=(), output_bays=()) -> Warehouse:
-    return Warehouse(
-        env=env,
-        name=name,
-        input_bays=list(input_bays),
-        output_bays=list(output_bays),
-        n_slots=1,
-        products=[],
-        pick_time=0,
-        put_time=0,
-    )
+def _buffer(env: Environment, name: str = "wh", *, node: Any = None, **options: Any) -> Buffer:
+    return Buffer(env=env, name=name, node=node, capacity=options.pop("capacity", 1), **options)
 
 
-def _fleet(env: Environment, graph: Any, **options: Any) -> FleetCoordinator:
-    return FleetCoordinator(env=env, graph=graph, fleet=[], warehouses=[], charging_stations=[], **options)
+def _fleet(env: Environment, graph: Any, **options: Any) -> Fleet:
+    return Fleet(env=env, graph=graph, vehicles=[], **options)
 
 
 CASES = {
-    "FleetCoordinator(graph=...)": lambda env, graph, node: _fleet(env, graph),
+    "Fleet(graph=...)": lambda env, graph, node: _fleet(env, graph),
     "ReservationController(graph=...)": lambda env, graph, node: ReservationController(env=env, graph=graph),
-    "Warehouse(input_bays=...)": lambda env, graph, node: _warehouse(env, input_bays=[node]),
-    "Warehouse(output_bays=...)": lambda env, graph, node: _warehouse(env, output_bays=[node]),
+    "Buffer(node=...)": lambda env, graph, node: _buffer(env, node=node),
     "AGV(initial_node=...)": lambda env, graph, node: AGV(env=env, agv_type=CART, initial_node=node),
     "ChargingStation(node=...)": lambda env, graph, node: ChargingStation(env=env, name="cs", node=node, n_slots=1),
     "ParkingArea(node=...)": lambda env, graph, node: ParkingArea(env=env, name="pa", node=node, capacity=1),
@@ -110,39 +100,34 @@ def test_a_handle_of_another_environments_layout_raises(case: str) -> None:
     assert env.entities.live() == before
 
 
-def test_an_agv_without_a_node_and_a_warehouse_without_bays_are_accepted() -> None:
+def test_an_agv_without_a_node_is_accepted() -> None:
     env = Environment()
     cart = AGV(env=env, agv_type=CART, agv_id="cart", initial_node=None)
-    empty = _warehouse(env, "empty")
-    assert empty.input_bays == empty.output_bays == ()
     env.activate()
     assert cart.current_node is None
-    assert empty.input_bays == empty.output_bays == ()
     assert env.initial_state["cart"]["node"] is None
 
 
 def _system(env: Environment, layout: Layout) -> dict[str, tuple[Any, str]]:
     controller = ReservationController(env=env, graph=layout.graph())
     cart = AGV(env=env, agv_type=CART, agv_id="cart", initial_node=layout.node("A"))
-    origin = _warehouse(env, "origin", input_bays=[layout.node("A")], output_bays=[layout.node("A")])
+    origin = _buffer(env, "origin", node=layout.node("A"))
     station = ChargingStation(env=env, name="cs", node=layout.node("B"), n_slots=1)
     parking = ParkingArea(env=env, name="pa", node=layout.node("A"), capacity=1)
-    fleet = FleetCoordinator(
+    fleet = Fleet(
         env=env,
         graph=layout.graph(),
-        fleet=[cart],
-        warehouses=[origin],
+        vehicles=[cart],
         charging_stations=[station],
         parking_areas=[parking],
         traffic_controller=controller,
     )
     return {
         "AGV.current_node": (cart, "current_node"),
-        "Warehouse.input_bays": (origin, "input_bays"),
-        "Warehouse.output_bays": (origin, "output_bays"),
+        "Buffer.node": (origin, "node"),
         "ChargingStation.node": (station, "node"),
         "ParkingArea.node": (parking, "node"),
-        "FleetCoordinator.graph": (fleet, "graph"),
+        "Fleet.graph": (fleet, "graph"),
         "ReservationController.graph": (controller, "graph"),
     }
 
@@ -150,7 +135,7 @@ def _system(env: Environment, layout: Layout) -> dict[str, tuple[Any, str]]:
 def test_reading_before_preparation_names_the_fix() -> None:
     env = Environment()
     getters = _system(env, _declared(env))
-    assert len(getters) == 7  # the physical getters of spec §2
+    assert len(getters) == 6  # the physical getters of spec §2, a buffer having one node where a warehouse had two
     for name, (component, field) in getters.items():
         with pytest.raises(LayoutNotReady) as raised:
             getattr(component, field)
@@ -168,10 +153,13 @@ def test_a_component_repr_reads_no_physical_field_before_preparation() -> None:
     components = {name.split(".")[0]: component for name, (component, _) in getters.items()}
     before = {name: repr(component) for name, component in components.items()}
     assert before["ParkingArea"] == "ParkingArea(name='pa', node=unbound, capacity=1)"
+    assert before["Buffer"] == "Buffer(name='origin', node=unbound, capacity=1)"
     env.layout.prepare()
     after = {name: repr(component) for name, component in components.items()}
     assert after["ParkingArea"] == "ParkingArea(name='pa', node='A', capacity=1)"
-    assert {name for name in before if before[name] != after[name]} == {"ParkingArea"}
+    assert after["Buffer"] == "Buffer(name='origin', node='A', capacity=1)"
+    # a buffer shows its node as a parking area does (0.18.0's warehouse showed no node); the others show none
+    assert {name for name in before if before[name] != after[name]} == {"ParkingArea", "Buffer"}
 
 
 def test_physical_fields_are_read_only() -> None:
@@ -202,35 +190,25 @@ def test_late_components_resolve_at_once() -> None:
     assert env.entities.node_binding(b).agvs == ["late"]
     assert placed == [("late", "B", None)]
     sku = SKU("stock", 1, 1)
-    origin, destination = (
-        Warehouse(
-            env=env,
-            name=name,
-            input_bays=[layout.node(at)],
-            output_bays=[layout.node(at)],
-            n_slots=1,
-            products=[sku],
-            initial_inventory={sku: stock},
-            pick_time=1,
-            put_time=1,
-        )
-        for name, at, stock in (("late-origin", "A", 5), ("late-destination", "B", 0))
-    )
-    fleet = FleetCoordinator(
+    origin = Buffer(env=env, name="late-origin", node=layout.node("A"), capacity=2, initial={sku: 2}, pick_time=1)
+    destination = Buffer(env=env, name="late-destination", node=layout.node("B"), capacity=2, put_time=1)
+    fleet = Fleet(
         env=env,
         graph=layout.graph(),
-        fleet=[late],
-        warehouses=[origin, destination],
-        charging_stations=[],
+        vehicles=[late],
         parking_areas=[parking],
         name="late-fleet",
     )
-    assert fleet.graph is network.graph and origin.output_bays == (a,) and destination.input_bays == (b,)
-    order = fleet.create_order(sku=sku, quantity=2, origin=origin, destination=destination)
-    fleet.submit(order)
+    assert fleet.graph is network.graph and origin.node is a and destination.node is b
+    # a coordinator is built before activation: the late fleet is driven by its commands (two pallets, one after the
+    # other)
+    first, second = (position.pallet for position in origin.positions)
+    assert first is not None and second is not None
+    one = fleet.assign(first, destination.positions[0], late)
+    two = fleet.assign(second, destination.positions[1], late, after=one)
     env.run()
-    assert order.status is OrderStatus.COMPLETED  # the late AGV works: it fetched from A and delivered to B
-    assert destination.get_inventory_level(sku) == 2 and late.current_node is b
+    assert one.state is MissionState.CONCLUDED and two.state is MissionState.CONCLUDED  # the late AGV works
+    assert len(destination.pallets(sku)) == 2 and late.current_node is b
     with pytest.raises(LayoutError, match="must be constructed before the layout is prepared"):
         ReservationController(env=env, graph=layout.graph())
 
@@ -249,7 +227,7 @@ def test_the_network_is_declared_before_the_layout_is_finalized(finalize: str) -
     a = env.layout.node("A")
     for make in (
         lambda: AGV(env=env, agv_type=CART, initial_node=a),
-        lambda: _warehouse(env, input_bays=[a]),
+        lambda: _buffer(env, node=a),
         lambda: ChargingStation(env=env, name="cs", node=a, n_slots=1),
         lambda: ParkingArea(env=env, name="pa", node=a, capacity=1),
     ):
@@ -406,7 +384,8 @@ def test_other_attributes_and_the_protocols_of_a_handle_are_unchanged() -> None:
         assert copy.copy(handle) == handle
         assert repr(handle).startswith(f"{type(handle).__name__}(owner=")
         # The owner holds the environment, which does not copy or pickle; the error depends on the interpreter
-        # (TypeError on CPython 3.14, AttributeError on 3.11, PicklingError on PyPy) and is not the handle's own.
+        # (TypeError on CPython 3.12 to 3.15 and PyPy 3.12; AttributeError and PicklingError were seen on interpreters
+        # before the 3.12 floor) and is not the handle's own.
         unpicklable = (TypeError, AttributeError, pickle.PicklingError)
         with pytest.raises(unpicklable):
             copy.deepcopy(handle)

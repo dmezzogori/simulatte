@@ -157,7 +157,7 @@ def test_agv_effective_position_only_comes_from_bound_node(bound):
 
 
 @pytest.mark.parametrize("reversed_registration", [False, True])
-def test_diagnostics_follow_execution_order_then_file_and_unstaged(reversed_registration):
+def test_diagnostics_follow_the_order_of_execution_then_file_and_unstaged(reversed_registration):
     env = Environment()
     source = {"schema_version": "1.0", "placements": {"ghost-file": {"kind": "server"}}}
     layout = Layout.from_dict(env, source)

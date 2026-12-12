@@ -49,11 +49,17 @@ SEEDS: dict[str, int] = {
     "layout_traffic": 19,
     "execution_full": 19,
     "example_traffic": 19,
+    "example_components": 19,
+    "example_plant": 19,
 }
 """Generated fixtures and the explicit seed of each."""
 
 EXAMPLES = HERE.parents[2] / "examples"
-EXAMPLE_FIXTURES: dict[str, tuple[str, int]] = {"example_traffic": ("intralogistics_traffic", 200)}
+EXAMPLE_FIXTURES: dict[str, tuple[str, int]] = {
+    "example_traffic": ("intralogistics_traffic", 200),
+    "example_components": ("intralogistics_components", 2000),
+    "example_plant": ("plant_warehouse", 2000),
+}
 """Generated fixtures recorded from a script of ``examples/``: the script and the events per chunk. The script runs to
 its own end, so these have no horizon."""
 

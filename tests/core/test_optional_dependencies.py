@@ -58,7 +58,7 @@ else:
     + [(ServerTimeSeries, name) for name in ("plot_qt", "plot_ut")]
     + [
         (FleetTimeSeries, name)
-        for name in ("plot_fleet_utilization", "plot_pending_orders", "plot_throughput", "plot_inventory")
+        for name in ("plot_fleet_utilization", "plot_open_requests", "plot_throughput", "plot_buffer_fill")
     ],
 )
 def test_plot_methods_name_missing_extra(collector, method, monkeypatch) -> None:

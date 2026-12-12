@@ -1,0 +1,74 @@
+sr04 seed=20261129: completed at 432000.000, orders 55, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 26.57846397749381, wall 43.0 s
+sr04 seed=20261130: stood_still at 432000.000, orders 34, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 11411.32910954341, wall 20.6 s
+sr04 seed=20261131: completed at 432000.000, orders 48, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 0.0898691676557064, wall 37.9 s
+sr04 seed=20261132: stood_still at 432000.000, orders 52, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 924.0933840333018, wall 39.3 s
+sr04 seed=20261133: completed at 432000.000, orders 46, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 20.207836388028227, wall 56.1 s
+sr04 seed=20261134: completed at 432000.000, orders 47, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 4.713384729984682, wall 54.6 s
+sr04 seed=20261135: stood_still at 432000.000, orders 60, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 1989.5219496361678, wall 62.1 s
+sr04 seed=20261136: completed at 432000.000, orders 49, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 244.9802374044666, wall 55.0 s
+sr04 seed=20261137: stood_still at 432000.000, orders 48, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 3078.6610729693784, wall 36.9 s
+sr04 seed=20261138: completed at 432000.000, orders 26, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 15.20390058454359, wall 19.0 s
+sr04 seed=20261139: completed at 432000.000, orders 39, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 15.472091602161527, wall 42.2 s
+sr04 seed=20261140: completed at 432000.000, orders 52, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 0.05198797915363684, wall 49.2 s
+sr04 seed=20261141: stood_still at 432000.000, orders 58, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 1087.4664905032841, wall 47.7 s
+sr04 seed=20261142: completed at 432000.000, orders 52, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 54.47170212282799, wall 42.4 s
+sr04 seed=20261143: stood_still at 432000.000, orders 43, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 1999.0141375822132, wall 23.2 s
+sr04 seed=20261144: stood_still at 432000.000, orders 55, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 783.0306582537014, wall 27.2 s
+sr04 seed=20261145: completed at 432000.000, orders 52, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 3.9145639308844693, wall 26.3 s
+sr04 seed=20261146: completed at 432000.000, orders 65, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 169.45483495283406, wall 32.6 s
+sr04 seed=20261147: completed at 432000.000, orders 44, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 16.299502875248436, wall 22.5 s
+sr04 seed=20261148: completed at 432000.000, orders 31, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 10.41665107186418, wall 15.7 s
+sr04 seed=20261149: completed at 432000.000, orders 52, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 176.68110096955206, wall 26.1 s
+sr04 seed=20261150: stood_still at 432000.000, orders 56, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 864.2744313586736, wall 26.9 s
+sr04 seed=20261151: completed at 432000.000, orders 52, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 547.0438814134104, wall 27.0 s
+sr04 seed=20261152: completed at 432000.000, orders 55, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 20.31504115340067, wall 27.9 s
+sr04 seed=20261153: completed at 432000.000, orders 41, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 41.18939128203783, wall 22.7 s
+sr04 seed=20261154: completed at 432000.000, orders 35, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 76.04588385333773, wall 19.7 s
+sr04 seed=20261155: completed at 432000.000, orders 48, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 70.62469506222988, wall 24.0 s
+sr04 seed=20261156: stood_still at 432000.000, orders 50, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 1225.3057066591573, wall 25.6 s
+sr04 seed=20261157: completed at 432000.000, orders 35, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 7.025502251868602, wall 18.5 s
+sr04 seed=20261158: completed at 432000.000, orders 43, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 28.69220164004946, wall 22.6 s
+sr04 seed=20261159: completed at 432000.000, orders 42, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 3.0150339218089357, wall 21.7 s
+sr04 seed=20261160: completed at 432000.000, orders 47, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 501.65107487747446, wall 24.2 s
+sr04 seed=20261161: completed at 432000.000, orders 44, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 27.096410679107066, wall 22.6 s
+sr04 seed=20261162: completed at 432000.000, orders 45, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 8.090133581252303, wall 22.7 s
+sr04 seed=20261163: completed at 432000.000, orders 45, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 79.10431988874916, wall 23.8 s
+sr04 seed=20261164: completed at 432000.000, orders 51, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 43.439697021385655, wall 25.5 s
+sr04 seed=20261165: completed at 432000.000, orders 46, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 12.621838967490476, wall 24.7 s
+sr04 seed=20261166: stood_still at 432000.000, orders 48, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 694.6097548701218, wall 24.9 s
+sr04 seed=20261167: completed at 432000.000, orders 44, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 68.25220699503552, wall 22.3 s
+sr04 seed=20261168: completed at 432000.000, orders 57, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 29.46239320404129, wall 29.6 s
+sr04 seed=20261169: completed at 432000.000, orders 57, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 56.05926659243414, wall 29.5 s
+sr04 seed=20261170: completed at 432000.000, orders 46, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 496.6125096746837, wall 22.9 s
+sr04 seed=20261171: stood_still at 432000.000, orders 45, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 2053.5919926046045, wall 22.5 s
+sr04 seed=20261172: completed at 432000.000, orders 58, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 3.781178920820821, wall 29.8 s
+sr04 seed=20261173: completed at 432000.000, orders 41, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 22.12415922555374, wall 20.8 s
+sr04 seed=20261174: completed at 432000.000, orders 53, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 16.285026086610742, wall 27.2 s
+sr04 seed=20261175: completed at 432000.000, orders 47, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 164.9306262435275, wall 23.3 s
+sr04 seed=20261176: completed at 432000.000, orders 63, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 15.67046328401193, wall 31.8 s
+sr04 seed=20261177: completed at 432000.000, orders 54, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 439.9031733451993, wall 26.4 s
+sr04 seed=20261178: completed at 432000.000, orders 47, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 12.646090142487083, wall 23.6 s
+family sr04 (part -, traffic standard, policy named, invariants False; commit d945c01d1e71327d00d8988206c3001f44552f74):
+  runs 50, to the horizon 50 (completed 39, stood still 11), failed 0, cut 0, step cap 0, raised 0; interpreter CPython 3.14.3 darwin
+  failures by kind and shape: -
+  failure rate 0/50 (0.0 %); W71's first residual 0, other 0
+  stood still (W82, limit 600 s): 11
+    seed=20261130: rules {'stuck_and_open': False, 'open_or_idle': True}, traffic_wait_open_max 0.0, time_since_last_mission 11411.3, stuck waits 0.000, orders completed 34
+    seed=20261132: rules {'stuck_and_open': False, 'open_or_idle': True}, traffic_wait_open_max 0.0, time_since_last_mission 924.1, stuck waits 0.000, orders completed 52
+    seed=20261135: rules {'stuck_and_open': False, 'open_or_idle': True}, traffic_wait_open_max 0.0, time_since_last_mission 1989.5, stuck waits 0.000, orders completed 60
+    seed=20261137: rules {'stuck_and_open': False, 'open_or_idle': True}, traffic_wait_open_max 0.0, time_since_last_mission 3078.7, stuck waits 0.000, orders completed 48
+    seed=20261141: rules {'stuck_and_open': False, 'open_or_idle': True}, traffic_wait_open_max 0.0, time_since_last_mission 1087.5, stuck waits 0.000, orders completed 58
+    seed=20261143: rules {'stuck_and_open': False, 'open_or_idle': True}, traffic_wait_open_max 0.0, time_since_last_mission 1999.0, stuck waits 0.000, orders completed 43
+    seed=20261144: rules {'stuck_and_open': False, 'open_or_idle': True}, traffic_wait_open_max 0.0, time_since_last_mission 783.0, stuck waits 0.000, orders completed 55
+    seed=20261150: rules {'stuck_and_open': False, 'open_or_idle': True}, traffic_wait_open_max 0.0, time_since_last_mission 864.3, stuck waits 0.000, orders completed 56
+    seed=20261156: rules {'stuck_and_open': False, 'open_or_idle': True}, traffic_wait_open_max 0.0, time_since_last_mission 1225.3, stuck waits 0.000, orders completed 50
+    seed=20261166: rules {'stuck_and_open': False, 'open_or_idle': True}, traffic_wait_open_max 0.0, time_since_last_mission 694.6, stuck waits 0.000, orders completed 48
+    seed=20261171: rules {'stuck_and_open': False, 'open_or_idle': True}, traffic_wait_open_max 0.0, time_since_last_mission 2053.6, stuck waits 0.000, orders completed 45
+  cut, past the step cap or raised: -
+  means over the 50 runs to the horizon (count KPIs 0 when absent, W81):
+    orders completed 48.060 (of 121.500 issued; coordinator/orders_completed 46.200)
+    mission time A / B / C (s, the mean of per-run means over the runs that have it) 35.885 / 102.080 / 56.722
+    traffic waits 744.960, stuck waits 0.000, give-ups 0.000 (summed over fleets); deadlocks resolved 0.000 (each traffic.deadlock once)
+    lines' wait for a pick-up: 44480.799 s summed over the lines, a share 0.051 of the window per line
+  wall seconds per run: median 25.8, most 62.1
+50 runs, jobs 4 (a fresh process per run), 385 s; exit status 0

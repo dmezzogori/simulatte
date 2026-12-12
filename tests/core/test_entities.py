@@ -19,6 +19,7 @@ from simulatte.entities import (
     EntityRetired,
     FieldSpec,
     StateSchema,
+    base_kinds,
     presentation_of,
 )
 from simulatte.environment import Environment
@@ -335,6 +336,19 @@ def test_kind_registration_rules() -> None:
         class Different(Entity, kind="test_same"):
             state_schema: ClassVar[StateSchema] = StateSchema({"y": FieldSpec("int")})
 
+    class Below(Same, kind="test_below"):  # a kind of its own under test_same
+        state_schema: ClassVar[StateSchema] = schema
+
+    assert base_kinds("test_below") == ("test_same",)
+    with pytest.raises(ValueError, match="test_below.*base kinds"):  # the same kind with other bases is refused
+
+        class BelowElsewhere(Entity, kind="test_below"):
+            state_schema: ClassVar[StateSchema] = schema
+
+    class BelowAgain(Same, kind="test_below"):  # the same bases: allowed, as an identical schema is
+        state_schema: ClassVar[StateSchema] = schema
+
+    assert base_kinds("test_below") == ("test_same",) and BelowAgain.kind == "test_below"
     with pytest.raises(TypeError, match="state_schema"):
 
         class Missing(Entity, kind="test_missing"):

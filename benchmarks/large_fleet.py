@@ -1,29 +1,35 @@
 """A 100-AGV, 2,500-node benchmark world with one-way aisles, and the runner that measures it.
 
-The world is a ``grid`` x ``grid`` lattice (50 x 50: 2,500 nodes, 3 m apart). Aisles (rows) and cross-aisles
-(columns) are one-way and alternate in direction, so no two vehicles meet head on along a lane. The outer lanes form
-a ring, which makes the network strongly connected for an even ``grid``. Every warehouse bay, parking area and
-charging station hangs off the lattice on a two-way spur of one node: warehouses of four bays along the border
-(three per side at 50 x 50), eight parking areas and six charging stations inside. Orders between warehouses arrive
-as a seeded Poisson stream. The network is declared once, through ``env.layout.set_network(Explicit(...))``.
+The world is a ``grid`` x ``grid`` lattice (50 x 50: 2,500 nodes, 3 m apart). Aisles (rows) and cross-aisles (columns)
+are one-way and alternate in direction, so no two vehicles meet head on along a lane. The outer lanes form a ring, which
+makes the network strongly connected for an even ``grid``. Every bay, parking area and charging station hangs off the
+lattice on a two-way spur of one node: sites of four bays along the border (three per side at 50 x 50), each bay a
+buffer (two sources, whose pallets leave the site, and two sinks, which take the pallets in), eight parking areas and
+six charging stations inside. Transfers between sites arrive as a seeded Poisson stream: each is a transport request of
+one pallet from a source of one site to a sink of another, the bays of a site taken in turn. The coordinator's slots are
+those of 0.18.0's defaults: ``NearestIdle``, ``StayInPlace`` and ``ThresholdThenFull`` at 0.2. The network is declared
+once, through ``env.layout.set_network(Explicit(...))``.
 
-``rate`` is orders per AGV per hour. The default, 11, is the largest rate that seed 1's fleet sustains under reservation
-control less one step: in 8-hour runs (seed 1, ``cross_every`` 1) the pending queue stayed at or below 20 at the end of
-every simulated hour at rates 10 to 12 and reached 325 at the end of the fourth hour, and 684 at the end, at rate 13
-(rate 12 was run on seed 1 only). At 11, seeds 1 to 3 kept up for 8 hours, and seed 1's fleet is busy 0.73 of the time
-under reservation control (0.73 to 0.78 over seeds 1 to 5) and 0.43 in free flow (the utilization the runner prints,
-which counts empty trips to parking and chargers and traffic waits as busy).
-``cross_every`` spaces the cross-aisles: 1 makes every column one, 7 only every seventh (and the last), which leaves
-long aisles between them.
+``rate`` is transfers (orders) per AGV per hour. The default, 11, is the largest rate that seed 1's fleet sustained
+under reservation control less one step, measured on the 0.18.0 world of warehouses and orders: in 8-hour runs (seed 1,
+``cross_every`` 1) the pending queue stayed at or below 20 at the end of every simulated hour at rates 10 to 12 and
+reached 325 at the end of the fourth hour, and 684 at the end, at rate 13 (rate 12 was run on seed 1 only). At 11, seeds
+1 to 3 kept up for 8 hours, and seed 1's fleet is busy 0.73 of the time under reservation control (0.73 to 0.78 over
+seeds 1 to 5) and 0.43 in free flow (the utilization the runner prints, which counts empty trips to parking and chargers
+and traffic waits as busy). ``cross_every`` spaces the cross-aisles: 1 makes every column one, 7 only every seventh (and
+the last), which leaves long aisles between them.
 
 Command line (run from the repository root)::
 
     uv run --all-extras python benchmarks/large_fleet.py --until 28800 --slice 600 --digest
 
 The run advances in slices of ``--slice`` simulated seconds and prints one line per slice. It stops at ``--until``
-or when ``--budget`` wall seconds have passed (checked after each slice, and enforced by an alarm inside a slice
-where the platform has one); the exit status is then 1. With ``--digest`` the fingerprint of the run so far is
-printed after every slice and at the end, so one run cut short gives the fingerprint at each slice it completed.
+(exit status 0), when the run fails (``RunFailure``: an empty battery, an unresolved deadlock, an invalid decision or a
+stalled round; the kind and the diagnosis are printed, and the exit status is 1), or when ``--budget`` wall seconds
+have passed (checked after each slice, and enforced by an alarm inside a slice where the platform has one) or the run
+is interrupted (exit status 2). ``--battery`` sets the battery capacity (default 10,000). With ``--digest`` the
+fingerprint of the run so far is printed after every slice and at the end, so one run cut short gives the fingerprint
+at each slice it completed.
 It is a measurement, not a CI gate (spec P9); ``tests/intralogistics/test_large_fleet_benchmark.py`` runs a
 few simulated minutes of a small world for the code path.
 """
@@ -33,6 +39,8 @@ from __future__ import annotations
 import argparse
 import cProfile
 import dataclasses
+import json
+import math
 import os
 import random
 import re
@@ -43,22 +51,28 @@ from collections.abc import Sequence
 from typing import Any
 
 from simulatte.environment import Environment
+from simulatte.failures import RunFailure
 from simulatte.intralogistics import (
     AGV,
     SKU,
     AGVType,
+    Buffer,
     ChargingStation,
-    FleetCoordinator,
+    Controller,
+    Coordinator,
+    Fleet,
+    MissionState,
+    NearestIdle,
     ParkingArea,
     ReservationController,
+    StayInPlace,
+    ThresholdThenFull,
+    TransportRequest,
     TrapezoidalProfile,
-    Warehouse,
 )
 from simulatte.intralogistics import routing
-from simulatte.intralogistics.agv import AGVState
 from simulatte.intralogistics.events import AgvRouted, TrafficDeadlock, TrafficWaitEnded, TrafficWaitStarted
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
-from simulatte.intralogistics.order import OrderStatus, TransferOrder
 from simulatte.intralogistics.traffic import FreeFlowController, TrafficController
 from simulatte.layout import Explicit
 from simulatte.rng import derive_seed
@@ -66,8 +80,8 @@ from simulatte.rng import derive_seed
 DEFAULT_RATE = 11.0
 """Orders per AGV per hour."""
 
-WAREHOUSES_PER_SIDE = 3
-"""Warehouses along each side of the border, at most (a small grid has fewer: one per 12 nodes of side)."""
+SITES_PER_SIDE = 3
+"""Sites along each side of the border, at most (a small grid has fewer: one per 12 nodes of side)."""
 SPACING = 3.0
 """Distance between neighbouring lattice nodes, in metres."""
 
@@ -79,6 +93,10 @@ _CHARGERS_AT = [(0.1, 0.5), (0.9, 0.5), (0.5, 0.1), (0.5, 0.9), (0.35, 0.5), (0.
 _PARKING_CAPACITY = 5
 _CHARGER_SLOTS = 2
 _BATTERY = 10000.0
+_SOURCE_POSITIONS = 500
+"""Positions of a source buffer: the pallets of its site that open requests may name at once."""
+_SINK_POSITIONS = 100
+"""Positions of a sink buffer: the missions that may be on their way to it at once."""
 _RECHARGE_RATE = 30.0  # energy units (metres of travel) per second
 
 
@@ -97,7 +115,7 @@ def _lattice_id(i: int, j: int) -> str:
 
 def _make_router(name: str) -> routing.Router | None:
     if name == "default":
-        return None  # the coordinator's own default
+        return None  # the fleet's own default
     if name == "astar":
         return routing.ShortestDistanceRouter("astar")
     if name == "fastest":
@@ -108,17 +126,37 @@ def _make_router(name: str) -> routing.Router | None:
 
 
 @dataclasses.dataclass(frozen=True)
+class Site:
+    """A place on the border with four bays, each a buffer: pallets leave it from its `sources` and come in to its
+    `sinks`."""
+
+    name: str
+    sources: tuple[Buffer, Buffer]
+    sinks: tuple[Buffer, Buffer]
+
+
+@dataclasses.dataclass(frozen=True)
 class World:
-    """What `build_world` built; `orders` grows as the stream submits them."""
+    """What `build_world` built; `requests` grows as the stream opens them."""
 
     env: Environment
-    fleet: FleetCoordinator
+    fleet: Fleet
+    coordinator: Coordinator
     traffic: TrafficController
     agvs: list[AGV]
-    warehouses: list[Warehouse]
-    orders: list[TransferOrder]
+    sites: list[Site]
+    requests: list[TransportRequest]
     nodes: int
     arcs: int
+
+    def concluded(self) -> int:
+        """The requests whose mission has concluded."""
+        return sum(r.mission is not None and r.mission.state is MissionState.CONCLUDED for r in self.requests)
+
+    def utilization(self) -> float:
+        """The mean of the vehicles' utilization (``AGV.utilization``: empty trips to parking and chargers and traffic
+        waits count as busy)."""
+        return math.fsum(agv.utilization() for agv in self.agvs) / len(self.agvs) if self.agvs else 0.0
 
 
 def build_world(
@@ -131,8 +169,10 @@ def build_world(
     controller: str = "reservation",
     router: str = "default",
     seed: int = 1,
+    battery: float = _BATTERY,
 ) -> World:
-    """Build the world on `env` and start its order stream; `rate` is orders per AGV per hour.
+    """Build the world on `env` and start its transfer stream; `rate` is transfers per AGV per hour, `battery` the
+    battery capacity of the vehicle type.
 
     `seed` draws the starting nodes and charges of the AGVs and the order stream, through streams derived from it
     (`simulatte.rng.derive_seed`), so the world is the same in every process and on every machine. The environment's
@@ -181,16 +221,16 @@ def build_world(
             capacities[name] = capacity
         return name
 
-    # Warehouses: per side, k of them, each with two input and two output bays, every bay a spur node one spacing
-    # outside the border.
-    per_side = min(WAREHOUSES_PER_SIDE, grid // 12)
+    # Sites: per side, k of them, each with two input and two output bays, every bay a spur node one spacing outside
+    # the border.
+    per_side = min(SITES_PER_SIDE, grid // 12)
     sides = {
         "S": lambda t: ((t, 0), (sp * t, -sp)),
         "N": lambda t: ((t, grid - 1), (sp * t, sp * (grid - 1) + sp)),
         "W": lambda t: ((0, t), (-sp, sp * t)),
         "E": lambda t: ((grid - 1, t), (sp * (grid - 1) + sp, sp * t)),
     }
-    warehouse_spec: list[tuple[str, list[str], list[str]]] = []
+    site_spec: list[tuple[str, list[str], list[str]]] = []
     for side, where in sides.items():
         for m in range(per_side):
             centre = round((m + 0.5) * grid / per_side)
@@ -199,7 +239,7 @@ def build_world(
                 t = min(max(centre + offset, 0), grid - 1)
                 (bi, bj), (x, y) = where(t)
                 bays.append(spur(f"bay_{side}{m}_{offset + 3}", _lattice_id(bi, bj), x, y))
-            warehouse_spec.append((f"WH-{side}{m}", bays[:2], bays[2:]))
+            site_spec.append((f"WH-{side}{m}", bays[:2], bays[2:]))
 
     def interior(fx: float, fy: float) -> tuple[int, int]:
         return round(fx * (grid - 1)), round(fy * (grid - 1))
@@ -227,19 +267,19 @@ def build_world(
         traffic = FreeFlowController()
 
     sku = SKU("pallet", weight=20.0, volume=0.5)
-    warehouses = [
-        Warehouse(
-            env=env,
-            name=name,
-            input_bays=[node(b) for b in inputs],
-            output_bays=[node(b) for b in outputs],
-            n_slots=2,
-            products=[sku],
-            initial_inventory={sku: 10**7},
-            pick_time=5.0,
-            put_time=5.0,
+
+    def bay(name: str, at: str, *, source: bool) -> Buffer:
+        if source:
+            return Buffer(env=env, name=name, node=node(at), capacity=_SOURCE_POSITIONS, source=[sku], pick_time=5.0)
+        return Buffer(env=env, name=name, node=node(at), capacity=_SINK_POSITIONS, sink=True, put_time=5.0)
+
+    sites = [
+        Site(
+            name,
+            (bay(f"{name}-out{0}", outputs[0], source=True), bay(f"{name}-out{1}", outputs[1], source=True)),
+            (bay(f"{name}-in{0}", inputs[0], source=False), bay(f"{name}-in{1}", inputs[1], source=False)),
         )
-        for name, inputs, outputs in warehouse_spec
+        for name, inputs, outputs in site_spec
     ]
     parking = [ParkingArea(env=env, name=name, node=node(at), capacity=_PARKING_CAPACITY) for name, at in parking_spec]
     chargers = [ChargingStation(env=env, name=name, node=node(at), n_slots=_CHARGER_SLOTS) for name, at in charger_spec]
@@ -249,9 +289,7 @@ def build_world(
         speed_profile=TrapezoidalProfile(
             max_speed=1.5, acceleration=0.5, deceleration=0.5, battery_degradation_fn=_full_speed
         ),
-        battery_capacity=_BATTERY,
-        weight_capacity=100.0,
-        volume_capacity=2.0,
+        battery_capacity=battery,
         recharge_fn=_fast_recharge,
         load_time=3.0,
         unload_time=3.0,
@@ -263,38 +301,51 @@ def build_world(
     starts = start_rnd.sample(free_nodes, agvs)
     vehicles = [AGV(env=env, agv_type=kind, agv_id=f"V{a:03d}", initial_node=node(at)) for a, at in enumerate(starts)]
     for agv in vehicles:  # desynchronise the charges: start between 25 % and 100 %
-        agv.battery.level = _BATTERY * start_rnd.uniform(0.25, 1.0)
+        assert agv.battery is not None
+        agv.battery.level = battery * start_rnd.uniform(0.25, 1.0)
 
     kwargs: dict[str, Any] = {}
     chosen = _make_router(router)
     if chosen is not None:
         kwargs["router"] = chosen
-    fleet = FleetCoordinator(
+    fleet = Fleet(
         env=env,
         graph=layout.graph(),
-        fleet=vehicles,
-        warehouses=warehouses,
+        vehicles=vehicles,
         charging_stations=chargers,
         parking_areas=parking,
         traffic_controller=traffic,
         name="fleet",
         **kwargs,
     )
+    coordinator = Coordinator(
+        env=env,
+        fleets=[fleet],
+        controller=Controller(charging=ThresholdThenFull(threshold=0.2), dispatch=NearestIdle(), rest=StayInPlace()),
+    )
 
-    orders: list[TransferOrder] = []
+    requests: list[TransportRequest] = []
     order_rnd = random.Random(derive_seed(seed, "large-fleet.orders"))
     per_second = rate * agvs / 3600.0
+    turns = dict.fromkeys((site.name for site in sites), 0)  # the bays of each site, taken in turn
+
+    def take(site: Site) -> int:
+        turn = turns[site.name]
+        turns[site.name] = turn + 1
+        return turn % 2
 
     def stream():
         while True:
             yield env.timeout(order_rnd.expovariate(per_second))
-            origin, destination = order_rnd.sample(warehouses, 2)
-            order = fleet.create_order(sku=sku, quantity=1, origin=origin, destination=destination)
-            fleet.submit(order)
-            orders.append(order)
+            origin, destination = order_rnd.sample(sites, 2)
+            source, sink = origin.sources[take(origin)], destination.sinks[take(destination)]
+            pallet = source.available(sku)
+            if pallet is None:
+                raise RuntimeError(f"{source.id}: all {_SOURCE_POSITIONS} pallets have an open request")
+            requests.append(coordinator.request(pallet, sink))
 
     env.process(stream())
-    return World(env, fleet, traffic, vehicles, warehouses, orders, nodes=len(nodes), arcs=len(arcs))
+    return World(env, fleet, coordinator, traffic, vehicles, sites, requests, nodes=len(nodes), arcs=len(arcs))
 
 
 class Watch:
@@ -348,11 +399,6 @@ def peak_memory_mb() -> float:
     return peak / (1024 * 1024 if sys.platform == "darwin" else 1024)  # bytes on macOS, kilobytes elsewhere
 
 
-def standing_unresolved(traffic: TrafficController) -> int:
-    """Deadlocked sets reported unresolved that still stand (the reservation controller keeps them)."""
-    return len(getattr(traffic, "_unresolved", ()))
-
-
 class OutOfBudget(Exception):
     pass
 
@@ -361,11 +407,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--grid", type=int, default=50, help="lattice side in nodes, even (default 50: 2,500 nodes)")
     parser.add_argument("--agvs", type=int, default=100)
-    parser.add_argument("--rate", type=float, default=DEFAULT_RATE, help="orders per AGV per hour")
+    parser.add_argument("--rate", type=float, default=DEFAULT_RATE, help="transfers (orders) per AGV per hour")
     parser.add_argument("--cross-every", type=int, default=1, help="a cross-aisle every N columns (1: every column)")
     parser.add_argument("--controller", choices=CONTROLLERS, default="reservation")
     parser.add_argument("--router", choices=ROUTERS, default="default")
     parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--battery", type=float, default=_BATTERY, help="battery capacity of the vehicles")
     parser.add_argument("--until", type=float, default=28800.0, help="simulated seconds (default 8 hours)")
     parser.add_argument("--slice", type=float, default=600.0, help="simulated seconds per slice")
     parser.add_argument("--budget", type=float, default=None, help="wall seconds before the run is cut short")
@@ -387,6 +434,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         controller=args.controller,
         router=args.router,
         seed=args.seed,
+        battery=args.battery,
     )
     watch = Watch(env)
     env.activate()
@@ -395,25 +443,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     built = time.perf_counter() - t_build
     print(f"world: {world.nodes} nodes, {world.arcs} arcs, {len(world.agvs)} AGVs; built in {built:.1f} s")
 
-    fleet, orders = world.fleet, world.orders
-    counts = fleet._traffic_counts
+    fleet, requests, coordinator = world.fleet, world.requests, world.coordinator
 
-    def completed() -> int:
-        return sum(order.status is OrderStatus.COMPLETED for order in orders)
+    def counts() -> dict[str, Any]:
+        return fleet.snapshot()
 
-    def stranded() -> int:
-        return sum(agv.state is AGVState.STRANDED for agv in world.agvs)
+    def pending() -> int:
+        return len(coordinator.requests)
 
     def fingerprint() -> str:
         return env.fingerprint().digest or "-"
 
     cut: str | None = None
+    failure: RunFailure | None = None
     max_pending = 0
     profiler = cProfile.Profile() if args.profile else None
     alarm_ok = hasattr(signal, "SIGALRM") and args.budget is not None
     print(
         f"{'sim_s':>8} {'wall_s':>8} {'events':>10} {'subm':>6} {'done':>6} {'pend':>5} {'waits':>6} {'stuck':>5} "
-        f"{'dlk':>4} {'mw':>5} {'maxopen':>7} {'strand':>6} {'util':>5} {'rss_mb':>7}"
+        f"{'dlk':>4} {'mw':>5} {'maxopen':>7} {'util':>5} {'rss_mb':>7}"
     )
     t0 = time.perf_counter()
 
@@ -438,12 +486,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 reached = min(reached + args.slice, args.until)
                 env.run(until=reached)
                 wall = time.perf_counter() - t0
-                max_pending = max(max_pending, fleet.pending_count)
+                max_pending = max(max_pending, pending())
+                now = counts()
                 print(
-                    f"{env.now:8.0f} {wall:8.1f} {events_processed(env):10d} {len(orders):6d} {completed():6d} "
-                    f"{fleet.pending_count:5d} {counts['waits']:6d} {counts['stuck_waits']:5d} "
-                    f"{counts['deadlocks']:4d} {watch.make_way_moves:5d} {watch.max_open_waits:7d} "
-                    f"{stranded():6d} {fleet.fleet_utilization:5.2f} "
+                    f"{env.now:8.0f} {wall:8.1f} {events_processed(env):10d} {len(requests):6d} {world.concluded():6d} "
+                    f"{pending():5d} {now['waits']:6d} {now['stuck_waits']:5d} "
+                    f"{now['deadlocks']:4d} {watch.make_way_moves:5d} {watch.max_open_waits:7d} "
+                    f"{world.utilization():5.2f} "
                     f"{peak_memory_mb():7.0f}" + (f"  {fingerprint()}" if args.digest else ""),
                     flush=True,
                 )
@@ -452,6 +501,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                     break
         except OutOfBudget:
             cut = alarm_cut()
+        except RunFailure as error:  # the run fails (design §5.7): its kind and diagnosis are printed below
+            failure = error
+            cut = f"run failed at simulated {env.now:.1f} s: {error}"  # the message starts with the kind
         except KeyboardInterrupt:
             cut = f"interrupted at simulated {env.now:.1f} s"
         finally:
@@ -468,7 +520,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if profiler:
         profiler.dump_stats(args.profile)
 
-    done = completed()
+    done = world.concluded()
+    final = counts()
     minutes = max(env.now, 1e-9) / 60.0
     print()
     print("== result")
@@ -478,22 +531,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"wall time: {wall:.2f} s ({wall / max(env.now, 1e-9):.4f} wall s per simulated s)")
     print(f"events processed: {events_processed(env)}")
     print(
-        f"orders: submitted {len(orders)}, completed {done}, pending queue {fleet.pending_count}, "
+        f"orders: submitted {len(requests)}, completed {done}, pending queue {pending()}, "
         f"largest pending queue at the end of a slice {max_pending}"
     )
     print(
-        f"traffic: waits {counts['waits']}, stuck waits {counts['stuck_waits']}, deadlocks {counts['deadlocks']} "
-        f"({counts['deadlocks'] / minutes:.3f} per simulated minute), make-way moves {watch.make_way_moves}"
+        f"traffic: waits {final['waits']}, stuck waits {final['stuck_waits']}, deadlocks {final['deadlocks']} "
+        f"({final['deadlocks'] / minutes:.3f} per simulated minute), make-way moves {watch.make_way_moves}"
     )
     print(
-        f"unresolved deadlocks: reported {watch.unresolved_reports}, standing at the end "
-        f"{standing_unresolved(world.traffic)}; largest number of waits open at once {watch.max_open_waits}"
+        f"unresolved deadlocks: reported {watch.unresolved_reports}; "
+        f"largest number of waits open at once {watch.max_open_waits}"
     )
-    print(f"AGVs stranded: {stranded()}")
-    print(f"fleet utilization: {fleet.fleet_utilization:.3f}")
+    print(f"fleet utilization: {world.utilization():.3f}")
     print(f"peak resident memory: {peak_memory_mb():.0f} MB")
     print(f"fingerprint: {fingerprint() if args.digest else 'digest not enabled (run with --digest)'}")
-    return 1 if cut else 0
+    if failure is None:
+        print("failures: none")
+        return 2 if cut else 0
+    print(f"failures: {failure.kind} 1")
+    print(f"diagnosis: {json.dumps(failure.diagnosis.to_dict(), sort_keys=True)}")
+    return 1
 
 
 if __name__ == "__main__":

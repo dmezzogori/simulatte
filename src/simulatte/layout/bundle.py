@@ -6,7 +6,7 @@ network for model inspection, which is never serialized into a trace.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import asdict, dataclass, field
 import re
 from threading import Lock
@@ -18,11 +18,15 @@ from .dependencies import DependencyClosure, evaluate_query
 from .errors import LayoutDiagnostic, LayoutError, sort_diagnostics
 from .schema import layout_version, traffic_fields, validate_definition
 from .identity import ALGORITHMS, AUTO_ALGORITHMS, hashes, normalize, normalized_query
+from .kinds import KINDS_1_2
 from .layers import FileLayer, ResolvedValues, _thaw, resolve_layers
 from .topology import StaticTopology
 
-_VERSIONS = ("1.0", "1.1")
-"""The bundle versions this reader knows: 1.1 adds ``passing`` to edges and arcs and the resolved zones."""
+_VERSIONS = ("1.0", "1.1", "1.2")
+"""The bundle versions this reader knows: 1.1 adds ``passing`` to edges and arcs and the resolved zones; 1.2 is a bundle
+with a target of a kind of 0.19.0 (``KINDS_1_2``), its network records are those of 1.1."""
+_TRAFFIC_VERSIONS = ("1.1", "1.2")
+"""The versions whose network records carry ``passing`` and the zones."""
 
 _FIELDS = frozenset(
     {
@@ -78,6 +82,12 @@ def _validate(data: Mapping[str, Any]) -> None:
         if type(target["explicitly_named"]) is not bool:
             raise LayoutError("layout target name eligibility must be bool")
         TargetMetadata.from_dict({k: v for k, v in target.items() if k != "explicitly_named"})
+    # 1.2 exactly when a target is of a kind of 0.19.0 (design W36)
+    if (data["schema_version"] == "1.2") != any(target["kind"] in KINDS_1_2 for target in data["targets"].values()):
+        raise LayoutError(
+            f"layout schema {data['schema_version']} disagrees with the targets: 1.2 is exactly the schema of a bundle "
+            "with a target of a kind of 0.19.0"
+        )
     closure = data["dependencies"]
     if closure["sealed"] is not True or not isinstance(closure["bindings"], Mapping):
         raise LayoutError("layout dependency closure must be sealed")
@@ -194,7 +204,8 @@ def _validate_details(data: Mapping[str, Any]) -> None:
         TargetMetadata.from_dict({k: v for k, v in target.items() if k != "explicitly_named"})
         for target in data["targets"].values()
     ]
-    # layered-v2 exactly when a target carries one of its inputs (studio map spec §6.5)
+    # layered-v3 exactly when a target is of a kind of 0.19.0, else layered-v2 exactly when a target carries one of its
+    # inputs (studio map spec §6.5)
     if not name == data["algorithms"]["auto"] == auto_algorithm(auto_targets) == auto_algorithm(saved_targets):
         raise LayoutError("auto algorithm disagrees with the bundle's algorithms or its targets")
     for point in data["auto"]["derived_positions"].values():
@@ -266,7 +277,7 @@ def _validate_details(data: Mapping[str, Any]) -> None:
     network = data["network"]
     if network is None:
         return
-    traffic = data["schema_version"] == "1.1"  # the edge and graph records of 1.1 carry passing and zones
+    traffic = data["schema_version"] in _TRAFFIC_VERSIONS  # the edge and graph records of 1.1 carry passing and zones
     _keys(network, "nodes edges clearance obstacles lineage adjacency weak_components strong_components graph")
     validate_definition(network["clearance"], "nonnegative")
     for obstacle in _array(network["obstacles"]):
@@ -565,8 +576,11 @@ def _leaves(values: Any) -> list[dict[str, Any]]:
     ]
 
 
-def _version(values: Any) -> str:
-    """``"1.1"`` when any layer, code or file, uses a 1.1 field (spec §12); the version of the saved bundle."""
+def _version(values: Any, targets: Iterable[TargetMetadata]) -> str:
+    """The version of the saved bundle: ``"1.2"`` when a target is of a kind of 0.19.0, else ``"1.1"`` when any layer,
+    code or file, uses a 1.1 field (spec §12), else ``"1.0"``."""
+    if any(target.kind in KINDS_1_2 for target in targets):
+        return "1.2"
     patches = (*(patch for _, patch in values.bundle.code_stages), values.bundle.file_layer.data)
     return "1.1" if any(traffic_fields(patch) for patch in patches) else "1.0"
 
@@ -588,7 +602,7 @@ def finalize_layout(prepared: Any) -> ResolvedLayout:
 def _build_bundle(prepared: Any) -> LayoutBundle:
     """The bundle of a prepared layout, with its hashes."""
     values, auto, network = prepared.values, prepared.auto, prepared.network
-    version = _version(values)
+    version = _version(values, auto.targets.values())
     data = {
         "schema_version": version,
         "algorithms": {**ALGORITHMS, "auto": auto.algorithm},
@@ -604,7 +618,7 @@ def _build_bundle(prepared: Any) -> LayoutBundle:
         },
         "dependencies": prepared.closure.to_dict(),
         "resolved": _effective(values, auto),
-        "network": _network(network, version == "1.1") if "network" in values.explicit_data else None,
+        "network": _network(network, version in _TRAFFIC_VERSIONS) if "network" in values.explicit_data else None,
         "aliases": [
             {"address": a.to_dict(), "canonical": b.to_dict()}
             for a, b in sorted(network.aliases.items(), key=lambda pair: pair[0]._json)
@@ -788,7 +802,7 @@ def reresolve_presentation(bundle: LayoutBundle, file_patch: Mapping[str, Any]) 
     changed = closure.reevaluate(stages, file_layer)
     if changed:
         return PresentationResult(True, changed, None, bundle.physical_hash)
-    if _version(explicit) != bundle.schema_version:
+    if _version(explicit, targets.values()) != bundle.schema_version:
         # The version is part of every hash, and a field of a stale override is no physical read.
         return PresentationResult(True, (("schema_version",),), None, bundle.physical_hash)
     # The facility rule reads the network's nodes and arcs, which the bundle saves (studio map spec §6.3).

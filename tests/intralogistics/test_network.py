@@ -231,6 +231,19 @@ class TestCorridors:
         assert network.corridors[0].nodes == tuple(route_of(nodes, "J1", "L", "J2"))
         assert network.corridors[1].nodes == tuple(route_of(nodes, "J1", "U", "J2"))
 
+    @pytest.mark.parametrize(
+        ("left_out", "kept"),
+        [("L", ["corridor:U"]), ("J1", []), ("S1", ["corridor:L", "corridor:U"]), ("x", ["corridor:L", "corridor:U"])],
+    )
+    def test_no_corridor_with_a_left_out_node_among_its_nodes(self, left_out: str, kept: list[str]) -> None:
+        """R1: a corridor with a node of `no_corridor` among its nodes, an interior node or a port, is not derived; the
+        others are, and a node of no corridor (the leaf S1) or of no graph (x) changes nothing."""
+        graph, nodes = shape(loop_with_side_node)
+        given = nodes.get(left_out, Node(left_out, 0, 0))
+        network = TrafficNetwork(graph, no_corridor=[given])
+        assert [c.id for c in network.corridors] == kept
+        assert network.warnings == TrafficNetwork(graph).warnings
+
     def test_chain_returning_to_its_port(self) -> None:
         graph, nodes = shape(
             build,
@@ -614,7 +627,7 @@ class TestImports:
 
         import simulatte.intralogistics.network as module
 
-        tree = ast.parse(Path(module.__file__).read_text())
+        tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
         imported = {
             node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module is not None
         } | {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}

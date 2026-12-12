@@ -469,6 +469,69 @@ def test_debug_rejects_deltas_outside_touches(env_debug: Environment, monkeypatc
     assert len(seen) == 2 and outside_field.seq == -1
 
 
+class _BaseLamp(Entity, kind="test_base_lamp"):
+    state_schema: ClassVar[StateSchema] = StateSchema({"lit": FieldSpec("bool")})
+
+    def __init__(self, env: Environment, name: str) -> None:
+        self.lit = False
+        env.entities.attach(self, name=name)
+
+
+class _OwnLamp(_BaseLamp, kind="test_own_lamp"):
+    state_schema: ClassVar[StateSchema] = StateSchema({"lit": FieldSpec("bool"), "hue": FieldSpec("str")})
+
+    def __init__(self, env: Environment, name: str) -> None:
+        self.hue = "red"
+        super().__init__(env, name)
+
+
+class _PlainLamp(_OwnLamp):  # no kind of its own: the kind of _OwnLamp
+    pass
+
+
+class _DarkLamp(_BaseLamp, kind="test_dark_lamp"):  # a kind of its own whose schema drops the base's ``lit``
+    state_schema: ClassVar[StateSchema] = StateSchema({"hue": FieldSpec("str")})
+
+    def __init__(self, env: Environment, name: str) -> None:
+        self.hue = "none"
+        super().__init__(env, name)
+
+
+class _AnyLamp(_BaseLamp, kind="test_any_lamp"):  # its ``lit`` is of wire type ``any``, which has no collection shape
+    state_schema: ClassVar[StateSchema] = StateSchema({"lit": FieldSpec("any")})
+
+    def __init__(self, env: Environment, name: str) -> None:
+        super().__init__(env, name)
+
+
+@event_type("test.lamp_switched", touches={"test_base_lamp": ("lit",)})
+class _LampSwitched(DomainEvent):
+    pass
+
+
+def test_debug_accepts_the_touches_of_a_base_kind_for_a_kind_of_its_own() -> None:
+    """W109: an entity class with a kind of its own, derived from a class with another kind, takes the touches
+    declared for the kinds of its bases; a field no kind of its line declares is still outside them."""
+    from simulatte.entities import base_kinds
+
+    assert base_kinds("test_own_lamp") == ("test_base_lamp",) and base_kinds("test_base_lamp") == ()
+    assert base_kinds("not_a_kind") == ()
+    env = Environment(debug=True)
+    own, plain = _OwnLamp(env, "own"), _PlainLamp(env, "plain")
+    seen = _record(env, (_LampSwitched,))
+    env.emit(_LampSwitched(deltas=Deltas.build().set(own.id, "lit", True).set(plain.id, "lit", True).done()))
+    assert len(seen) == 1 and (own.kind, plain.kind) == ("test_own_lamp", "test_own_lamp")
+    with pytest.raises(ValueError, match=r"set on test_own_lamp\.hue is outside the declared touches"):
+        env.emit(_LampSwitched(deltas=Deltas.build().set(own.id, "hue", "blue").done()))
+    assert CATALOG.get("test.lamp_switched").touches == {"test_base_lamp": ("lit",)}  # the catalog is unchanged
+    dark = _DarkLamp(env, "dark")  # a base kind's touch counts only for a field the entity's own schema declares
+    with pytest.raises(ValueError, match=r"set on test_dark_lamp\.lit is outside the declared touches"):
+        env.emit(_LampSwitched(deltas=Deltas.build().set(dark.id, "lit", True).done()))
+    anything = _AnyLamp(env, "anything")  # a field of wire type ``any`` is in the entity's own schema
+    env.emit(_LampSwitched(deltas=Deltas.build().set(anything.id, "lit", True).done()))
+    assert len(seen) == 2
+
+
 class _ShapeCell(Entity, kind="test_shape_cell"):
     state_schema: ClassVar[StateSchema] = StateSchema({"array": FieldSpec("array"), "map": FieldSpec("map")})
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from simulatte.intralogistics.battery import Battery
+from simulatte.intralogistics.battery import Battery, Depleted
 
 
 class TestBattery:
@@ -11,40 +11,11 @@ class TestBattery:
         assert b.capacity == 100.0
         assert b.level == 100.0
         assert b.level_pct == pytest.approx(1.0)
-        assert b.is_low is False
-        assert b.is_critical is False
 
     def test_creation_partial_charge(self) -> None:
         b = Battery(capacity=100.0, initial_level=50.0)
         assert b.level == 50.0
         assert b.level_pct == pytest.approx(0.5)
-
-    def test_deplete_default_fn(self) -> None:
-        b = Battery(capacity=100.0)
-        b.deplete(distance=10.0, load_weight=0.0, speed=1.0)
-        assert b.level < 100.0
-
-    def test_deplete_custom_fn(self) -> None:
-        def custom_depletion(distance: float, load_weight: float, speed: float) -> float:
-            return distance * 2.0 + load_weight * 0.1
-
-        b = Battery(capacity=100.0, depletion_fn=custom_depletion)
-        b.deplete(distance=10.0, load_weight=50.0, speed=1.0)
-        assert b.level == pytest.approx(100.0 - 25.0)
-
-    def test_deplete_clamps_at_zero(self) -> None:
-        b = Battery(capacity=10.0)
-        b.deplete(distance=1000.0, load_weight=0.0, speed=1.0)
-        assert b.level == 0.0
-
-    def test_is_low_threshold(self) -> None:
-        b = Battery(capacity=100.0, initial_level=20.0, low_threshold=0.2)
-        assert b.is_low is True
-        assert b.is_critical is False
-
-    def test_is_critical_threshold(self) -> None:
-        b = Battery(capacity=100.0, initial_level=5.0, critical_threshold=0.05)
-        assert b.is_critical is True
 
     def test_recharge_time_default(self) -> None:
         b = Battery(capacity=100.0, initial_level=50.0)
@@ -95,25 +66,40 @@ class TestEstimateEnergy:
         assert result == pytest.approx(5.52)
 
 
-class TestDrain:
-    def test_drain_lowers_the_level(self) -> None:
+class TestConsume:
+    def test_consume_lowers_the_level(self) -> None:
         b = Battery(capacity=100.0)
-        b.drain(12.5)
+        b.consume(12.5)
         assert b.level == 87.5
 
-    def test_drain_floors_the_level_at_zero(self) -> None:
+    def test_consume_below_zero_raises_and_leaves_the_level(self) -> None:
         b = Battery(capacity=100.0, initial_level=10.0)
-        b.drain(25.0)
-        assert b.level == 0.0
+        with pytest.raises(Depleted) as caught:
+            b.consume(25.0)
+        assert (caught.value.level, caught.value.amount, caught.value.args) == (10.0, 25.0, (10.0, 25.0))
+        assert str(caught.value) == "a drain of 25.0 from a level of 10.0 takes the battery below zero"
+        assert b.level == 10.0
 
-    def test_drain_of_nothing_leaves_the_level(self) -> None:
+    @pytest.mark.parametrize(("amount", "level"), [(10.0, 0.0), (10.0 + 1e-13, 0.0), (10.0 + 1e-7, 0.0)])
+    def test_consume_to_zero_or_below_by_the_tolerance_leaves_zero(self, amount: float, level: float) -> None:
+        b = Battery(capacity=100.0, initial_level=10.0)
+        b.consume(amount)
+        assert b.level == level
+
+    def test_consume_beyond_the_tolerance_raises(self) -> None:
+        b = Battery(capacity=100.0, initial_level=10.0)
+        with pytest.raises(Depleted):
+            b.consume(10.0 + 2e-7)  # the tolerance is 1e-9 of the capacity, 1e-7 here
+        assert b.level == 10.0
+
+    def test_consume_of_nothing_leaves_the_level(self) -> None:
         b = Battery(capacity=100.0, initial_level=40.0)
-        b.drain(0.0)
+        b.consume(0.0)
         assert b.level == 40.0
 
     @pytest.mark.parametrize("amount", [-1.0, -1e-9, float("nan")])
-    def test_drain_rejects_a_negative_or_nan_amount(self, amount: float) -> None:
+    def test_consume_rejects_a_negative_or_nan_amount(self, amount: float) -> None:
         b = Battery(capacity=100.0)
-        with pytest.raises(ValueError, match="drain"):
-            b.drain(amount)
+        with pytest.raises(ValueError, match="consume"):
+            b.consume(amount)
         assert b.level == 100.0

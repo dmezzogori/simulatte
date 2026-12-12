@@ -1,4 +1,8 @@
+import ast
 import types
+from dataclasses import replace
+from pathlib import Path
+from typing import ClassVar
 
 from simulatte import Environment, Layout
 from simulatte.intralogistics.agv import AGV, AGVType
@@ -8,13 +12,18 @@ from simulatte.intralogistics.reservation import ReservationController
 from simulatte.layout import Explicit, LayoutNotReady
 from simulatte import Trace, TraceRecorder
 from simulatte._wire import FrozenMap
-from simulatte.entities import EntityCreated
+from simulatte.entities import Entity, EntityCreated, FieldSpec, StateSchema
+from simulatte.layout import binding
+from simulatte.layout.binding import ComponentKind, node_input, register_kind, registered
 from simulatte.intralogistics.charging import ChargingStation
-from simulatte.intralogistics.fleet import FleetCoordinator
+from simulatte.intralogistics.buffer import Buffer
+from simulatte.intralogistics.control import Controller
+from simulatte.intralogistics.coordinator import Coordinator
+from simulatte.intralogistics.fleet import Fleet
+from simulatte.intralogistics.policies import NearestIdle
 from simulatte.intralogistics.parking import ParkingArea
 from simulatte.intralogistics.sku import SKU
 from simulatte.intralogistics.traffic import FreeFlowController
-from simulatte.intralogistics.warehouse import Warehouse
 from simulatte.layout import Address, Grid, Lattice, LayoutError, NetworkOverride, Point
 from tests.intralogistics.test_fleet_events import FleetReplay
 import pytest
@@ -25,7 +34,7 @@ def vehicle(env, node, name=None):
         env=env,
         agv_id=name,
         initial_node=node,
-        agv_type=AGVType("cart", TrapezoidalProfile(2, 1, 1), 100, 100, 100, length=0.5),
+        agv_type=AGVType("cart", TrapezoidalProfile(2, 1, 1), 100, length=0.5),
     )
 
 
@@ -60,31 +69,34 @@ def test_pending_nodes_bind_in_attachment_order_and_prepare_is_pure():
 SKU_A = SKU("stock", 1, 1)
 
 
-def warehouse(env, name, node):
-    return Warehouse(
-        env=env,
-        name=name,
-        input_bays=[node],
-        output_bays=[node],
-        n_slots=1,
-        products=[SKU_A],
-        initial_inventory={SKU_A: 20},
-        pick_time=0,
-        put_time=0,
+def buffer(env, name, node, *, source=False, capacity=2, **options):
+    """A buffer of `capacity` positions on `node`: a source of ``SKU_A`` or, by default, a sink; no pick or put time."""
+    if source:
+        return Buffer(env=env, name=name, node=node, capacity=capacity, source=[SKU_A], **options)
+    return Buffer(env=env, name=name, node=node, capacity=capacity, sink=True, **options)
+
+
+def transfer(env, fleet, origin, destination):
+    """A transport request of a pallet of `origin` to `destination`, through the coordinator of `env` (made, with
+    nearest-idle dispatch, on first use before activation)."""
+    coordinator = Coordinator.of(env) or Coordinator(
+        env=env, fleets=[fleet], controller=Controller(dispatch=NearestIdle())
     )
+    pallet = origin.available(SKU_A)
+    assert pallet is not None
+    return coordinator.request(pallet, destination)
 
 
-def system(env, layout, *, name="fleet", manager=None, start="A"):
+def system(env, layout, *, name="fleet", manager=None, start="A", pallets=2):
     a, b = layout.node("A"), layout.node("B")
     cart = vehicle(env, layout.node(start), "cart")
-    origin, destination = warehouse(env, "origin", a), warehouse(env, "destination", b)
+    origin, destination = buffer(env, "origin", a, source=True, capacity=pallets), buffer(env, "destination", b)
     station = ChargingStation(env=env, name="charger", node=b, n_slots=1)
     parking = ParkingArea(env=env, name="parking", node=a, capacity=1)
-    fleet = FleetCoordinator(
+    fleet = Fleet(
         env=env,
         graph=layout.graph(),
-        fleet=[cart],
-        warehouses=[origin, destination],
+        vehicles=[cart],
         charging_stations=[station],
         parking_areas=[parking],
         traffic_controller=manager,
@@ -104,20 +116,18 @@ def test_deferred_all_components_snapshot_binding_and_recording(mode, tmp_path):
     fleet, cart, origin, destination, station, parking = system(env, layout, manager=manager)
     for component, field in [
         (fleet, "graph"),
-        (origin, "input_bays"),
-        (origin, "output_bays"),
+        (origin, "node"),
         (station, "node"),
         (parking, "node"),
     ]:
         with pytest.raises(LayoutNotReady):
             getattr(component, field)
-    assert origin.get_inventory_level(SKU_A) == 20
+    assert len(origin.pallets(SKU_A)) == 2
     result = layout.prepare()
     a, b = result.network.graph.nodes
     assert fleet.graph is manager.graph is result.network.graph
-    assert cart.current_node is origin.input_bays[0] is origin.output_bays[0] is parking.node is a
-    assert destination.input_bays[0] is station.node is b
-    assert isinstance(origin.input_bays, tuple)
+    assert cart.current_node is origin.node is parking.node is a
+    assert destination.node is station.node is b
     env.activate()
     assert env.initial_state["A"]["agvs"] == ("cart",)
     assert env.initial_state["A"]["reserved_by"] == ("cart",)
@@ -143,8 +153,8 @@ def test_finalized_constructors_publish_resolved_snapshots_and_reuse_resources(a
     fleet, cart, origin, destination, station, parking = system(env, layout, manager=None if activated else manager)
     assert events[0].deltas.ops[0][3]["node"] == "A"
     assert fleet.graph is manager.graph is original.network.graph
-    assert cart.current_node is origin.input_bays[0] is parking.node
-    assert station.node is destination.output_bays[0]
+    assert cart.current_node is origin.node is parking.node
+    assert station.node is destination.node
     assert layout.prepare() is original
     assert "cart" not in original.values.targets
     binding = env.entities.node_binding(cart.current_node)
@@ -185,7 +195,7 @@ def test_noncanonical_movement_is_atomic_before_equality_or_motion_clear(endpoin
     for move in (
         lambda: setattr(cart, "current_node", bad),
         lambda: cart._relocate(bad),
-        lambda: fleet._executor._end_segment(cart, bad),
+        lambda: fleet.executor.travels._end_segment(cart, bad),
         lambda: env.entities.bind_node(bad),
     ):
         with pytest.raises(LayoutError, match="canonical"):
@@ -197,7 +207,7 @@ def test_noncanonical_movement_is_atomic_before_equality_or_motion_clear(endpoin
     cart.current_node = current
     cart.current_node = None
     cart.current_node = fleet.graph.nodes[1]
-    fleet._executor._end_segment(cart, current)
+    fleet.executor.travels._end_segment(cart, current)
     binding = env.entities.node_binding(current)
     assert binding is not None and binding.agvs == [cart.id]
 
@@ -212,26 +222,25 @@ def test_static_bindings_reject_assignment():
         manager.graph = manager.graph  # ty: ignore[invalid-assignment]  # the controller's graph never changes
     for component, field in [
         (fleet, "graph"),
-        (origin, "input_bays"),
-        (origin, "output_bays"),
+        (origin, "node"),
         (station, "node"),
         (parking, "node"),
     ]:
         with pytest.raises(LayoutError, match="read-only"):
             setattr(component, field, getattr(component, field))
     with pytest.raises(AttributeError):
-        origin.input_bays.append(fleet.graph.nodes[0])
+        origin.positions[0].node = fleet.graph.nodes[0]  # a position's node is its holder's
 
 
-@pytest.mark.parametrize("consumer", ["agv", "warehouse", "charger", "parking", "fleet", "traffic", "node_binding"])
+@pytest.mark.parametrize("consumer", ["agv", "buffer", "charger", "parking", "fleet", "traffic", "node_binding"])
 def test_direct_values_in_layout_rejected(consumer):
     def create(env, node, graph):
         return {
             "agv": lambda: vehicle(env, node),
-            "warehouse": lambda: warehouse(env, "wh", node),
+            "buffer": lambda: buffer(env, "wh", node),
             "charger": lambda: ChargingStation(env=env, name="charger", node=node, n_slots=1),
             "parking": lambda: ParkingArea(env=env, name="parking", node=node, capacity=1),
-            "fleet": lambda: FleetCoordinator(env=env, graph=graph, fleet=[], warehouses=[], charging_stations=[]),
+            "fleet": lambda: Fleet(env=env, graph=graph, vehicles=[], charging_stations=[]),
             "traffic": lambda: ReservationController(env=env, graph=graph),
             "node_binding": lambda: env.entities.bind_node(node),
         }[consumer]()
@@ -251,7 +260,7 @@ def test_foreign_refs_wrong_environment_members_and_duplicate_managers_preflight
     layout, foreign = line(env), line(other)
     for make in (
         lambda: vehicle(env, foreign.node("A")),
-        lambda: warehouse(env, "bad", foreign.node("A")),
+        lambda: buffer(env, "bad", foreign.node("A")),
         lambda: ReservationController(env=env, graph=foreign.graph()),
         lambda: vehicle(Environment(), layout.node("A")),
         lambda: ReservationController(env=Environment(), graph=layout.graph()),
@@ -271,24 +280,19 @@ def test_foreign_refs_wrong_environment_members_and_duplicate_managers_preflight
     ]:
         before = env.entities.live()
         with pytest.raises(LayoutError):
-            FleetCoordinator(
+            Fleet(
                 env=env,
                 graph=layout.graph(),
-                fleet=members,
-                warehouses=[],
+                vehicles=members,
                 charging_stations=[],
                 traffic_controller=traffic,
             )
         assert env.entities.live() == before and cart.fleet is None
-    fleet = FleetCoordinator(
-        env=env, graph=layout.graph(), fleet=[cart], warehouses=[], charging_stations=[], traffic_controller=manager
-    )
+    fleet = Fleet(env=env, graph=layout.graph(), vehicles=[cart], charging_stations=[], traffic_controller=manager)
     with pytest.raises(LayoutError, match="already belongs"):
-        FleetCoordinator(env=env, graph=layout.graph(), fleet=[cart], warehouses=[], charging_stations=[])
+        Fleet(env=env, graph=layout.graph(), vehicles=[cart], charging_stations=[])
     second = vehicle(env, layout.node("B"))
-    shared = FleetCoordinator(
-        env=env, graph=layout.graph(), fleet=[second], warehouses=[], charging_stations=[], traffic_controller=manager
-    )
+    shared = Fleet(env=env, graph=layout.graph(), vehicles=[second], charging_stations=[], traffic_controller=manager)
     env.activate()
     assert fleet.graph is shared.graph is manager.graph
 
@@ -319,9 +323,7 @@ def test_custom_resource_owner_requires_named_binder_and_can_share_identity():
     layout = line(env)
     manager, other, owner = Manager(), Manager(), object()
     with pytest.raises(LayoutError, match="custom traffic controller requires") as raised:
-        FleetCoordinator(
-            env=env, graph=layout.graph(), fleet=[], warehouses=[], charging_stations=[], traffic_controller=manager
-        )
+        Fleet(env=env, graph=layout.graph(), vehicles=[], charging_stations=[], traffic_controller=manager)
     assert "layout.register_resource_owner(" in str(raised.value) and "layout.on_bind(" in str(raised.value)
     layout.register_resource_owner(manager, owner=owner, graph=layout.graph(), binder="resources")
     layout.register_resource_owner(other, owner=owner, graph=layout.graph(), binder="resources")
@@ -337,9 +339,7 @@ def test_custom_resource_owner_requires_named_binder_and_can_share_identity():
         lambda ctx: seen.append((ctx.node(layout.node("A")), ctx.graph(layout.graph()))),
         reads=(layout.graph(),),
     )
-    fleet = FleetCoordinator(
-        env=env, graph=layout.graph(), fleet=[], warehouses=[], charging_stations=[], traffic_controller=manager
-    )
+    fleet = Fleet(env=env, graph=layout.graph(), vehicles=[], charging_stations=[], traffic_controller=manager)
     result = layout.prepare()
     assert seen == [(result.network.graph.nodes[0], fleet.graph)]
     assert "object at" not in str(result.closure.to_dict())
@@ -350,7 +350,10 @@ def test_speed_limited_transport_reproduces_the_fingerprint_both_modes_agreed_on
     """The run reproduces the fingerprint pinned at the last commit with explicit mode (e4afae4), where the same model
     built with concrete objects gave the same initial and final states and fingerprint; and it is deterministic. The
     fingerprint is pinned again for the vehicle's ``wait`` and ``route`` (studio map spec §6.2), then for the capacities
-    and the traffic counters (§6.4, §6.6), each time the only change to the run's projection."""
+    and the traffic counters (§6.4, §6.6), then for the eight vehicle states (design W19: the same events with the new
+    state names), each time the only change to the run's projection. It is pinned once more for the model on buffers:
+    two buffers and a transport request in place of two warehouses and an order (design §5.8), whose entities and
+    events differ, and once more without the vehicle's ``load`` and ``order`` and the fleet's ``pending`` (Task 18)."""
     outcomes = []
     for run in range(2):
         env = Environment(seed=17, debug=mode == "debug")
@@ -366,30 +369,27 @@ def test_speed_limited_transport_reproduces_the_fingerprint_both_modes_agreed_on
         supplied_graph, supplied_a, supplied_b = layout.graph(), layout.node("A"), layout.node("B")
         manager = ReservationController(env=env, graph=supplied_graph)
         cart = vehicle(env, supplied_b, "cart")
-        origin, destination = warehouse(env, "origin", supplied_a), warehouse(env, "destination", supplied_b)
-        fleet = FleetCoordinator(
+        origin, destination = buffer(env, "origin", supplied_a, source=True), buffer(env, "destination", supplied_b)
+        fleet = Fleet(
             env=env,
             graph=supplied_graph,
-            fleet=[cart],
-            warehouses=[origin, destination],
-            charging_stations=[],
+            vehicles=[cart],
             traffic_controller=manager,
             name="fleet",
         )
-        order = fleet.create_order(sku=SKU_A, quantity=1, origin=origin, destination=destination)
-        fleet.submit(order)
+        request = transfer(env, fleet, origin, destination)
         env.run()
-        assert order.status.name == "COMPLETED"
+        assert request.mission is not None and request.mission.state.name == "CONCLUDED"
         assert env.now >= 8  # four meters at a maximum .5 m/time, plus acceleration
         assert fleet.graph.distance(fleet.graph.nodes[0], fleet.graph.nodes[1]) == 2
         outcomes.append((env.initial_state, env.entities.snapshot(), env.fingerprint()))
         env.close()
     assert outcomes[0] == outcomes[1]
-    assert outcomes[1][2].digest == "76f74dfd9137635d914680c00dcec9b0c755f1a532ded09cbe40addea9c18897"
+    assert outcomes[1][2].digest == "8d5e74467868a00f96cd3d1d01a1acb78be82f6e001a02750e937e0bde61a8b0"
 
 
 def test_a_controller_without_occupancy_needs_no_registration():
-    """``_validate_fleet`` accepts any controller whose ``controls_occupancy`` is false, whatever its class."""
+    """``validate_fleet`` accepts any controller whose ``controls_occupancy`` is false, whatever its class."""
 
     class Unregistered(FreeFlowController):
         pass
@@ -398,9 +398,7 @@ def test_a_controller_without_occupancy_needs_no_registration():
     layout = line(env)
     cart = vehicle(env, layout.node("A"), "cart")
     controller = Unregistered()
-    fleet = FleetCoordinator(
-        env=env, graph=layout.graph(), fleet=[cart], warehouses=[], charging_stations=[], traffic_controller=controller
-    )
+    fleet = Fleet(env=env, graph=layout.graph(), vehicles=[cart], charging_stations=[], traffic_controller=controller)
     layout.prepare()
     assert fleet.traffic_controller is controller and controller.view.graph is fleet.graph
 
@@ -411,13 +409,11 @@ def test_a_reservation_controller_must_be_the_registered_owner_of_its_environmen
     controller = ReservationController(env=env, graph=layout.graph())
     layout._resource_owner = object()  # another owner took the graph's resources
     with pytest.raises(LayoutError, match="reuse the registered traffic controller"):
-        FleetCoordinator(
-            env=env, graph=layout.graph(), fleet=[], warehouses=[], charging_stations=[], traffic_controller=controller
-        )
+        Fleet(env=env, graph=layout.graph(), vehicles=[], charging_stations=[], traffic_controller=controller)
 
 
 def test_the_registered_resource_owner_is_accepted_whatever_its_class():
-    """spec §12: ``_validate_fleet`` checks the layout's record of resource owners, not the controller's class."""
+    """spec §12: ``validate_fleet`` checks the layout's record of resource owners, not the controller's class."""
 
     class Owner(FreeFlowController):
         controls_occupancy = True
@@ -426,16 +422,12 @@ def test_the_registered_resource_owner_is_accepted_whatever_its_class():
     layout = line(env)
     controller = Owner()
     layout._register_manager(controller)
-    fleet = FleetCoordinator(
-        env=env, graph=layout.graph(), fleet=[], warehouses=[], charging_stations=[], traffic_controller=controller
-    )
+    fleet = Fleet(env=env, graph=layout.graph(), vehicles=[], charging_stations=[], traffic_controller=controller)
     assert fleet.traffic_controller is controller
     other = Environment()
     stranger = ReservationController(env=other, graph=line(other).graph())  # the owner of another layout
     with pytest.raises(LayoutError, match="belongs to another environment") as raised:
-        FleetCoordinator(
-            env=env, graph=layout.graph(), fleet=[], warehouses=[], charging_stations=[], traffic_controller=stranger
-        )
+        Fleet(env=env, graph=layout.graph(), vehicles=[], charging_stations=[], traffic_controller=stranger)
     assert "register_resource_owner" not in str(raised.value)  # its fix is not a registration
 
 
@@ -454,9 +446,7 @@ def test_an_unregistered_custom_controller_is_told_to_register_whatever_private_
         manager._env = {"this": env, "other": other, "none": None}[private]
         manager.env = manager._env
     with pytest.raises(LayoutError, match="custom traffic controller requires") as raised:
-        FleetCoordinator(
-            env=env, graph=layout.graph(), fleet=[], warehouses=[], charging_stations=[], traffic_controller=manager
-        )
+        Fleet(env=env, graph=layout.graph(), vehicles=[], charging_stations=[], traffic_controller=manager)
     assert "belongs to another environment" not in str(raised.value)
 
 
@@ -473,11 +463,10 @@ def test_a_reservation_controller_subclass_that_never_registered_is_told_to_regi
     layout = line(env)
     for controller, advice in ((Skips(), "custom traffic controller requires"), (Skips(other), "belongs to another")):
         with pytest.raises(LayoutError, match=advice):
-            FleetCoordinator(
+            Fleet(
                 env=env,
                 graph=layout.graph(),
-                fleet=[],
-                warehouses=[],
+                vehicles=[],
                 charging_stations=[],
                 traffic_controller=controller,
             )
@@ -501,62 +490,25 @@ def test_disabled_or_unreachable_required_nodes_fail_before_any_node_publication
         assert not any(entity.kind == "node" for entity in env.entities.live())
 
 
-@pytest.mark.parametrize("consumer", ["agv", "input_bays", "output_bays"])
-def test_public_mutation_to_concrete_nodes_is_rejected(consumer):
-    """A component never holds a concrete node: an AGV refuses one and the bays are a tuple from construction."""
+def test_public_mutation_to_concrete_nodes_is_rejected():
+    """A component never holds a concrete node: an AGV refuses one."""
     env = Environment()
     concrete = Node("A", 0, 0)
-    if consumer == "agv":
-        cart = vehicle(env, None)
-        before = env.entities.snapshot()
-        with pytest.raises(LayoutError, match="canonical"):
-            cart.current_node = concrete
-    else:
-        wh = Warehouse(
-            env=env, name="empty", input_bays=[], output_bays=[], n_slots=1, products=[], pick_time=0, put_time=0
-        )
-        before = env.entities.snapshot()
-        with pytest.raises(AttributeError):
-            getattr(wh, consumer).append(concrete)
+    cart = vehicle(env, None)
+    before = env.entities.snapshot()
+    with pytest.raises(LayoutError, match="canonical"):
+        cart.current_node = concrete
     assert env.entities.snapshot() == before
     env.activate()  # nothing concrete was taken: the environment's layout prepares
     assert env.initial_state == before
 
 
-def test_preexisting_empty_bays_seal_and_unplaced_agv_remains_supported():
+def test_an_unplaced_agv_remains_supported():
     env = Environment()
     cart = vehicle(env, None)
-    wh = Warehouse(
-        env=env, name="empty", input_bays=[], output_bays=[], n_slots=1, products=[], pick_time=0, put_time=0
-    )
     layout = Layout(env)
     layout.prepare()
     assert cart.current_node is None
-    assert wh.input_bays == wh.output_bays == ()
-    for field in ("input_bays", "output_bays"):
-        with pytest.raises(AttributeError):
-            getattr(wh, field).append(Node("outside", 0, 0))
-    fresh = Environment()  # bays are sealed at construction, before the environment's layout exists
-    unchanged = Warehouse(
-        env=fresh, name="empty", input_bays=[], output_bays=[], n_slots=1, products=[], pick_time=0, put_time=0
-    )
-    assert fresh._layout is None and unchanged.input_bays == ()
-    with pytest.raises(AttributeError):
-        unchanged.input_bays.append(Node("outside", 0, 0))
-
-
-def test_preexisting_bay_alias_cannot_introduce_concrete_nodes_during_preparation():
-    env = Environment()
-    wh = Warehouse(
-        env=env, name="empty", input_bays=[], output_bays=[], n_slots=1, products=[], pick_time=0, put_time=0
-    )
-    old_bays = wh.input_bays
-    layout = line(env)
-    assert old_bays == ()
-    with pytest.raises(AttributeError):
-        old_bays.append(Node("outside", 0, 0))
-    layout.prepare()
-    assert wh.input_bays == () and [entity.id for entity in env.entities.live() if entity.kind == "node"] == ["A", "B"]
 
 
 class ConstantSpeed:
@@ -575,15 +527,13 @@ def test_an_agv_drives_a_recorded_explicit_length_and_not_the_chord():
         a, b = Node("A", 0, 0), Node("B", 10, 0)
         layout.set_network(Explicit(LayoutGraph([a, b], [Arc(a, b, length=length)])))
         origin, destination = (
-            warehouse(env, "origin", layout.node("A")),
-            warehouse(env, "destination", layout.node("B")),
+            buffer(env, "origin", layout.node("A"), source=True),
+            buffer(env, "destination", layout.node("B")),
         )
-        kind = AGVType("cart", ConstantSpeed(), 100, 100, 100, length=0.5)
+        kind = AGVType("cart", ConstantSpeed(), 100, length=0.5)
         cart = AGV(env=env, agv_id="cart", initial_node=layout.node("A"), agv_type=kind)
-        fleet = FleetCoordinator(
-            env=env, graph=layout.graph(), fleet=[cart], warehouses=[origin, destination], charging_stations=[]
-        )
-        fleet.submit(fleet.create_order(sku=SKU_A, quantity=1, origin=origin, destination=destination))
+        fleet = Fleet(env=env, graph=layout.graph(), vehicles=[cart])
+        transfer(env, fleet, origin, destination)
         env.run()
         env.close()
         return env.now
@@ -819,3 +769,104 @@ def test_assigning_the_node_of_an_agv_whose_node_is_pending_names_the_assignment
             cart.current_node = node
         message = str(raised.value)
         assert "before assigning it" in message and "reading" not in message, message
+
+
+# --- binding by registration (spec §5.9) ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("kind", "spec"),
+    [
+        ("agv", ComponentKind("agv", nodes=("node",), relocate=True)),
+        ("buffer", ComponentKind("buffer", nodes=("node",), placement="beside")),
+        ("charging_station", ComponentKind("charging_station", nodes=("node",), placement="centred")),
+        ("parking_area", ComponentKind("parking_area", nodes=("node",), placement="centred")),
+        ("fleet", ComponentKind("fleet", graph=True)),
+    ],
+)
+def test_every_component_kind_is_registered_with_its_fields(kind, spec):
+    assert registered(kind) == spec
+
+
+def test_a_kind_that_nothing_registered_is_unknown():
+    assert registered("no_such_kind") is None
+
+
+def test_register_kind_twice(monkeypatch):
+    monkeypatch.setattr(binding, "_KINDS", dict(binding._KINDS))
+    spec = registered("buffer")
+    register_kind(replace(spec))  # an equal spec: no-op
+    assert registered("buffer") == spec
+    with pytest.raises(ValueError, match="'buffer'.*different fields"):
+        register_kind(replace(spec, nodes=("input",)))
+    assert registered("buffer") == spec
+
+
+def test_a_placement_must_agree_with_the_static_table(monkeypatch):
+    monkeypatch.setattr(binding, "_KINDS", dict(binding._KINDS))
+    with pytest.raises(ValueError, match="'probe'.*PLACEMENTS"):
+        register_kind(ComponentKind("probe", nodes=("node",), placement="beside"))
+    with pytest.raises(ValueError, match="'buffer'.*PLACEMENTS"):
+        register_kind(ComponentKind("buffer", nodes=("node",)))
+
+
+def test_an_outline_goes_with_the_outlined_placement_only(monkeypatch):
+    monkeypatch.setattr(binding, "_KINDS", dict(binding._KINDS))
+
+    def outline(entity, nodes, network):  # pragma: no cover - never called
+        raise AssertionError
+
+    with pytest.raises(ValueError, match="'probe'.*outline is required"):
+        register_kind(ComponentKind("probe", nodes=("node",), placement="outlined"))
+    with pytest.raises(ValueError, match="'buffer'.*outline is required"):
+        register_kind(ComponentKind("buffer", nodes=("node",), placement="beside", outline=outline))
+    assert registered("probe") is None
+
+
+def test_a_relocated_component_binds_the_single_field_node(monkeypatch):
+    monkeypatch.setattr(binding, "_KINDS", dict(binding._KINDS))
+    with pytest.raises(ValueError, match="'probe'.*single field 'node'"):
+        register_kind(ComponentKind("probe", nodes=("a", "b"), relocate=True))
+
+
+class Probe(Entity, kind="probe"):
+    """A component kind known only to this test: one node field and no entry in any table of the layout package."""
+
+    state_schema: ClassVar[StateSchema] = StateSchema({"node": FieldSpec("str")})
+
+    def __init__(self, env, node):
+        self.env = env
+        self._node, self._pending_node = node_input(env, node, component="Probe", parameter="node")
+        env.entities.attach(self)
+
+    @property
+    def node(self):
+        return self._node
+
+    def snapshot(self):
+        return {"node": None if self._node is None else self._node.id}
+
+
+def test_a_kind_registered_by_a_test_is_bound_and_listed_as_a_target(monkeypatch):
+    monkeypatch.setattr(binding, "_KINDS", dict(binding._KINDS))
+    register_kind(ComponentKind("probe", nodes=("node",)))
+    env = Environment()
+    layout = line(env)
+    probe = Probe(env, layout.node("B"))
+    assert probe.node is None
+    prepared = layout.prepare()
+    assert probe.node is prepared.network.node(layout.node("B").address)
+    assert prepared.values.targets[probe.id] == "probe"
+
+
+def test_bind_components_has_no_isinstance_chain():
+    source = Path(binding.__file__).read_text(encoding="utf-8")
+    function = next(
+        node
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.FunctionDef) and node.name == "bind_components"
+    )
+    calls = [
+        node.func.id for node in ast.walk(function) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+    ]
+    assert "isinstance" not in calls

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from types import SimpleNamespace
 
 import pytest
@@ -16,6 +17,7 @@ from simulatte.intralogistics.traffic import (
     ClaimRequest,
     Disposition,
     FreeFlowController,
+    GiveUp,
     Granted,
     Rerouted,
     TrafficController,
@@ -31,10 +33,19 @@ def _make_agv(env: Environment, node: NodeRef | None = None) -> AGV:
         name="test",
         speed_profile=profile,
         battery_capacity=100.0,
-        weight_capacity=500.0,
-        volume_capacity=2.0,
     )
     return AGV(env=env, agv_type=agv_type, initial_node=node)
+
+
+class TestGiveUp:
+    def test_the_retry_delay_defaults_to_one(self) -> None:
+        assert GiveUp() == GiveUp(1.0)
+        assert GiveUp(2.5).retry_after == 2.5
+
+    @pytest.mark.parametrize("delay", [0.0, -1.0, math.inf, math.nan])
+    def test_the_retry_delay_is_positive_and_finite(self, delay: float) -> None:
+        with pytest.raises(ValueError, match="retry_after"):
+            GiveUp(delay)
 
 
 class TestFreeFlowController:
@@ -60,8 +71,8 @@ class TestFreeFlowController:
     def test_request_is_granted_at_once(self) -> None:
         controller, _, agv, _ = self._controller()
         hooks = WaitHooks(
-            route=lambda: (), loaded=lambda: False, resolutions=lambda: 0,
-            try_reroute=lambda avoid, ratio: False, try_step_aside=lambda target: False, give_up=lambda: False,
+            route=lambda: (), loaded=lambda: False, resolutions=lambda: 0, give_ups=lambda: 0,
+            try_reroute=lambda avoid, ratio: False, try_step_aside=lambda target: False, give_up=lambda delay: False,
         )  # fmt: skip
         claim = Claim((), 1)
         request = controller.request(agv, claim, hooks)
@@ -128,7 +139,7 @@ class TestFreeFlowController:
     def test_built_systems_of_two_environments_cannot_share_one_controller(self) -> None:
         """The successor of the explicit-mode rule for two graphs in one environment: one environment has one network
         (spec §5.6), so the controller refuses only a fleet of another environment's layout."""
-        from simulatte.intralogistics import build_simple_system
+        from simulatte.intralogistics.builders import build_simple_system
 
         controller = FreeFlowController()
         build_simple_system(Environment(), traffic_controller=controller)
@@ -136,24 +147,22 @@ class TestFreeFlowController:
             build_simple_system(Environment(), traffic_controller=controller)
 
     def test_two_fleets_on_one_graph_share_one_controller(self) -> None:
-        from simulatte.intralogistics.fleet import FleetCoordinator
+        from simulatte.intralogistics.fleet import Fleet
 
         env = Environment()
         world = line(env, 3)
         controller = FreeFlowController()
         fleets = [
-            FleetCoordinator(
+            Fleet(
                 env=env,
                 graph=world.graph,
-                fleet=[_make_agv(env, world.ref(start))],
-                warehouses=[],
-                charging_stations=[],
+                vehicles=[_make_agv(env, world.ref(start))],
                 traffic_controller=controller,
             )
             for start in ("N0", "N2")
         ]
         processes = [
-            env.process(fleet._executor.travel(fleet.fleet[0], world.node(goal), loaded=False))
+            env.process(fleet.executor.travels.travel(fleet.vehicles[0], world.node(goal), loaded=False))
             for fleet, goal in zip(fleets, ("N1", "N1"))
         ]
         env.run()
@@ -161,19 +170,17 @@ class TestFreeFlowController:
 
     def test_a_layout_fleet_registers_with_its_pending_graph(self) -> None:
         from simulatte import Layout
-        from simulatte.intralogistics.fleet import FleetCoordinator
+        from simulatte.intralogistics.fleet import Fleet
 
         env = Environment()
         layout = Layout(env)
         world = line(env, 2)
         controller = FreeFlowController()
         for name in ("a", "b"):  # both graphs are still references to the layout's graph: one graph
-            FleetCoordinator(
+            Fleet(
                 env=env,
                 graph=layout.graph(),
-                fleet=[],
-                warehouses=[],
-                charging_stations=[],
+                vehicles=[],
                 traffic_controller=controller,
                 name=name,
             )
@@ -195,15 +202,17 @@ class TestFreeFlowController:
         ("state", "moving", "expected"),
         [
             (AGVState.IDLE, False, Disposition.IDLE),
-            (AGVState.STRANDED, False, Disposition.STRANDED),
-            (AGVState.WAITING_LOAD, False, Disposition.SERVING),
-            (AGVState.WAITING_UNLOAD, False, Disposition.SERVING),
+            (AGVState.SERVICE, False, Disposition.SERVING),
+            # a traffic wait without an open wait of the controller (the retry delay of a give-up, design §5.7)
+            (AGVState.TRAFFIC_WAIT, False, Disposition.IDLE),
+            (AGVState.OPERATIONAL_WAIT, False, Disposition.SERVING),
+            (AGVState.CHARGING_WAIT, False, Disposition.IDLE),
             (AGVState.CHARGING, False, Disposition.SERVING),
-            (AGVState.TRAVELING_EMPTY, True, Disposition.MOVING),
-            (AGVState.TRAVELING_LOADED, True, Disposition.MOVING),
+            (AGVState.UNLOADED_TRAVEL, True, Disposition.MOVING),
+            (AGVState.LOADED_TRAVEL, True, Disposition.MOVING),
             # travelling at rest between two arcs and not in a traffic wait: turning (spec §9.4)
-            (AGVState.TRAVELING_EMPTY, False, Disposition.SERVING),
-            (AGVState.TRAVELING_LOADED, False, Disposition.SERVING),
+            (AGVState.UNLOADED_TRAVEL, False, Disposition.SERVING),
+            (AGVState.LOADED_TRAVEL, False, Disposition.SERVING),
         ],
     )
     def test_view_disposition(self, state: AGVState, moving: bool, expected: Disposition) -> None:

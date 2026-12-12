@@ -30,11 +30,20 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
 
     from simulatte.intralogistics.agv import AGV
-    from simulatte.intralogistics.fleet import FleetCoordinator
     from simulatte.intralogistics.routing import Route
+    from simulatte.intralogistics.travel import TravelHost
 
 
-def oracle_check_route(fleet: FleetCoordinator, route: Route, origin: Node, destination: Node) -> None:
+def _require_current_node(agv: AGV) -> Node:
+    """Return the AGV's current node, or fail on a broken mission invariant: the baseline's ``_require_current_node``
+    of 0.18.0's coordinator, which the search called on its host, copied unchanged here since the host of a ``Fleet``,
+    ``MissionExecutor``, has no such method."""
+    if agv.current_node is None:
+        raise RuntimeError(f"{agv.agv_id} has no current node")
+    return agv.current_node
+
+
+def oracle_check_route(fleet: TravelHost, route: Route, origin: Node, destination: Node) -> None:
     """Raise `ValueError`, naming the router's class, unless `route` is a simple path of arcs from `origin` to
     `destination` through the nodes of the fleet's graph themselves: an AGV moves to canonical nodes only, so a node
     equal to the graph's and another object is refused here, before any move."""
@@ -47,7 +56,7 @@ def oracle_check_route(fleet: FleetCoordinator, route: Route, origin: Node, dest
     elif len(set(nodes)) != len(nodes):
         problem = "it visits a node twice"
     elif len(nodes) == 1 and nodes[0] is not origin:  # the origin is the AGV's node, a node of the graph
-        problem = f"its node {origin.id} is not the node of that id in fleet.graph (equal to it, another object)"
+        problem = f"its node {origin.id} is not the node of that id in the host's graph (equal to it, another object)"
     else:
         graph = fleet.graph
         for u, v in zip(nodes, nodes[1:]):
@@ -57,7 +66,9 @@ def oracle_check_route(fleet: FleetCoordinator, route: Route, origin: Node, dest
                 break
             if arc.source is not u or arc.target is not v:  # the arcs of the resolved graph join its own nodes
                 copy = u if arc.source is not u else v
-                problem = f"its node {copy.id} is not the node of that id in fleet.graph (equal to it, another object)"
+                problem = (
+                    f"its node {copy.id} is not the node of that id in the host's graph (equal to it, another object)"
+                )
                 break
     if problem is not None:
         raise ValueError(
@@ -66,7 +77,7 @@ def oracle_check_route(fleet: FleetCoordinator, route: Route, origin: Node, dest
 
 
 def oracle_standard_target(
-    fleet: FleetCoordinator,
+    fleet: TravelHost,
     agv: AGV,
     *,
     concerned: Sequence[AGV] = (),
@@ -99,14 +110,14 @@ def oracle_standard_target(
     """
     controller = fleet.traffic_controller
     view = controller.view
-    origin = fleet._require_current_node(agv)
+    origin = _require_current_node(agv)
     ahead = [view.route_of(other)[1:] for other in concerned]
     parking: set[Node] = set()  # nodes of parking areas with a free slot
     full: set[Node] = set()  # nodes of parking areas that are all full
     service: frozenset[Node] = frozenset()
     if idle:
         for area in fleet.parking_areas:
-            (parking if area.available_capacity > 0 else full).add(area.node)
+            (parking if area.available > 0 else full).add(area.node)
         full -= parking
         service = fleet.service_nodes
     best: Node | None = None
@@ -180,7 +191,7 @@ def _describe_outcome(outcome: tuple[str, Any]) -> str:
     return "found no node" if value is None else f"found {value.id}"
 
 
-def controller_state(fleet: FleetCoordinator) -> Any:
+def controller_state(fleet: TravelHost) -> Any:
     """What the search may not change, as comparable values: for a ``ReservationController`` its counters, its queue,
     its pending claims and the holdings of its ledger; for every controller the state of every entity of the
     environment (vehicles, facilities, segments, zones)."""
@@ -260,7 +271,7 @@ class CheckedSearches:
         for name in self.bindings:
             sys.modules[name].standard_target = self._library  # type: ignore[attr-defined]
 
-    def __call__(self, fleet: FleetCoordinator, agv: AGV, **options: Any) -> Node | None:
+    def __call__(self, fleet: TravelHost, agv: AGV, **options: Any) -> Node | None:
         assert self._search is not None, "use CheckedSearches as a context manager"
         search = self._search
         self.searches += 1
@@ -296,7 +307,7 @@ class CheckedSearches:
         return value
 
     @staticmethod
-    def _observed(fleet: FleetCoordinator, costs: list[object], call: Callable[[], Node | None]) -> Node | None:
+    def _observed(fleet: TravelHost, costs: list[object], call: Callable[[], Node | None]) -> Node | None:
         """Run `call` with the router's ``route`` shadowed on the instance (its type unchanged) by one that keeps the
         cost of each route it returns in `costs`."""
         router = fleet.router
@@ -331,7 +342,7 @@ class CheckedSearches:
             return f"the search {_describe_outcome(answer)}, the oracle {_describe_outcome(expected)}"
         return None
 
-    def _compare_state(self, before: Any, fleet: FleetCoordinator, who: str, agv: AGV, options: dict[str, Any]) -> None:
+    def _compare_state(self, before: Any, fleet: TravelHost, who: str, agv: AGV, options: dict[str, Any]) -> None:
         if controller_state(fleet) != before:
             self._fail(agv, options, f"{who} changed the state of the controller or of an entity")
 

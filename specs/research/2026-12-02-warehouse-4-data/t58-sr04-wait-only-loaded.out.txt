@@ -1,0 +1,10 @@
+seed 20261129: completed at 3196800.000, orders 777, wall 495.2 s, load 1.86 2.12 2.31 -> 8.78 37.34 29.63
+seed 20261129 (wait-only, named, no trace, invariants off): completed at 3196800.000
+  load averages before 1.86 2.12 2.31, after 8.78 37.34 29.63
+  wall 495.2 s (build 0.3 s); steps 7,237,991, events emitted 8,240,273; 14,616 steps/s; simulated/wall 6,455; peak memory 81 MiB (before the build 55 MiB); bytes: events trace -, demand trace 143,685
+  pallets created 25,674 (22,506 in the window); missions concluded 77,009, in the window A 22506, B 22510, C 22559
+  orders issued 834, completed 777 (window: due 684, completed 684); final state: backlog past deadline 0, not past 57; trucks in the yard 0, at docks 1; ready pallets waiting 0; rack 0 of 960 (0.000); staging 12
+  mission time A / B / C 36.0 / 102.0 / 56.7 s (PlantKPIs); lateness mean 0.0 s, late share 0.000; yard wait mean 51.5 s; rack occupancy mean 13.7
+  traffic waits 10559, stuck waits 0, give-ups 0 (summed over fleets); deadlocks resolved 0, unresolved 0 (each once); traffic_wait_open_max 0.0 s, time_since_last_mission 16.8 s
+  lines' wait for a pick-up (W88): stand-L1 292364.0 s (0.1128), stand-L2 312800.7 s (0.1207)
+1 runs, jobs 1 (a fresh process per run), 496 s; commit a2a125c7c85b7bda8e51bd1263e0759a10625125+dirty; exit status 0

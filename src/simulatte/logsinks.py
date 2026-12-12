@@ -532,7 +532,7 @@ class HistorySink(LogSink):
 
         Args:
             level: Keep this level only (case-insensitive), e.g. ``"ERROR"``.
-            component: Keep this component only, e.g. ``"FleetCoordinator"``.
+            component: Keep this component only, e.g. ``"Fleet"``.
             since: Keep records with ``t >= since``.
             until: Keep records with ``t <= until``.
         """

@@ -436,3 +436,88 @@ corrections in its §14) amends §5.5, which says that the layout positions the 
   production-only models and every bundle saved by a released version keep their name, their output and their three
   hashes. Both readers accept both names and refuse a bundle whose name disagrees with its targets. Facility positions
   are not part of `physical_hash`.
+
+## Warehouse amendment (2026-12-03)
+
+The [warehouse design](2026-12-02-warehouse-design.md) (W12, W13, W23, W24, W36, §5.8, §5.9) and plan 1 of its work
+amend this specification and its Studio map amendment above. The sets of component kinds that this design and its code
+closed by name are now open to registration; the kinds of 0.18.0's aggregate model are gone.
+
+- **Kinds registered by components (§5.3, §9).** Binding is a registration, not an `isinstance` chain: the module that
+  defines a component kind registers it once, at import, with
+  `simulatte.layout.binding.register_kind(ComponentKind(kind, nodes=, graph=, placement=, relocate=, outline=))`, which
+  names the fields bound from node handles, whether the component takes the network's graph, its automatic placement,
+  and whether its single field `node` is bound through `current_node` (a vehicle, which emits `agv.placed`). Registering
+  an equal spec again does nothing; a different one raises `ValueError` naming the kind. `bind_components` binds every
+  live entity whose kind is registered. A kind is a layout target when it is a production kind (`server`, `psp`, `node`,
+  `shopfloor`, `router`, `job`) or a registered component kind; the closed list of built-in kinds is gone. Registered at
+  the end of plan 1: `agv` (relocated), `fleet` (graph), `buffer`, `parking_area` and `charging_station` (each bound to
+  one node).
+- **`buffer` and `coordinator` added, `warehouse` and `order` removed (W12, W23).** A `Buffer` is bound to one node and
+  placed beside it, as a warehouse was beside its first input bay (the Studio map amendment above); its target carries
+  `node_ids` with that one node. A `coordinator` entity (the environment's one `Coordinator`) joins `shopfloor`,
+  `router`, `fleet` and `job` among the kinds that have no placement. The `warehouse` kind (with its `input_bays` and
+  `output_bays`) and the `order` kind of `TransferOrder` are removed: L15's "orders" created before activation no longer
+  exist, and jobs stay targets as before.
+- **The placement table (§5.5 and the Studio map amendment).** `simulatte.layout.kinds.PLACEMENTS` is a static table of
+  the automatic placement of each kind placed at its node, which a bundle reader reads without importing a component
+  module: `buffer` is `"beside"`, `parking_area` and `charging_station` are `"centred"`. A registration must agree with
+  it (`register_kind` raises otherwise). The placement type also has the value `"outlined"`, reserved for the facilities
+  of plan 2 (racks, staging areas, docks), whose registration supplies an `outline` callable that computes their four
+  corners; `outline` is required exactly when the placement is `"outlined"`, and no kind uses it yet. Layout schema 1.2
+  and `layered-v3` come with those kinds (W24, W36); a bundle whose only new kind is `buffer` keeps its schema and
+  `layered-v2`, and a bundle without a `size` or `node_ids` keeps `layered-v1` and its hashes.
+- **0.18.0 bundles with a warehouse (W13; controller ruling B2 of plan 1c).** The Python reader of 0.19.0 refuses a
+  bundle whose targets carry a `warehouse` with `node_ids`: loading it raises `LayoutError` naming the kind and the
+  kinds that may carry `node_ids` (`buffer`, `parking_area`, `charging_station`), not a `KeyError`, and `Trace.open` of
+  a 0.18.0 trace whose header carries such a bundle raises `TraceCorrupted` wrapping that error. Studio's TypeScript
+  reader keeps `warehouse` among its bound kinds and still opens such a trace. Traces and bundles with warehouses that
+  users stored with 0.18.0 are therefore not readable by the Python reader of 0.19.0.
+- **§5.7 (builders).** `build_simple_system` returns a `SimpleSystem` (its components by name, with `graph`, the
+  layout's `GraphRef`) in place of a bare `GraphRef`. Vehicles keep their names; the two warehouses are two buffers, the
+  source `<prefix>WH-A` and the sink `<prefix>WH-B`; the fleet is `<prefix>fleet` and the coordinator, one per
+  environment, `coordinator`.
+
+## Warehouse components amendment (2026-12-05)
+
+The [warehouse design](2026-12-02-warehouse-design.md) (W24, W36, §5.2, §5.9) and plan 2 of its work amend this
+specification and its two amendments above. The kinds of 0.19.0 beyond the buffer are registered, outlined placement
+exists, and the layout schema has a version 1.2. The [acceptance record](research/2026-12-02-warehouse-2-acceptance.md)
+holds the evidence.
+
+- **The kinds (§5.3, §9).** `stand` (`Stand`, one node, placed beside it as a buffer), `rack` (`Rack`, field `aisle`:
+  one node for each vertical), `staging_area` (`StagingArea`, fields `positions` and `access`) and `dock` (`Dock`, one
+  node) register themselves with `register_kind`. `PLACEMENTS` becomes `buffer`, `stand` and `production_line`
+  `"beside"`, `parking_area` and `charging_station` `"centred"`, and `rack`, `staging_area` and `dock` `"outlined"`;
+  `KINDS_1_2` is `stand`, `rack`, `staging_area`, `dock` and `production_line`. `production_line` is the plant's kind
+  (plan 3): its table entry is made here so that every reader knows the kinds of 0.19.0 before it lands. A `truck` is not
+  a layout target: it registers no node field, it is never placed, and it does not make a bundle 1.2.
+- **Outlined placement.** A kind whose placement is `"outlined"` supplies `outline(entity, nodes, geometry)`, which
+  answers four corners, counter-clockwise from the first; `layout.auto.outline_box(origin, heading, along, across)`
+  builds them from exact arithmetic and rounds once (a heading that is a multiple of 90 degrees has exact unit vectors).
+  The target saves them as `outline` (four `[x, y, 0.0]`, hashed with a number normalization that makes 2 and 2.0 alike)
+  beside its `node_ids`. The placement of the target is the exact mean of the corners, its rotation is the heading of
+  corner 0 to corner 1 (exact for axis-aligned sides, else computed with `atan2`) and its footprint `|c0c1|` by
+  `|c1c2|`, height 0. Targets of outlined kinds are placed before the beside rule, which then avoids them, and the
+  automatic grid avoids them too. `TargetMetadata.from_dict` refuses a null or malformed outline, non-finite or
+  non-positive sides, an outline on a kind that is not outlined, a missing one on an outlined kind, and a 1.2 kind
+  without `node_ids`.
+- **Each outline.** A rack: along its aisle (heading given, else from the first aisle node to the last) from the least to
+  the greatest projection of the aisle nodes, widened by half a bay at each end; across from half the aisle plus one depth
+  of slots on each side that has slots. A staging area: the bounding rectangle of its position nodes in the frame of
+  position (0, 0) with the heading of its first row (or `heading`), widened by `pitch / 2 + margin` on each axis. A dock:
+  from its node along the direction away from the network (the rule of §6.3 of the Studio map design) for the bed's
+  `length`, across `width`, centred on that line. A rack of one vertical or an area of one column has no direction and
+  needs `heading`; handles that resolve to one node, or an aisle whose nodes coincide, raise `LayoutError` naming the
+  component. An outline whose heading is not a multiple of 90 degrees depends on libm, which may round differently
+  across platforms: a heading derived from the nodes comes from `atan2`, the corners from `cos` and `sin` of the heading
+  (the arithmetic after them is exact and rounded once) and the rotation from `atan2` of the corners, so its corners,
+  centre, footprint and rotation, and the hashes that hold them, are not pinned across platforms. A heading that is a
+  multiple of 90 degrees uses exact unit vectors, and a heading that rounds to 360 modulo 360 (a tiny negative one) is
+  taken as 0.
+- **Schema 1.2 and `layered-v3` (W24, W36).** A bundle is 1.2 exactly when a target is of a kind in `KINDS_1_2`, and
+  then its placement algorithm is `layered-v3`; otherwise the rules of the earlier amendment hold (`layered-v2` for a
+  `size` or `node_ids`, else `layered-v1`), and every such bundle keeps its version, name and hashes. A bundle that is 1.2
+  without such a target, or 1.0 or 1.1 with one, is refused. **Layout files keep 1.0 and 1.1**: no file field is added
+  (the fallback of plan 2, Task 27, Step 3 would have added one; it was not applied). The Python and TypeScript readers
+  open all three versions.

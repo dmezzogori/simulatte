@@ -721,7 +721,11 @@ def test_writer_failure_propagates_on_samples(tmp_path: Path, monkeypatch: pytes
     real = writer_mod.write_record
 
     def failing(f: Any, rtype: int, payload: bytes) -> int:
-        if rtype == RecordType.KPI:
+        # Fail only the samples record, `{"samples": [...]}` (a one-key map, so its payload starts with `samples`).
+        # The KPI declarations record is of the same type and is queued by the first sample: failing it too would
+        # let the writer thread set the error before the second sample reads it, and that call would raise outside
+        # the `raises` below (a race that shows on PyPy).
+        if rtype == RecordType.KPI and b"samples" in payload[:16]:
             raise OSError("disk full")
         return real(f, rtype, payload)
 
