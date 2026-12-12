@@ -48,8 +48,7 @@ uv run --no-sync simulatte experiment run plant.experiment.json
 ```
 
 Write `--no-sync` on every `uv run`. A project whose `pyproject.toml` lists `simulatte` in its dependencies, as the
-plant guide's does, is synced by a plain `uv run`, which replaces the checkout with the release on PyPI without a word
-(the plant is not in 0.18.0). A project that does not list it can use a plain `uv run`. A release installed from PyPI
+plant guide's does, is synced by a plain `uv run`, which replaces the checkout with the release on PyPI without a word. A project that does not list it can use a plain `uv run`. A release installed from PyPI
 does not meet any of this.
 
 ## Studio and distributable builds
