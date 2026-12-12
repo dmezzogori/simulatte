@@ -1575,7 +1575,8 @@ def test_a_type_made_and_dropped_never_lends_its_state_to_a_type_that_gets_its_i
 class Recycling:
     """An ``id`` that numbers the vehicle types as an allocator would that gives a dropped object's address to the next
     object made: a number goes back when its type is collected and the next type takes the last one that went back. Any
-    other object has its own ``id``."""
+    other object has its own ``id``. A collected type is found by its dead weak reference when the next type is
+    numbered, not by a callback: on PyPy a weak reference's callback run inside ``gc.collect()`` hung the CI lane."""
 
     def __init__(self) -> None:
         self._numbers: dict[int, int] = {}
@@ -1587,6 +1588,8 @@ class Recycling:
     def __call__(self, obj: object) -> int:
         if not isinstance(obj, AGVType):
             return id(obj)
+        for dead in [real for real, watch in self._watches.items() if watch() is None]:
+            self._drop(dead)
         real = id(obj)
         if real not in self._numbers:
             if self._free:
@@ -1595,7 +1598,7 @@ class Recycling:
             else:
                 number, self._next = self._next, self._next + 1
             self._numbers[real] = number
-            self._watches[real] = weakref.ref(obj, lambda _, real=real: self._drop(real))
+            self._watches[real] = weakref.ref(obj)
         return self._numbers[real]
 
     def _drop(self, real: int) -> None:
