@@ -1,4 +1,4 @@
-# Example: plant mini
+# Example: a plant in one short script
 
 A whole plant run in one short script: the small reference plant, `sr01_config()`, with a named policy in every
 slot, run for three simulated hours and recorded for Studio. Read it to see the smallest complete program, or

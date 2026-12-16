@@ -20,30 +20,52 @@ its KPIs are fixed by a configuration, so two policies can be compared with noth
 can be reproduced by someone else from the configuration and the seeds.
 
 If you want to lay out a network of your own, with your own holders and flows, build it with the
-[intralogistics components](../guides/intralogistics.md). The plant's topology is fixed.
+[intralogistics components](../intralogistics/index.md). The plant's topology is fixed. The plant is built from
+those components, and the plant pages call them the **fleet layer**.
 
 ## The plant and its flow
+
+A pallet crosses the plant in three legs, each carried by a fleet of its own:
+
+```mermaid
+graph LR
+    Line["Production line"] -->|"fleet A"| Rack["Rack"]
+    Rack -->|"fleet B"| Area["Staging area"]
+    Area -->|"fleet C"| Truck["Truck at a dock"]
+    Yard["Yard"] -.->|"a truck enters<br/>when the dock is free"| Truck
+```
+
+- A **production line** makes the pallets of an order, one at a time.
+- Fleet **A** carries each pallet from the line to a free slot of the **rack**.
+- Fleet **B** carries the pallets of an order from the rack to the order's **staging area**.
+- Fleet **C** carries them from the staging area into the order's **truck** at a **dock**. The order is complete
+  when its last pallet is loaded and the truck leaves.
+- A truck that arrives before its dock is free waits in the **yard**.
+
+An **order** asks for 1 to 33 pallets of one or more SKUs, on one truck with an **appointment**, the time the
+truck is due. Production of an order starts a fixed time before its appointment, the **production lead** `k`. An
+order is **late** when its truck is loaded after its **deadline**, a fixed allowance after the appointment.
+
+On the floor the four parts stand in a row, in the direction of the flow:
 
 ![The map of a small plant: a production line on the left, a rack, two staging areas and a dock with a truck on the right, with a parking area and a charging station for each fleet below](../assets/studio/map-annotated.png)
 
 <!-- Made by scripts/docs/studio_screenshots.mjs from examples/plant_mini.py (the environment's seed, 0), at t = 2,240 s. -->
 
-*The plant of this page in Studio. Pallets move from left to right, through marks 1 to 4.*
+*The plant of this page in Studio, 2,240 s into its run.*
 
-1. A **production line** makes the pallets of an order, one at a time.
-2. Fleet **A** carries each pallet from the line to a free slot of the **rack**.
-3. Fleet **B** carries the pallets of an order from the rack to the order's **staging area**.
-4. Fleet **C** carries them from the staging area into the order's **truck** at the **dock**. The order is
-   complete when its last pallet is loaded.
-5. Trucks that arrive before their dock is free wait in the **yard**.
-6. Each fleet has a **parking area** and (7) a **charging station**.
+1. The **production line**, with its output stand.
+2. The **rack**, a band on either side of its aisle.
+3. The two **staging areas** of the dock.
+4. The **dock**, with a truck that is being loaded.
+5. The count of trucks in the **yard**.
+6. A **parking area**. Each fleet has one.
+7. A **charging station**. Each fleet has one.
+8. The vehicle of fleet A, at rest in its parking area.
+9. The vehicle of fleet B, which carries a pallet.
+10. The scale bar.
 
-Marks 8 and 9 are vehicles and mark 10 is the scale bar. [Reading the map](../studio/reading-the-map.md)
-explains every mark.
-
-An **order** asks for 1 to 33 pallets of one or more SKUs, on one truck with an appointment. Production of an
-order starts a fixed time before its appointment, the production lead time `k`. An order is **late** when its
-truck is loaded after its deadline.
+[Reading the map](../studio/reading-the-map.md#the-map-at-a-glance) explains every mark.
 
 ## A first plant
 
@@ -152,4 +174,4 @@ the right one, and [Reference policies](reference/policies.md) lists the named p
 | check that a run did not stop working | [Detect a standstill](how-to/detect-a-standstill.md) |
 | understand a deadlock and choose a traffic policy | [Traffic and deadlocks in the plant](explanation/traffic.md) |
 | look up a field, a rule, a KPI or a failure | the reference pages, from [Configuration](reference/configuration.md) to [Known limits](reference/known-limits.md) |
-| read complete scripts | the examples, from [Plant mini](examples/plant-mini.md) to [A realistic plant](examples/plant-realistic.md) |
+| read complete scripts | the [examples](examples/index.md), from a first plant to a realistic one |
