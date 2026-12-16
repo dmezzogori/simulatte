@@ -1,5 +1,5 @@
-"""Commitment and B missions (companion C-03 to C-05, F-08, F-10, F-11, A-31, A-34, W59; plan 3b Task 42; acceptance
-AC-03, AC-04, AC-05, AC-32, AC-40; Review Focus 2, B half).
+"""Commitment and B missions: a pallet goes from the rack to a staging position of its order's area, and the
+confirmation of the mission commits the pallet to the order.
 
 The missions are decided by the test policies (`policies.py`), by scripted slots, or given through the fleets' commands,
 which run the plant's rules.
@@ -117,7 +117,7 @@ def assigned(plant: Plant) -> Callable[[], Iterator[simpy.Event]]:
     return wait
 
 
-# --- SR-01: order 1 into staging -----------------------------------------------------------------------------------
+# --- the small reference plant: order 1 into staging ---------------------------------------------------------------
 
 
 B_CHRONOLOGY = [
@@ -129,18 +129,19 @@ B_CHRONOLOGY = [
     ("pallet-4", "rack-W0/2", "area-0.0/20", 863.6, 892.3, 921.8, 921.8),
     ("pallet-5", "rack-W0/6", "area-0.0/9", 921.8, 950.4, 979.8, 979.8),
 ]
-"""B1 to B6 of the acceptance record's "SR-01 order 1 chronology" (pallets numbered from 0, as the generic ids are)."""
+"""The six B missions of order 1 as ``test_chronology.py`` derives them by hand (pallets numbered from 0, as the
+generic ids are)."""
 
 
-def test_order_1_of_sr01_goes_to_staging() -> None:
-    """F-06 to F-08, C-04, A-30, A-31, A-34, W59: SR-01's order 1 with the test policies. ``ReleaseFirstFree`` assigns
-    it ``area-0.0`` at 600; ``AppointmentNearest`` and ``OldestPallet`` give B-1 its six pallets, by warehouse entry, to
-    (3, 11), (2, 11), (1, 11), (3, 10), (2, 10), (1, 10), each confirmed when B-1 is free, with the times of the
-    chronology; each confirmation commits its pallet (``commitment.made``), column 10 opens at the third drop-off of
-    column 11 (805.2). After its last drop-off B-1, with no mission, is sent out of the area by ``NearestParking``
-    (A-34). ``ROW_LEFT`` is raised, subject the area, at each departure from a row's access node (into the row and out
-    to its junction) and at no other departure. ``PlantInvariants`` (C-04, A-11) hold after every event. The times are
-    the hand-derived chronology's, so the test policies run with W77's aisle rule off (addendum of 2026-12-06, 20:15).
+def test_order_1_of_the_small_plant_goes_to_staging() -> None:
+    """The small reference plant's order 1 with the test policies. ``ReleaseFirstFree`` assigns it ``area-0.0`` at 600;
+    ``AppointmentNearest`` and ``OldestPallet`` give B-1 its six pallets, by warehouse entry, to (3, 11), (2, 11), (1,
+    11), (3, 10), (2, 10), (1, 10), each confirmed when B-1 is free, with the times of the chronology; each confirmation
+    commits its pallet (``commitment.made``), column 10 opens at the third drop-off of column 11 (805.2). After its last
+    drop-off B-1, with no mission, is sent out of the area by ``NearestParking``: a vehicle with no mission may not stay
+    in an area. ``ROW_LEFT`` is raised, subject the area, at each departure from a row's access node (into the row and
+    out to its junction) and at no other departure. ``PlantInvariants`` hold after every event. The times are the
+    hand-derived chronology's, which has no rule of one mission per rack aisle, so the test policies run with it off.
     """
     config = sr01_config().replace("run.seed", SEED)
     spy_asked: list[tuple[float, tuple[tuple[StrEnum, object | None], ...]]] = []
@@ -188,13 +189,13 @@ def test_order_1_of_sr01_goes_to_staging() -> None:
     assert all(order.dropped(position) for position in order.expected) and order.open_column == 10
     assert plant.coordinator.view.drop_position(order) is None
 
-    # A-34: B-1 has no mission after its last drop-off and is sent to its parking area
+    # B-1 has no mission after its last drop-off and is sent to its parking area
     rests = [(e.t, e.subjects) for e in applied if e.slot == "rest" and e.subjects[0] == "B-1"]
     assert rests == [(approx(979.8), ("B-1", "parking-B"))]
     assert [e.t for e in arrivals if e.agv == "B-1" and e.node == "PB"][-1] == approx(1000.3)
     assert plant.fleets["B"].vehicles[0].current_node.id == "PB"
 
-    # W59: ROW_LEFT at each departure from a row's access node, and only there
+    # ROW_LEFT at each departure from a row's access node, and only there
     access = {lane.nodes[end].id for lane in plant.areas[0].lanes() for end in (0, -1)}
     rows = {node.id for lane in plant.areas[0].lanes() for node in lane.nodes}
     from_access = sorted({e.t for e in departures if e.from_node in access})
@@ -207,13 +208,13 @@ def test_order_1_of_sr01_goes_to_staging() -> None:
     assert subjects == {plant.areas[0]} and inside and not inside & set(from_access)
 
 
-# --- AC-03, AC-40 --------------------------------------------------------------------------------------------------
+# --- a pallet is committed once, at the confirmation of its B mission -----------------------------------------------
 
 
-def test_ac03_a_pallet_is_committed_once() -> None:
-    """AC-03 (C-03, C-04, F-08, F-25). (a) With two free B vehicles, a joint controller assigns O1 and O2 to the two
+def test_a_pallet_is_committed_once() -> None:
+    """(a) With two free B vehicles, a joint controller assigns O1 and O2 to the two
     areas and yields the B missions (P, O1) by B-1 and (P, O2) by B-2: the first is applied, the second fails with slot
-    ``controller``, rule ``pallet_taken`` and ``rule_id`` C-03, the diagnosis naming P; one mission and one
+    ``controller``, rule ``pallet_taken`` and its ``rule_id``, the diagnosis naming P; one mission and one
     ``commitment.made``. (b) A missions slot answers (P, O1) and, asked again in the same round (the same instant),
     sees ``commitment(P)`` O1 and P out of ``stock(S1)``; no failure."""
     config = sr01_config().with_overrides({"fleets.N_B": 2, "network.parking_capacity.B": 2, "run.seed": SEED + 1})
@@ -288,12 +289,12 @@ def test_ac03_a_pallet_is_committed_once() -> None:
     assert seen == [(approx(600.0), approx(600.0), order, ())]
 
 
-def test_ac40_retrieval_answers_reserve_nothing() -> None:
-    """AC-40 (F-22, F-24, C-04): O1 and O2, each of one S1, assigned to the two areas; pallets P1 and P2 of S1 in the
+def test_retrieval_answers_reserve_nothing() -> None:
+    """O1 and O2, each of one S1, assigned to the two areas; pallets P1 and P2 of S1 in the
     racks and two free B vehicles. The missions slot asks the retrieval slot for O1, then for O2 (both answer P1, P2),
     and confirms (P1, O2): only that confirmation commits P1, O1 is not served first because it was asked first, and
     the next view's ``retrieval(O1, S1)`` and ``stock(S1)`` leave P1 out. An answer that uses P1 again fails at that
-    decision (``pallet_taken``, C-03)."""
+    decision (``pallet_taken``)."""
     config = sr01_config().with_overrides({"fleets.N_B": 2, "network.parking_capacity.B": 2, "run.seed": SEED + 3})
     rows = ((600.0, (("S1", 1),)), (601.0, (("S1", 1),)))
     asked: list[tuple[Any, ...]] = []
@@ -339,7 +340,7 @@ def test_ac40_retrieval_answers_reserve_nothing() -> None:
 
 
 def test_retrieval_answers_are_checked() -> None:
-    """F-24: a retrieval answer that is not a pallet available in the racks (on a line, not a pallet, taken by a
+    """A retrieval answer that is not a pallet available in the racks (on a line, not a pallet, taken by a
     mission) or that repeats a pallet is ``pallet_not_available``; one of another SKU is ``wrong_sku``; each with slot
     ``retrieval``. ``OldestPallet`` orders by warehouse entry, a pallet created in a rack by its creation; a
     controller without a retrieval slot proposes nothing."""
@@ -386,9 +387,9 @@ def test_retrieval_answers_are_checked() -> None:
 
 
 def test_an_invalid_retrieval_answer_fails_the_round_as_the_retrieval_slots() -> None:
-    """F-24, F-25: in SR-01's round at 600, ``AppointmentNearest`` asks the retrieval slot for order 1's S1 and the slot
-    answers an S2 pallet: the run fails with slot ``retrieval``, rule ``wrong_sku`` and ``rule_id`` C-05, before any
-    decision of the missions slot (the decision is None), with the helper's answer in the inputs; nothing is
+    """In the small reference plant's round at 600, ``AppointmentNearest`` asks the retrieval slot for order 1's S1 and
+    the slot answers an S2 pallet: the run fails with slot ``retrieval``, rule ``wrong_sku`` and its ``rule_id``, before
+    any decision of the missions slot (the decision is None), with the helper's answer in the inputs; nothing is
     confirmed."""
     config = sr01_config().replace("run.seed", SEED + 14)
 
@@ -410,7 +411,7 @@ def test_an_invalid_retrieval_answer_fails_the_round_as_the_retrieval_slots() ->
         approx(600.0),
     )
     assert diagnosis.decision is None
-    assert str(failed.value) == (  # finding I9: what the helper answered, not None, and the SKUs named as SKUs
+    assert str(failed.value) == (  # the message gives what the helper answered, not None, and names the SKUs as SKUs
         f"invalid_decision: the slot retrieval answered [{other.id}]: wrong_sku: the retrieval slot answered "
         f"{other.id} of SKU S2 for SKU S1"
     )
@@ -423,8 +424,8 @@ def test_an_invalid_retrieval_answer_fails_the_round_as_the_retrieval_slots() ->
 
 
 def test_an_ill_typed_assign_reaches_the_fleets_refusal() -> None:
-    """F-25: a missions slot that answers a B mission of a pallet already taken, with no destination (None), fails
-    with the fleet's own refusal, ``pallet_taken`` (C-03), and a diagnosis: the plant's inputs read no destination."""
+    """A missions slot that answers a B mission of a pallet already taken, with no destination (None), fails
+    with the fleet's own refusal, ``pallet_taken``, and a diagnosis: the plant's inputs read no destination."""
     config = sr01_config().replace("run.seed", SEED + 15)
 
     class Taken:
@@ -454,11 +455,11 @@ def test_an_ill_typed_assign_reaches_the_fleets_refusal() -> None:
     assert "destination" not in inputs and "order" not in inputs
 
 
-# --- AC-04, AC-05 --------------------------------------------------------------------------------------------------
+# --- revoking a B mission: allowed while it is queued, refused once it has started ----------------------------------
 
 
-def test_ac04_revoking_a_queued_b_mission() -> None:
-    """AC-04 (C-05, F-09, F-10, A-31): B-1 has a mission in progress to (3, 11) and two queued, to (2, 11) and
+def test_revoking_a_queued_b_mission_frees_its_pallet_and_position() -> None:
+    """B-1 has a mission in progress to (3, 11) and two queued, to (2, 11) and
     (1, 11); revoking the first queued one makes its pallet available again (in ``stock``, committed to nothing),
     raises the residual by one, gives its position back as ``drop_position``, emits ``commitment.released``
     (``revoked``), leaves the queue with the other mission, which now follows the mission in progress (its expected
@@ -515,11 +516,11 @@ def test_ac04_revoking_a_queued_b_mission() -> None:
 
 
 @pytest.mark.parametrize("decision", ["revoke", "replace"])
-def test_ac05_a_started_b_mission_keeps_its_pallet(decision: str) -> None:
-    """AC-05 (F-10, F-11): a B mission confirmed at 600 is in ``unloaded_travel`` at 605; the missions slot's
-    ``Revoke`` of it fails ``mission_started`` (``rule_id`` F-11) and, in a second run, its ``ReplacePallet`` fails the
+def test_a_started_b_mission_keeps_its_pallet(decision: str) -> None:
+    """A B mission confirmed at 600 is in ``unloaded_travel`` at 605; the missions slot's
+    ``Revoke`` of it fails ``mission_started`` and, in a second run, its ``ReplacePallet`` fails the
     same way. Nothing is applied: the pallet is in its slot with the mission's exit reservation, still committed. The
-    inputs name the order the pallet is committed to, its residual and its area (F-25)."""
+    inputs name the order the pallet is committed to, its residual and its area."""
     config = sr01_config().replace("run.seed", SEED + 6)
 
     class Late:
@@ -554,7 +555,7 @@ def test_ac05_a_started_b_mission_keeps_its_pallet(decision: str) -> None:
     assert (diagnosis.slot, diagnosis.rule, diagnosis.time) == ("missions_ab", "mission_started", approx(605.0))
     inputs = dict(diagnosis.inputs or {})
     assert (inputs["rule_id"], inputs["type"]) == ("F-11", "B") and invariants.checked > 0
-    # F-25: the order its pallet is committed to, as the view shows it (Task 48)
+    # the order its pallet is committed to, as the view shows it
     assert (inputs["order"], dict(inputs["residual"]), inputs["area"]) == ("order-1", {"S1": 3, "S2": 2}, "area-0.0")
     mission = plant.fleets["B"].vehicles[0].mission
     assert mission is not None and mission.state is MissionState.UNLOADED_TRAVEL
@@ -566,13 +567,13 @@ def test_ac05_a_started_b_mission_keeps_its_pallet(decision: str) -> None:
     assert other.holder.exit_reserved_by is None
 
 
-# --- AC-32 ---------------------------------------------------------------------------------------------------------
+# --- a vehicle that finds its way held waits and keeps its route ----------------------------------------------------
 
 
-def test_ac32_a_held_node_is_waited_for_on_the_same_route() -> None:
-    """AC-32 (F-30, W28; under ``WaitOnly``): A-1 drops a pallet off at ``W0:3``, level 1, from 630.8 to 641.6; B-1's
+def test_a_held_aisle_is_waited_for_on_the_same_route() -> None:
+    """Under ``WaitOnly``: A-1 drops a pallet off at ``W0:3``, level 1, from 630.8 to 641.6; B-1's
     unloaded travel from ``PB`` to a pallet at ``W0:0``, confirmed at 625, is routed through ``W0:3``. B-1 waits in
-    ``traffic_wait`` from 633.0, on ``B:3``, blocked by A-1: the wait is for the aisle's zone (``aisle:W0``, W72),
+    ``traffic_wait`` from 633.0, on ``B:3``, blocked by A-1: the wait is for the aisle's zone (``aisle:W0``),
     which A-1 holds while it serves at ``W0:3``, and it ends when A-1 leaves the zone by ``W0:in`` at 646.1, 4.5 s after
     the end of its service. B-1 then resumes the same route, with no new ``agv.routed`` before its pick-up. No
     failure."""
@@ -623,12 +624,12 @@ def test_ac32_a_held_node_is_waited_for_on_the_same_route() -> None:
     assert b_mission.state is MissionState.CONCLUDED and a_mission.state is MissionState.CONCLUDED
 
 
-# --- Review Focus 2 (B half), F-08 ---------------------------------------------------------------------------------
+# --- what a B mission may be: an open staging position of an order with a residual ---------------------------------
 
 
 def ready_b(seed: int, *skus: str, rows: Any = (SR01_ROWS[0],), observed: bool = True) -> tuple[Plant, list[Pallet]]:
-    """SR-01 with `rows` (order 1 by default), the pallets of `skus` in rack 0 and a missions slot that decides
-    nothing, run to 601: the order holds ``area-0.0``. `observed`: with ``PlantInvariants``."""
+    """The small reference plant with `rows` (order 1 by default), the pallets of `skus` in rack 0 and a missions slot
+    that decides nothing, run to 601: the order holds ``area-0.0``. `observed`: with ``PlantInvariants``."""
     config = sr01_config().replace("run.seed", seed)
     plant = plant_of(config, orders_of(config, *rows), missions_ab=IdleSlot())
     pallets = stocked(plant, *skus)
@@ -640,9 +641,10 @@ def ready_b(seed: int, *skus: str, rows: Any = (SR01_ROWS[0],), observed: bool =
 
 
 def test_a_direct_b_mission_to_a_closed_column_is_refused() -> None:
-    """Review Focus 2, B half (P3-D3, W25, A-31): ``fleet_of("B").assign`` to (3, 10) while column 10 is closed, from
-    user code outside any round, raises ``InvalidDecision("wrong_position")`` and changes nothing; so does a mission
-    queued after one to (3, 11), to (2, 10). Queued to (3, 10) it is the row's rule first (``lane_conflict``)."""
+    """The plant's rules hold for every command, not only for a slot's answer: ``fleet_of("B").assign`` to (3, 10) while
+    column 10 is closed, from user code outside any round, raises ``InvalidDecision("wrong_position")`` and changes
+    nothing; so does a mission queued after one to (3, 11), to (2, 10). Queued to (3, 10) it is the row's rule first
+    (``lane_conflict``)."""
     plant, (p1, p2) = ready_b(SEED + 8, "S1", "S1")
     env = plant.env
     area = plant.areas[0]
@@ -666,7 +668,7 @@ def test_a_direct_b_mission_to_a_closed_column_is_refused() -> None:
 
 
 def test_b_mission_refusals() -> None:
-    """F-08, C-04: a B mission to a rack slot is ``not_a_staging_position``; to an area that holds no order
+    """A B mission to a rack slot is ``not_a_staging_position``; to an area that holds no order
     ``no_order``; of a SKU the order does not request, or once its residual is 0 (also queued), ``no_residual``.
     Each changes nothing."""
     plant, (p1, p2, q1) = ready_b(SEED + 9, "S1", "S1", "S2", rows=((600.0, (("S1", 1),)),))
@@ -696,11 +698,11 @@ def test_b_mission_refusals() -> None:
     )
 
 
-# --- C-05, F-10: another pallet ------------------------------------------------------------------------------------
+# --- another pallet for a confirmed B mission ----------------------------------------------------------------------
 
 
 def test_replacing_the_pallet_of_a_b_mission() -> None:
-    """C-05, F-10: replacing the pallet of a confirmed B mission with another available pallet of the same SKU swaps
+    """Replacing the pallet of a confirmed B mission with another available pallet of the same SKU swaps
     the commitment in one step (``commitment.released`` with ``replaced``, then ``commitment.made``; the order's count
     does not change) and the exit reservation. Refused, changing nothing: a pallet of another SKU (``wrong_sku``); a
     pallet on a line (``pallet_not_available``, it is not in a rack); another pallet for an A mission
@@ -737,7 +739,7 @@ def test_replacing_the_pallet_of_a_b_mission() -> None:
         fleet.revoke(queued)
         a_mission = fleet_a.assign(ready, plant.racks[0].positions[11], a)
         refuse("an A mission", lambda: fleet_a.replace_pallet(a_mission, p1))
-        fleet_a.revoke(a_mission)  # an A mission commits nothing and its revocation releases nothing (C-06)
+        fleet_a.revoke(a_mission)  # an A mission commits nothing and its revocation releases nothing
         while mission.state is not MissionState.CONCLUDED or fleet.busy(b) or fleet.moving(b):
             yield env.timeout(1.0)
         later = fleet.assign(p1, view.drop_position(order), b)
@@ -773,9 +775,9 @@ def test_replacing_the_pallet_of_a_b_mission() -> None:
 
 
 def test_the_b_phase_does_not_depend_on_observers() -> None:
-    """Observers never change results: SR-01's order 1 run to 1000 with no subscriber at all stages the same pallets at
-    the same positions, with the same commitment and columns, as the run observed by ``PlantInvariants``; a
-    commitment swapped and released with no subscriber changes the order's counts as with one."""
+    """Observers never change results: the small reference plant's order 1 run to 1000 with no subscriber at all stages
+    the same pallets at the same positions, with the same commitment and columns, as the run observed by
+    ``PlantInvariants``; a commitment swapped and released with no subscriber changes the order's counts as with one."""
 
     def staged(observed: bool) -> tuple[Any, ...]:
         config = sr01_config().replace("run.seed", SEED + 11)

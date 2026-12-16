@@ -1,8 +1,7 @@
-"""Storage and A missions (companion F-06 to F-08, K-05, K-06, C-01, C-03, F-02, F-04; plan 3b Task 41; Review Focus 2,
-A half, and 3).
+"""Storage and A missions: a pallet goes from its line's stand to a free rack slot, which the mission reserves.
 
 The missions are decided by the test policies ``AppointmentNearest`` and ``NearestSlotFirst`` (`policies.py`), which
-choose for SR-01 what the reference policies choose (acceptance record, "SR-01 order 1 chronology").
+choose for the small reference plant (``sr01_config()``) what the reference policies choose.
 """
 
 from __future__ import annotations
@@ -105,16 +104,16 @@ class Missions:
             self.entries[mission.id].append(view.entered_at(mission.pallet))
 
 
-# --- SR-01: order 1 into the racks ---------------------------------------------------------------------------------
+# --- the small reference plant: order 1 into the racks -------------------------------------------------------------
 
 
-def test_order_1_of_sr01_is_stored() -> None:
-    """F-06 to F-08, K-05, C-01: SR-01's order 1 with ``AppointmentNearest`` and ``NearestSlotFirst``. Each of its six
-    pallets is carried by A-1 from the line's stand to the free slot of least nominal time (``W0:0`` level 0, both
-    sides, then ``W0:1``, ``W0:2``; ties by index), one mission at a time, each confirmed when A-1 is free; the slot is
-    reserved from the confirmation to the end of the base drop-off, then occupied, and the pallet's warehouse entry is
-    set then and ``PALLET_STORED`` raised; the line starts its next pallet at each pick-up end. A1 keeps the times of
-    the chronology: confirmed 605, on board 620.3, placed and concluded 631.9."""
+def test_order_1_of_the_small_plant_is_stored() -> None:
+    """The small reference plant's order 1 with ``AppointmentNearest`` and ``NearestSlotFirst``. Each of its six pallets
+    is carried by A-1 from the line's stand to the free slot of least nominal time (``W0:0`` level 0, both sides, then
+    ``W0:1``, ``W0:2``; ties by index), one mission at a time, each confirmed when A-1 is free; the slot is reserved
+    from the confirmation to the end of the base drop-off, then occupied, and the pallet's warehouse entry is set then
+    and ``PALLET_STORED`` raised; the line starts its next pallet at each pick-up end. The first A mission keeps the
+    times derived by hand in ``test_chronology.py``: confirmed 605, on board 620.3, placed and concluded 631.9."""
     config = sr01_config().replace("run.seed", SEED)
     spy = Stored()
     plant = plant_of(config, orders_of(config, SR01_ROWS[0]), area_assignment=spy)
@@ -150,23 +149,24 @@ def test_order_1_of_sr01_is_stored() -> None:
         assert missions.entries[mission.id] == [None, mission.dropped_off_at]
         assert mission.destination.pallet is mission.pallet
     assert spy.stored == [(m.dropped_off_at, m.pallet.id) for m in done]
-    # P-05: the next pallet starts at the end of each pick-up (the S2 batch's first at the end of S1's last)
+    # the next pallet starts at the end of each pick-up (the S2 batch's first at the end of S1's last)
     assert [event.t for event in started] == [approx(t) for t in (600.0, *(m.picked_up_at for m in done[:5]))]
     assert plant.lines[0].state == "free" and {b.state for b in plant.coordinator.batches()} == {"completed"}
     assert len(plant.coordinator.view.free_slots()) == 24 - 6
 
 
-# --- K-06 ----------------------------------------------------------------------------------------------------------
+# --- no free slot: the pallet waits on its line --------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("aisle_rule", [False, True], ids=["rule-off", "rule-on"])
-def test_k06_a_pallet_waits_on_its_line_for_a_free_slot(aisle_rule: bool) -> None:
-    """K-06, P-05: a rack of two slots (``N_x`` = ``N_y`` = 1, ``R`` 1, one level) and an order of three pallets. The
-    third waits on its stand, and its line waits with it (no production starts), until a scripted B pick-up frees a
-    slot (``POSITION_FREED``, 721.9). With W77's aisle rule off, its A mission is confirmed at that instant, to that
-    slot. With the rule on, the aisle is held for A-1 while B-1 is in it, and the A mission is confirmed when B-1
-    leaves the aisle (``AISLE_LEFT``, 721.9 + sqrt(2.4) = 723.449). The B mission is confirmed under the generic rules
-    (no order holds the area), then fleet B gets the plant's rules back, which raise ``AISLE_LEFT``."""
+def test_a_pallet_waits_on_its_line_for_a_free_slot(aisle_rule: bool) -> None:
+    """A rack of two slots (``N_x`` = ``N_y`` = 1, ``R`` 1, one level) and an order of three pallets. The third waits on
+    its stand, and its line waits with it (no production starts), until a scripted B pick-up frees a slot
+    (``POSITION_FREED``, 721.9). With the test policy's rule of one active mission per rack aisle off, its A mission is
+    confirmed at that instant, to that slot. With the rule on, the aisle is held for A-1 while B-1 is in it, and the A
+    mission is confirmed when B-1 leaves the aisle (``AISLE_LEFT``, 721.9 + sqrt(2.4) = 723.449). The B mission is
+    confirmed under the generic rules (no order holds the area), then fleet B gets the plant's rules back, which raise
+    ``AISLE_LEFT``."""
     config = sr01_config().with_overrides(
         {
             "warehouse.N_x": 1,
@@ -222,7 +222,7 @@ def test_k06_a_pallet_waits_on_its_line_for_a_free_slot(aisle_rule: bool) -> Non
     assert b_mission.picked_up_at == approx(721.9) and third.confirmed_at > later
     if not aisle_rule:
         assert third.confirmed_at == approx(b_mission.picked_up_at)
-    else:  # W77: at B-1's departure out of the aisle's zone after its pick-up
+    else:  # one mission per aisle: at B-1's departure out of the aisle's zone after its pick-up
         aisle = {member for member in plant.network.zones["aisle:W0"]["members"] if isinstance(member, str)}
         left = [
             e.t
@@ -240,11 +240,12 @@ def test_k06_a_pallet_waits_on_its_line_for_a_free_slot(aisle_rule: bool) -> Non
     assert [event.t for event in started] == [approx(t) for t in picked]
 
 
-# --- Review Focus 2 (A half), F-02 -----------------------------------------------------------------------------------
+# --- what an A mission may be: a rack slot as destination, a vehicle of fleet A ------------------------------------
 
 
 def ready_plant(seed: int) -> tuple[Plant, Pallet]:
-    """SR-01 with order 1 and a missions slot that decides nothing, run to 610: the first pallet waits on the stand."""
+    """The small reference plant with order 1 and a missions slot that decides nothing, run to 610: the first pallet
+    waits on the stand."""
     config = sr01_config().replace("run.seed", seed)
     plant = plant_of(config, orders_of(config, SR01_ROWS[0]), missions_ab=IdleSlot())
     checked_run(plant, steps=STEPS, until=610.0)()
@@ -253,8 +254,9 @@ def ready_plant(seed: int) -> tuple[Plant, Pallet]:
 
 
 def test_a_direct_a_mission_to_a_staging_position_is_refused() -> None:
-    """Review Focus 2, A half (P3-D3, W25): ``fleet_of("A").assign`` of a pallet on a line to a staging position, from
-    user code outside any round, raises ``InvalidDecision`` with ``not_a_rack_slot`` and nothing changes."""
+    """The plant's rules hold for every command, not only for a slot's answer: ``fleet_of("A").assign`` of a pallet on a
+    line to a staging position, from user code outside any round, raises ``InvalidDecision`` with ``not_a_rack_slot``
+    and nothing changes."""
     plant, pallet = ready_plant(SEED + 2)
     env = plant.env
     before = env.entities.snapshot()
@@ -270,7 +272,7 @@ def test_a_direct_a_mission_to_a_staging_position_is_refused() -> None:
 
 
 def test_an_a_mission_by_a_b_vehicle_is_wrong_fleet() -> None:
-    """F-02, F-04: under separate management a B vehicle given an A mission (its type lifts and serves stands and
+    """Under separate management a B vehicle given an A mission (its type lifts and serves stands and
     racks, so ``compatible`` accepts it) is refused ``wrong_fleet``; a C vehicle, whose type serves neither, is
     refused ``incompatible`` first."""
     plant, pallet = ready_plant(SEED + 3)
@@ -287,7 +289,7 @@ def test_an_a_mission_by_a_b_vehicle_is_wrong_fleet() -> None:
     assert slot.state is PositionState.RESERVED and mission.destination is slot
 
 
-# --- Review Focus 3 ------------------------------------------------------------------------------------------------
+# --- the storage helper's answers are validated as the storage slot's ---------------------------------------------
 
 
 class FirstSlot:
@@ -317,10 +319,10 @@ class EveryAsk:
 
 
 def test_a_storage_answer_reserved_in_the_same_round_fails_as_the_storage_slots() -> None:
-    """Review Focus 3 (F-24, P3-D13): the missions slot applies an A mission to the storage slot's answer; asked again
-    in the round, the storage slot proposes the same slot, now reserved: the run fails with slot ``storage`` and rule
-    ``not_a_free_slot`` (``rule_id`` F-24, the helper's answers in the inputs), not with the mission's rule, and the
-    first mission stays applied."""
+    """The missions slot applies an A mission to the storage slot's answer; asked again in the round, the storage slot
+    proposes the same slot, now reserved: the run fails with slot ``storage`` and rule ``not_a_free_slot`` (with the
+    rule's id and the helper's answers in the inputs), not with the mission's rule, and the first mission stays
+    applied."""
     config = sr01_config().replace("run.seed", SEED + 4)
     plant = plant_of(config, orders_of(config, SR01_ROWS[0]), storage=FirstSlot(), missions_ab=EveryAsk())
     confirmed: list[MissionConfirmed] = []
@@ -335,7 +337,7 @@ def test_a_storage_answer_reserved_in_the_same_round_fails_as_the_storage_slots(
         approx(605.0),
     )
     assert diagnosis.decision is None
-    assert str(failed.value) == (  # finding I9: what the helper answered, not None
+    assert str(failed.value) == (  # the message gives what the helper answered, not None
         "invalid_decision: the slot storage answered [rack-W0/0]: not_a_free_slot: the storage slot answered "
         "rack-W0/0, which is reserved"
     )
@@ -350,7 +352,7 @@ def test_a_storage_answer_reserved_in_the_same_round_fails_as_the_storage_slots(
 
 
 def test_storage_answers_are_checked() -> None:
-    """F-24: a storage answer that is not a rack slot, or that repeats a slot, is ``not_a_free_slot``; a controller
+    """A storage answer that is not a rack slot, or that repeats a slot, is ``not_a_free_slot``; a controller
     without a storage slot proposes nothing."""
     config = sr01_config().replace("run.seed", SEED + 5)
 

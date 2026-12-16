@@ -1,10 +1,9 @@
-"""Shared and dedicated management of the fleets (companion F-02, F-03, F-05, F-14; design W29, W47, W69; plan 3b
-Task 44; acceptance AC-10, AC-23).
+"""Shared and dedicated management of the fleets.
 
 Under shared management of A and B one fleet ``fleet-AB`` of one type holds every vehicle, each a candidate for both
-legs; the first ``N_A`` vehicles start in the parking area of A, the others in that of B (F-05). Under dedicated
-management of C, a C vehicle serves one truck from its first confirmed mission for it until the truck leaves or the
-vehicle is sent to charge (F-03); the charging half is AC-11, in ``test_charging``.
+legs; the first ``N_A`` vehicles start in the parking area of A, the others in that of B. Under dedicated management
+of C, a C vehicle serves one truck from its first confirmed mission for it until the truck leaves or the vehicle is
+sent to charge; the charging half is in ``test_charging``.
 """
 
 from __future__ import annotations
@@ -72,17 +71,18 @@ def confirmed_missions(plant: Plant) -> list[Mission]:
     return found
 
 
-# --- AC-23, F-02, F-05, W29 -------------------------------------------------------------------------------------------
+# --- shared management of A and B: one pool, no partition ----------------------------------------------------------
 
 
-def test_ac23_a_shared_pool_has_no_partition() -> None:
-    """AC-23, F-02, F-05, W29 (SR-01 with shared A and B, ``N_A`` = ``N_B`` = 1, the parking areas of A and B of one
-    place each): one fleet ``fleet-AB`` of two vehicles of one type; ``AB-1`` starts in ``parking-A`` and ``AB-2`` in
+def test_a_shared_pool_has_no_partition() -> None:
+    """The small reference plant with shared A and B, ``N_A`` = ``N_B`` = 1, the parking areas of A and B of one
+    place each: one fleet ``fleet-AB`` of two vehicles of one type; ``AB-1`` starts in ``parking-A`` and ``AB-2`` in
     ``parking-B``. An order of two S1 pallets, its area assigned only once both are stored: first only A requests, then
     only B requests, and each vehicle serves both types: ``AB-1`` the first A mission and ``AB-2`` the second, then both
     serve B. No mission is refused ``wrong_fleet``: the run has no failure. The test policy runs with the aisle rule
-    off: F-02 (no partition of the pool) is the rule under test, and W77's rule is a policy's: with it on, the one aisle
-    is held for ``AB-2`` while ``AB-1`` is in it, and ``AB-1`` serves both A missions."""
+    off: that the pool has no partition is the rule under test, and one active mission per rack aisle is a policy's
+    rule: with it on, the one aisle is held for ``AB-2`` while ``AB-1`` is in it, and ``AB-1`` serves both A
+    missions."""
     config = sr01_config().with_overrides({"fleets.management_AB": "shared", "run.seed": SEED})
     plant: Plant
 
@@ -115,13 +115,13 @@ def test_ac23_a_shared_pool_has_no_partition() -> None:
     assert all(m.confirmed_at >= last_a for m in ab[2:])  # only B requests once the area is assigned
 
 
-# --- AC-10, F-14, W47, W69 --------------------------------------------------------------------------------------------
+# --- a mission pre-empts a move to the parking area ------------------------------------------------------------------
 
 
 class PreEmpting:
-    """Missions A and B for AC-10: once order 1 has its area, ``AB-1`` takes the stocked pallet to its drop position;
-    the first pallet ready on the line goes to ``AB-2``; a later one goes to ``AB-1`` while it is on a move, recording
-    where ``view.start_node(AB-1, pick_up=)`` says the move will stop."""
+    """Missions A and B of the pre-emption test: once order 1 has its area, ``AB-1`` takes the stocked pallet to its
+    drop position; the first pallet ready on the line goes to ``AB-2``; a later one goes to ``AB-1`` while it is on a
+    move, recording where ``view.start_node(AB-1, pick_up=)`` says the move will stop."""
 
     listens = MISSIONS_AB_TRIGGERS
 
@@ -154,9 +154,9 @@ class PreEmpting:
         return None
 
 
-def test_ac10_a_vehicle_leaving_an_area_is_pre_empted() -> None:
-    """AC-10, F-13, F-14, F-16, W47, W69 (SR-02 with shared A and B, the vehicles at 0.9): ``AB-1`` drops order 1's
-    stocked pallet at (3, 11) and ends the B mission with no mission, on a staging position, a service node where a
+def test_a_vehicle_leaving_an_area_is_pre_empted() -> None:
+    """The small plant with batteries (``sr02_config()``) with shared A and B, the vehicles at 0.9: ``AB-1`` drops order
+    1's stocked pallet at (3, 11) and ends the B mission with no mission, on a staging position, a service node where a
     ``Stay`` would be invalid; ``NearestParking`` sends it to ``parking-B``, out of the area. Order 2's pallet becomes
     ready at 61 while it is on the backbone, and the missions slot gives it the A mission: the move ends at the node
     ``view.start_node(AB-1, pick_up=)`` predicted at the decision (``agv.move_interrupted``, ``preempted``), the parking
@@ -218,16 +218,16 @@ def test_ac10_a_vehicle_leaving_an_area_is_pre_empted() -> None:
     assert moving == approx(interrupted.t - b_end.t)
 
 
-# --- F-03: dedicated management of C ----------------------------------------------------------------------------------
+# --- dedicated management of C ---------------------------------------------------------------------------------------
 
 
 def test_a_dedicated_c_vehicle_serves_one_truck_until_it_leaves() -> None:
-    """F-03, F-08, T-05 (SR-01 with dedicated C, two C vehicles, two docks of one area each): orders X and Y of two
+    """The small reference plant with dedicated C, two C vehicles and two docks of one area each: orders X and Y of two
     pallets each, their trucks at the docks. C-1's first C mission for X dedicates it (``dedication.started``); C-1's
     mission for Y, queued, is refused ``dedicated_elsewhere``; C-2's mission for X is refused ``truck_dedicated``, its
     mission for Y is accepted and dedicates C-2 to Y; C-1's second mission for X is accepted. X's departure ends C-1's
     dedication with ``departed`` and raises ``DEDICATION_ENDED`` with X as subject; C-1, free of X, is still refused Y,
-    which C-2 holds. The refusals change nothing and carry the companion id F-03."""
+    which C-2 holds. The refusals change nothing and carry the dedication rule's id in ``PLANT_RULE_IDS``."""
     config = sr01_config().with_overrides(
         {
             "fleets.management_C": "dedicated",
@@ -309,8 +309,8 @@ def test_a_dedicated_c_vehicle_serves_one_truck_until_it_leaves() -> None:
 
 
 def test_shared_c_vehicles_are_never_dedicated() -> None:
-    """F-03 (SR-01, shared C with two C vehicles, one truck): both C vehicles serve the truck, one after the other
-    inside (T-05), and neither is ever dedicated: no ``dedication.*`` event, and the view answers None."""
+    """The small reference plant with shared C, two C vehicles and one truck: both C vehicles serve the truck, one
+    after the other inside it, and neither is ever dedicated: no ``dedication.*`` event, and the view answers None."""
     config = sr01_config().with_overrides({"fleets.N_C": 2, "network.parking_capacity.C": 2, "run.seed": SEED + 3})
     plant = plant_with(config, [timed_order(1, 600.0, (("S1", 2),))])
     events: list[DomainEvent] = recorded(plant, DedicationStarted, DedicationEnded)
@@ -327,9 +327,9 @@ def test_shared_c_vehicles_are_never_dedicated() -> None:
 
 
 def test_the_test_policy_keeps_the_dedication() -> None:
-    """F-03, §15 (SR-01 with dedicated C and two C vehicles, one truck): ``AssignmentNearest`` restricts its choice by
-    dedication, so its answers are never refused: C-1, dedicated to the truck by its first mission, takes every pallet
-    of the order, C-2 none, and the truck's departure ends the dedication with ``departed``."""
+    """The small reference plant with dedicated C, two C vehicles and one truck: ``AssignmentNearest`` restricts its
+    choice by dedication, so its answers are never refused: C-1, dedicated to the truck by its first mission, takes
+    every pallet of the order, C-2 none, and the truck's departure ends the dedication with ``departed``."""
     config = sr01_config().with_overrides(
         {
             "fleets.management_C": "dedicated",
