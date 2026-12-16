@@ -1,0 +1,154 @@
+---
+name: simulatte-docs
+description: How Simulatte's documentation is written, edited and maintained. Load it before any work under docs/ (a new page, an edit, a figure, a move, the navigation in zensical.toml), before writing or changing the docstring of any public name under src/simulatte (docstrings are rendered into the API reference), before editing the README sections that mirror the site (what Simulatte is, installation, the first example, citation), and whenever a feature changes and the site must follow. It holds the reader, the page types, what never goes on the site, the prose, example, figure and docstring rules, the site map with the routing table, and the checks to run.
+---
+
+# Writing Simulatte's documentation
+
+The site (`docs/`, built with Zensical, published at simulatte.dev) is user documentation. It was once written as a
+specification and an acceptance record; a refactor is turning it into documentation, page by page. Read this file
+whole before you write. Then read what your task needs:
+
+- `references/site-map.md`: the sections, where each kind of content goes, and where content that does not belong on
+  the site goes instead. Read it before adding, moving or splitting a page.
+- `references/before-after.md`: passages of the present site, quoted, and each written as it should be. Read it
+  before rewriting a page or a docstring.
+
+Where this skill is silent or wrong, say so in your report. Do not improvise a rule.
+
+## The reader
+
+A researcher or engineer who knows Python and some discrete-event simulation and has never seen Simulatte's source.
+They did not follow the development: they do not know what was decided, measured or changed, and do not need to.
+They came to do something. Every choice below follows from that reader.
+
+Each page opens by saying what it is for, what the reader will be able to do after it, and what they should have
+read or installed first. A reader who lands from a search can then tell in ten seconds whether to stay.
+
+## One type per page
+
+A page does one job, because a reader in the middle of a task wants one thing from it.
+
+| Type | The reader wants | It holds | It does not hold |
+|------|------------------|----------|------------------|
+| Overview | to know what a part is and whether it is for them | what it does, a small complete example, a figure, links onward | rules, options |
+| Tutorial | to learn by building | steps from an empty file, each one run, each showing its output | every option, design reasons |
+| How-to | to get one task done | the steps of that task, and a complete program at the end | the theory, other tasks |
+| Explanation | to understand why | the model, its reasons, drawings | step lists, full tables |
+| Reference | to look a fact up | every rule, field, default and name, stated once, in tables | narrative, tutorials |
+
+A rule is stated once, in reference. Other pages say the part the reader needs now and link to it. When you find the
+same rule in two places, keep the reference one and replace the other by a sentence and a link.
+
+A tutorial starts from an empty file. A tour of slices of a script written beforehand is not a tutorial: the reader
+cannot run a slice.
+
+## What never goes on the site
+
+The site says what the software does now. How it came to do it is for the people who built it, and it is kept
+elsewhere (the routing table in `references/site-map.md` says where). None of the following goes on a page or in a
+docstring, with no exception:
+
+- **Codes of the development files**: scenario, rule, decision and work-item ids (`SR-04`, `G-36`, `AC-53`, `W96`,
+  `D103`, `P3-D5`, `SP5`, `ruling R1`), section signs of a specification (`§6.2`), and paths into `specs/` or
+  `plans/`. The reader cannot open what they point at. State the rule itself in plain words.
+- **The record of the work**: seed lists, commit hashes, counts of acceptance runs, machine names and load,
+  dates of measurements, "as first built", "the review added".
+- **Comparisons with an earlier version**. A page describes the present. What changed is in the changelog and the
+  upgrading note.
+
+The plant's reference configurations have API names that look like codes: `sr01_config()` to `sr04_config()`. Those
+stay, as code. In prose give each a plain name on first use ("the small reference plant, `sr01_config()`") and use
+that name afterwards.
+
+With the specification gone from `main`, the site is the only public statement of the plant's rules. So removing a
+code never removes the rule behind it: the plant's reference pages state every rule, formula and default a user of
+the benchmark needs.
+
+A measured claim stays only when it changes what the reader does: a known limit, a recommendation. Write it as a
+rule with at most one figure and name the script under `benchmarks/` that reproduces it. Drop the rest.
+
+## Prose
+
+- Lead with the main point. A paragraph says one thing, and a migrated page has no paragraph over 120 words (the
+  check counts them). A long paragraph is usually three points; split it or make a list or a table of it.
+- A caveat in parentheses reads with the weight of the main clause, so a page full of them hides the one that
+  matters. Keep a caveat only if the reader can act on it. A real warning goes in an admonition (`!!! warning`),
+  and there are few of them.
+- Say what something does before how it is implemented. Name the private helper never, the public name once.
+- Use one word for one thing across the site, and the word of the API where there is one.
+- Address the reader as "you". Present tense. No "simply", no "just", no history.
+- Plain statements: no metaphor, no flourish. British or American spelling as the page already has.
+
+## Code examples
+
+- A block that claims to run is run before you commit. A complete program is a `{ .run }` block when it runs under
+  Pyodide and stays under `tests/test_docs_run_blocks.py`; a script in `examples/` that a page shows is embedded
+  whole and compared by that test.
+- An example is the smallest program that shows its point, has a seed, and prints something. Show the output.
+- A page shows a few examples, not a script library. A long script goes in `examples/` and gets a page of its own.
+- An excerpt is marked as one and names the file it is cut from.
+
+## Figures
+
+A page about something spatial or visual has a figure, since a layout, a traffic rule or a screen is slower to
+read than to see.
+
+- **Map frames**: `node studio/harness/render.mjs <out-dir>` renders the fixtures of `studio/fixtures/map` to PNG
+  (the output directory must be outside `studio/`). Use it for the map of a plant, a network or a traffic case.
+- **Studio screenshots**: from a real recording made by a script in `examples/`, opened with `simulatte view`.
+  Write next to the image, in an HTML comment, the script, the seed and the time of the frame, so that it can be
+  made again.
+- **Mermaid** for flows and state machines (the fence is configured in `zensical.toml`).
+
+Images go in `docs/assets/`, with alt text that says what the figure shows, and a caption when the reader must
+look at a particular thing in it.
+
+## Docstrings
+
+Docstrings of public names are rendered into the API reference, so they are part of the site and follow the same
+rules: nothing internal, the present only. The first line says what the name does. A public function or method that
+is documented has `Args:` and `Returns:` (and `Raises:` when the caller must handle it), in Google style. The reason
+for a design goes in a comment beside the code, in plain words, not in the docstring.
+
+## When a feature changes
+
+1. Find where the feature is stated: its reference page first (routing table), then the pages that link to it.
+2. Change the reference page so that it states the new rule. Change tutorials and how-tos only where their steps or
+   output change, and run them again.
+3. Update the docstrings and, if the public agent skills under `skills/` mention it, those.
+4. Add the changelog entry; if a user must change code, add it to the upgrading note. Nowhere else does the site
+   say that something changed.
+5. A new page takes one type, opens as described above, and is added to the navigation in `zensical.toml`. A page
+   that moves leaves a `template: redirect.html` stub at its old path, so that old links keep working.
+
+## Development files
+
+`specs/` and `plans/` hold design notes and plans. They are committed on feature branches, so that reviewers and
+workers can read them, and removed in a commit before the merge to `main`. They are not archived: what a reader of
+the code needs is written in the code, in plain words. `main` tracks neither directory. (At the time of writing
+`main` still tracks earlier ones; the refactor's last phase deletes them and adds a check on pull requests.)
+
+## The checks
+
+Counts of internal references are held under ceilings in `tests/docs_internal_ceilings.json`: one per page under
+`docs/`, and one per package (directory) for the docstrings under `src/simulatte`. A page or package that is not
+listed has a ceiling of 0, so a new page starts clean. The ceilings only go down.
+
+When you finish a page, add its path to `"migrated"` in that file: it must then have no ceiling and no paragraph
+over the limit. After removing references, lower the ceilings:
+
+```bash
+uv run python scripts/check_docs_internal.py --update
+```
+
+Before you report:
+
+```bash
+uv run --all-extras zensical build
+uv run --all-extras python scripts/check_docs_links.py
+uv run --all-extras pytest tests/test_docs_links.py tests/test_docs_internal.py tests/test_docs_run_blocks.py --no-cov
+```
+
+The pattern catches the shapes it can tell from ordinary names. A bare `R1` or `W7` in running text passes it, and
+so do seeds, hashes and "as first built". The check is a floor; the rules above are the standard.
