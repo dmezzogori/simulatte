@@ -108,18 +108,9 @@ succeeded: request a04c06e5cfd1… attempt dec38f4b322b… at /path/to/project/.
 The run executes in a fresh process and its recording is kept under `.simulatte/` in the project. `--output`
 also copies the recording where you ask, and you can open it with `simulatte view run.simtrace`.
 
-| Option | Meaning |
-|---|---|
-| `--param NAME=VALUE` | Set a parameter. Repeat it for each one. |
-| `--seed N` | The seed of the run. The default is 0. |
-| `--horizon T`, `--warmup T` | Replace the model's horizon and warm-up. |
-| `--arrivals N` or `--cutoff T`, with `--safety-limit T` | Stop on a finite population instead. |
-| `--level kpi` | Record the KPIs only. The default, `full`, records every event and state. |
-| `--kpi KEY` | Record this KPI only. Repeat it for each one. |
-| `--timeout SECONDS` | Stop the attempt after this wall-clock time, preparation included. |
-| `--output PATH` | Copy the recording to `PATH`. An existing file is never replaced. |
-| `--json` | Print one JSON object with the status, the request id and the paths. |
-| `--project DIR`, `--layout PATH` | Choose the project directory and its layout file. |
+`--param NAME=VALUE` sets a parameter and `--seed N` the seed. Other options replace the model's stopping rule,
+record the KPIs only, or bound the time of the run: the [command-line reference](../reference/cli.md#simulatte-run)
+lists them all.
 
 A file with several decorated models is run as `model.py:build_name`. The command exits with 0 when the run
 succeeds, 2 when the inputs are invalid, 1 when the run fails and 130 when it is cancelled.
@@ -229,7 +220,7 @@ separate process keeps runs from sharing imported modules; it is not a sandbox f
 ## See also
 
 - [Experiments and comparisons](experiments.md): many runs of one model, and their statistics.
-- [Events, traces and KPIs](../guides/events-and-traces.md): what a recording holds and the two recording
+- [Record and replay a trace](../observe/traces.md): what a recording holds and the two recording
   levels.
 - [Map sizes and positions](map-sizes-and-positions.md): declaring sizes and positions in Python instead of
   in the Layout section.
