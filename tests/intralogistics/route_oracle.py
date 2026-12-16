@@ -1,8 +1,10 @@
-"""A frozen copy of the route searches of ``simulatte.intralogistics.routing`` at ``ad27ede``, and the answer they give.
+"""A frozen copy of the route searches of ``simulatte.intralogistics.routing``, each made for one request alone, and
+the answer they give.
 
-This file is never edited to follow ``routing.py``: it is the oracle against which every later version of the built-in
-routers is compared, route by route. The search functions below are copied unchanged from the baseline except for
-names (``shortest_path`` is :func:`oracle_shortest_path`; the bodies of the three ``route`` and ``_route`` methods are
+This file is never edited to follow ``routing.py``: it is the oracle against which the built-in routers, which keep a
+search and continue it for the next request, are compared, route by route. The search functions below are copied
+unchanged from the baseline except for names (``shortest_path`` is :func:`oracle_shortest_path`; the bodies of the three
+``route`` and ``_route`` methods are
 :func:`oracle_route`, :func:`_shortest_route` and :func:`_fastest_route`), and so are the helpers the searches call
 (``arc_direction``, ``heading_change``, ``checked_limits``, ``cannot_move``, ``checked_turning`` and the heading
 tolerance), so that a change to one of them in ``routing.py`` is seen as a difference. It imports from ``routing.py``
@@ -39,13 +41,13 @@ if TYPE_CHECKING:
 
 
 _HEADING_TOLERANCE = 1e-9
-"""Heading changes below this many radians are taken as 0 (spec §9.4)."""
+"""Heading changes below this many radians are taken as 0."""
 
 
 def arc_direction(source: Node, target: Node) -> float:
     """The direction of the chord from `source` to `target` in radians.
 
-    The two nodes of an arc of a resolved network never share a position (spec L16 of the layout-only design), so
+    The two nodes of an arc of a resolved network never share a position, so
     every such arc has a direction. For two nodes at one position, which a graph built by hand and given to a router
     directly can still hold, it returns 0.0, the ``atan2`` of a zero vector.
     """
@@ -78,7 +80,7 @@ def checked_limits(profile: KinematicProfile, load_weight: float, battery_level:
 
 
 def cannot_move(kin: Kinematics) -> bool:
-    """Whether the limits `kin` make a vehicle that cannot move: ``v_max`` or ``accel`` is not positive (spec §9.1)."""
+    """Whether the limits `kin` make a vehicle that cannot move: ``v_max`` or ``accel`` is not positive."""
     return not (kin.v_max > 0 and kin.accel > 0)
 
 
@@ -162,7 +164,7 @@ _State = tuple["Node", "Node | None"]
 
 
 class _Timing:
-    """The times a request's AGV needs for a leg and for a turn (spec §10.2).
+    """The times a request's AGV needs for a leg and for a turn.
 
     The limits of a profile that has them are sampled once, at the request's load and the AGV's battery level now. A
     leg costs ``length / min(v_max, speed_limit)`` with them, else ``travel_time`` of the profile. A turn costs the

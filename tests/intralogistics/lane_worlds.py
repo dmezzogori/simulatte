@@ -1,5 +1,5 @@
 """Random lane worlds: staging areas whose rows are lanes, drop-off, pick-up and through traffic, run under the
-reservation controller with an independent monitor of the lanes (plan 2, Task 27; design §5.6, §9).
+reservation controller with an independent monitor of the lanes.
 
 `lane_world_spec(seed)` draws a world as plain data (`LaneWorldSpec`), in this order: 1 or 2 areas; for each area its
 rows (1 to 3), then its columns (2 to 6), then its aisles (``"loop"``, ``"two_way"`` or ``"crossing"``, the styles of
@@ -14,7 +14,7 @@ pitch (`LONG_SHARE`), in that order.
 The world (`world_graph`): area ``k`` is the geometry of `lane_graph` for its rows, columns and aisles, its node ids
 prefixed ``a{k}_`` and shifted along x so that the areas stand side by side, ``columns + 9`` m apart from start aisle
 to start aisle; the area is ``area{k}``, its rows' zones ``a{k}_lane:{r}`` (capacity 1, hold-back, over the row's
-positions and both access nodes: D1, W37). Two two-way roads join area ``k``'s ``EB`` and ``ET`` to area ``k + 1``'s
+positions and both access nodes). Two two-way roads join area ``k``'s ``EB`` and ``ET`` to area ``k + 1``'s
 ``SB`` and ``ST``. The endless source ``source`` stands on ``SRC``, 2 m below area 0's ``SB``, the sink ``sink`` on
 ``SNK``, 2 m below the last area's ``EB``; a two-way yard chain hangs below each, ``DY0, DY1, ...`` under ``SRC``
 for the drop-off vehicles and ``PY0, ...`` under ``SNK`` for the pick-up vehicles, one node per vehicle, 1 m apart,
@@ -26,7 +26,7 @@ dispatch slot `LaneDispatch`, which draws from the stream ``lanes/dispatch``: ea
 source's first pallet with no exit reservation to a position drawn among the free positions that its
 ``check_reachable`` accepts and that it has a route to (both legs, as ``view.route_cost`` gives them); each idle
 pick-up vehicle a pallet drawn among those of the areas whose pick-up check passes, to the sink's first free
-position; each idle through vehicle a rest move to the other end of its aisle. The rest slot is plan 1's
+position; each idle through vehicle a rest move to the other end of its aisle. The rest slot is the stock
 `StayInPlace`, counted (`CountingRest`).
 
 With the feature *parking*, the graph has the nodes ``DPARK`` (2 m to the left of ``SRC``, joined to it both ways) and
@@ -34,7 +34,7 @@ With the feature *parking*, the graph has the nodes ``DPARK`` (2 m to the left o
 vehicle on the first and ``ppark`` of one place per pick-up vehicle on the second, each the parking area of its own
 fleet, and the rest slot is `NearestParking` (`CountingParkingRest`; the through fleet has no area and gets
 ``StayInPlace``'s rule). With *pre-emption*, `LaneDispatch` also gives a mission to a drop-off or pick-up vehicle that
-is on a rest or make-way move with nothing queued (as plan 3b's ``free_vehicles`` allows), in vehicle id order with
+is on a rest or make-way move with nothing queued (as the plant's ``free_vehicles`` allows), in vehicle id order with
 the idle ones, from where an interrupt would stop it (``view.node(agv, pick_up=...)``). With *kinematic*, every type
 has a trapezoidal profile of its fleet's top speed, 0.5 m/s² both ways, and a minimum gap of `MIN_GAP`; with *long*,
 every type is `LONG_LENGTH` long, longer than the 1 m pitch.
@@ -99,7 +99,7 @@ STEP_LIMIT = 1_000_000
 first 20 worlds takes at most about 10,000 (`benchmarks/lane_safety.py` prints the most steps any run took), so a run
 that reaches this bound loops without its clock reaching the horizon."""
 HELD_BOUND = 60.0
-"""A row held by a vehicle with no mission in progress for longer than this many seconds is counted (ruling R4). A
+"""A row held by a vehicle with no mission in progress for longer than this many seconds is counted. A
 vehicle leaves a row of at most 6 positions in at most 16 s at the lowest speed drawn (0.5 m/s), its rest move asked
 for at once; 60 s leaves room for the waits of its way out."""
 STREAM = "lanes/dispatch"
@@ -312,7 +312,7 @@ def reference_of(
 ) -> Reference:
     """The `Reference` of a lane world: `graph`, every node of capacity 1, the zones as ``Explicit`` takes them (node
     ids and pairs of node ids as members), in their order, and no parking area. `rows` are the rows of the world's
-    staging areas: no corridor with one of their nodes among its nodes is derived (ruling R1), a rule applied here from
+    staging areas: no corridor with one of their nodes among its nodes is derived, a rule applied here from
     the rows' node ids, apart from the controller's code. `parking` are the parking areas ``(name, node id, places)``,
     whose places are the capacity of their node, and `parkers` the vehicles that take their places."""
     found = []
@@ -366,7 +366,7 @@ class CountingRest(StayInPlace):
 
 
 class CountingParkingRest(NearestParking):
-    """`NearestParking`, with the counter of ``Wait`` answers that `CountingRest` has (the slot answers none: W68)."""
+    """`NearestParking`, with the counter of ``Wait`` answers that `CountingRest` has (the slot answers none)."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -386,7 +386,7 @@ class LaneDispatch:
     vehicles of the drop-off and pick-up fleets on a rest or make-way move with nothing queued are asked for in id order
     together with the idle ones; `preempted` counts the missions given to such a vehicle, `moved_stops` those among them
     whose start node is not the node where the move would have stopped but the next one that is not a junction of the
-    row the mission enters first (W69: ``view.node(agv)`` differs from ``view.node(agv, pick_up=origin)``)."""
+    row the mission enters first (``view.node(agv)`` differs from ``view.node(agv, pick_up=origin)``)."""
 
     listens = frozenset(
         {
@@ -657,7 +657,7 @@ class LaneMonitor(TrafficMonitor):
     R1. It counts the ``traffic.deadlock`` reports
     (each with its action and whether a row is involved: a vehicle of the set holds a row's zone, or needs one that
     another holds), and the episodes in which a vehicle with no mission in progress stood on a row's nodes for longer
-    than `bound` seconds (ruling R4): `held` lists them as ``(vehicle, zone, since, duration, delayed)``, `delayed` true
+    than `bound` seconds: `held` lists them as ``(vehicle, zone, since, duration, delayed)``, `delayed` true
     when the vehicle stood out a retry delay of a give-up during the episode (``Fleet.delayed``: a mission's
     ``TRAFFIC_WAIT`` or a charge's ``CHARGING_WAIT``). An episode still open when the run ends is closed by
     :meth:`close`. ``features`` holds the `LANE_FEATURES` the run exercised."""
@@ -754,8 +754,8 @@ class LaneMonitor(TrafficMonitor):
     # The checks
 
     def _check_trips(self) -> None:
-        """Plan 1's check that a trip to park holds a slot, but for a trip of a vehicle to the parking node of another
-        fleet (M5 of the review of stage 4): a make-way move may end there, a known limit of plan 1's make-way search
+        """The random worlds' check that a trip to park holds a slot, but for a trip of a vehicle to the parking node of
+        another fleet: a make-way move may end there, a known limit of the make-way search
         (the vehicle takes room on the node that the other fleet's reservations count on and holds no place of its own),
         which is no lane rule. Such a trip is counted (`foreign_parking_trips`) and not checked; a trip to the vehicle's
         own area's node is."""
@@ -950,12 +950,12 @@ class LaneRunRecord:
     whose zone another vehicle holds (as `LaneMonitor` reads them), `lane_deadlocks` the deadlock reports with a row
     involved, `deadlocks` every report as ``(action, row involved)``. `returned_moves` counts the rest and make-way
     moves that ended where they started, `rest_waits` the rest slot's ``Wait`` answers; `held` and `held_delayed` the
-    rows held without a mission longer than `HELD_BOUND`, apart and in a retry delay (R4), `longest_hold` the longest
+    rows held without a mission longer than `HELD_BOUND`, apart and in a retry delay, `longest_hold` the longest
     such episode, 0 without one; `concluded` the missions concluded and `last_concluded` the time of the last, 0
     without one; `preempted` the missions given to a vehicle on a rest or make-way move, `foreign_parking_trips` the
-    trips of a vehicle to the parking node of another fleet (M5, counted and not checked by `LaneMonitor`), `drawn`
-    the features of the world (`LaneWorldSpec.drawn`), `moved_stops` the pre-empting missions whose start node W69
-    moved past a junction of their row."""
+    trips of a vehicle to the parking node of another fleet (counted and not checked by `LaneMonitor`), `drawn`
+    the features of the world (`LaneWorldSpec.drawn`), `moved_stops` the pre-empting missions whose start node
+    was moved past a junction of their row."""
 
     outcome: str
     failure: tuple[str, float] | None

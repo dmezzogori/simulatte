@@ -4,8 +4,8 @@ requests, and an independent monitor of their runs.
 `world_spec(seed)` draws a world: a grid with removed links, chains, spurs, one-way arcs, passing segments, speed
 limits, arcs with explicit lengths, block lengths, zones with and without hold-back, nodes of capacity 2,
 warehouses, chargers, parking areas, low batteries, cancellations and interruptions, and sometimes a second fleet on
-the same traffic controller. No two nodes share a position. The draws are those of 0.18.0's worlds, kept so that seeds
-stay comparable. `build_world` builds it through ``Explicit`` and the handles of the environment's layout, with
+the same traffic controller. No two nodes share a position. The order and number of the draws are fixed, so that a seed
+keeps its world. `build_world` builds it through ``Explicit`` and the handles of the environment's layout, with
 buffers for the warehouses, transport requests for the orders, one coordinator for every fleet and the battery mapping
 (`battery_mapping`); AGVs are constructed with ``agv_id=`` and every component is named. `run_world` runs a world with
 a `Monitor` and a `StreamRecorder` and returns a `RunRecord`, which compares equal for equal runs, and `measures` says
@@ -22,7 +22,7 @@ owned by a live mission), that each vehicle's state durations sum to the time ob
 `ReservationController`, that the bodies respect node, segment, zone and corridor admission, that no other holder of a
 single-lane segment holds it against a body that lies on it, that the holdings cover the bodies (exactly so for a
 vehicle at rest and at every exit of a travel), that the entities agree with the holdings ledger, and that the
-ledger's both-directions state (traffic spec §7.2) covers every body that lies on a segment against its holder's
+ledger's both-directions state covers every body that lies on a segment against its holder's
 recorded direction, no longer than the body as it arrived does, with no other holder and never on a segment with
 ``passing``. It follows the waits and their reports from the traffic events alone: what a stuck report says of the
 wait and its blockers (the rule of the stuck report, as far as the holdings decide it), that a reported deadlock is the
@@ -107,7 +107,7 @@ TRAVELING = ("UNLOADED_TRAVEL", "LOADED_TRAVEL", "TRAFFIC_WAIT")
 """The states of an AGV inside a travel: the travel executor puts a vehicle whose claim leaves it waiting in
 ``TRAFFIC_WAIT`` and gives it its travel state back when the wait ends."""
 AT_REST = ("IDLE", "TRAFFIC_WAIT", "CHARGING_WAIT")
-"""The replayed states of a vehicle that traffic sees as idle when it has no open wait (design W19, W48, W61)."""
+"""The replayed states of a vehicle that traffic sees as idle when it has no open wait."""
 ENDED_BY = {"reroute": "rerouted", "step_aside": "stepped_aside", "give_up": "gave_up"}
 """The reason of the victim's ``traffic.wait_ended`` for each action of a resolved ``traffic.deadlock``."""
 
@@ -156,7 +156,7 @@ class VehicleSpec:
     min_gap: float
     low_battery: float = 0.2
     critical_battery: float = 0.05
-    """Two levels the generator draws and no world applies (0.18.0's battery thresholds, design §5.8)."""
+    """Two levels the generator draws and no world applies; drawing them keeps the later draws of a seed."""
     corner_speed: bool = False
     turn_time: bool = False
     idle_power: float = 0.0
@@ -628,7 +628,7 @@ def build_world(
     `Coordinator` takes every fleet, with ``ThresholdThenFull`` at the threshold of `battery_mapping`, `NearestIdle` or
     `RoundRobin` by the first fleet's ``strategy``, and the rest slot `Rest`. Each fleet's type is compatible only with
     the pallets and positions of its own buffers, so a request is served by the fleet whose order it was. ``recovery``,
-    ``clear_service``, ``quantity`` and the two battery levels of a spec are not applied (design §5.8). Every
+    ``clear_service``, ``quantity`` and the two battery levels of a spec are not applied. Every
     reservation run uses ``StandardTrafficPolicy()``, but for seeds from 9930000 on, ``WaitOnly()`` in one world of four
     (`traffic_policy`); a `policy` given replaces the drawn one (the safety check runs the worlds of ``WaitOnly`` under
     ``StandardTrafficPolicy()`` too) and changes no draw."""
@@ -791,7 +791,7 @@ def _disturb(world: BuiltWorld, fleet: Fleet, spec: FleetSpec):
     """After each delay, a disturbance that cancels takes one of the fleet's live requests (open, or with a mission
     neither concluded nor revoked) by its choice: it cancels the request if it is open, else revokes its mission if
     that has not started, else does nothing. One that interrupted is not applied: no command interrupts a started
-    mission (design §5.4)."""
+    mission."""
     env, coordinator = world.env, world.coordinator
     assert coordinator is not None
     for delay, choice, cancel in spec.disturbances:
@@ -816,7 +816,7 @@ _MISSION_OVER = frozenset({MissionState.CONCLUDED, MissionState.REVOKED})
 
 class Rest(NearestParking):
     """The rest slot of the random worlds: `NearestParking` for the vehicles of the fleets named (those whose spec
-    draws ``parking_policy``), `StayInPlace` for the others (design §5.4)."""
+    draws ``parking_policy``), `StayInPlace` for the others."""
 
     def __init__(self, parking: Iterable[str]) -> None:
         super().__init__()
@@ -838,7 +838,7 @@ FLOOR = 0.1
 WAITS = 200.0
 """Allowance of time in traffic waits during a mission."""
 OFF_SERVICE = 1
-"""Moves off a service node of a vehicle queued at a full station (W62)."""
+"""Moves off a service node of a vehicle queued at a full station."""
 MAKE_WAY = 2
 """Allowance of make-way moves and step-asides between two charging decisions, or asked of a queued vehicle."""
 LEAVE = 50.0
@@ -875,15 +875,15 @@ def _distances(graph: LayoutGraph) -> dict[str, dict[str, float]]:
 
 def battery_mapping(spec: WorldSpec) -> tuple[float, float]:
     """The battery capacity of the first fleet's vehicles and the threshold of ``ThresholdThenFull``, from the
-    low-battery draw of `spec` (stage 1 review, I4; plan 1c, Task 13): ``(capacity, THRESHOLD)``. A world without a low
+    low-battery draw of `spec`: ``(capacity, THRESHOLD)``. A world without a low
     battery keeps its capacity of 1e9, and so does every second fleet; a world of `UNDERSIZED` keeps its drawn capacity.
     For the others the capacity is the drawn one or, when larger, the least under which no vehicle depletes, by the
     bound below. The mapping is made where the world is built from its spec, so the draws of `world_spec` stay as they
     are and seeds stay comparable.
 
-    The bound is derived with the default speed profile, which slows a vehicle in proportion to its battery level (W60),
+    The bound is derived with the default speed profile, which slows a vehicle in proportion to its battery level,
     and with the default depletion function, under which the energy of an arc at its cap (``view.energy``, the
-    depletion at ``min(v_max, speed_limit)``) is its length. Idle power ``p`` (spec §9.5) drains in every state but
+    depletion at ``min(v_max, speed_limit)``) is its length. Idle power ``p`` drains in every state but
     ``CHARGING``, so time costs energy too. A vehicle is charged when a charging decision (at ``VEHICLE_IDLE`` and
     ``VEHICLE_READY``) finds its level at or below ``THRESHOLD * C``; a decision that leaves it uncharged finds it
     above. Between two decisions it does one mission, one move, or stays idle; so ``THRESHOLD * C`` must cover, from
@@ -901,7 +901,7 @@ def battery_mapping(spec: WorldSpec) -> tuple[float, float]:
       (the longest pick or put time of the fleet's warehouses, plus the vehicle's load or unload time of 1.0) and over
       ``WAITS`` of traffic waits. An idle stretch instead costs ``p * IDLE``.
     - The way to a station: one travel (``ThresholdThenFull`` picks a station whose energy the level covers).
-    - Before a place at a full station (W62): idle power in ``CHARGING_WAIT`` over the longest wait the world allows,
+    - Before a place at a full station: idle power in ``CHARGING_WAIT`` over the longest wait the world allows,
       every other vehicle of the fleet charging from zero to full ahead of it, one place at a time (``C`` each at the
       default recharge rate, plus ``LEAVE`` for it to leave the place); ``OFF_SERVICE`` move off a service node; and
       ``MAKE_WAY`` make-way moves or step-asides, each a travel. Make-way moves and step-asides have no a-priori bound:
@@ -920,7 +920,7 @@ def battery_mapping(spec: WorldSpec) -> tuple[float, float]:
     rest move (one travel): a vehicle does not charge again after every rest move, as ``ThresholdThenFull`` warns a
     threshold above the level a rest move leaves would make it.
     Making the batteries ample (1e9) instead is no substitute: under the default profile it changes the speeds, so it
-    gives a different run (0.18.0's ``ample`` is gone with its last user).
+    gives a different run.
 
     **A world that cannot charge everywhere** (`charge_unreachable`: the first fleet uses no charging station, or the
     start of one of its vehicles or the node of one of its buffers has no route to any of its stations) gets, instead
@@ -1396,7 +1396,7 @@ class Reference:
     ids, capacity, hold_back)`` (a member id is a node id or a segment id ``seg_id(a, b)``), whether corridors are
     derived, the parking areas ``(name, node id, capacity)`` and, for each vehicle that takes parking places, the nodes
     it charges on. A corridor with a node of `no_corridor` among its nodes, its ports included, is not derived (the
-    nodes of the staging rows, ruling R1; empty for the random worlds, which have none)."""
+    nodes of the staging rows; empty for the random worlds, which have none)."""
 
     graph: LayoutGraph
     capacities: Mapping[str, int]
@@ -1471,11 +1471,11 @@ class TrafficMonitor:
         self._left: dict[tuple[str, str], bool] = {}  # slots given back in this instant: whether a travel ended since
         self._departed: set[tuple[str, str]] = set()  # (agv, node) of the moves started in this instant
         self._trips: dict[str, str] = {}  # AGVs routed in this instant to start a travel: the node each goes to
-        # (area, AGV) of the slots given back as pre-empted (W47) since the AGV's trip of this instant was routed
+        # (area, AGV) of the slots given back as pre-empted since the AGV's trip of this instant was routed
         self._preempted: set[tuple[str, str]] = set()
         self._waited_from: dict[str, str] = {}  # the travel state each AGV entered its last traffic wait from
         self.extents = dict(extents)
-        # Vehicles without kinematic limits: their clear points inside an arc are released at the arrival (spec §6.6).
+        # Vehicles without kinematic limits: their clear points inside an arc are released at the arrival.
         self.plain = set(plain)
         self._sure: tuple[tuple[int, float], dict[str, dict[str, Any]]] = (
             (-1, 0.0),
@@ -1484,8 +1484,8 @@ class TrafficMonitor:
         self._reversing: set[str] = set()  # segments granted and still held: the only ones that may have the state
         self._reclaimed: dict[tuple[str, str], Any] = {}  # (agv, segment): the body's entry when it claimed it again
         self._passing_state: set[tuple[str, str]] = set()  # (agv, segment) of the stretch of the passing check
-        self._against_record: set[tuple[str, str]] = set()  # (agv, segment) of the stretch of check M1'
-        self._sole: set[tuple[str, str]] = set()  # (agv, segment) of the stretch of check M2'
+        self._against_record: set[tuple[str, str]] = set()  # (agv, segment) of the stretch of the coverage check
+        self._sole: set[tuple[str, str]] = set()  # (agv, segment) of the stretch of the sole-holder check
         self._outlived: dict[tuple[str, str], list[Any]] = {}  # (agv, segment): [deadline, reported] of the stretch
         self._pallets = _Pallets(self.env)
         self.env.bus.subscribe(self.on, "*")
@@ -1658,7 +1658,7 @@ class TrafficMonitor:
     # Per event
 
     def on(self, event: Any) -> None:
-        if self.failed:  # a failed run stops at its failure (design §5.7): nothing may follow run.failed
+        if self.failed:  # a failed run stops at its failure: nothing may follow run.failed
             self.violation("event after run.failed", type(event).__name__)
             return
         self.failed = isinstance(event, RunFailed)
@@ -1708,7 +1708,7 @@ class TrafficMonitor:
             if event.state == "TRAFFIC_WAIT":
                 self._waited_from[event.agv] = event.previous
             # A travel that ends leaves the travelling state, at least for an instant; a return to TRAFFIC_WAIT with no
-            # open wait is the retry delay of a give-up (W28, W61), which ends the travel too.
+            # open wait is the retry delay of a give-up, which ends the travel too.
             if event.state not in TRAVELING or (event.state == "TRAFFIC_WAIT" and event.agv not in self.waits):
                 for key in self._left:
                     if key[1] == event.agv:
@@ -1744,7 +1744,7 @@ class TrafficMonitor:
         self._check_detection()
 
     def at_failure(self, failure: RunFailure) -> None:
-        """The checks of the instant a ``RunFailure`` cut (design §5.7): the run neither completes that instant nor
+        """The checks of the instant a ``RunFailure`` cut: the run neither completes that instant nor
         reaches another, so neither the first event of the next instant nor :meth:`final` closes it.
 
         What holds in the middle of an instant is checked as at its end: every deadlock is reported (the controller
@@ -1834,7 +1834,7 @@ class TrafficMonitor:
         for s in [s for s, (clear, _) in body.segs.items() if clear <= front - tol]:
             del body.segs[s]
 
-    # Parking slots (spec §7.10, "Parking (T13)"), from the parking events and the body model
+    # Parking slots, from the parking events and the body model
 
     def _track_slot(self, event: ParkingReserved | ParkingEntered | ParkingLeft | ParkingReleased) -> None:
         """A slot is taken at ``parking.reserved`` (the decision of a move to the area), kept at ``parking.entered``
@@ -1846,7 +1846,7 @@ class TrafficMonitor:
                 self.violation("parking slot given back that was not held", event.area, event.agv)
                 return
             del self.slots[key]
-            # A move pre-empted by a mission or a charge (W47) no longer goes to the area: it stops where the
+            # A move pre-empted by a mission or a charge does not go on to the area: it stops where the
             # interrupt brings it to rest, routed afresh from there.
             self._left[key] = isinstance(event, ParkingReleased) and event.reason == "preempted"
             if self._left[key]:
@@ -1908,14 +1908,14 @@ class TrafficMonitor:
 
     def _check_trips(self) -> None:
         """At the end of an instant, or at a failure in its middle, every trip to park routed in the instant holds a
-        slot (spec §7.10)."""
+        slot."""
         assert self.bodies is not None
         # A trip to park holds a slot: the fleet reserves it at the decision of a rest or a make-way move whose target
         # is an area's node (a move to that node is a move to the area), and a full area is not a target. An AGV of a
         # fleet that uses the parking areas, routed in this instant to a parking node that has none of its chargers (a
         # charge on such a node takes no slot) and, at the end of the instant, travelling empty there with no mission
         # in progress (a mission's travel takes none), holds a slot of an area on that node. A trip pre-empted by a
-        # mission or a charge after it was routed (W47) no longer goes to the area, as for `_check_slots`.
+        # mission or a charge after it was routed does not go on to the area, as for `_check_slots`.
         for agv_id, goal in self._trips.items():
             chargers = self.parkers.get(agv_id)
             if chargers is None or goal in chargers or self.bodies[agv_id].at == goal:
@@ -1932,7 +1932,7 @@ class TrafficMonitor:
 
     def _travel_state(self, agv_id: str) -> str:
         """The replayed state of `agv_id`, or in a traffic wait the travel state the wait was entered from; a vehicle
-        in ``TRAFFIC_WAIT`` without an open wait stands out the retry delay of a give-up and travels nowhere (W28)."""
+        in ``TRAFFIC_WAIT`` without an open wait stands out the retry delay of a give-up and travels nowhere."""
         state = str(self.state[agv_id]["state"])
         return self._waited_from[agv_id] if state == "TRAFFIC_WAIT" and agv_id in self.waits else state
 
@@ -1940,10 +1940,10 @@ class TrafficMonitor:
         """Whether the AGV has a mission in progress (its replayed ``mission``)."""
         return self.state[agv_id].get("mission") is not None
 
-    # Waits and their reports (spec §7.8, §7.9), from the traffic events
+    # Waits and their reports, from the traffic events
 
     def _track_placement(self, event: TrafficReserved | TrafficReleased, *, placing: bool) -> None:
-        """A corridor held since the placement has no orientation (spec §7.1) until the AGV takes it again or lets it
+        """A corridor held since the placement has no orientation until the AGV takes it again or lets it
         go; placements are the grants recorded before activation."""
         for resource in event.resources:
             if placing:
@@ -1970,8 +1970,8 @@ class TrafficMonitor:
 
     def _claim_items(self, agv_id: str, resources: Sequence[str]) -> tuple[Item, ...]:
         """The resources of a wait with their kinds and directions: a segment in the direction of the leg of the
-        remaining route that crosses it, a corridor with the orientation of the first leg of that route inside it
-        (spec §7.2). The remaining route is the AGV's last ``agv.routed`` from the node its body rests on."""
+        remaining route that crosses it, a corridor with the orientation of the first leg of that route inside it.
+        The remaining route is the AGV's last ``agv.routed`` from the node its body rests on."""
         assert self.bodies is not None
         route = self.routes.get(agv_id, ())
         at = self.bodies[agv_id].at
@@ -1994,10 +1994,10 @@ class TrafficMonitor:
         return tuple(items)
 
     def _blockers(self, agv: str, item: Item, among: Collection[str] | None = None) -> list[str]:
-        """The holders that make `item` inadmissible for `agv` (spec §7.3), by the monitor's own test over the replayed
+        """The holders that make `item` inadmissible for `agv`, by the monitor's own test over the replayed
         entity state; with `among`, only the holdings of those AGVs exist. The claimant's holdings never block it.
 
-        The rule of a segment claimed again (§7.2, "Both directions") is taken in the monitor's own terms, from the
+        The rule of a segment claimed again in the other direction is taken in the monitor's own terms, from the
         events and its body model and not from the ledger's state: on a single-lane segment, a holder that claimed the
         segment again while its body lay on it (`_track_reclaims`), and whose body still surely lies on it by the entry
         it had then, blocks every other claimant, whatever direction is recorded for it by now. The entry ends when the
@@ -2029,7 +2029,7 @@ class TrafficMonitor:
         return holders if len(holders) >= capacity else []
 
     def _track_reclaims(self, event: TrafficReserved | TrafficReleased) -> None:
-        """A segment claimed again (spec §7.2) as the events tell it: a ``traffic.reserved`` whose deltas take the AGV
+        """A segment claimed again as the events tell it: a ``traffic.reserved`` whose deltas take the AGV
         out of one list of a single-lane segment (and into the other). It is remembered with the body's entry for the
         segment at that instant, its clear point and direction, which is the body as it arrived; a later re-claim, in
         either direction, while that entry stands changes nothing. A ``traffic.released`` of the segment forgets it."""
@@ -2069,8 +2069,8 @@ class TrafficMonitor:
         return not any(self._blockers(agv, item, among) for item in items)
 
     def _deadlocked(self, claims: Mapping[str, Sequence[Item]]) -> set[str]:
-        """The reduction of spec §7.8 over `claims` (AGV id to what its claim needs): remove an AGV whose claim is
-        admissible given the holdings of those still in the set, until none is. Gates are ignored."""
+        """The reduction that finds a deadlock, over `claims` (AGV id to what its claim needs): remove an AGV whose
+        claim is admissible given the holdings of those still in the set, until none is. Gates are ignored."""
         remaining = set(claims)
         while True:
             free = next((agv for agv in sorted(remaining) if self._admissible(agv, claims[agv], remaining)), None)
@@ -2080,7 +2080,7 @@ class TrafficMonitor:
 
     def _expect_report(self) -> None:
         """At a wait that opens, or ends otherwise than by a grant, the deadlocked set of the open waits must be
-        reported in the same instant, unless the same set stands already (spec §7.8)."""
+        reported in the same instant, unless the same set stands already."""
         found = tuple(sorted(self._deadlocked({agv: wait.items for agv, wait in self.waits.items()})))
         if found and found not in self.standing and found not in self._expected:
             self._expected.append(found)
@@ -2131,9 +2131,9 @@ class TrafficMonitor:
 
     def _disposition(self, agv: str) -> str:
         """What an observer knows of `agv`: ``STALLED`` on a stalled arc, else ``WAITING`` with an open wait, else
-        ``IDLE`` for a replayed state ``IDLE``, ``TRAFFIC_WAIT`` (without an open wait: the retry delay of a give-up,
-        W61) or ``CHARGING_WAIT`` (a place at a station awaited where the vehicle stands, W48), else the replayed
-        state (design W19)."""
+        ``IDLE`` for a replayed state ``IDLE``, ``TRAFFIC_WAIT`` (without an open wait: the retry delay of a give-up)
+        or ``CHARGING_WAIT`` (a place at a station awaited where the vehicle stands), else the replayed
+        state."""
         assert self.bodies is not None
         arc = self.bodies[agv].arc
         if arc is not None and arc[6]:
@@ -2144,11 +2144,11 @@ class TrafficMonitor:
         return "IDLE" if state in AT_REST else state
 
     def _check_stuck(self, event: TrafficWaitStuck) -> None:
-        """A ``traffic.wait_stuck`` names an open wait that had no report, at least one blocker, and each blocker in
-        the disposition it gives, as an observer knows it; and the rule of spec §7.9 holds as far as the holdings decide
-        it: every holder that blocks the wait is listed, and no wait reached from it through waiting blockers is
-        blocked by a holder that is neither stalled, waiting nor idle. The AGVs whose earlier claims gate a
-        wait (§7.4) emit nothing and are not checked."""
+        """A ``traffic.wait_stuck`` names an open wait that had no report, at least one blocker, and each blocker in the
+        disposition it gives, as an observer knows it; and the rule of a stuck wait holds as far as the holdings decide
+        it: every holder that blocks the wait is listed, and no wait reached from it through waiting blockers is blocked
+        by a holder that is neither stalled, waiting nor idle. The AGVs whose earlier claims gate a wait emit nothing
+        and are not checked."""
         assert self.bodies is not None
         wait = self.waits.get(event.agv)
         if wait is None:
@@ -2258,7 +2258,7 @@ class TrafficMonitor:
         for s, who in on_seg.items():
             if not self.passing[s] and len({direction for _, direction in who}) > 1:
                 self.violation("PHYSICAL opposite directions on a segment", s, who)
-            if self.passing[s]:  # opposite traffic is admitted on a passing segment (Ruling A3-f)
+            if self.passing[s]:  # opposite traffic is admitted on a passing segment
                 continue
             for agv_id, (a, b) in who:  # no other holder holds the segment against a body that lies on it
                 lies = "forward" if a < b else "backward"
@@ -2298,7 +2298,7 @@ class TrafficMonitor:
                     self.violation("body not covered (segment)", agv_id, s, event.type_name)
                 elif not self.passing[s] and (
                     segs[s] != ("forward" if a < b else "backward") or self._lies_as_arrived(agv_id, s)
-                ):  # check M1': a body against its record, or as it arrived before a re-claim, needs the state
+                ):  # the coverage check: a body against its record, or as it arrived before a re-claim, needs the state
                     if agv not in ledger.both_directions(self.segments[s]):
                         against_record.add((agv_id, s))
             if agv.state.name not in TRAVELING:
@@ -2312,19 +2312,19 @@ class TrafficMonitor:
         self._check_ledger()
 
     def _check_both_directions(self, occupancy: Mapping[str, Any], t: float) -> None:
-        """The both-directions state of spec §7.2, read through ``HoldingsLedger.both_directions``, against the bodies:
-        no segment with ``passing`` has it (Ruling A3-f); a holder in the state is the only holder of its segment (check
-        M2'); and the state does not outlive the body as it arrived. A holder in the state whose body no longer lies on
-        the segment (neither surely nor within the band) by the entry it had when it claimed the segment again
-        (`_as_arrived`: its own leg over the segment replaced it, or the body cleared it) is a violation from the next
-        instant on (the entry is replaced at ``agv.move_started`` and the state ends just after it, in the same
-        instant), and for a vehicle without kinematic limits seen so during an arc, from the instant after that arc's
-        arrival (its clear points inside an arc are released at the arrival, spec §6.6). A holder granted the segment
-        again in the direction its body lies in stays in the state with the same entry (§7.2), which is no violation.
-        Each is reported once per stretch. The check sees a state only at domain events: an outlasting state is
-        reported at an event of an instant later than the first event that saw it, so a state that outlasts the body
-        by less than the gap between such events goes unreported. A state can exist only on a held segment, so the
-        segments of the ``traffic.reserved`` seen are looked at until nobody holds them."""
+        """The both-directions state, read through ``HoldingsLedger.both_directions``, against the bodies: no segment
+        with ``passing`` has it; a holder in the state is the only holder of its segment; and the state does not outlive
+        the body as it arrived. A holder in the state whose body no longer lies on the segment (neither surely nor
+        within the band) by the entry it had when it claimed the segment again (`_as_arrived`: its own leg over the
+        segment replaced it, or the body cleared it) is a violation from the next instant on (the entry is replaced at
+        ``agv.move_started`` and the state ends just after it, in the same instant), and for a vehicle without kinematic
+        limits seen so during an arc, from the instant after that arc's arrival (its clear points inside an arc are
+        released at the arrival). A holder granted the segment again in the direction its body lies in stays in the
+        state with the same entry, which is no violation. Each is reported once per stretch. The check sees a state only
+        at domain events: an outlasting state is reported at an event of an instant later than the first event that saw
+        it, so a state that outlasts the body by less than the gap between such events goes unreported. A state can
+        exist only on a held segment, so the segments of the ``traffic.reserved`` seen are looked at until nobody holds
+        them."""
         assert self.bodies is not None
         ledger = self.controller.ledger
         sole: set[tuple[str, str]] = set()
@@ -2414,8 +2414,8 @@ class TrafficMonitor:
         """Checks for a run that ended on its own, with nothing left to process.
 
         Every wait open at the end carries a report of its own or is listed in an unresolved report that still stands,
-        by the events alone; whatever it is queued behind (Ruling A3-h). Two checks cannot come from events: a review
-        timer left, and a pending claim of an AGV that is moving (a look-ahead claim emits nothing, spec §11.2).
+        by the events alone; whatever it is queued behind. Two checks cannot come from events: a review
+        timer left, and a pending claim of an AGV that is moving (a look-ahead claim emits nothing).
         """
         if self.bodies is not None:
             self._close_instant()
