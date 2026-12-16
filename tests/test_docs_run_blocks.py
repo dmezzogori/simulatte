@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.docs_output import assert_same_output
+
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs" / "examples"
 EXAMPLES = ROOT / "examples"
@@ -217,7 +219,9 @@ def test_the_entry_pages_run_blocks_print_the_output_they_show(page: Path, capsy
     assert len(blocks) == count, f"{page.name}: every run block shows its output"
     for index, (code, output) in enumerate(blocks):
         exec(compile(code, f"{page.name}:block-{index + 1}", "exec"), {"__name__": "__main__"})
-        assert capsys.readouterr().out == output, f"{page.name}: block {index + 1} no longer prints what the page shows"
+        assert_same_output(
+            capsys.readouterr().out, output, f"{page.name}: block {index + 1} no longer prints what the page shows"
+        )
 
 
 # The intralogistics explanation, how-to and reference pages: every block that shows its output prints it, with a Run
@@ -261,7 +265,7 @@ def test_the_quickstarts_recording_step_runs_and_writes_its_trace(tmp_path: Path
     done = subprocess.run(
         [sys.executable, "shop.py"], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=300
     )
-    assert done.stdout == output, "the page shows the script's output"
+    assert_same_output(done.stdout, output, "the page shows the script's output")
     recorded = Trace.open(tmp_path / "shop.simtrace")
     recorded.check()
     assert recorded.verify()

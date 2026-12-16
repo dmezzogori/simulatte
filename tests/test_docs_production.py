@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.docs_output import assert_same_output
+
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 RUN_BLOCK = re.compile(r"```python \{ \.run \}\n(.*?)\n```", re.DOTALL)
@@ -58,9 +60,11 @@ def test_the_production_pages_print_the_output_they_show(page: str, capsys: pyte
         out = capsys.readouterr().out
         if run:
             program, printed = code, out
-            assert out == output, f"{page}: block {index + 1} no longer prints what the page shows"
+            assert_same_output(out, output, f"{page}: block {index + 1} no longer prints what the page shows")
         else:
-            assert out == printed + output, f"{page}: the addition {index + 1} no longer prints what the page shows"
+            assert_same_output(
+                out, printed + output, f"{page}: the addition {index + 1} no longer prints what the page shows"
+            )
 
 
 @pytest.mark.timeout(600)
@@ -77,7 +81,7 @@ def test_the_parallel_step_prints_what_the_sequential_one_does(tmp_path: Path) -
     done = subprocess.run(
         [sys.executable, "seeds.py"], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=500
     )
-    assert done.stdout == output
+    assert_same_output(done.stdout, output, f"{page}: the parallel step prints the lines of step 1")
 
 
 @pytest.mark.timeout(300)
@@ -89,4 +93,4 @@ def test_the_reinforcement_learning_page_prints_the_output_it_shows(tmp_path: Pa
     done = subprocess.run(
         [sys.executable, "release_env.py"], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=250
     )
-    assert done.stdout == output
+    assert_same_output(done.stdout, output, "the page shows the script's output")

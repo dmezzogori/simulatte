@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.docs_output import assert_same_output
+
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 OBSERVE = DOCS / "observe"
@@ -42,7 +44,9 @@ def test_the_run_blocks_print_the_output_they_show(name: str, capsys: pytest.Cap
     assert len(blocks) == count, f"{name}: every run block shows its output"
     for index, (code, output) in enumerate(blocks):
         exec(compile(code, f"{name}:block-{index + 1}", "exec"), {"__name__": "__main__"})
-        assert capsys.readouterr().out == output, f"{name}: block {index + 1} no longer prints what the page shows"
+        assert_same_output(
+            capsys.readouterr().out, output, f"{name}: block {index + 1} no longer prints what the page shows"
+        )
 
 
 # Pages whose complete program writes a trace: a plain block, run as a script in a directory of its own.
@@ -58,7 +62,7 @@ def test_the_complete_programs_that_record_a_trace_run(name: str, tmp_path: Path
     done = subprocess.run(
         [sys.executable, "program.py"], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=300
     )
-    assert done.stdout == output, f"{name}: the page shows the program's output"
+    assert_same_output(done.stdout, output, f"{name}: the page shows the program's output")
     recorded = Trace.open(tmp_path / SCRIPTS[name])
     recorded.check()
     assert recorded.verify()
