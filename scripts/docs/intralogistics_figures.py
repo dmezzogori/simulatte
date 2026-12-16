@@ -4,7 +4,8 @@ Draws networks of the intralogistics pages as SVG files, by default into docs/as
 network of the tutorial (docs/intralogistics/tutorial/): the one-way loop of step 1, the loop with the parking spur of
 step 3, and the whole network with the charger's spur of step 5. One is the network of the how-to on holders
 (docs/intralogistics/how-to/use-the-holders.md). The coordinates are those of the pages' programs, in metres, with y
-upwards as Studio draws them.
+upwards as Studio draws them. Two are schematic drawings of the holders reference
+(docs/intralogistics/reference/holders.md): the slots of a rack, and the rows of a staging area with their nodes.
 """
 
 import sys
@@ -139,6 +140,99 @@ def holders() -> str:
     return "\n".join(out) + "\n"
 
 
+HEAD = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" '
+    'font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">'
+    '<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" '
+    'orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker></defs>'
+    '<rect width="{w}" height="{h}" rx="8" fill="#f8fafc"/>'
+)
+SLOT, CHOSEN, ZONE = "#e2e8f0", "#fbbf24", "#bfdbfe"
+
+
+def text(x: float, y: float, label: str, *, anchor: str = "middle", fill: str = INK, bold: bool = False) -> str:
+    weight = ' font-weight="600"' if bold else ""
+    return f'<text x="{x}" y="{y}" text-anchor="{anchor}" fill="{fill}"{weight}>{label}</text>'
+
+
+def node(x: float, y: float, label: str, *, below: bool = True) -> str:
+    return f'<circle cx="{x}" cy="{y}" r="6" fill="#fff" stroke="{INK}" stroke-width="2"/>' + text(
+        x, y + 22 if below else y - 12, label
+    )
+
+
+def rack() -> str:
+    """The SVG of a rack of four verticals in spans of two, with two sides and three levels: the plan of the aisle
+    and, beside it, the levels of one vertical. The slot (span 1, place 0, right, level 2) is marked."""
+    out = [HEAD.format(w=760, h=330)]
+    xs, aisle = [120, 210, 300, 390], 170  # the x of each aisle node and the y of the aisle
+    out.append(text(255, 26, "Plan: the aisle and its verticals", bold=True))
+    for span, (a, b) in enumerate(((xs[0], xs[1]), (xs[2], xs[3]))):
+        out.append(f'<path d="M{a - 40},62 v-8 h{b - a + 80} v8" fill="none" stroke="{MUTED}" stroke-width="1.5"/>')
+        out.append(text((a + b) / 2, 48, f"span {span}", fill=MUTED))
+    for vertical, x in enumerate(xs):
+        for side, y in (("left", 76), ("right", 204)):
+            chosen = vertical == 2 and side == "right"
+            fill = CHOSEN if chosen else SLOT
+            out.append(f'<rect x="{x - 40}" y="{y}" width="80" height="56" rx="3" fill="{fill}" stroke="{MUTED}"/>')
+            out.append(text(x, y + 33, f"place {vertical % 2}"))
+        out.append(node(x, aisle, f"R{vertical}"))
+    out.append(
+        f'<line x1="{xs[0] + 12}" y1="{aisle}" x2="{xs[3] - 20}" y2="{aisle}" stroke="{ARROW}" stroke-width="2" '
+        'marker-end="url(#arrow)"/>'
+    )
+    for x in xs[1:3]:
+        out.append(f'<circle cx="{x}" cy="{aisle}" r="6" fill="#fff" stroke="{INK}" stroke-width="2"/>')
+    out.append(text(52, 108, "left", fill=MUTED) + text(52, 236, "right", fill=MUTED))
+    out.append(text(255, 292, "the aisle, from its first node to its last", fill=MUTED))
+    out.append(text(610, 26, "Side view: the vertical of R2, right", bold=True))
+    for level, (y, height) in enumerate(((204, "0.0 m"), (140, "1.5 m"), (76, "3.0 m"))):
+        fill = CHOSEN if level == 2 else SLOT
+        out.append(f'<rect x="540" y="{y}" width="90" height="56" rx="3" fill="{fill}" stroke="{MUTED}"/>')
+        out.append(text(585, y + 33, f"level {level}"))
+        out.append(text(644, y + 52, height, anchor="start", fill=MUTED))
+    out.append(f'<line x1="520" y1="262" x2="700" y2="262" stroke="{INK}" stroke-width="2"/>')
+    out.append(text(610, 292, "the floor", fill=MUTED))
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def staging() -> str:
+    """The SVG of a staging area of two rows of three positions between two one-way aisles: each row with its access
+    nodes, its junctions and its zone."""
+    out = [HEAD.format(w=760, h=320)]
+    left, right, rows = 110, 650, (120, 220)  # the x of the two aisles and the y of the two rows
+    for x, label in ((left, "aisle"), (right, "aisle")):
+        out.append(
+            f'<line x1="{x}" y1="286" x2="{x}" y2="44" stroke="{ARROW}" stroke-width="2" marker-end="url(#arrow)"/>'
+        )
+        out.append(text(x, 306, label, fill=MUTED))
+        out.append(f'<circle cx="{x}" cy="170" r="6" fill="#fff" stroke="{INK}" stroke-width="2"/>')
+    columns = [290, 380, 470]
+    for r, y in enumerate(rows):
+        start, end = 200, 560
+        out.append(
+            f'<line x1="{start}" y1="{y}" x2="{end}" y2="{y}" stroke="{ZONE}" stroke-width="30" '
+            'stroke-linecap="round"/>'
+        )
+        out.append(
+            f'<line x1="{left + 8}" y1="{y}" x2="{right - 8}" y2="{y}" stroke="{ARROW}" stroke-width="2" '
+            'marker-start="url(#arrow)" marker-end="url(#arrow)"/>'
+        )
+        out.append(node(left, y, "") + text(left - 14, y + 4, f"SJ{r}", anchor="end"))
+        out.append(node(right, y, "") + text(right + 14, y + 4, f"EJ{r}", anchor="start"))
+        out.append(node(start, y, f"SA{r}") + node(end, y, f"EA{r}"))
+        for c, x in enumerate(columns):
+            out.append(f'<rect x="{x - 26}" y="{y - 11}" width="52" height="22" rx="3" fill="{BUFFER}"/>')
+            out.append(text(x, y + 4, f"P{r}{c}", fill="#fff", bold=True))
+    out.append(text(200, 76, "start access", fill=MUTED) + text(560, 76, "end access", fill=MUTED))
+    out.append(text(380, 306, "SJ, EJ: junctions · SA, EA: access nodes · P: positions", fill=MUTED))
+    out.append(text(380, 76, "row 0: one zone, capacity 1", fill=MUTED))
+    out.append(text(380, 266, "row 1: one zone, capacity 1", fill=MUTED))
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
 target = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[2] / "docs/assets/intralogistics"
 target.mkdir(parents=True, exist_ok=True)
 buffers = [("STORE", "Storage", BUFFER), ("LINE", "Assembly", BUFFER)]
@@ -149,3 +243,5 @@ parking = ("PARK", "Parking", PARKING)
     draw([("N3", "PARK"), ("N4", "CHARGE")], [*buffers, parking, ("CHARGE", "Charger", CHARGER)]), encoding="utf-8"
 )
 (target / "holders-network.svg").write_text(holders(), encoding="utf-8")
+(target / "rack-slots.svg").write_text(rack(), encoding="utf-8")
+(target / "staging-rows.svg").write_text(staging(), encoding="utf-8")

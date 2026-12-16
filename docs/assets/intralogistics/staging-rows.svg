@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 320" width="760" height="320" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker></defs><rect width="760" height="320" rx="8" fill="#f8fafc"/>
+<line x1="110" y1="286" x2="110" y2="44" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="110" y="306" text-anchor="middle" fill="#64748b">aisle</text>
+<circle cx="110" cy="170" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+<line x1="650" y1="286" x2="650" y2="44" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="650" y="306" text-anchor="middle" fill="#64748b">aisle</text>
+<circle cx="650" cy="170" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+<line x1="200" y1="120" x2="560" y2="120" stroke="#bfdbfe" stroke-width="30" stroke-linecap="round"/>
+<line x1="118" y1="120" x2="642" y2="120" stroke="#475569" stroke-width="2" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+<circle cx="110" cy="120" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/><text x="110" y="142" text-anchor="middle" fill="#0f172a"></text><text x="96" y="124" text-anchor="end" fill="#0f172a">SJ0</text>
+<circle cx="650" cy="120" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/><text x="650" y="142" text-anchor="middle" fill="#0f172a"></text><text x="664" y="124" text-anchor="start" fill="#0f172a">EJ0</text>
+<circle cx="200" cy="120" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/><text x="200" y="142" text-anchor="middle" fill="#0f172a">SA0</text><circle cx="560" cy="120" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/><text x="560" y="142" text-anchor="middle" fill="#0f172a">EA0</text>
+<rect x="264" y="109" width="52" height="22" rx="3" fill="#92400e"/>
+<text x="290" y="124" text-anchor="middle" fill="#fff" font-weight="600">P00</text>
+<rect x="354" y="109" width="52" height="22" rx="3" fill="#92400e"/>
+<text x="380" y="124" text-anchor="middle" fill="#fff" font-weight="600">P01</text>
+<rect x="444" y="109" width="52" height="22" rx="3" fill="#92400e"/>
+<text x="470" y="124" text-anchor="middle" fill="#fff" font-weight="600">P02</text>
+<line x1="200" y1="220" x2="560" y2="220" stroke="#bfdbfe" stroke-width="30" stroke-linecap="round"/>
+<line x1="118" y1="220" x2="642" y2="220" stroke="#475569" stroke-width="2" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+<circle cx="110" cy="220" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/><text x="110" y="242" text-anchor="middle" fill="#0f172a"></text><text x="96" y="224" text-anchor="end" fill="#0f172a">SJ1</text>
+<circle cx="650" cy="220" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/><text x="650" y="242" text-anchor="middle" fill="#0f172a"></text><text x="664" y="224" text-anchor="start" fill="#0f172a">EJ1</text>
+<circle cx="200" cy="220" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/><text x="200" y="242" text-anchor="middle" fill="#0f172a">SA1</text><circle cx="560" cy="220" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/><text x="560" y="242" text-anchor="middle" fill="#0f172a">EA1</text>
+<rect x="264" y="209" width="52" height="22" rx="3" fill="#92400e"/>
+<text x="290" y="224" text-anchor="middle" fill="#fff" font-weight="600">P10</text>
+<rect x="354" y="209" width="52" height="22" rx="3" fill="#92400e"/>
+<text x="380" y="224" text-anchor="middle" fill="#fff" font-weight="600">P11</text>
+<rect x="444" y="209" width="52" height="22" rx="3" fill="#92400e"/>
+<text x="470" y="224" text-anchor="middle" fill="#fff" font-weight="600">P12</text>
+<text x="200" y="76" text-anchor="middle" fill="#64748b">start access</text><text x="560" y="76" text-anchor="middle" fill="#64748b">end access</text>
+<text x="380" y="306" text-anchor="middle" fill="#64748b">SJ, EJ: junctions · SA, EA: access nodes · P: positions</text>
+<text x="380" y="76" text-anchor="middle" fill="#64748b">row 0: one zone, capacity 1</text>
+<text x="380" y="266" text-anchor="middle" fill="#64748b">row 1: one zone, capacity 1</text>
+</svg>

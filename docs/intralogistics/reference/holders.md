@@ -47,7 +47,7 @@ ends, either one when it is revoked or its pallet replaced. The events are `posi
 | `free_positions()`, `pallets(sku=None)` | the free positions and the pallets held, in index order |
 | `service_nodes()` | the nodes its positions are served from; no vehicle may rest on one |
 | `check_reachable(position, agv, operation)` | the name of the rule that forbids the service now, or `None` |
-| `approach(position, operation)`, `lanes()` | the fixed path inside the holder to a position, and the holder's lanes; both empty unless the holder has rows |
+| `approach(position, operation)`, `lanes()` | the fixed path inside the holder to a position, and the holder's rows as `Lane` values; both empty unless the holder has rows |
 | `service(position, pallet, agv, operation)` | a `Service`, drawn once when the service starts |
 | `service_time(agv_type, position, operation, *, load_weight=0.0)` | the holder's own time, without drawing anything |
 | `service_lock(position)` | a `simpy.Resource` of capacity 1 for an exclusive service, or `None` |
@@ -123,6 +123,11 @@ Stand(env=env, name="Line output", node=env.layout.node("S"))
 Slots by span, place in the span, side of the aisle and level. The aisle is one node for each **vertical**,
 the column of slots over one floor location; every slot of a vertical is served from its aisle node.
 
+![A rack seen from above and from the side: four aisle nodes R0 to R3 in a line, a slot on the left and one on the right of each, the four verticals grouped in two spans of two places; beside it the three levels of one vertical, at 0, 1.5 and 3 metres; one slot is marked in amber](../../assets/intralogistics/rack-slots.svg)
+
+*A rack of four verticals with `places_per_span=2`, two sides and the levels `(0.0, 1.5, 3.0)`. The slot in amber
+is `rack.slot(span=1, place=0, side="right", level=2)`, served from `R2`; its index is 17.*
+
 ```python
 Rack(
     env=env,
@@ -166,8 +171,9 @@ At height 0 there is neither phase.
 
 ## StagingArea
 
-A grid of positions, one node each, in which each row is a lane. A vehicle enters a row from one end, serves
-its position and leaves by the end it entered.
+A grid of positions, one node each. A row takes one vehicle at a time: the vehicle enters it from one end,
+serves its position and leaves by the end it entered. The API calls a row a lane, as in `lane(r)` and
+`lane_blocked`.
 
 ```python
 StagingArea(
@@ -211,6 +217,11 @@ StagingArea(
 A row's chain is its start access node, the nodes of its positions and its end access node. Each access node
 joins an aisle at a **junction**, a node outside the area. The network declares one zone per row:
 
+![A staging area of two rows of three positions between two one-way aisles: each row runs from a junction on the left aisle through a start access node, three positions and an end access node to a junction on the right aisle, and is tinted from one access node to the other as one zone](../../assets/intralogistics/staging-rows.svg)
+
+*Two rows of three positions between two one-way aisles. The tint is each row's zone: its positions and both
+access nodes. An aisle node separates the junctions of the two rows.*
+
 ```python
 chain = ["SA0", "P00", "P01", "P02", "P03", "EA0"]
 zones = {"row:0": {"members": [*chain, *zip(chain, chain[1:])], "capacity": 1, "hold_back": True}}
@@ -228,7 +239,7 @@ naming the area, the row and the fault unless all of these hold:
   nodes, and its segment members, if any, join consecutive nodes of the row;
 - no position is joined to a node of another row, and no junction is a node of another area's row.
 
-Lanes are fixed at activation: a staging area built afterwards is not seen by the fleets. A vehicle placed on
+Rows are fixed at activation: a staging area built afterwards is not seen by the fleets. A vehicle placed on
 a node of a row at activation raises `ValueError`.
 
 [The traffic model](../explanation/traffic.md#the-rows-of-a-staging-area) explains why the zone covers the
@@ -318,7 +329,7 @@ class LoadingBay(Buffer):
         return self._lock
 
 
-with Environment() as env:
+with Environment(seed=7) as env:
     a, b = Node("A", 0, 0), Node("B", 20, 0)
     env.layout.set_network(Explicit(LayoutGraph([a, b], [Arc(a, b)])))
     box = SKU("box", weight=10.0, volume=0.1)
