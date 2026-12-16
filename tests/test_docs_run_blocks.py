@@ -477,6 +477,13 @@ INTRALOGISTICS_RUN_BLOCKS = {
     "tutorial/charging.md": 1,
     "tutorial/traffic-control.md": 1,
     "tutorial/kpis-and-recording.md": 0,
+    "how-to/write-a-decision-slot.md": 1,
+    "how-to/add-charging.md": 1,
+    "how-to/enable-traffic-control.md": 1,
+    "how-to/choose-a-router.md": 1,
+    "how-to/read-fleet-and-traffic-kpis.md": 1,
+    "how-to/diagnose-a-run-failure.md": 1,
+    "how-to/use-the-holders.md": 1,
 }
 
 
