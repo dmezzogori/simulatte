@@ -774,7 +774,7 @@ def test_apply_and_inputs_may_be_extended() -> None:
             return (*super().apply(item), "checked")
 
         def inputs(self, item: object) -> dict[str, Any]:
-            return {**super().inputs(item), "rule_id": "F-08"}
+            return {**super().inputs(item), "rule_id": "custom_check"}
 
     dispatch = Scripted(Trigger.PALLET_CREATED)
     w, _ = coordinated(Controller(dispatch=dispatch), coordinator=Checked)
@@ -783,7 +783,7 @@ def test_apply_and_inputs_may_be_extended() -> None:
     caught = failure(w)
     (applied,) = w.of(DecisionApplied)
     assert applied.subjects == ("mission-0", "vehicle-0", "pallet-0", "WH-B/0", "checked")
-    assert dict(caught.diagnosis.inputs or {})["rule_id"] == "F-08"
+    assert dict(caught.diagnosis.inputs or {})["rule_id"] == "custom_check"
 
 
 def test_a_trigger_of_another_strenum_is_raised_and_listened_to() -> None:

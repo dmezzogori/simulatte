@@ -130,7 +130,7 @@ def test_the_realistic_plant_runs_with_named_policies_and_prints_its_kpis(
     exec(compile(block, "plant-realistic.md", "exec"), scope)
     output = capsys.readouterr().out.splitlines()
     page = REALISTIC_PAGE.read_text(encoding="utf-8").splitlines()
-    # The counts are the sizer's from the script's targets (W104); it warns of nothing, and says so.
+    # The counts are the sizer's from the script's targets; it warns of nothing, and says so.
     assert output[:2] == ["sizer: no warning", "1080 rack slots, 4 lines, 6 docks, vehicles {'A': 6, 'B': 8, 'C': 8}"]
     assert all(line in page for line in output[:2]), "the page shows the lines that do not depend on the draws"
     assert re.fullmatch(r"t = 39600 s; \d+ orders due, \d+ completed", output[2])
@@ -149,12 +149,12 @@ def test_the_realistic_plant_runs_with_named_policies_and_prints_its_kpis(
         "traffic": "StandardTrafficPolicy",
         "routing": "ShortestDistanceRouter",
     }
-    # EnergyAware by its registry name is a subclass that derives its reserve from the plant (W97).
+    # EnergyAware by its registry name is a subclass that derives its reserve from the plant.
     assert {
         slot: next(c.__name__ for c in type(getattr(controller, slot)).__mro__ if not c.__name__.startswith("_"))
         for slot in names
     } == names
-    # The reference set by name: margin_factor 1 and no margin in seconds (W103, W111).
+    # The reference set by name: margin_factor 1 and no margin in seconds.
     assert (controller.area_assignment.margin_factor, controller.area_assignment.margin) == (1, 0)
     assert scope["config"].energy.battery == "active"
     assert list(tmp_path.iterdir()) == [], "the script writes no file"
