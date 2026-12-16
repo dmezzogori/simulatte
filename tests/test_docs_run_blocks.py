@@ -428,3 +428,37 @@ def test_the_plant_tutorials_experiment_runs_and_separates_the_two_policies(tmp_
     assert shorter.upper < 0
     assert dock.lower < 0 < dock.upper
     assert orders.state == "degenerate" and orders.mean == 0
+
+
+# The plant's reference pages: every { .run } block executes and prints what the `text` block after it shows. The
+# outputs hold no draw that a platform can move in the digits printed. The counts are the escape guard.
+PLANT_REFERENCE = ROOT / "docs" / "plant" / "reference"
+PLANT_REFERENCE_BLOCKS = {
+    "configuration.md": 1,
+    "sizing.md": 1,
+    "geometry.md": 1,
+    "view.md": 1,
+    "policies.md": 1,
+    "demand.md": 3,
+    "failures.md": 1,
+}
+RUN_BLOCK_WITH_OUTPUT = re.compile(r"```python \{ \.run \}\n(.*?)\n```\n\n```text\n(.*?)\n```", re.DOTALL)
+
+
+@pytest.mark.parametrize("name", sorted(PLANT_REFERENCE_BLOCKS))
+def test_the_run_blocks_of_the_plant_reference_print_what_the_page_shows(
+    name: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    page = (PLANT_REFERENCE / name).read_text(encoding="utf-8")
+    assert len(RUN_BLOCK.findall(page)) == PLANT_REFERENCE_BLOCKS[name], f"{name}: the number of run blocks changed"
+    blocks = RUN_BLOCK_WITH_OUTPUT.findall(page)
+    assert len(blocks) == PLANT_REFERENCE_BLOCKS[name], f"{name}: a run block has no `text` block after it"
+    for index, (block, shown) in enumerate(blocks):
+        exec(compile(block, f"{name}:block-{index + 1}", "exec"), {"__name__": "__main__"})
+        assert capsys.readouterr().out.rstrip("\n") == shown, f"{name}: block {index + 1} prints something else"
+
+
+def test_no_other_plant_reference_page_has_a_run_block() -> None:
+    for page in sorted(PLANT_REFERENCE.glob("*.md")):
+        if page.name not in PLANT_REFERENCE_BLOCKS:
+            assert not RUN_BLOCK.findall(page.read_text(encoding="utf-8")), f"{page.name}: add it to the table"

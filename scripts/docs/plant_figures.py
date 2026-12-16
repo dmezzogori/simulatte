@@ -86,7 +86,7 @@ def network(path: Path) -> None:
 
     def label(node_id: str, dx: float, dy: float, **kwargs) -> None:
         node = nodes[node_id]
-        ax.text(node.x + dx, node.y + dy, node_id, fontsize=6.5, family="DejaVu Sans Mono", color="#202124", **kwargs)
+        ax.text(node.x + dx, node.y + dy, node_id, fontsize=7.5, family="DejaVu Sans Mono", color="#202124", **kwargs)
 
     label("L1", -0.3, 0.45, ha="right")
     label("A:1", 0.3, 0.4)
