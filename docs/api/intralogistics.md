@@ -3,9 +3,9 @@
 This page is the index of the intralogistics API: pallets moved between holders by fleets of AGVs. Use it to
 find the page that lists a name.
 
-Each entry's heading shows where the name is imported from: `simulatte.intralogistics` for nearly all, and
-`simulatte.intralogistics.plant` for the plant warehouse. To learn the subsystem, start from the
-[intralogistics overview](../guides/intralogistics.md).
+Each entry's heading shows where the name is imported from, which is `simulatte.intralogistics` for nearly all.
+To learn the subsystem, start from the [intralogistics overview](../intralogistics/index.md). The plant
+warehouse, which is built on these names, has [its own API pages](plant/index.md).
 
 ## Pages
 
@@ -17,4 +17,3 @@ Each entry's heading shows where the name is imported from: `simulatte.intralogi
 | [Traffic](intralogistics/traffic.md) | `ReservationController`, the traffic policies and what a controller of your own exchanges with a travel |
 | [Routing](intralogistics/routing.md) | `LayoutGraph`, `Node`, `Arc` and the routers |
 | [Metrics and events](intralogistics/metrics-and-events.md) | `FleetKPIs`, `TrafficKPIs`, `FleetTimeSeries` and the event classes |
-| [Plant warehouse](intralogistics/plant.md) | the configuration, the builder, the slots, the reference policies, the demand and the KPIs of the plant |

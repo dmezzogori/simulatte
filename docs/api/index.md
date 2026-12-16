@@ -25,7 +25,8 @@ each page here links to them.
 | [Experiments and statistics](experiments.md) | experiment definitions, `run`, reports and the statistics behind them |
 | [Execution](execution.md) | the run store, slots and remote workers |
 | [Layout](layout.md) | `Layout`, networks, handles and placement |
-| [Intralogistics](intralogistics.md) | fleets, holders, the coordinator, traffic, routing, metrics and the plant warehouse |
+| [Intralogistics](intralogistics.md) | fleets, holders, the coordinator, traffic, routing and metrics |
+| [Plant warehouse](plant/index.md) | the configuration, the sizer, the builder, the slots, the reference policies, the demand and the KPIs of the plant |
 | [Experimental](experimental.md) | the Gymnasium wrapper |
 
 
