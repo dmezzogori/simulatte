@@ -159,7 +159,7 @@ replication.
 | `charges`, `energy_consumed`, `energy_charged` | the charges, and the energy in kWh; the two energies only with an active battery |
 
 `TrafficKPIs` reports `waits`, `blocked_time`, `stuck_waits`, `deadlocks_resolved`, `deadlocks_unresolved`,
-`reroutes`, `make_way_moves` and `give_ups`. The [intralogistics guide](../../guides/intralogistics.md#fleet-kpis)
+`reroutes`, `make_way_moves` and `give_ups`. The [fleet and traffic KPIs reference](../../intralogistics/reference/kpis.md)
 defines each of them.
 
 **A count is 0, never absent, for a window that was observed.** The traffic KPIs and `missions` and `charges` are
