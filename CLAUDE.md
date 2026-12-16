@@ -191,3 +191,7 @@ See `CONTRIBUTING.md` for the full workflow. Key rules: branch from `main` as `f
 ## Documentation
 
 The `docs/` folder contains the sources for the official website at [simulatte.dev](https://simulatte.dev), built with [Zensical](https://github.com/dmezzogori/zensical) (MkDocs-based). Configuration lives in `zensical.toml`; theme overrides in `overrides/`.
+
+Before any work under `docs/`, on the docstring of a public name or on the README sections that mirror the site, load the `simulatte-docs` skill (`.claude/skills/simulatte-docs/SKILL.md`) and follow it: it holds the reader, the page types, what never goes on the site, the site map and the checks (`tests/test_docs_internal.py`, with its ceilings in `tests/docs_internal_ceilings.json`).
+
+`specs/` and `plans/` are development files of a feature branch: commit them there and remove them in a commit before the merge to `main`. They are not archived; what a reader of the code needs is written in the code, in plain words.
