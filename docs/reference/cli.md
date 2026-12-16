@@ -22,7 +22,8 @@ is the same program.
   with `--project DIR`, or else the one found from the model or the experiment file, or the current directory.
   Results are kept in its `.simulatte` directory, which one program at a time may use.
 - **`--json`.** Where a command has it, it prints one JSON object on standard output and nothing else there.
-  The object has a `status`, and a `message` when the command failed.
+  The object has a `status`, and a `message` when the command failed. The object of `workers check` and of
+  `workers setup` is the exception: it holds [the check](#simulatte-workers) and has no `status`.
 - **Exit codes.** Unless a section says otherwise:
 
 | Code | Meaning |
@@ -217,6 +218,17 @@ simulatte workers prune NAME [--dry-run] [--json]
 | 0 | done | the worker is reachable, has uv and a cache it can write | done |
 | 1 | | uv or the cache is missing | |
 | 2 | `workers.toml` is not valid | the name is unknown, or the worker cannot be reached | the name is unknown, or the worker cannot be reached |
+
+With `--json`, each subcommand prints one object:
+
+| Subcommand | Keys of the object |
+|---|---|
+| `list` | `status` (`succeeded`) and `workers`, a list of objects with `name`, `host` and `slots` |
+| `check`, `setup` | `name`, `host`, `reachable`, `platform`, `shell`, `uv_version`, `cache_writable` and `messages`, a list of strings. There is no `status`: read `reachable`, `uv_version` and `cache_writable`, or the exit code. A value that could not be read is null |
+| `prune` | `status` (`succeeded` or `unreachable`), `name`, `dry_run`, `removed` (a list of paths), and `message` when the worker could not be reached |
+
+When the name is unknown or `workers.toml` is not valid, every subcommand prints an object with `status`
+(`validation_failed`) and `message`.
 
 ## `simulatte worker`
 
