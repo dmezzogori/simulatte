@@ -47,9 +47,10 @@ Two things follow:
 - **A pallet can be in the way.** A position behind an occupied one cannot be reached from that side.
   `holder.check_reachable(position, agv, "drop_off")` returns the name of the rule that forbids the service, or
   `None`. `view.first_free(holder, agv)` returns the first free position the vehicle may drop off at.
-- **The network must declare each row as a zone** of capacity 1 with `hold_back`, over the row's nodes and the
-  arcs between them, as the program does. The area refuses any other declaration when the run starts;
-  [The network of a row](../reference/holders.md#the-network-of-a-row) lists what it checks.
+- **The network must declare each row as a [zone](../reference/traffic.md#zones)** of capacity 1 with
+  `hold_back`, over the row's nodes and the arcs between them, as the program does. The area refuses any other
+  declaration when the run starts; [The network of a row](../reference/holders.md#the-network-of-a-row) lists
+  what it checks.
 
 ## 4. A dock and its truck
 

@@ -5,7 +5,7 @@ This page is the reference of pallets, positions and the holders that keep them:
 services it refuses. Use it to build a holder or to find out why a mission to one was refused.
 
 [Pallets, holders and missions](../explanation/pallets-holders-missions.md) explains the model. The fields
-each holder records are in [Recorded state](recorded-state.md).
+each holder records are in [Recorded state](recorded-state.md#holders).
 
 ## Pallets and SKUs
 

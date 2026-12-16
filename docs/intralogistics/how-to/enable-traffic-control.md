@@ -54,8 +54,8 @@ one vehicle to let another by.
 
 - **Give vehicles a place to pass.** A siding, a second way between two junctions, lets opposite traffic pass. So
   does an arc declared with `passing=True` whose end nodes hold two vehicles.
-- **Give nodes room.** A capacity above 1 on junctions and bays lets a vehicle wait there without blocking the
-  one that must get past.
+- **Give nodes room.** A capacity above 1 on junctions and on bays, the nodes where vehicles are served, lets a
+  vehicle wait there without blocking the one that must get past.
 - **Give idle vehicles somewhere to go.** Parking areas off the main routes are where idle vehicles are sent to
   make way. Without them idle vehicles end up on the routes and in front of bays.
 - **Use one-way loops** around bays and in busy areas, so that vehicles do not meet head-on at all.

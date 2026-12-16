@@ -13,13 +13,8 @@ A `Pallet` is one unit of stock with a `sku`. At every instant it is in exactly 
 holder, or on a vehicle. `pallet.holder` says which. A vehicle carries one pallet or none, so a model has no
 load capacity to check, only compatibility between a vehicle type and what it is asked to carry.
 
-A `Position` holds at most one pallet and is served from one node of the network. It is in one of three states:
-
-| State | Meaning |
-|---|---|
-| `free` | no pallet and no reservation |
-| `reserved` | a mission will bring a pallet here |
-| `occupied` | it holds a pallet; a mission may already be set to take it |
+A `Position` holds at most one pallet and is served from one node of the network. It is `free`, `reserved` for
+a pallet that a mission will bring, or `occupied` by a pallet that a mission may already be set to take.
 
 A mission reserves both ends when it is confirmed: the destination position, and the exit of the pallet from
 its origin. Two missions therefore never race for one pallet or one free place, and a decision taken later sees
@@ -140,7 +135,7 @@ with Environment(seed=7) as env:
             print(f"{event.t:5.1f}  {event.state:<16}{event.reason}")
 
     env.bus.subscribe(show, (MissionStateChanged, PalletMoved))
-    env.activate()
+    env.activate()  # a fleet command called before activation raises LayoutNotReady
     mission = fleet.assign(store.pallets()[0], truck.positions[0], agv)
     env.run()
     print(f"{mission.id} is {mission.state.value}; {truck.id} holds {len(truck.pallets())} pallet")
@@ -164,20 +159,13 @@ The mission is concluded later, when the vehicle has driven out of the bed.
 ## Vehicles and their states
 
 An `AGV` has a type, `AGVType`, which holds its speed profile, its battery, its length and the predicate that
-says which pallets and positions it is compatible with. At every instant a vehicle is in one of eight states,
-whose durations sum to the observed time:
+says which pallets and positions it is compatible with.
 
-| State | The vehicle |
-|---|---|
-| `IDLE` | has nothing in progress |
-| `UNLOADED_TRAVEL`, `LOADED_TRAVEL` | travels, whatever the purpose of the travel |
-| `SERVICE` | picks up or drops off |
-| `TRAFFIC_WAIT` | waits for traffic, or stands out the delay after a give-up |
-| `OPERATIONAL_WAIT` | has a started mission that waits for something other than traffic, such as its turn at a rack |
-| `CHARGING_WAIT` | waits for a place at a charging station |
-| `CHARGING` | charges |
-
-The travel, service and the two waits of a mission count as busy; `utilization` is the share of time in them.
+At every instant a vehicle is in exactly one of eight states: idle, two of travel, with and without a pallet,
+one of service, three of waiting, for traffic, for a holder and for a charger, and one of charging. Their
+durations sum to the observed time, which is what lets a KPI say where the fleet's time went. The travels, the
+service and the waits for traffic and for a holder count as busy, and `utilization` is the share of time in
+them. [States](../reference/fleet-and-missions.md#states) lists the eight.
 
 ## The fleet executes and never decides
 

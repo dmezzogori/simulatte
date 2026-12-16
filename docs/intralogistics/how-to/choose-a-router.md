@@ -114,5 +114,5 @@ FastestRouter: A > N > B, cost 25.0, delivered at 27.0 s
 The shortest route costs 40.0, in metres, and delivers at 80.5 s. The fastest costs 25.0, in seconds, and
 delivers at 27.0 s: the cost leaves out the acceleration at the start and the braking at the end.
 
-[Routers](../reference/routing.md) gives each router's arguments and cost in full, and says how to write a router
-of your own.
+[Routers](../reference/routing.md) gives each router's arguments and cost in full, and
+[A router of your own](../reference/routing.md#a-router-of-your-own) says what one must do.

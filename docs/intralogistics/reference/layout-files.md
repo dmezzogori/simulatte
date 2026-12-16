@@ -130,13 +130,13 @@ with Environment(seed=7) as env:
 
 The code says the hall is 6 m wide and the file says 9, so three machines are built.
 
-| Rule | |
+| Subject | Rule |
 |---|---|
-| declare | `@layout.stage(name, reads=[...], after=[...])`; `layout.ref(*path)` names a value |
-| read | `ctx.physical(ref)`; an undeclared read fails |
+| declaring | `@layout.stage(name, reads=[...], after=[...])`; `layout.ref(*path)` names a value |
+| reading | `ctx.physical(ref)`; an undeclared read fails |
 | order | stages run in declaration order, after those named in `after` |
-| limits | a stage cannot read its own output, a later stage's, or an automatic value |
-| freeze | a stage's placements are complete when it ends; a later stage cannot add a field to them |
+| what cannot be read | a stage cannot read its own output, a later stage's, or an automatic value |
+| placements | a stage's placements are complete when it ends; a later stage cannot add a field to them |
 | names | a non-empty string; `declare` is reserved |
 
 Once a stage reads the graph, later stages may attach components to existing nodes and cannot change what the

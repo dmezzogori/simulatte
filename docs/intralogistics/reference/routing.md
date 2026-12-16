@@ -71,18 +71,16 @@ the leg. `w` is the largest, over the leg's resources that are closed to the veh
 
 ## Purity
 
-A router calls, for arcs and turns that are never travelled, the `limits` of the speed profile, the vehicle
-type's `depletion_fn`, `corner_speed` and `turn_time`, and the `travel_time` of a profile without limits.
-These must be pure: the same arguments give the same result, and nothing else changes. Do not replace one on
-a vehicle type or a profile once a run uses it.
+A router calls the functions of the speed profile and of the vehicle type for arcs and turns that are never
+travelled, and reuses their results. They must be pure; [Pure functions](fleet-and-missions.md#pure-functions)
+lists them.
 
 ## max_states
 
 `ShortestDistanceRouter` and `FastestRouter` keep the searches they have made, one per origin, and continue a
 kept search when the next request starts from the same origin; the answers are the same as without it.
 `max_states` is the most searches a router keeps, 1,024 by default, the least recently used discarded first;
-`0` keeps none. Lower it when memory matters on a large network: a kept search holds a few tens of bytes per
-node, or per arc when the vehicle type has a turning model.
+`0` keeps none. Lower it when memory matters on a large network.
 
 ## The cost of a decision
 

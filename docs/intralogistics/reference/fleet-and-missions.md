@@ -268,8 +268,8 @@ checks start from it.
 |---|---|---|
 | `name`, `speed_profile` | required | the type's name and its `SpeedProfile` |
 | `battery_capacity` | required | the capacity; `None` switches the battery off |
-| `depletion_fn` | built in | `(length, load_weight, average speed) -> energy` of an arc |
-| `recharge_fn` | built in | the time of a charge |
+| `depletion_fn` | one unit of energy per metre | `(length, load_weight, average speed) -> energy` of an arc |
+| `recharge_fn` | one unit of time per unit of energy | `(level, target level) -> time` of a charge, used when the station sets no `recharge_time` |
 | `load_time`, `unload_time` | `0.0` | the base time of a pick-up and of a drop-off: a number, a distribution or a callable |
 | `length`, `min_gap` | `None`, `0.0` | the vehicle's length and the gap it keeps; required by `ReservationController` |
 | `width` | `None` | descriptive: only the layout and Studio read it |
@@ -297,6 +297,10 @@ The states are exclusive and their durations sum to the observed time. `BUSY_STA
 
 ## Motion
 
+`TrapezoidalProfile(max_speed, acceleration, deceleration, battery_degradation_fn=None,
+load_speed_factor_fn=None)` is the stock speed profile, in metres and units of time. The two functions return a
+factor on the speed, from the battery level as a share of the capacity and from the load's weight.
+
 A vehicle whose speed profile has a `limits(load_weight, battery_level)` method moves in runs: it accelerates
 from rest, passes intermediate nodes at speed, and stops only where it must. `TrapezoidalProfile` has one. A
 profile without it is travelled arc by arc, from rest to rest, with its `travel_time`.
@@ -305,7 +309,8 @@ profile without it is travelled arc by arc, from rest to rest, with its `travel_
   it next stops.
 - **Arc speed limits.** `Arc.speed_limit` caps the speed on its arc.
 - **Battery and speed.** By default `TrapezoidalProfile` scales the maximum speed and the acceleration with
-  the battery level. Pass `battery_degradation_fn=lambda level: 1.0` for full speed at any level.
+  the battery level: the default `battery_degradation_fn` returns the level itself. Pass
+  `battery_degradation_fn=lambda level: 1.0` for full speed at any level.
 - **Turning.** `corner_speed` caps the speed through a node, for profiles with limits. A positive `turn_time`
   stops the vehicle at the node for that long. A vehicle's heading is unknown after placement, and an unknown
   heading turns for free.
@@ -381,6 +386,10 @@ activation. `build_simple_system` does so for its vehicles.
 ### ChargingStation
 
 `ChargingStation(env=env, name="Charger", node=env.layout.node("C"), n_slots=1, recharge_time=None)`
+
+`n_slots` is the number of places. `recharge_time` is the time of a charge: a number, a distribution, or a
+function `(level, target level) -> time`, which makes the run manifest incomplete. Without it the time is the
+vehicle type's `recharge_fn`.
 
 | Member | Meaning | Event |
 |---|---|---|

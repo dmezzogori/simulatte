@@ -79,13 +79,13 @@ with the network: `zones={id: {"capacity": 1, "hold_back": False, "members": [..
 
 Derived when `derive_corridors` is true. A corridor is a maximal chain of at least two two-way segments
 without `passing`, whose interior nodes have exactly two neighbours and capacity 1. It runs between two
-**ports**: nodes with three or more neighbours, or capacity above 1.
+**ends**: nodes with three or more neighbours, or capacity above 1.
 
-- Vehicles in a corridor all travel in the same direction. A vehicle going the other way waits at the port
+- Vehicles in a corridor all travel in the same direction. A vehicle going the other way waits at its end
   until the corridor is empty of oncoming traffic.
 - Its id is `"corridor:<smallest interior node id>"`.
-- No corridor is derived over a node of a staging row, or over a node in `no_corridor`, ports included.
-- A cycle with no port is not a corridor; the controller logs it once at activation.
+- No corridor is derived over a node of a staging row, or over a node in `no_corridor`, the ends included.
+- A cycle with no such end is not a corridor; the controller logs it once at activation.
 
 ### Dead-end branches
 
@@ -318,7 +318,6 @@ declaration; these are the rules that follow from it.
   lands on a junction of the row its travel enters.
 - **Starting a mission.** A mission given to a moving vehicle does not start on a junction of the row it
   enters first; see [interrupted moves](fleet-and-missions.md#moves-that-a-mission-or-a-charge-interrupts).
-  From then until the move stops, the move refuses a reroute, a step aside and a give-up.
 - **A row held without a mission.** A vehicle that dropped off in a row holds its zone until it leaves. The
   round does not fail it when it has no way out, and the stock rest slots ask again for it when a way opens.
   A rest slot of your own must ask again too, or the row stays held.
@@ -337,4 +336,5 @@ The reasons of `agv.routed` are `travel`, `blocked`, `deadlock`, `step_aside`, a
 `rest`, `make_way` and `charging`. The traffic events exist only under `ReservationController`. The
 [event catalogue](../../reference/events.md) has every field.
 
-Segments, zones and corridors are entities of a recorded run; see [Recorded state](recorded-state.md).
+Segments, zones and corridors are entities of a recorded run; see
+[Recorded state](recorded-state.md#traffic-resources).

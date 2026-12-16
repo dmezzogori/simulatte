@@ -51,11 +51,11 @@ are in [its own page](../../plant/reference/known-limits.md).
 - **What to do.** Nothing is wrong. The cost is at most one braking and one acceleration per such node, and
   it shrinks with `block_length`.
 
-### Starvation at a shared port
+### Starvation at the end of a corridor
 
 - **What you meet.** A vehicle waits a long time to enter a corridor against a stream of oncoming vehicles.
 - **When.** The fairness rule lapses while a vehicle that does not hold the corridor rests on a place of the
-  waiting vehicle's port.
+  node where the vehicle waits.
 - **What to do.** Keep idle vehicles off corridor ends: parking areas, and a rest slot that uses them.
 
 ### A stuck wait reported late

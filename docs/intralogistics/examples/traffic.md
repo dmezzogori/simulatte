@@ -234,4 +234,5 @@ if __name__ == "__main__":
     main()
 ```
 
-[Enable traffic control](../how-to/enable-traffic-control.md) gives the rules of layout this example follows.
+[Design the layout](../how-to/enable-traffic-control.md#5-design-the-layout) gives the rules of layout this
+example follows.

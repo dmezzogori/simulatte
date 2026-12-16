@@ -34,7 +34,8 @@ slot of your own, or leave it empty.
 
 Several things can happen at one simulated instant: a vehicle arrives, a pallet is dropped, a position becomes
 free. A decision taken in the middle of them would see a state that is about to change. The coordinator
-therefore waits until every event of the instant is processed, and then runs one **round**.
+therefore waits until every event of the instant is processed, and then runs one **round**. The hook it uses
+is public: `env.at_settle(callback)` runs code of your own at the same point.
 
 A round runs only when something raised a **trigger** at that instant: a request was opened, a vehicle became
 idle, a position was freed. Each slot declares the triggers it listens to, and is asked only when one of them

@@ -67,9 +67,10 @@ extent past them, so longer vehicles hold more floor and follow each other at a 
 
 ## Claims and waits
 
-For each leg of its route a vehicle claims the segment in its direction, the node at its end, and every zone
-and corridor that contains them. A claim is granted **all at once or not at all**, and a granted resource is
-never taken back. Half-granted claims are how vehicles end up facing each other, so there are none.
+For each leg of its route, the step from one node to the next, a vehicle claims the segment in its direction,
+the node at its end, and every zone and corridor that contains them. A claim is granted **all at once or not
+at all**, and a granted resource is never taken back. Half-granted claims are how vehicles end up facing each
+other, so there are none.
 
 A moving vehicle claims ahead of itself: the next leg plus its braking distance. When every claim is granted
 at once, the vehicle never slows, and its travel times equal those under free flow.
@@ -234,23 +235,22 @@ vehicle can wait behind an idle one to the end of the run. That shows in the KPI
 
 ## Designing a network that does not deadlock
 
-Deadlocks and stuck waits come from networks with no place for one vehicle to let another by.
+Deadlocks and stuck waits come from networks with no place for one vehicle to let another by. Each remedy gives
+back one of the things this page showed to be missing:
 
-- **Give vehicles a place to pass.** A siding, a second way between two junctions, or an arc declared with
-  `passing=True` whose end nodes have room for two vehicles.
-- **Give nodes room.** A capacity above 1 on junctions, bays and charger nodes lets a vehicle wait there
-  without blocking the one that has to get past.
-- **Give idle vehicles somewhere to go.** Parking areas off the main routes are where rest and make-way moves
-  send them. Without parking, idle vehicles end up on the routes and in front of bays.
-- **Use one-way loops** around bays and in busy areas, so that vehicles do not meet head-on at all.
-- **Split long arcs into blocks.** A claim holds a whole segment, so on a long arc a follower waits until the
-  leader has left it. `block_length` in the network declaration cuts every longer arc into equal pieces.
+- a place to pass, so that two vehicles that meet are not each other's only way on;
+- room on a node, so that a vehicle can wait without blocking the one that must get past;
+- somewhere for idle vehicles to go, so that a make-way move has a target;
+- one-way loops, so that vehicles do not meet head-on at all.
+
+[Design the layout](../how-to/enable-traffic-control.md#5-design-the-layout) turns these into the arguments of
+a network declaration.
 
 ## The rows of a staging area
 
-A staging area is a grid of floor positions in which each row takes one vehicle at a time: a vehicle enters a row from one end,
-serves its position and leaves by the end it entered. Two things can go wrong in a row, and each has its own
-guard.
+A staging area is a grid of floor positions in which each row takes one vehicle at a time: a vehicle enters a
+row from one end, serves its position and leaves by the end it entered. Two things can go wrong in a row, and
+each has its own guard.
 
 **Pallets in the way.** A position behind an occupied one cannot be reached. The staging area refuses such a
 mission when it is decided, with the rule `lane_blocked`.

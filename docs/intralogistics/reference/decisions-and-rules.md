@@ -412,7 +412,8 @@ A layer built on the fleet adds rules and decisions without changing the fleet o
 
 | Point | Use |
 |---|---|
-| `Fleet(rules=MissionRules())` | `check_assign`, `check_revoke`, `check_replace` and `check_charge` run inside the command, after the fleet's own checks and before its route checks, and return a registered rule name or `None`. `confirmed`, `revoked`, `replaced`, `charging`, `concluded` and `departed` are called once the command is applied |
+| `Fleet(rules=MissionRules())`, its checks | `check_assign`, `check_revoke`, `check_replace` and `check_charge` run inside the command, after the fleet's own checks and before its route checks, and return a registered rule name or `None` |
+| `MissionRules`, its notifications | `confirmed`, `revoked`, `replaced`, `charging`, `concluded` and `departed` are called once the command is applied |
 | `Coordinator.before_round()` | called once per round before the controller is asked |
 | `Coordinator.apply(item)` | validates and applies a decision, and returns the ids its `decision.applied` names; handle your own decisions and call `super().apply(item)` for the rest |
 | `Coordinator.inputs(item)` | returns the `inputs` of the diagnosis of an invalid decision |

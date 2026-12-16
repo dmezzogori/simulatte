@@ -4,7 +4,8 @@ A small warehouse with every holder of the package: a line puts pallets on a sta
 rack, a second brings them to a staging area, and a third loads them into trucks at a dock. Read it to see the
 holders working together and dispatch slots written for them.
 
-You should know the holders, as after [Use the holders](../how-to/use-the-holders.md), and how to write a slot.
+You should know the holders, as after [Use the holders](../how-to/use-the-holders.md), and how to
+[write a decision slot](../how-to/write-a-decision-slot.md).
 
 ![The map of the model: on the left a loop road around a rack of two bands with the stand above it, in the middle a staging area of three rows of four positions, on the right a loop road with a dock below it whose truck is partly loaded; parking areas and charging stations stand beside the roads, and six vehicles of three fleets are at work](../../assets/intralogistics/example-components.png)
 
