@@ -470,6 +470,7 @@ class FifoPallet:
         Returns:
             The stock of the SKU, the earliest entered first.
         """
+
         def entry(pallet: Pallet) -> tuple[float, int]:
             entered = view.entered_at(pallet)
             return (float(pallet.created_at) if entered is None else entered, view.ordinal(pallet))

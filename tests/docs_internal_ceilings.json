@@ -3,7 +3,7 @@
     "examples/intralogistics.md": 49
   },
   "docstrings": {
-    "simulatte/intralogistics/plant": 242
+    "simulatte/intralogistics/plant": 172
   },
   "migrated": [
     "api/core.md",

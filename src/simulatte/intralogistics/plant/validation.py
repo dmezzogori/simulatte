@@ -2,7 +2,7 @@
 
 ``validate`` reads the configuration with its defaults filled and returns one ``Problem`` for each violated
 constraint: its parameter path, the value as given, the constraint in words naming every parameter involved, and the
-companion rule. Nothing is rounded, truncated or replaced, and the configuration given is never changed.
+identifier of the rule. Nothing is rounded, truncated or replaced, and the configuration given is never changed.
 Parameters of a mode that is not selected are neither required nor checked: the composition modes, the
 battery when inactive, and the shared management of A and B. A check that needs a value that is itself invalid or
 absent waits for it, so one fault is listed once and not again in every rule that reads it.
@@ -62,9 +62,16 @@ _X06_TOLERANCE = Fraction(1, 10**12)
 
 @dataclass(frozen=True)
 class Problem:
-    """One violated constraint. ``path`` is the dotted path of the parameter, or of the first of several; ``value``
-    the value as given (decimal text, a distribution as ``uniform(5, 5)``, ``missing`` for an absent one);
-    ``constraint`` the violated constraint in words, naming every parameter involved; ``rule`` the companion id."""
+    """One violated constraint of a configuration.
+
+    Attributes:
+        path: The dotted path of the parameter, or of the first of several.
+        value: The value as given: decimal text, a distribution as ``uniform(5, 5)``, ``missing`` for an absent one.
+        constraint: The violated constraint in words, naming every parameter involved.
+        rule: A short identifier of the rule, shown in brackets by ``str()``. Problems of one rule share it; it is a
+            label to group and filter by.
+        severity: ``error`` (the plant cannot be built), ``warning`` or ``notice``.
+    """
 
     path: str
     value: str
@@ -77,7 +84,7 @@ class Problem:
 
 
 class ConfigError(ValueError):
-    """A configuration that does not validate; ``str()`` lists the problems, one per line."""
+    """A configuration that does not validate; ``str()`` lists the problems, one per line, and `problems` holds them."""
 
     problems: tuple[Problem, ...]
 
@@ -122,7 +129,7 @@ def _is_real(value: Any) -> bool:
 
 
 def _sum_is_one(total: Fraction) -> bool:
-    """X-06: within an absolute and a relative tolerance of 10^-12, each."""
+    """Whether `total` is 1 within an absolute and a relative tolerance of 10^-12, each."""
     return abs(total - 1) <= max(_X06_TOLERANCE * max(abs(total), 1), _X06_TOLERANCE)
 
 
@@ -216,7 +223,7 @@ class _Checker:
         return {}
 
     def check_sum(self, path: str, parts: Sequence[Fraction], shown: str, what: str) -> None:
-        """X-06: a set of probabilities or shares sums to 1 within 10^-12."""
+        """A set of probabilities or shares sums to 1 within 10^-12."""
         total = sum(parts, Fraction(0))
         if not _sum_is_one(total):
             self.add(
@@ -226,7 +233,8 @@ class _Checker:
     # -- distributions -----------------------------------------------------------------------------
 
     def dist(self, path: str, value: Any, forms: tuple[str, ...]) -> Dist | None:
-        """Check one distribution: its form, its parameters and the rules of X-21, X-22; returns it when valid."""
+        """Check one distribution: its form, its parameters and the forms `allowed` for this parameter; returns it when
+        valid."""
         if not isinstance(value, Dist):
             self.add(path, value, f"{path} must be a distribution given by its form and parameters", "X-20")
             return None
@@ -254,7 +262,8 @@ class _Checker:
 
 
 def _form_faults(form: str, p: Mapping[str, Fraction]) -> list[str]:
-    """The violated constraints of X-21 for a distribution of known form and finite parameters."""
+    """The violated constraints on the parameters of a distribution of known form and finite parameters: ``min < max``,
+    ``min <= mode <= max``, a positive mean, shape and scale."""
     faults: list[str] = []
     if form == "exponential" and p["mean"] <= 0:
         faults.append("an exponential requires mean > 0")
@@ -277,7 +286,8 @@ def _lower(dist: Dist | None) -> Fraction | None:
 
 class _Validator(_Checker):
     def run(self) -> None:
-        """Every section of §2.2 to §2.9 in order, the fleets before the network (G-35 reads their counts)."""
+        """Every part of the configuration in order, the fleets before the network (the parking capacities are checked
+        against their counts)."""
         self.demand()
         k = self.production()
         self.lead_times(k)
@@ -288,10 +298,10 @@ class _Validator(_Checker):
         self.energy()
         self.run_parameters()
 
-    # -- §2.2 demand ----------------------------------------------------------------------------------------------
+    # -- demand ---------------------------------------------------------------------------------------------------
 
     def demand(self) -> None:
-        """§2.2: ``sku_count``, ``Q``, the loading allowance, the SKU records and the composition."""
+        """The demand: ``sku_count``, ``Q``, the loading allowance, the SKU records and the composition."""
         d = self.config.demand
         count = self.num("demand.sku_count", d.sku_count, "count", gt=0)
         self.num("demand.Q", d.Q, "count", ge=1, le=33)
@@ -347,7 +357,7 @@ class _Validator(_Checker):
         return set(ids) if usable else None
 
     def custom(self, composer: CustomComposer) -> None:
-        """§2.2, D-50: a custom composer has an identity, a version and a record of parameters."""
+        """A custom composer has an identity, a version and a record of parameters."""
         base = "demand.composition"
         for name in ("identity", "version"):
             value = getattr(composer, name)
@@ -379,7 +389,7 @@ class _Validator(_Checker):
             self.alpha_search(p)
 
     def unnamed_mode(self, profiles: Any) -> None:
-        """X-04 as amended by W98: the default of ``concentration_mode`` (simplified) never discards a concentration
+        """The default of ``concentration_mode`` (simplified) never discards a concentration
         the user gave. Manual profiles with an ``alpha`` of origin ``given`` and no mode named are refused, so that the
         mode is named; an ``alpha`` written by ``prepare_demand`` (origin ``computed``) is not the user's."""
         if not isinstance(profiles, tuple):
@@ -404,7 +414,7 @@ class _Validator(_Checker):
             )
 
     def manual_profiles(self, profiles: Any, known: set[str] | None, *, advanced: bool) -> None:
-        """§2.2, D-20, X-04, X-06: the profiles of the manual mode, their support, probabilities and alpha."""
+        """The profiles of the manual mode, their support, probabilities and alpha."""
         base = "demand.composition.profiles"
         if profiles is None:
             self.add(base, None, f"{base} is required with manual profiles and has no default", "X-04")
@@ -434,7 +444,7 @@ class _Validator(_Checker):
             self.check_sum(base, valid, shown, "the profile probabilities")
 
     def profile_support(self, path: str, spec: ProfileSpec, known: set[str] | None) -> None:
-        """D-20: a non-empty ordered list of distinct known SKUs with one positive weight each."""
+        """A profile's support: a non-empty ordered list of distinct known SKUs with one positive weight each."""
         skus, weights = spec.skus, spec.weights
         if not isinstance(skus, tuple) or not skus:
             self.add(f"{path}.skus", skus, "a profile needs a non-empty list of SKUs", "D-20")
@@ -457,7 +467,7 @@ class _Validator(_Checker):
             self.num(f"{path}.weights.{j}", weight, "real", gt=0, rule="D-20")
 
     def per_sku_limits(self, p: Profiles, count: Fraction | None) -> None:
-        """§2.2, X-04: ``1 <= profiles_per_sku_min <= profiles_per_sku_max <= profile_count`` (automatic mode)."""
+        """``1 <= profiles_per_sku_min <= profiles_per_sku_max <= profile_count`` (automatic mode)."""
         base = "demand.composition"
         lo = self.num(f"{base}.profiles_per_sku_min", p.profiles_per_sku_min, "count", ge=1, required=True)
         hi = self.num(f"{base}.profiles_per_sku_max", p.profiles_per_sku_max, "count", ge=1, required=True)
@@ -497,10 +507,10 @@ class _Validator(_Checker):
         self.num(f"{base}.max_iterations_alpha", p.max_iterations_alpha, "count", gt=0)
         self.num(f"{base}.mono_tolerance", p.mono_tolerance, "real", gt=0)
 
-    # -- §2.3 production and the lead times -----------------------------------------------------------------------
+    # -- production and the lead times ----------------------------------------------------------------------------
 
     def production(self) -> Fraction | None:
-        """§2.3, X-04, X-12: production parameters; returns ``k`` when it is given and valid."""
+        """The production parameters; returns ``k`` when it is given and valid."""
         p = self.config.production
         self.num("production.pallet_production_time", p.pallet_production_time, "real", gt=0)
         self.num("production.N_lines", p.N_lines, "count", gt=0, required=self.complete)
@@ -512,7 +522,7 @@ class _Validator(_Checker):
         return k
 
     def lead_times(self, k: Fraction | None) -> None:
-        """§2.10 and D-12: the three distributions, then ``L_min >= k >= 0`` and ``L_min + deviation_min >= 0``."""
+        """The three distributions, then ``L_min >= k >= 0`` and ``L_min + deviation_min >= 0``."""
         d = self.config.demand
         interarrival = self.dist(
             "demand.order_interarrival_time", d.order_interarrival_time, ("constant", "exponential", "uniform", "gamma")
@@ -552,10 +562,10 @@ class _Validator(_Checker):
                 "D-12",
             )
 
-    # -- §2.4 docks, §2.5 warehouse -------------------------------------------------------------------------------
+    # -- docks, warehouse -----------------------------------------------------------------------------------------
 
     def docks(self) -> None:
-        """§2.4, X-04, X-12: dock and staging parameters."""
+        """The dock and staging parameters."""
         k = self.config.docks
         self.num("docks.N_docks", k.N_docks, "count", gt=0, required=self.complete)
         self.num("docks.staging_areas_by_dock", k.staging_areas_by_dock, "count", ge=1, le=2)
@@ -564,7 +574,7 @@ class _Validator(_Checker):
         self.num("docks.dock_utilization", k.dock_utilization, "real", gt=0, le=1)
 
     def warehouse(self) -> None:
-        """§2.5, X-04, X-12, G-10: warehouse and pallet parameters, the pallet format and the cross aisles."""
+        """The warehouse and pallet parameters, the pallet format and the cross aisles."""
         w = self.config.warehouse
         layout = self.one_of("warehouse.warehouse_layout", w.warehouse_layout, ("longitudinal", "transverse"))
         self.num("warehouse.rack_span_positions", w.rack_span_positions, "count", ge=1, le=3)
@@ -591,7 +601,7 @@ class _Validator(_Checker):
             self.cross_aisles(layout, crosses, n_x, n_y)
 
     def pallet_format(self, side_1: Fraction, side_2: Fraction, front: Fraction | None) -> None:
-        """G-10: the whole 3 x 11 grid must fit the staging area and the truck bed, whatever ``Q``; no rotation."""
+        """The whole 3 x 11 grid must fit the staging area and the truck bed, whatever ``Q``; no rotation."""
         w = self.config.warehouse
         long_path, short_path = (
             ("pallet_side_1", "pallet_side_2") if side_1 >= side_2 else ("pallet_side_2", "pallet_side_1")
@@ -627,7 +637,7 @@ class _Validator(_Checker):
             )
 
     def cross_aisles(self, layout: Any, crosses: Fraction, n_x: Fraction | None, n_y: Fraction | None) -> None:
-        """X-12: ``N_x > n_cross_aisles`` (longitudinal warehouse) or ``N_y > n_cross_aisles`` (transverse)."""
+        """``N_x > n_cross_aisles`` (longitudinal warehouse) or ``N_y > n_cross_aisles`` (transverse)."""
         w = self.config.warehouse
         name, count = ("N_x", n_x) if layout == "longitudinal" else ("N_y", n_y)
         if layout in ("longitudinal", "transverse") and count is not None and count <= crosses:
@@ -638,10 +648,12 @@ class _Validator(_Checker):
                 "X-12",
             )
 
-    # -- §2.6 to §2.8 ---------------------------------------------------------------------------------------------
+    # -- fleets, network, energy, run
+    # ---------------------------------------------------------------------------------------------
 
     def fleets(self) -> dict[str, Fraction | None]:
-        """§2.7: the vehicle parameters, counts, utilisations and management; F-02 under shared management."""
+        """The vehicle parameters, counts, utilisations and management; equal parameters of A and B under shared
+        management."""
         f = self.config.fleets
         for name in _FLEETS:
             self.vehicle(name, getattr(f, name))
@@ -660,7 +672,7 @@ class _Validator(_Checker):
         return counts
 
     def vehicle(self, fleet: str, v: VehicleConfig) -> None:
-        """§2.7, X-04, X-12: the vehicle parameters of one fleet; the four lift and descent speeds only for A and B;
+        """The vehicle parameters of one fleet; the four lift and descent speeds only for A and B;
         ``vehicle_length`` and ``min_gap`` are not required and default to 0."""
         for name in _VEHICLE_FIELDS:
             if name in _LIFT_FIELDS and fleet not in _LIFTED_FLEETS:
@@ -674,7 +686,8 @@ class _Validator(_Checker):
                 self.num(path, value, "real", gt=0, required=True)
 
     def same_vehicles(self, a: VehicleConfig, b: VehicleConfig) -> None:
-        """F-02: under shared management fleets A and B have the same vehicle parameters."""
+        """Under shared management fleets A and B are one fleet of one vehicle type, so their parameters must be
+        equal."""
         for name in _VEHICLE_FIELDS:
             x, y = getattr(a, name), getattr(b, name)
             if _is_real(x) and _is_real(y) and exact(x) != exact(y):
@@ -688,7 +701,8 @@ class _Validator(_Checker):
                 )
 
     def network(self, counts: Mapping[str, Fraction | None]) -> None:
-        """§2.6, G-31, G-35, F-05: the network parameters (``d_1`` to ``d_3`` above 2 m) and ``parking_capacity[f] >=
+        """The network parameters (``d_1`` to ``d_3`` above 2 m, since the accesses lie 1 m on each side of a backbone)
+        and ``parking_capacity[f] >=
         N_f`` for the vehicles placed in each parking area at the start."""
         n = self.config.network
         for name in ("d_1", "d_2", "d_3"):
@@ -722,7 +736,7 @@ class _Validator(_Checker):
                 )
 
     def energy(self) -> None:
-        """§2.8: the battery's parameters are read only when it is active."""
+        """The battery's parameters are read only when it is active."""
         e = self.config.energy
         if self.one_of("energy.battery", e.battery, ("active", "inactive")) != "active":
             return
@@ -732,7 +746,7 @@ class _Validator(_Checker):
         self.num("energy.initial_charge", e.initial_charge, "real", ge=0, le=1)
 
     def run_parameters(self) -> None:
-        """§2.9, X-04, X-12: warm-up, observation duration, replications and the required seed, which the environment
+        """The run: warm-up, observation duration, replications and the required seed, which the environment
         accepts in ``[0, 2**63)``."""
         r = self.config.run
         self.num("run.warm_up", r.warm_up, "real", ge=0)
@@ -742,12 +756,20 @@ class _Validator(_Checker):
 
 
 def validate(config: PlantConfig, *, complete: bool = True) -> tuple[Problem, ...]:
-    """Every problem of ``config``, sorted by severity (error, warning, notice) and path.
+    """List every problem of a configuration.
 
-    The configuration is read with its defaults filled and is never changed or corrected. ``complete=False`` is the
-    sizer's input: the counts the sizer computes (``N_lines``, ``N_docks``, ``N_x``, ``N_y``, ``N_A``, ``N_B``,
-    ``N_C``) and ``k`` may be absent; with ``complete=True`` each is required. A count that is given is
-    checked either way. Parameters of a mode that is not selected are not checked.
+    The configuration is read with its defaults filled and is never changed or corrected: nothing is rounded,
+    truncated or replaced. Parameters of a mode that is not selected are not checked.
+
+    Args:
+        config: The configuration to check.
+        complete: Whether the counts the sizer computes (``N_lines``, ``N_docks``, ``N_x``, ``N_y``, ``N_A``,
+            ``N_B``, ``N_C``) and ``k`` are required. False is the sizer's input, in which they may be absent; a
+            count that is given is checked either way.
+
+    Returns:
+        Every problem, sorted by severity (error, warning, notice) and path; empty for a valid configuration.
+        ``build_plant`` refuses a configuration with a problem of severity ``error``.
     """
     checker = _Validator(config.with_defaults(), complete)
     checker.run()

@@ -1,8 +1,8 @@
 """The plant configuration: a frozen dataclass tree that reads from and writes to JSON.
 
-Field names are the companion's parameter names, grouped by its §2.2 to §2.9. A field that is ``None`` was not
-given: ``with_defaults`` fills the companion's default (origin ``default``), the sizer fills a count (origin
-``computed``) and validation lists a required one. Nothing here checks a value: constructors convert and do
+The fields are grouped in eight parts: demand, production, docks, warehouse, network, fleets, energy and run. A field
+that is ``None`` was not given: ``with_defaults`` fills its default (origin ``default``), the sizer fills a count
+(origin ``computed``) and validation lists a required one. Nothing here checks a value: constructors convert and do
 not validate; only what a conversion itself cannot do raises ``ValueError``.
 
 Numbers: a count stays an ``int``; a ``bool`` or a non-integral value is kept as given, so that
@@ -46,7 +46,7 @@ TRUCK_CAPACITY = 33
 STAGING_ROWS = 3
 STAGING_COLUMNS = 11
 BACKBONE_CAPACITY = 2
-"""Places of every node on an interface backbone (amending G-36)."""
+"""Places of every node on an interface backbone, whatever ``node_capacity``: backbones are two-lane."""
 
 _UNIONS = (typing.Union, types.UnionType)
 _FLEETS: tuple[str, ...] = ("A", "B", "C")
@@ -58,7 +58,7 @@ _FLEETS: tuple[str, ...] = ("A", "B", "C")
 
 def _to_count(value: Any) -> Any:
     """A count is an ``int`` and nothing else: a ``bool``, a ``Decimal``, a ``Fraction``, a float or text, even an
-    integral one, is kept as given so that validation reports it (X-02: a decimal is never rounded into a count).
+    integral one, is kept as given so that validation reports it: a decimal is never rounded into a count.
     A kept ``Decimal`` or float is written and read back as its decimal text; a kept ``Fraction`` cannot be written
     as JSON."""
     return value
@@ -165,31 +165,45 @@ _DIST_PARAMS: dict[str, tuple[str, ...]] = {
 
 @dataclass(frozen=True)
 class Dist(_Node):
-    """A distribution by its form and parameters only; its mean is computed. Nothing is checked here (X-21 and
-    X-22 are validation's). ``params``: constant ``value``; exponential ``mean``; uniform ``min``, ``max``; gamma
-    ``shape``, ``scale``; triangular ``min``, ``mode``, ``max``."""
+    """A distribution by its form and parameters only; its mean is computed.
+
+    Build one with the class methods :meth:`constant`, :meth:`exponential`, :meth:`uniform`, :meth:`gamma` and
+    :meth:`triangular`. Nothing is checked here; ``validate`` checks the parameters (``min < max`` for a uniform or a
+    triangular, ``min <= mode <= max``, a positive mean, shape and scale) and the forms each demand parameter allows.
+    A single value is written ``constant``: a uniform or triangular with equal bounds is refused.
+
+    Attributes:
+        form: ``constant``, ``exponential``, ``uniform``, ``gamma`` or ``triangular``.
+        params: The parameters by name: constant ``value``; exponential ``mean``; uniform ``min``, ``max``; gamma
+            ``shape``, ``scale``; triangular ``min``, ``mode``, ``max``.
+    """
 
     form: DistForm
     params: Mapping[str, Real]
 
     @classmethod
     def constant(cls, value: Exact) -> Dist:
+        """The distribution that is always `value`; it draws nothing."""
         return cls("constant", {"value": value})  # ty: ignore[invalid-argument-type]
 
     @classmethod
     def exponential(cls, mean: Exact) -> Dist:
+        """The exponential distribution of mean `mean`."""
         return cls("exponential", {"mean": mean})  # ty: ignore[invalid-argument-type]
 
     @classmethod
     def uniform(cls, min: Exact, max: Exact) -> Dist:
+        """The uniform distribution between `min` and `max`."""
         return cls("uniform", {"min": min, "max": max})  # ty: ignore[invalid-argument-type]
 
     @classmethod
     def gamma(cls, shape: Exact, scale: Exact) -> Dist:
+        """The gamma distribution of shape `shape` and scale `scale`, of mean ``shape * scale``."""
         return cls("gamma", {"shape": shape, "scale": scale})  # ty: ignore[invalid-argument-type]
 
     @classmethod
     def triangular(cls, min: Exact, mode: Exact, max: Exact) -> Dist:
+        """The triangular distribution between `min` and `max` with its mode at `mode`."""
         return cls("triangular", {"min": min, "mode": mode, "max": max})  # ty: ignore[invalid-argument-type]
 
     def _p(self, name: str) -> Fraction:
@@ -228,7 +242,14 @@ class Dist(_Node):
 
 @dataclass(frozen=True)
 class SkuRecord(_Node):
-    """One SKU of the master order."""
+    """One SKU of the master order.
+
+    Attributes:
+        id: The SKU's id, unique in the configuration.
+        sku_class: Its class, ``"A"``, ``"B"`` or ``"C"``, when given; ``class`` in JSON.
+        pallet_production_time: The production time of one pallet of this SKU, in seconds, when it differs from the
+            plant's ``production.pallet_production_time``.
+    """
 
     id: str
     sku_class: Literal["A", "B", "C"] | None = field(default=None, metadata={"json": "class"})
@@ -237,7 +258,15 @@ class SkuRecord(_Node):
 
 @dataclass(frozen=True)
 class ProfileSpec(_Node):
-    """A manual or saved profile."""
+    """A demand profile: a weighted list of SKUs an order's composition is drawn from.
+
+    Attributes:
+        id: The profile's id, unique among the profiles.
+        skus: Its SKUs, a non-empty ordered list of distinct known ids.
+        weights: One positive weight per SKU.
+        probability: The probability that an order is drawn from this profile; the probabilities sum to 1.
+        alpha: The profile's concentration, above 0: given in advanced mode, computed in simplified mode.
+    """
 
     id: str
     skus: tuple[str, ...]
@@ -290,7 +319,40 @@ _AUTOMATIC_PALLET_SHARES: Mapping[ABC, Real] = types.MappingProxyType(
 
 @dataclass(frozen=True)
 class Profiles(_Node):
-    """Composition by profiles: every field of §2.2 for ``profiles`` and of its technical table; None is absent."""
+    """Composition of the orders by weighted SKU profiles; a field that is None is absent.
+
+    The profiles are given (manual mode) or constructed from three SKU classes (automatic mode);
+    :meth:`automatic` is the short form of the second.
+
+    Attributes:
+        profile_count: The number of profiles, above 0. Required.
+        profile_mode: ``manual`` or ``automatic``. Required.
+        profiles: The profiles: given in manual mode, saved by ``prepare_demand`` in automatic mode.
+        code_shares: The share of the SKU codes in each class A, B and C, summing to 1. Required in automatic mode.
+        pallet_shares: The share of the pallets in each class, summing to 1. Required in automatic mode.
+        profiles_per_sku_min: The least number of profiles a SKU is in, at least 1. Required in automatic mode.
+        profiles_per_sku_max: The greatest, at most ``profile_count``. Required in automatic mode.
+        class_share_ratio: Within a class, the ratio of the first SKU's target pallet share to the last one's, the
+            shares decreasing linearly between them; at least 1, 2 by default.
+        profile_seed: The seed of the automatic construction, drawn outside the run. Required in automatic mode.
+        concentration_mode: ``simplified`` (the default: each profile's ``alpha`` is computed from
+            ``mono_sku_percentage``) or ``advanced`` (each profile gives its ``alpha``). It must be named when manual
+            profiles give ``alpha``.
+        mono_sku_percentage: The target share of orders of a single SKU, in percent, 0 to 100; 45 by default in
+            simplified mode.
+        calibration: The record of the calibration, written by ``prepare_demand``.
+        construction: The record of the automatic construction, written by ``prepare_demand``.
+        max_profile_attempts: Technical parameter of the construction, above 0; 500 by default.
+        share_split_concentration: The parameter of the symmetric Dirichlet draw that splits a SKU's share among its
+            profiles, above 0; 2 by default.
+        base_alpha_min: Technical parameter of the calibration, above 0; 0.3 by default.
+        base_alpha_max: Technical parameter of the calibration, at least ``base_alpha_min``; 15 by default.
+        scale_alpha_min: Technical parameter of the calibration, above 0; 1e-6 by default.
+        scale_alpha_max: Technical parameter of the calibration, above ``scale_alpha_min``; 1e6 by default.
+        max_iterations_alpha: The most iterations of the calibration, above 0; 100 by default.
+        mono_tolerance: The tolerance of the calibration on the mono-SKU share, a probability above 0; 1e-8 by
+            default.
+    """
 
     TAG: ClassVar[str | None] = "profiles"
 
@@ -328,22 +390,33 @@ class Profiles(_Node):
         profile_seed: int = 9960710,
         **fields: Any,
     ) -> Profiles:
-        """The short form of the built-in demand's composition: automatic profiles with every
-        parameter that §2.2 requires in automatic mode given a value here.
+        """Make automatic profiles with a value for every parameter the automatic mode requires.
 
-        The values are those of ``examples/plant_reference.py``: four profiles; code shares A 0.2, B 0.3, C 0.5 (also
-        D-40's example) and pallet shares A 0.5, B 0.3, C 0.2, so that the first fifth of the SKUs carry half of the
-        pallets; each SKU in one or two profiles; ``profile_seed`` 9960710. They are written into the record, so their
-        origin is ``given`` and the configuration's file holds them; §2.2 keeps them required, and
-        ``Profiles(profile_mode="automatic")`` without them is refused as before. ``concentration_mode`` is
-        left absent and takes its default, ``simplified``, with ``mono_sku_percentage`` 45 and the other technical
-        parameters of §2.2 (origin ``default``). `fields` sets any other field of :class:`Profiles`, for instance
-        ``mono_sku_percentage=30`` or ``class_share_ratio=1``.
+        The defaults are those of ``examples/plant_reference.py``: with them the first fifth of the SKUs carry half
+        of the pallets. The values are written into the record, so their origin is ``given`` and the configuration's
+        file holds them. ``concentration_mode`` is left absent and takes its default, ``simplified``, with
+        ``mono_sku_percentage`` 45 and the default technical parameters.
 
-        A demand needs SKUs: with ``DemandConfig(composition=Profiles.automatic())`` its 100 SKUs and the other demand
-        defaults of §2.2 apply. ``prepare_demand(config)`` then constructs and calibrates the profiles; nothing here
-        draws or validates. A keyword that is no field of :class:`Profiles`, or ``profile_mode``, raises ``TypeError``
-        naming this method."""
+        A demand needs SKUs: with ``DemandConfig(composition=Profiles.automatic())`` the default 100 SKUs and the
+        other demand defaults apply. ``prepare_demand(config)`` then constructs and calibrates the profiles; nothing
+        here draws or validates.
+
+        Args:
+            profile_count: The number of profiles.
+            code_shares: The share of the SKU codes in each class A, B and C.
+            pallet_shares: The share of the pallets in each class.
+            profiles_per_sku_min: The least number of profiles a SKU is in.
+            profiles_per_sku_max: The greatest number of profiles a SKU is in.
+            profile_seed: The seed of the construction.
+            **fields: Any other field of :class:`Profiles`, for instance ``mono_sku_percentage=30`` or
+                ``class_share_ratio=1``.
+
+        Returns:
+            The profiles record, with ``profile_mode`` ``automatic``.
+
+        Raises:
+            TypeError: A keyword is no field of :class:`Profiles`, or is ``profile_mode``.
+        """
         for name in fields:
             if name == "profile_mode":
                 raise TypeError(
@@ -371,7 +444,13 @@ _PROFILES_FIELDS = frozenset(f.name for f in dataclasses.fields(Profiles))
 
 @dataclass(frozen=True)
 class CustomComposer(_Node):
-    """A user composer: identity, version and a serialisable record of parameters."""
+    """Composition of the orders by a composer of your own.
+
+    Attributes:
+        identity: The composer's identity; the composer given to ``builtin_demand`` must have the same.
+        version: The composer's version, likewise.
+        parameters: A serialisable record of parameters, passed to the composer at each order.
+    """
 
     TAG: ClassVar[str | None] = "custom"
 
@@ -382,7 +461,24 @@ class CustomComposer(_Node):
 
 @dataclass(frozen=True)
 class DemandConfig(_Node):
-    """§2.2. ``composition`` is optional here."""
+    """The demand parameters.
+
+    Attributes:
+        skus: The SKU records in master order, with unique ids; by default the ids ``1`` to ``sku_count``.
+        sku_count: The number of SKUs, above 0; 100 by default.
+        Q: The pallets of every order of the built-in generator, 1 to 33; 33 by default.
+        composition: How the built-in generator composes an order: :class:`Profiles` or :class:`CustomComposer`.
+            Required by the built-in generator; not read when a generator of your own or a demand trace gives the
+            demand.
+        order_interarrival_time: The time between two orders, in seconds: constant, exponential, uniform or gamma,
+            with a positive lower bound; exponential of mean 3600 by default.
+        order_lead_time: The time from an order's issue to its appointment, in seconds: constant, uniform or
+            triangular, never below ``k``; uniform from 172800 to 345600 by default.
+        arrival_deviation: The truck's arrival minus its appointment, in seconds, possibly negative: constant,
+            uniform or triangular; constant 0 by default.
+        loading_time_allowance: The time from the appointment to the order's deadline, in seconds, at least 0; 7200
+            by default.
+    """
 
     skus: tuple[SkuRecord, ...] | None = None
     sku_count: int | None = None
@@ -400,7 +496,19 @@ class DemandConfig(_Node):
 
 @dataclass(frozen=True)
 class ProductionConfig(_Node):
-    """§2.3."""
+    """The production parameters.
+
+    Attributes:
+        pallet_production_time: The production time of one pallet, in seconds, above 0, unless its SKU record gives
+            its own; 5 by default.
+        N_lines: The number of production lines, above 0. Given, or computed by the sizer.
+        line_utilization: The target utilisation of the lines for the sizer, in (0, 1]; 1 by default.
+        k: The production lead, in seconds, at least 0: an order is released ``k`` before its appointment. Given, or
+            estimated by the sizer; an absent ``k`` and a ``k`` of 0 are different cases.
+        safety_factor_k: The factor the sizer multiplies its estimate of ``k`` by, at least 1; 1 by default.
+        k_initial: The starting value of the sizer's iteration on ``k``, in seconds; 86400 by default.
+        max_iterations_k: The most iterations of that iteration, above 0; 100 by default.
+    """
 
     pallet_production_time: Real | None = None
     N_lines: int | None = None
@@ -413,7 +521,15 @@ class ProductionConfig(_Node):
 
 @dataclass(frozen=True)
 class DockConfig(_Node):
-    """§2.4."""
+    """The dock and staging parameters.
+
+    Attributes:
+        N_docks: The number of docks, above 0. Given, or computed by the sizer.
+        staging_areas_by_dock: The staging areas of each dock, 1 or 2; 2 by default.
+        g_s: The gap between the two areas of one dock, in metres, at least 0; 0.8 by default.
+        g_d: The gap between the groups of two docks, in metres, at least 0; 0.8 by default.
+        dock_utilization: The target utilisation of the docks for the sizer, in (0, 1]; 1 by default.
+    """
 
     N_docks: int | None = None
     staging_areas_by_dock: int | None = None
@@ -424,9 +540,34 @@ class DockConfig(_Node):
 
 @dataclass(frozen=True)
 class WarehouseConfig(_Node):
-    """§2.5. ``search_radius`` has no default: it is required when the sizer computes ``N_x`` and ``N_y`` and
-    is the number of modules the sizer's search examines on each side of its estimate of each; 0 examines the
-    floor and the ceiling only."""
+    """The warehouse and pallet parameters.
+
+    Attributes:
+        warehouse_layout: ``longitudinal`` or ``transverse``. Required.
+        rack_span_positions: The pallet places of a rack span, 1, 2 or 3; 3 by default.
+        n_levels: The rack levels, the ground level included, above 0; 4 by default.
+        pallet_side_1: A horizontal side of the pallet, in metres; 0.8 by default.
+        pallet_side_2: The other horizontal side, in metres; 1.2 by default.
+        pallet_height: The pallet's height, in metres; 1.5 by default.
+        pallet_front: The side that faces the rack aisle, equal to one of the two sides; 0.8 by default.
+        upright_thickness: The thickness of a rack upright, in metres, above 0; 0.1 by default.
+        beam_height: The height of a rack beam, in metres, above 0; 0.1 by default.
+        inter_pallet_clearance: The clearance between two pallets of a span, in metres; 0.1 by default.
+        side_clearance: The clearance between a pallet and an upright, in metres; 0.1 by default.
+        top_clearance: The clearance above a pallet, in metres; 0.1 by default.
+        rear_clearance: The clearance behind a pallet, in metres; 0.1 by default.
+        aisle_clear_width: The clear width of a rack aisle, in metres, above 0; 3 by default.
+        n_cross_aisles: The internal cross aisles, at least 0 and fewer than the modules they cross; 0 by default.
+        l_cross_aisles: The width of a cross aisle, in metres, above 0; 6 by default.
+        N_x: The rack modules along x, above 0. Given, or computed by the sizer with ``N_y``.
+        N_y: The rack modules along y, above 0.
+        aspect_ratio: The nominal ratio of the warehouse's y size to its x size, above 0, which the sizer aims at;
+            by default 1.5 for a longitudinal warehouse and 1 for a transverse one.
+        target_occupancy: The share of the rack slots the sizer plans to fill, in (0, 1]; 0.8 by default.
+        search_radius: The number of modules the sizer's search examines on each side of its estimate of ``N_x``
+            and of ``N_y``; 0 examines the floor and the ceiling only. It has no default and is required when the
+            sizer computes them.
+    """
 
     warehouse_layout: Literal["longitudinal", "transverse"] | None = None
     rack_span_positions: int | None = None
@@ -453,7 +594,21 @@ class WarehouseConfig(_Node):
 
 @dataclass(frozen=True)
 class NetworkConfig(_Node):
-    """§2.6. ``parking_capacity`` always holds the keys A, B and C."""
+    """The interface and network parameters.
+
+    Attributes:
+        d_1: The distance from the lines to the warehouse, in metres, above 2; 5 by default.
+        d_2: The distance from the warehouse to the staging areas, in metres, above 2; 5 by default.
+        d_3: The distance from the staging areas to the docks, in metres, above 2; 5 by default.
+        interface_movements: ``orthogonal``, the only value.
+        node_capacity: The vehicles a network node admits, above 0; 1 by default. Backbone nodes admit 2, and parking
+            and station nodes their places.
+        cross_aisle_capacity: The vehicles a cross-aisle node admits, above 0; 2 by default.
+        congestion: Whether vehicles wait for one another; True by default. False selects free flow: capacities and
+            lanes are not enforced and no deadlock occurs.
+        parking_capacity: The places of the parking area of each interface A, B and C, at least the vehicles parked
+            there at the start; by default each fleet's vehicle count. It always holds the three keys.
+    """
 
     d_1: Real | None = None
     d_2: Real | None = None
@@ -475,7 +630,22 @@ class NetworkConfig(_Node):
 
 @dataclass(frozen=True)
 class VehicleConfig(_Node):
-    """The vehicle parameters of one fleet. The four lift and descent speeds are for fleets A and B."""
+    """The vehicle parameters of one fleet. All are required but the last two.
+
+    Attributes:
+        v_loaded: The speed with a pallet on board, in m/s, above 0.
+        v_unloaded: The speed without one, in m/s, above 0.
+        acceleration: In m/s², above 0.
+        deceleration: In m/s², above 0.
+        t_pickup_base: The base time of a pick-up, in seconds, at least 0.
+        t_dropoff_base: The base time of a drop-off, in seconds, at least 0.
+        v_lift_loaded: The lift speed with a pallet, in m/s, above 0. Fleets A and B only, as the next three.
+        v_lift_unloaded: The lift speed without a pallet.
+        v_descent_loaded: The descent speed with a pallet.
+        v_descent_unloaded: The descent speed without a pallet.
+        vehicle_length: The vehicle's length, in metres, at least 0; 0 by default (a point vehicle).
+        min_gap: The least gap between two vehicles, in metres, at least 0; 0 by default.
+    """
 
     v_loaded: Real | None = None
     v_unloaded: Real | None = None
@@ -493,7 +663,26 @@ class VehicleConfig(_Node):
 
 @dataclass(frozen=True)
 class FleetsConfig(_Node):
-    """§2.7. ``fleet_utilization`` and ``fleet_availability`` always hold the keys A, B and C."""
+    """The fleet parameters.
+
+    Fleet A carries pallets from the lines to the racks, fleet B from the racks to the staging areas and fleet C from
+    the staging areas into the trucks.
+
+    Attributes:
+        A: The vehicle parameters of fleet A.
+        B: The vehicle parameters of fleet B; equal to A's under shared management.
+        C: The vehicle parameters of fleet C.
+        N_A: The vehicles of fleet A, above 0. Given, or computed by the sizer, as the next two.
+        N_B: The vehicles of fleet B.
+        N_C: The vehicles of fleet C.
+        fleet_utilization: The target utilisation of each fleet for the sizer, in (0, 1]; 1 by default. It always
+            holds the keys A, B and C.
+        fleet_availability: The nominal availability of each fleet for the sizer, in (0, 1]; 1 by default. It adds no
+            stops to a run. It always holds the three keys.
+        management_AB: ``separate`` (fleets A and B) or ``shared`` (one fleet AB serves both roles). Required.
+        management_C: ``shared`` (any C vehicle serves any truck) or ``dedicated`` (from its first mission for a
+            truck a C vehicle serves only that truck, until it leaves or the vehicle is sent to charge). Required.
+    """
 
     A: VehicleConfig
     B: VehicleConfig
@@ -514,7 +703,15 @@ class FleetsConfig(_Node):
 
 @dataclass(frozen=True)
 class EnergyConfig(_Node):
-    """§2.8."""
+    """The energy parameters. The charging threshold belongs to the charging policy, not to the plant.
+
+    Attributes:
+        battery: ``active`` or ``inactive``; ``inactive`` by default: nothing drains and no vehicle charges.
+        E_max: The battery's capacity, in kWh, above 0. Required when active, as the next two.
+        consumption_by_meter: The energy of a metre travelled, loaded or not, in kWh/m, at least 0.
+        charging_rate: In kWh/s, above 0.
+        initial_charge: The charge at the start, a fraction of ``E_max`` in [0, 1]; 1 by default.
+    """
 
     battery: Literal["active", "inactive"] | None = None
     E_max: Real | None = None
@@ -525,7 +722,16 @@ class EnergyConfig(_Node):
 
 @dataclass(frozen=True)
 class RunConfig(_Node):
-    """§2.9."""
+    """The run parameters.
+
+    Attributes:
+        warm_up: The time before the observation window, in seconds, at least 0; 604800 (7 days) by default.
+        observation_duration: The length of the observation window, in seconds, above 0; 2592000 (30 days) by
+            default.
+        replication_count: The number of replications, above 0; 10 by default.
+        seed: The seed, required. ``plant_environment`` gives it to the environment; ``build_plant`` reads the
+            environment's seed, never this field.
+    """
 
     warm_up: Real | None = None
     observation_duration: Real | None = None
@@ -642,7 +848,7 @@ _DEFAULTS: list[tuple[str, Any]] = [
     ("run.observation_duration", Decimal(2592000)),
     ("run.replication_count", 10),
 ]
-"""The default of each field of §2.2 to §2.9, in the order they are filled. A default that depends on the rest of the
+"""The default of each field that has one, in the order they are filled. A default that depends on the rest of the
 configuration is a function of it answering ``_SKIP`` when it does not apply. Counts that the sizer can compute
 (``N_lines``, ``N_docks``, ``N_x``, ``N_y``, ``N_A``, ``N_B``, ``N_C``) and ``k`` have no default; the
 parking capacity of a fleet takes its vehicle count when that is known."""
@@ -846,8 +1052,24 @@ def _reject_constant(token: str) -> Any:
 
 @dataclass(frozen=True)
 class PlantConfig(_Node):
-    """One plant, completely. ``origins`` maps a dotted path to ``default`` or ``computed``; a path that
-    is absent is ``given``. The configuration is a value: every method that changes it returns a new one."""
+    """The configuration of one plant, completely.
+
+    The configuration is a value: every method that changes it returns a new one. A value is addressed by a dotted
+    path, such as ``fleets.A.v_loaded`` or ``network.parking_capacity.B``, and has an origin: ``given`` by hand,
+    filled as a ``default``, or ``computed`` by the sizer or ``prepare_demand``. Nothing is checked at construction;
+    ``validate`` lists every problem.
+
+    Attributes:
+        demand: The demand parameters.
+        production: The production parameters.
+        docks: The dock and staging parameters.
+        warehouse: The warehouse and pallet parameters.
+        network: The interface and network parameters.
+        fleets: The fleet parameters.
+        energy: The energy parameters.
+        run: The run parameters.
+        origins: The origin of each path that is not ``given``: ``default`` or ``computed``.
+    """
 
     demand: DemandConfig
     production: ProductionConfig
@@ -865,25 +1087,52 @@ class PlantConfig(_Node):
         object.__setattr__(self, "origins", origins)
 
     def origin(self, path: str) -> Origin:
-        """The origin of the value at ``path``: ``given`` unless it was filled by a default or by the sizer."""
+        """The origin of the value at a dotted path.
+
+        Args:
+            path: A dotted path.
+
+        Returns:
+            ``given`` unless the value was filled by a default (``default``) or computed (``computed``).
+        """
         return self.origins.get(path, "given")
 
     def get(self, path: str) -> Any:
-        """The stored value at a dotted path, e.g. ``fleets.A.v_loaded`` or ``network.parking_capacity.B``;
-        ``KeyError`` for a path that names nothing."""
+        """The stored value at a dotted path.
+
+        Args:
+            path: A dotted path, such as ``fleets.A.v_loaded`` or ``network.parking_capacity.B``.
+
+        Returns:
+            The value: an ``int`` for a count, a ``Decimal`` for any other number, None for an absent field.
+
+        Raises:
+            KeyError: The path names nothing.
+        """
         value: Any = self
         for segment in path.split("."):
             value = _read(value, segment, path)
         return value
 
     def replace(self, path: str, value: Any, *, origin: Origin = "given") -> PlantConfig:
-        """A copy with ``value`` at ``path``, converted like a constructor argument. The origin of the path becomes
-        ``origin`` and those of the paths below it are forgotten. ``KeyError`` for a path that names nothing.
+        """Make a copy with one value changed.
 
         A default that depends on another value (``skus`` on ``sku_count``, ``sku_count`` on ``skus``, a parking
         capacity on its fleet's count, ``aspect_ratio`` on ``warehouse_layout``, ``mono_sku_percentage`` on the
         concentration mode) and still has origin ``default`` is recomputed from the copy, or removed when it no longer
-        applies: no stale default is left behind. A value given by hand or computed is never touched."""
+        applies: no stale default is left behind. A value given by hand or computed is never touched.
+
+        Args:
+            path: A dotted path.
+            value: The new value, converted like a constructor argument.
+            origin: The origin the path takes. The origins of the paths below it are forgotten.
+
+        Returns:
+            The new configuration.
+
+        Raises:
+            KeyError: The path names nothing.
+        """
         return self._set(path, value, origin)._refresh()
 
     def _set(self, path: str, value: Any, origin: Origin) -> PlantConfig:
@@ -914,18 +1163,35 @@ class PlantConfig(_Node):
         return config._fill(frozenset(cleared)) if cleared else self
 
     def with_overrides(self, values: Mapping[str, Any]) -> PlantConfig:
-        """Set several paths as ``given``. A key is a dotted path or the same with ``__`` for ``.``, the form
-        of a model parameter name; an unknown path raises ``KeyError``. No other value given by hand or computed is
-        touched; a dependent default follows its source, as in ``replace``."""
+        """Make a copy with several values changed, each as ``given``.
+
+        No other value given by hand or computed is touched; a dependent default follows its source, as in
+        :meth:`replace`.
+
+        Args:
+            values: The new value of each path. A key is a dotted path, or the same with ``__`` for ``.``, the
+                form of a model parameter name.
+
+        Returns:
+            The new configuration.
+
+        Raises:
+            KeyError: A path names nothing.
+        """
         config = self
         for key, value in values.items():
             config = config.replace(key.replace("__", "."), value)
         return config
 
     def with_defaults(self) -> PlantConfig:
-        """A copy in which every absent field that has a default holds it, with origin ``default``. A field
-        that was given, even equal to its default, stays ``given``. A default that depends on another value and has
-        origin ``default`` is treated as absent and computed again, so it follows that value."""
+        """Make a copy in which every absent field that has a default holds it.
+
+        A field that was given, even equal to its default, stays ``given``. A default that depends on another value
+        and has origin ``default`` is treated as absent and computed again, so it follows that value.
+
+        Returns:
+            The new configuration; each filled path has origin ``default``.
+        """
         return self._clear_dependent()[0]._fill(None)
 
     def _fill(self, only: frozenset[str] | None) -> PlantConfig:
@@ -947,8 +1213,12 @@ class PlantConfig(_Node):
         return config
 
     def to_dict(self) -> dict[str, Any]:
-        """The JSON form as a dictionary; numbers are ``Decimal`` or ``int``. ``origins`` lists only paths whose
-        origin is not ``given``; a field that is None is absent."""
+        """The JSON form as a dictionary.
+
+        Returns:
+            The dictionary, with ``schema`` and ``version``. Numbers are ``Decimal`` or ``int``; ``origins`` lists
+            only paths whose origin is not ``given``; a field that is None is absent.
+        """
         out: dict[str, Any] = {"schema": SCHEMA, "version": VERSION}
         for f in dataclasses.fields(self):
             if f.name != "origins":
@@ -957,13 +1227,28 @@ class PlantConfig(_Node):
         return out
 
     def to_json(self) -> str:
-        """The JSON text: keys sorted, two-space indent, a trailing newline; a number is written as its own text."""
+        """The JSON text.
+
+        Returns:
+            The text: keys sorted, two-space indent, a trailing newline; a number is written as its own text.
+        """
         return _dump(self.to_dict()) + "\n"
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> PlantConfig:
-        """Build a configuration from its JSON form. ``schema`` and ``version`` must be those of this release and
-        an unknown key anywhere raises ``ValueError``. Nothing is recorded as a default (``with_defaults`` does)."""
+        """Build a configuration from its JSON form.
+
+        Nothing is recorded as a default; ``with_defaults`` does that.
+
+        Args:
+            data: The dictionary of :meth:`to_dict`.
+
+        Returns:
+            The configuration.
+
+        Raises:
+            ValueError: ``schema`` or ``version`` is not this schema's, or a key is unknown anywhere.
+        """
         if not isinstance(data, Mapping):
             raise ValueError("plant configuration: expected an object")
         if data.get("schema") != SCHEMA:
@@ -988,13 +1273,25 @@ class PlantConfig(_Node):
 
     @classmethod
     def from_json(cls, text: str) -> PlantConfig:
-        """Read the JSON text; numbers are read as their decimal text."""
+        """Build a configuration from its JSON text.
+
+        Args:
+            text: The text of :meth:`to_json`. Numbers are read as their decimal text, never as floats.
+
+        Returns:
+            The configuration.
+
+        Raises:
+            ValueError: As :meth:`from_dict`, or the text is not JSON.
+        """
         data = json.loads(text, parse_float=Decimal, parse_constant=_reject_constant)
         return cls.from_dict(data)
 
     @classmethod
     def read(cls, path: str | Path) -> PlantConfig:
+        """Read a configuration from the JSON file `path` (UTF-8); raises as :meth:`from_json`."""
         return cls.from_json(Path(path).read_text(encoding="utf-8"))
 
     def write(self, path: str | Path) -> None:
+        """Write the configuration's JSON text to the file `path`, replacing it."""
         Path(path).write_text(self.to_json(), encoding="utf-8", newline="\n")
