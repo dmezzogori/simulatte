@@ -26,7 +26,7 @@ def test_layout_examples_execute(tmp_path, monkeypatch):
         count += len(blocks)
         for index, block in enumerate(blocks):
             exec(compile(block, f"{name}:block-{index + 1}", "exec"), {"__name__": "__main__"})
-    assert count == 8, "Every layout use case must remain executable"
+    assert count == 9, "Every layout use case must remain executable"
 
 
 def test_stage_file_edits_observers_and_saved_reuse(tmp_path):

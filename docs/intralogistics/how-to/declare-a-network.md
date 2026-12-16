@@ -58,50 +58,140 @@ diagnostics name what is wrong; see [Diagnostics](../reference/layout-files.md#d
 
 ## Generate the network from a grid
 
-For a floor of regular aisles, declare a `Lattice` and the layout generates the nodes. Address a node by its
-cell, with `layout.node_at`. A facility placed as an obstacle is joined to the lattice by a **port**.
+For a floor of regular aisles, set a grid and declare a `Lattice`: the layout generates a node at every point
+of the grid inside the lattice's bounds and joins each to its neighbours.
 
 ```python { .run }
 from simulatte import Environment
-from simulatte.intralogistics import SKU, build_simple_system
+from simulatte.intralogistics import (
+    AGV,
+    AGVType,
+    Buffer,
+    Controller,
+    Coordinator,
+    Fleet,
+    NearestIdle,
+    SKU,
+    StayInPlace,
+    TrapezoidalProfile,
+)
+from simulatte.layout import Address, Grid, Lattice
+
+with Environment(seed=7) as env:
+    layout = env.layout
+    layout.set_grid(Grid(5, 5))
+    layout.set_network(Lattice((0, 0, 20, 10), neighbors=4))
+
+    def cell(i, j):
+        return layout.node_at(Address({"kind": "lattice", "i": i, "j": j}))
+
+    box = SKU("box", weight=1.0, volume=0.1)
+    store = Buffer(
+        env=env,
+        name="Store",
+        node=cell(0, 1),
+        capacity=5,
+        initial={box: 5},
+        pick_time=2.0,
+    )
+    line = Buffer(env=env, name="Line", node=cell(4, 1), capacity=5, put_time=2.0)
+    cart = AGVType(
+        name="cart",
+        speed_profile=TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0),
+        battery_capacity=None,
+    )
+    agv = AGV(env=env, agv_type=cart, initial_node=cell(2, 0))
+    fleet = Fleet(env=env, graph=layout.graph(), vehicles=[agv])
+    controller = Controller(dispatch=NearestIdle(), rest=StayInPlace())
+    coordinator = Coordinator(env=env, fleets=[fleet], controller=controller)
+
+    layout.require_path(cell(0, 1), cell(4, 1))
+    result = layout.prepare()
+    print(len(result.network.graph.nodes), "nodes")
+    placements = result.values.data["placements"]
+    for name in ("Store", "Line"):
+        print(name, "at", tuple(placements[name]["position"][:2]))
+    request = coordinator.request(store.available(box), line)
+    env.run()
+    print(f"{request.mission.state.value} at {request.mission.concluded_at:.1f}")
+```
+
+```text
+15 nodes
+Store at (-1.5, 5.0)
+Line at (21.5, 5.0)
+concluded at 25.5
+```
+
+What the layout calls mean:
+
+- `Grid(5, 5)` is the spacing of the grid in metres, along x and along y. Its origin is `(0, 0)`.
+- `Lattice((0, 0, 20, 10), neighbors=4)` takes the bounds `(x_min, y_min, x_max, y_max)` in metres. Here the
+  grid has five points along x and three along y, so the lattice has 15 nodes. With `neighbors=4` a node is
+  joined to the nodes left, right, above and below it; `8` adds the diagonals.
+- `Address({"kind": "lattice", "i": i, "j": j})` names the node of column `i` and row `j`, counted from 0 at
+  the grid's origin. `layout.node_at` turns the address into a handle. The store is on the left edge, at
+  `(0, 5)`, and the line on the right edge, at `(20, 5)`.
+- `layout.require_path(a, b)` makes preparation fail if no route leads from `a` to `b`.
+
+Both buffers were placed beside their nodes, outside the lattice. A buffer on a node inside a lattice needs
+a position from you: see [Placement rules](../reference/placement.md#beside-a-node).
+
+### Join a facility to the lattice by a port
+
+A facility that does not stand on a node of the lattice is joined to it by a **port**: a point on the
+facility's edge from which the layout draws a connector to the network. The buffer takes the port as its node.
+
+```python { .run }
+from simulatte import Environment
+from simulatte.intralogistics import SKU, Buffer
 from simulatte.layout import Address, Connector, Footprint, Grid, Lattice, Point, Port
 
 with Environment(seed=7) as env:
     layout = env.layout
     layout.set_grid(Grid(5, 5))
-    layout.set_network(Lattice((0, 0, 20, 0), neighbors=4))  # x from 0 to 20, y = 0: five nodes in a line
+    layout.set_network(Lattice((0, 0, 20, 10)))
 
-    def node(i):
-        return layout.node_at(Address({"kind": "lattice", "i": i, "j": 0}))
-
-    roles = {"WH_A_OUT": layout.port("WH-A", "out"), "N1": node(1), "N2": node(2), "N3": node(3), "WH_B_IN": node(4)}
-    system = build_simple_system(env, layout=layout, nodes=roles, products=[SKU("part", 1, 1)], source_capacity=10)
+    box = SKU("box", weight=1.0, volume=0.1)
+    store = Buffer(
+        env=env,
+        name="Store",
+        node=layout.port("Store", "out"),
+        capacity=5,
+        initial={box: 5},
+    )
     layout.place(
-        system.source,
-        position=Point(-2, 0),
+        store,
+        position=Point(-4, 5),
         rotation=0,
         footprint=Footprint(2, 2),
         obstacle=True,
         ports={"out": Port(Point(1, 0), Point(1, 0), Connector())},
     )
-    layout.require_path(layout.port(system.source, "out"), node(4))
+    far = layout.node_at(Address({"kind": "lattice", "i": 4, "j": 2}))
+    layout.require_path(layout.port(store, "out"), far)
     result = layout.prepare()
-    request = system.transfer()
-    env.run()
-    print(len(result.network.graph.nodes), "nodes;", f"mission concluded at {request.mission.concluded_at:.1f}")
+    print(len(result.network.graph.nodes), "nodes")
+    print("the store is served from", (store.node.x, store.node.y))
 ```
 
 ```text
-7 nodes; mission concluded at 22.1
+17 nodes
+the store is served from (-3.0, 5.0)
 ```
 
-`build_simple_system` builds a source, a sink, a fleet and a coordinator on the five nodes you name: `nodes`
-maps each of the builder's five roles to a handle, as its
-[API reference](../../api/intralogistics/coordinator-and-decisions.md#simulatte.intralogistics.build_simple_system)
-says. The port
-`out` is on the edge of the source, and its connector joins it to the nearest node of the lattice: the network
-has the five nodes of the lattice and two of the connector. `require_path` makes preparation fail if no route
-leads from the port to the last node.
+- `layout.port("Store", "out")` is a handle of the port `out` of the entity whose id is `Store`. It takes the
+  id, since the buffer does not exist yet; once it does, `layout.port(store, "out")` is the same handle.
+- `position`, `rotation` and `footprint` are required for the owner of a port: the store is a square of 2 m
+  centred on `(-4, 5)`, not turned.
+- `obstacle=True` removes from the lattice the nodes the footprint covers. Here it covers none.
+- `Port(Point(1, 0), Point(1, 0), Connector())` puts the port 1 m to the right of the store's centre, on its
+  edge, with an approach direction that points right. Both are in the store's own coordinates. `Connector()`
+  joins the port to the nearest node of the network that it can reach in a straight line.
+
+The network has the 15 nodes of the lattice and two of the connector: the port, at `(-3, 5)`, and an approach
+point just in front of it. [Ports and connectors](../reference/network-declarations.md#ports-and-connectors)
+has the connector's arguments.
 
 ## Build the network from lanes
 
@@ -137,7 +227,8 @@ with Environment(seed=7) as env:
 5 nodes
 ```
 
-Four vertices and the crossing make five nodes.
+A vertex has an id and a position `[x, y, z]` in metres; `z` must be 0. An address of the kind `lane_vertex`
+names a vertex by its lane and its id. Four vertices and the crossing make five nodes.
 
 ## The complete program
 
