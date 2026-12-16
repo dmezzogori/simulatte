@@ -1,11 +1,11 @@
-"""The reference policies of area assignment, storage and retrieval (companion §15, A-10, A-11, F-22, F-24; plan 4's
-P4-D11, P4-D12, P4-D14; Task 55).
+"""The reference policies of area assignment, storage and retrieval.
 
-``AssignAtRelease`` runs in SR-01 with plan 3's ``test_controller``. The storage helpers are asked through the view for
-SR-01's first pallet (24 free slots), the retrieval helpers for pallets created in SR-03A's two racks; distances are
+``AssignAtRelease`` runs in the small reference plant (``sr01_config()``) with ``test_controller``. The storage helpers
+are asked through the view for that plant's first pallet (24 free slots), the retrieval helpers for pallets created in
+the two racks of the transverse plant (``sr03a_config()``); distances are
 computed here from the network's arc lengths. Edge cases (no route, a tie within 1e-9, a pallet not at a position,
 entry times) use the plant's own view with some answers replaced (:class:`Replaced`). Draws are compared with draws of
-the same stream in this process only (W53).
+the same stream in this process only, so the tests hold on any interpreter.
 """
 
 from __future__ import annotations
@@ -129,11 +129,11 @@ def answers(found: list[tuple[float, Any]], kind: type) -> list[tuple[float, Any
     return [(t, answer) for t, answer in found if isinstance(answer, kind)]
 
 
-# --- AssignAtRelease (A-10, A-11, §15) -------------------------------------------------------------------------------
+# --- AssignAtRelease --------------------------------------------------------------------------------------------------
 
 
 def test_assign_at_release_on_sr01() -> None:
-    """§15, A-10, A-11: in SR-01 (``k`` 1200 s, so each order is releasable at its issue) ``AssignAtRelease`` assigns
+    """In the small reference plant (``k`` 1200 s, so each order is releasable at its issue) ``AssignAtRelease`` assigns
     order 1 at 600 to ``area-0.0`` and order 2 at 1200 to ``area-0.1``; at 1800 order 3 is issued while both areas
     hold an order, and it answers None; it assigns order 3 to ``area-0.0`` at the ``AREA_FREED`` of that area. With
     no eligible order and a free area it answers None."""
@@ -168,7 +168,7 @@ def test_assign_at_release_on_sr01() -> None:
 
 
 def test_assign_at_release_waits_for_the_release() -> None:
-    """§15, P-01: with ``k`` 600 s order 1 (issued at 600, appointment 1800) is releasable at 1200: at 600 the policy
+    """With ``k`` 600 s order 1 (issued at 600, appointment 1800) is releasable at 1200: at 600 the policy
     answers ``Wait(until=1200)`` and at 1200 it assigns the order to ``area-0.0``."""
     config = sr01_config().replace("production.k", 600)
     policy = Recorded()
@@ -186,10 +186,10 @@ def test_assign_at_release_waits_for_the_release() -> None:
 
 
 def test_a_release_one_ulp_after_the_issue_is_waited_for() -> None:
-    """Review Focus 3 (stage-6 ruling): an order whose release ``appointment - k`` is the float after its issue is not
-    releasable at its issue; the policy answers ``Wait`` until that float, later than now (F-23), and assigns the order
-    then. ``k`` is 100 and the issue 600 and the appointment 700 + 1 ulp lie in one binade, so that the subtraction is
-    exact; the equality is asserted before the run."""
+    """An order whose release ``appointment - k`` is the float after its issue is not releasable at its issue; the
+    policy answers ``Wait`` until that float, later than now as a ``Wait`` must be, and assigns the order then. ``k`` is
+    100 and the issue 600 and the appointment 700 + 1 ulp lie in one binade, so that the subtraction is exact; the
+    equality is asserted before the run."""
     config = sr01_config().replace("production.k", 100)
     issue = 600.0
     release = math.nextafter(issue, math.inf)
@@ -219,7 +219,7 @@ def test_a_release_one_ulp_after_the_issue_is_waited_for() -> None:
 
 
 def order_at(sequence: int, issue: float, appointment: float) -> Order:
-    """An order of SR-01's composition with `appointment` given, deviation 0 and allowance 600 s."""
+    """An order of the small reference plant's composition with `appointment` given, deviation 0 and allowance 600 s."""
     return Order(
         sequence=sequence,
         issue=issue,
@@ -231,10 +231,10 @@ def order_at(sequence: int, issue: float, appointment: float) -> Order:
 
 
 def test_assign_at_release_takes_the_earliest_appointment() -> None:
-    """§15: the eligible orders are taken by (appointment, sequence), not by issue. Orders 1 and 2 hold SR-01's two
-    areas; orders 3 (issued 1700, appointment 3000) and 4 (issued 1750, appointment 2950) are both releasable from
-    1800 while no area is free. At the ``AREA_FREED`` of ``area-0.0`` the one free area goes to order 4, issued later
-    with the earlier appointment; order 3 waits for the next area."""
+    """The eligible orders are taken by (appointment, sequence), not by issue. Orders 1 and 2 hold the small reference
+    plant's two areas; orders 3 (issued 1700, appointment 3000) and 4 (issued 1750, appointment 2950) are both
+    releasable from 1800 while no area is free. At the ``AREA_FREED`` of ``area-0.0`` the one free area goes to order 4,
+    issued later with the earlier appointment; order 3 waits for the next area."""
     config = sr01_config()
     orders = [order_at(1, 600.0, 1800.0), order_at(2, 1200.0, 2400.0)]
     orders += [order_at(3, 1700.0, 3000.0), order_at(4, 1750.0, 2950.0)]
@@ -259,7 +259,7 @@ def test_assign_at_release_takes_the_earliest_appointment() -> None:
 
 
 def test_assign_at_release_waits_for_the_earliest_release() -> None:
-    """§15, F-23: with two eligible orders not yet releasable the wait is to the earlier release. With ``k`` 1200
+    """With two eligible orders not yet releasable the wait is to the earlier release. With ``k`` 1200
     order 1 (issued 600, appointment 2000) is releasable at 800 and order 2 (issued 650, appointment 1900) at 700: the
     policy waits until 800 at 600, until 700 at 650, assigns order 2 at 700 and order 1 at 800."""
     config = sr01_config()
@@ -279,16 +279,18 @@ def test_assign_at_release_waits_for_the_earliest_release() -> None:
     ]
 
 
-# --- Storage: RandomNearestSlot and RandomFreeSlot (§15, K-06, P-04) ------------------------------------------------
+# --- Storage: RandomNearestSlot and RandomFreeSlot --------------------------------------------------------------------
 
 SR01_NEAREST = (4, 6, 8, 10, 12, 14, 1, 3, 16, 18, 5, 7, 20, 22, 9, 11, 13, 15, 17, 19, 21, 23)
-"""The slots of SR-01's rack after the drawn group (``rack-W0/0`` and ``/2``, level 0 of ``W0:0``, 5.6 s), by
-(nominal time, view's order): level 0 of ``W0:1`` at 6.5 s, of ``W0:2`` at 7.4 s and of ``W0:3`` at 8.5 s, then
-level 1 of ``W0:0`` at 9.0 s, and so on (route distance from the stand at 1 m/s plus 1.7 m at 0.5 m/s for level 1)."""
+"""The slots of the small reference plant's rack after the drawn group (``rack-W0/0`` and ``/2``, level 0 of ``W0:0``,
+5.6 s), by (nominal time, view's order): level 0 of ``W0:1`` at 6.5 s, of ``W0:2`` at 7.4 s and of ``W0:3`` at 8.5 s,
+then level 1 of ``W0:0`` at 9.0 s, and so on (route distance from the stand at 1 m/s plus 1.7 m at 0.5 m/s for level
+1)."""
 
 
 def first_pallet(config: PlantConfig, **slots: Any) -> tuple[Plant, PlantInvariants, Pallet]:
-    """SR-01 with its first order and missions idle, run until the first pallet is ready on its line (605 s)."""
+    """The small reference plant with its first order and missions idle, run until the first pallet is ready on its line
+    (605 s)."""
     plant = plant_of(config, orders_of(config, SR01_ROWS[0]), missions_ab=IdleSlot(), **slots)
     invariants = PlantInvariants(plant)
     checked_run(plant, steps=STEPS, until=610.0)()
@@ -297,7 +299,7 @@ def first_pallet(config: PlantConfig, **slots: Any) -> tuple[Plant, PlantInvaria
 
 
 def test_random_nearest_slot_on_sr01() -> None:
-    """§15, P-04, P4-D11: asked through the view for SR-01's first pallet, ``RandomNearestSlot`` answers the 24 free
+    """Asked through the view for the small reference plant's first pallet, ``RandomNearestSlot`` answers the 24 free
     slots. Its first is one of the two level-0 slots of ``W0:0`` (5.6 s), the one the first draw of
     ``policy.storage`` picks by ``index``; its second the other; then the two of ``W0:1`` (6.5 s, 0.9 s farther, while
     level 1 of ``W0:0`` is 9.0 s, 3.4 s farther), in the view's order, and every other slot by nominal time. A question
@@ -336,7 +338,7 @@ def test_random_nearest_slot_on_sr01() -> None:
 
 
 def test_random_free_slot_on_sr01() -> None:
-    """§15, P-04: ``RandomFreeSlot``'s first slot is ``free_slots()[index(u, 24)]`` for the first draw ``u`` of
+    """``RandomFreeSlot``'s first slot is ``free_slots()[index(u, 24)]`` for the first draw ``u`` of
     ``policy.storage``, the 23 others after it in the view's order; one draw per question, every slot drawn over many
     questions."""
     config = sr01_config()
@@ -356,7 +358,7 @@ def test_random_free_slot_on_sr01() -> None:
 
 
 def test_a_question_without_candidates_costs_one_draw() -> None:
-    """P-04 (amended 2026-12-07): ``RandomPallet`` asked for a SKU with no stock, and ``RandomFreeSlot`` asked when
+    """``RandomPallet`` asked for a SKU with no stock, and ``RandomFreeSlot`` asked when
     every rack slot is taken, answer () after one draw each, made and unused."""
     plant, invariants, pallet = first_pallet(sr01_config(), storage=IdleHelper())
     view = plant.coordinator.view
@@ -381,7 +383,7 @@ def test_a_question_without_candidates_costs_one_draw() -> None:
 
 
 def test_random_nearest_slot_ties_and_routes() -> None:
-    """P4-D11: a slot without a route is left out; a slot within 1e-9 s of the least joins the drawn group (the draw
+    """A slot without a route is left out; a slot within 1e-9 s of the least joins the drawn group (the draw
     picks it here, the others of the group follow in the view's order); one 2e-9 s from it does not and comes right
     after the group. The later groups follow the same rule: two slots 5e-10 s apart, the nearer later in the view's
     order, come in the view's order. A pallet that is not at a position has no candidate: the answer is (), after one
@@ -406,7 +408,7 @@ def test_random_nearest_slot_ties_and_routes() -> None:
     )
     policy = RandomNearestSlot()
     # a stream whose first draw picks the third of three, the slot 5e-10 s from the least, which comes first only if
-    # it is in the group (searched here: draws are compared within this process only, W53)
+    # it is in the group (searched here: draws are compared within this process only)
     seed = next(seed for seed in range(9960040, 9960100) if index(random.Random(seed), 3) == 2)
     stream = random.Random(seed)
     policy.attach(stream)
@@ -425,7 +427,7 @@ def test_random_nearest_slot_ties_and_routes() -> None:
     assert invariants.checked > 0
 
 
-# --- Retrieval: NearestPallet, FarthestPallet, RandomPallet, FifoPallet (§15, C-03, A-31) ---------------------------
+# --- Retrieval: NearestPallet, FarthestPallet, RandomPallet, FifoPallet ---------------------------------------------
 
 
 def network_distances(plant: Plant, pallets: list[Pallet], destination: Position) -> dict[str, float]:
@@ -485,8 +487,8 @@ SR03A_SLOTS = (
 
 
 def sr03a_stock(**slots: Any) -> tuple[Plant, PlantInvariants, list[Pallet]]:
-    """SR-03A with its first three orders, missions idle and the pallets of :data:`SR03A_SLOTS` created in its two
-    racks, run to 950 s: orders 1 and 2 hold the two areas, order 3 none."""
+    """The transverse plant with its first three orders, missions idle and the pallets of :data:`SR03A_SLOTS` created in
+    its two racks, run to 950 s: orders 1 and 2 hold the two areas, order 3 none."""
     config = sr03a_config()
     plant = plant_of(config, orders_of(config, *SR03A_ROWS[:3]), missions_ab=IdleSlot(), missions_c=IdleSlot(), **slots)
     invariants = PlantInvariants(plant)
@@ -507,7 +509,7 @@ def by_distance(view: PlantView, pallets: tuple[Pallet, ...], lengths: dict[str,
 
 
 def test_nearest_farthest_and_random_pallet_on_sr03a() -> None:
-    """§15, A-31, P4-D11, P4-D12: on SR-03A's two racks, for order 1's drop position, ``NearestPallet`` answers every
+    """On the transverse plant's two racks, for order 1's drop position, ``NearestPallet`` answers every
     available pallet of S1 by increasing distance from its slot, ``FarthestPallet`` by decreasing distance, ties
     (two slots of one vertical) by ordinal; the distances are the network's (Dijkstra over its arc lengths here) and
     equal the view's to 1e-9 m. ``RandomPallet``'s first is the pallet the first draw of ``policy.retrieval`` picks from
@@ -544,7 +546,7 @@ def test_nearest_farthest_and_random_pallet_on_sr03a() -> None:
 
 
 def test_nearest_pallet_ties_and_routes() -> None:
-    """P4-D11, P4-D12: a pallet without a route to the destination is left out; two pallets within 1e-9 m are ordered
+    """A pallet without a route to the destination is left out; two pallets within 1e-9 m are ordered
     by ordinal, against their distances; 2e-9 m apart, by distance."""
     plant, _, pallets = sr03a_stock()
     view = plant.coordinator.view
@@ -569,7 +571,7 @@ def test_nearest_pallet_ties_and_routes() -> None:
 
 
 def test_fifo_pallet() -> None:
-    """§15, C-01, P4-D12: ``FifoPallet`` answers every available pallet of the SKU by warehouse entry; two pallets
+    """``FifoPallet`` answers every available pallet of the SKU by warehouse entry; two pallets
     entered at one instant by ordinal; a pallet created in a rack, which never entered by a drop-off
     (``entered_at`` None), by its creation time. It draws nothing."""
     plant, _, pallets = sr03a_stock()
@@ -592,14 +594,14 @@ def test_fifo_pallet() -> None:
     assert answer == [*created_at_zero, second.id, third.id, fourth.id, first.id, late.id]
 
 
-# --- One stream per drawing policy (P4-D14) -------------------------------------------------------------------------
+# --- One stream per drawing policy -----------------------------------------------------------------------------------
 
 DRAWING: tuple[Callable[[], Any], ...] = (RandomFreeSlot, RandomNearestSlot, RandomPallet)
 
 
 @pytest.mark.parametrize("make", DRAWING, ids=lambda make: make.__name__)
 def test_a_drawing_policy_asked_before_attach_raises(make: Callable[[], Any]) -> None:
-    """P4-D14: a drawing policy asked before ``attach`` raises ``RuntimeError``, before it reads the view."""
+    """A drawing policy asked before ``attach`` raises ``RuntimeError``, before it reads the view."""
     policy = make()
     args: tuple[Any, ...] = (None, None) if make is RandomPallet else (None,)
     with pytest.raises(RuntimeError, match="attach"):
@@ -608,7 +610,7 @@ def test_a_drawing_policy_asked_before_attach_raises(make: Callable[[], Any]) ->
 
 @pytest.mark.parametrize("make", DRAWING, ids=lambda make: make.__name__)
 def test_a_drawing_policy_attached_twice_raises(make: Callable[[], Any]) -> None:
-    """P4-D14: a second ``attach`` raises ``RuntimeError`` and keeps the first stream; so one instance cannot serve two
+    """A second ``attach`` raises ``RuntimeError`` and keeps the first stream; so one instance cannot serve two
     plants: the second ``build_plant`` with it raises."""
     policy = make()
     first, second = random.Random(1), random.Random(2)
@@ -631,13 +633,13 @@ def test_a_drawing_policy_attached_twice_raises(make: Callable[[], Any]) -> None
 
 
 def test_the_policies_that_draw_nothing_have_no_attach() -> None:
-    """The policies that draw nothing define no ``attach``: ``build_plant`` gives them no stream (R-02)."""
+    """The policies that draw nothing define no ``attach``: ``build_plant`` gives them no stream."""
     for policy in (AssignAtRelease(), FifoPallet(), NearestPallet(), FarthestPallet()):
         assert not hasattr(policy, "attach")
 
 
 def test_no_eligible_order_gives_none() -> None:
-    """A-10: with free areas and no eligible order, ``AssignAtRelease`` answers None (with no free area it answers None
+    """With free areas and no eligible order, ``AssignAtRelease`` answers None (with no free area it answers None
     too: ``test_assign_at_release_on_sr01`` at 1800)."""
     config = sr01_config()
     plant = plant_of(config)

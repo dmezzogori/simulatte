@@ -1,12 +1,11 @@
-"""W100: the plant coordinator's recorded state, the yard and the open orders (design W100, companion T-01, T-03, T-07,
-A-11 to A-13, A-30).
+"""The plant coordinator's recorded state: the yard and the open orders.
 
-One dock with two areas and three orders of SR-01's times (``test_controller``, ``ReleaseFirstFree``): order 2's truck
-arrives at 1401 and waits in the yard until order 1's truck, arriving at 2100, has left; order 3's truck arrives at
-2600, after its deadline (2402), so order 3 is completed late. The state is read at chosen instants and checked against
-values written here, against ``PlantCoordinator.yard()``, ``orders()`` and the orders' own fields, and against a full
-trace's ``state_at`` at the same cursor. ``FullReplay`` compares the replay of the deltas with the live state of every
-entity after every event.
+One dock with two areas and three orders of the small reference plant's times (``test_controller``,
+``ReleaseFirstFree``): order 2's truck arrives at 1401 and waits in the yard until order 1's truck, arriving at 2100,
+has left; order 3's truck arrives at 2600, after its deadline (2402), so order 3 is completed late. The state is read at
+chosen instants and checked against values written here, against ``PlantCoordinator.yard()``, ``orders()`` and the
+orders' own fields, and against a full trace's ``state_at`` at the same cursor. ``FullReplay`` compares the replay of
+the deltas with the live state of every entity after every event.
 """
 
 from __future__ import annotations
@@ -74,7 +73,7 @@ def _stage(plant: Plant, order: ShippingOrder) -> str:
 
 
 def _expected(plant: Plant) -> dict[str, Any]:
-    """The coordinator's state as the plant's own reads give it (W100)."""
+    """The coordinator's state as the plant's own reads give it."""
     coordinator = plant.coordinator
     records: dict[str, Any] = {}
     for order in plant.orders():
@@ -113,7 +112,7 @@ def _plain(value: Any) -> Any:
     return value
 
 
-def test_w100_the_yard_and_the_open_orders_at_chosen_instants(tmp_path: Path) -> None:
+def test_the_yard_and_the_open_orders_are_recorded_at_chosen_instants(tmp_path: Path) -> None:
     plant = _plant()
     env = plant.env
     path = tmp_path / "yard.simtrace"
@@ -191,7 +190,7 @@ def test_w100_the_yard_and_the_open_orders_at_chosen_instants(tmp_path: Path) ->
         assert trace.state_at(cursor)["coordinator"] == state, until
 
 
-def test_w100_staged_and_loaded_follow_the_drop_offs() -> None:
+def test_staged_and_loaded_follow_the_drop_offs() -> None:
     """``order.staged`` and ``order.loaded`` come just after the ``pallet.moved`` of their drop-off, at its instant,
     one for each pallet of each order."""
     plant = _plant()
@@ -210,7 +209,7 @@ def test_w100_staged_and_loaded_follow_the_drop_offs() -> None:
     assert staged == loaded == ["order-1", "order-2", "order-3", "order-3"]
 
 
-def test_w100_an_order_completed_before_its_release_keeps_no_record() -> None:
+def test_an_order_completed_before_its_release_keeps_no_record() -> None:
     """An order assigned at its issue (600), served from the rack's stock and whose truck arrives at 700 is completed
     before its release (2000, appointment 3200 less ``k``): its record left ``orders`` at ``order.completed``, and its
     ``order.released`` changes no state."""
@@ -234,9 +233,9 @@ def test_w100_an_order_completed_before_its_release_keeps_no_record() -> None:
     assert (state["orders"], state["completed"], state["completed_late"]) == ({}, 1, 0)
 
 
-def test_w100_the_plant_coordinator_is_a_kind_of_its_own() -> None:
+def test_the_plant_coordinator_is_a_kind_of_its_own() -> None:
     """The plant's coordinator is the kind ``plant_coordinator``; the generic kind keeps ``requests`` alone, so a model
-    without a plant records what it recorded before W100."""
+    without a plant records no yard and no orders."""
     assert PlantCoordinator.kind == "plant_coordinator" and Coordinator.kind == "coordinator"
     assert list(KINDS["coordinator"]) == ["requests", "label"]
     assert list(KINDS["plant_coordinator"]) == [
