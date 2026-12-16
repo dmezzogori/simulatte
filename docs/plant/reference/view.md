@@ -6,8 +6,9 @@ for every query of the view, for the fields of the orders it returns, and for wh
 You need it to write a policy of your own. [Slots and triggers](slots.md) says when a slot is asked and what it
 may answer.
 
-`PlantView` has every query of the fleet layer's `View` and adds the plant's. An alternative shown by the view is
-not a reservation: only an applied decision reserves anything.
+`PlantView` has every query of the `View` of the fleet layer, the generic intralogistics components that the
+plant is built from, and adds the plant's. An alternative shown by the view is not a reservation: only an applied
+decision reserves anything.
 
 ## Orders
 
@@ -148,7 +149,7 @@ These come from the generic `View` and are the ones a plant policy most often ne
 | `on_service_node(agv)` | whether a vehicle stands on a service node; always false under free flow |
 | `pallets(sku=None, *, holder=None, available=False)` | the live pallets, filtered |
 
-The [decisions guide](../../guides/decisions.md) lists every query of the generic view.
+[The view's queries](../../intralogistics/reference/view.md) lists every query of the generic view.
 
 ## What a slot may know of the demand
 

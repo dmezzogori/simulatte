@@ -62,11 +62,11 @@ plant: one line, one dock with two staging areas, one vehicle in each fleet and 
 4. The five orders are a ``DemandTrace``, so the run calls no generator and its orders are identified by a hash.
 5. The plant's KPIs are attached before the run, which stops at 3600 s.
 
-The policies are written for this scenario, not reference policies. They keep the two rules of the reference policies
-that a plant under ``WaitOnly`` needs: at most one active mission in a staging row, for fleet B and fleet C alike, and
-at most one in a rack aisle. Each fleet has one vehicle here, but the rules are what keeps the policies sound when you
-add vehicles: without the row rule two C vehicles can deadlock at a dock with one staging area (see the guide's known
-limits).
+The policies are written for this plant and are not the reference policies. They keep the two rules of the reference
+policies that a plant under ``WaitOnly`` needs: at most one active mission in a staging row, for fleet B and fleet C
+alike, and at most one in a rack aisle. Each fleet has one vehicle here, but the rules are what keeps the policies sound
+when you add vehicles: without the row rule two C vehicles can deadlock at a dock with one staging area (see "Known
+limits" in the plant's reference pages).
 """
 
 from __future__ import annotations

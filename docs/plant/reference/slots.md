@@ -5,6 +5,7 @@ controller. This page is the reference for the slots, the order in which they ar
 listens to, what each may answer, and the name and meaning of every rule that can refuse an answer.
 
 You need it to write a policy of your own or to read the diagnosis of an invalid decision.
+[Write a decision slot](../how-to/write-a-decision-slot.md) writes one step by step,
 [Reference policies](policies.md) lists the policies you can choose by name, and [the plant view](view.md) what
 a slot can read.
 
@@ -98,8 +99,8 @@ the round, and a joint controller may answer all of them. A missions slot decide
 types: `missions_ab` A and B missions, `missions_c` C missions.
 
 `AssignArea` is imported from `simulatte.intralogistics.plant`; `Assign`, `Revoke`, `ReplacePallet`, `Send`,
-`Stay`, `Charge` and `Wait` from `simulatte.intralogistics`, whose
-[decisions guide](../../guides/decisions.md) describes them.
+`Stay`, `Charge` and `Wait` from `simulatte.intralogistics`, the fleet layer that the plant is built from.
+[Decisions](../../intralogistics/reference/decisions-and-rules.md#decisions) describes them.
 
 **The helpers' answers are checked too.** Every slot the storage slot proposes must be a free, unreserved slot of
 the plant's racks, given once. Every pallet the retrieval slot proposes must be available in the racks, of the
@@ -192,7 +193,7 @@ A refused decision names the rule it breaks. The name is `error.diagnosis.rule` 
 
 ### Rules of the fleet layer and the holders
 
-The plant's decisions also meet these rules of the layers below:
+The plant's decisions also meet these rules of the generic components below it:
 
 | Rule | Refuses |
 |---|---|
@@ -223,8 +224,22 @@ The plant's decisions also meet these rules of the layers below:
 | `level_reached` | a charge whose `until` is not above the vehicle's present level |
 | `wait_not_later` | a `Wait` whose time is not later than now |
 
-`PLANT_RULE_IDS` maps each of these names to an internal identifier of the rule, which the diagnosis of an invalid
-plant decision carries as `inputs["rule_id"]`. Read `rule`, the name, to act on a refusal.
+The diagnosis of an invalid plant decision also carries an identifier of the rule, as text, in
+`inputs["rule_id"]`; `PLANT_RULE_IDS` maps each name of the plant's rules to it. Read `rule`, the name, to act on
+a refusal:
+
+```python
+try:
+    plant.run()
+except RunFailure as failure:
+    if failure.kind == "invalid_decision":
+        print(failure.diagnosis.slot, failure.diagnosis.rule)  # for example: missions_c truck_absent
+```
+
+The excerpt assumes a `plant` and `RunFailure` from `simulatte.failures`. [Failures](failures.md#invalid_decision)
+lists the other fields of the diagnosis, and
+[Rule names](../../intralogistics/reference/decisions-and-rules.md#rule-names) of the fleet layer gives the rules
+of the layers below in full.
 
 ## The order of the checks
 

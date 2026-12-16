@@ -184,14 +184,15 @@ def test_the_realistic_plants_recording_block_is_the_script_with_three_lines_add
 
 def test_the_realistic_plant_prints_the_sizers_warnings_in_full(capsys: pytest.CaptureFixture[str]) -> None:
     """The script's block up to the sizer, with the lines' target of 1: the sizer counts 3 lines at a nominal 0.94 and
-    warns (S-42), and the script prints the warning's text, not only its rule, path and value."""
+    warns of a high utilisation, and the script prints the warning's path, value and text, without the rule's
+    identifier."""
     (block,) = realistic_blocks()
     assert block.count("LINE_TARGET = 0.85\n") == 1 and block.count("config = report.config\n") == 1
     prefix = block.replace("LINE_TARGET = 0.85\n", "LINE_TARGET = 1\n").split("config = report.config\n")[0]
     exec(compile(prefix, "plant-realistic.md", "exec"), {"__name__": "__main__"})
     (line,) = capsys.readouterr().out.splitlines()
     assert line.startswith("sizer, warning: utilizations.lines = ")
-    assert "the nominal utilisation of" in line and line.endswith("[S-42]")
+    assert "the nominal utilisation of" in line and line.endswith("the configuration is not changed")
 
 
 # The entry path: the home page and the Quickstart. Every block that prints is followed by a `text` block with its
@@ -409,6 +410,7 @@ PLANT_REFERENCE_BLOCKS = {
     "policies.md": 1,
     "demand.md": 3,
     "failures.md": 1,
+    "recorded-state.md": 1,
 }
 RUN_BLOCK_WITH_OUTPUT = re.compile(r"```python \{ \.run \}\n(.*?)\n```\n\n```text\n(.*?)\n```", re.DOTALL)
 

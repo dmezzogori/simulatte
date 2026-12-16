@@ -5,7 +5,8 @@ batteries and run. This page is the reference for every field, with its unit, ra
 that each value carries, for validation and for the JSON file form.
 
 Read the [plant warehouse overview](../index.md) first if you have not run a plant yet. The
-[reference plants](reference-plants.md) are complete configurations to start from.
+[reference plants](reference-plants.md) are complete configurations to start from, and
+[Size a plant](../how-to/size-a-plant.md) computes the counts of one from its demand.
 
 ## The tree
 
@@ -327,7 +328,10 @@ corrects a value.
 | `value` | the value, as text |
 | `constraint` | the violated constraint, in words |
 | `severity` | `"error"`, `"warning"` or `"notice"` |
-| `rule` | an internal identifier of the rule |
+| `rule` | an identifier of the rule, as text; two problems with the same `rule` break the same rule |
+
+Read `path` and `constraint` to see what is wrong, as the [example above](#reading-and-changing-values) prints
+them. `rule` is for a program that groups or filters problems, not for a reader.
 
 `build_plant`, `plant_geometry`, `DemandSummary.from_config` and `Targets.from_config` raise `ConfigError` when a
 problem is an error; `error.problems` holds them. Besides the ranges of the tables above, validation checks:
@@ -389,14 +393,36 @@ environment after `plant.run()`.
 
 ## The JSON form
 
-`config.write(path)` and `PlantConfig.read(path)` use the file form: keys sorted, two-space indent, each number
-written as its own text, a field that is `None` left out. `to_json`, `from_json`, `to_dict` and `from_dict` give
-the same form in memory. An unknown key anywhere raises `ValueError`.
+A configuration has one form as data, in a file, as text and as a dictionary:
 
-The top level holds `"schema": "simulatte.plant-config"`, `"version": 1`, the eight groups, and `origins`, which
-lists only the paths whose origin is not `given`. A distribution is an object with its `form` and parameters, and
-a composition carries `"type": "profiles"` or `"type": "custom"`. The file of the small reference
-plant, `sr01_config()`, with its defaults filled, abridged here to a few fields of four groups:
+| Call | Gives or takes |
+|---|---|
+| `config.write(path)`, `PlantConfig.read(path)` | a UTF-8 JSON file |
+| `config.to_json()`, `PlantConfig.from_json(text)` | the same JSON as text |
+| `config.to_dict()`, `PlantConfig.from_dict(data)` | the same structure as a dictionary, with each decimal a `Decimal` |
+
+The text is canonical: keys sorted, two-space indent, a trailing newline. Two equal configurations therefore
+write the same bytes.
+
+| Part | Written as |
+|---|---|
+| the top level | `"schema": "simulatte.plant-config"`, `"version": 1`, the eight groups by name, and `origins` |
+| a group or a record | an object with a key for each field; a field that is `None` is left out |
+| a count, a boolean, a choice | a JSON integer, `true` or `false`, a string |
+| any other number | a JSON number with exactly the digits of its decimal, so `0.1` is written `0.1` |
+| a `Dist` | an object with its `form` and that form's parameters: `{"form": "uniform", "min": 200, "max": 1200}` |
+| a mapping by fleet or by class | an object with the keys `A`, `B` and `C` |
+| a SKU | `{"id": ...}`, with `"class"` for its `sku_class` and `pallet_production_time` when given |
+| `demand.composition` | an object with `"type": "profiles"` and the fields of [`Profiles`](#composition-by-profiles), or `"type": "custom"` and `identity`, `version` and `parameters` |
+| `origins` | an object of path to `"default"` or `"computed"`; a path whose origin is `given` has no entry |
+
+**Reading.** Numbers are read from their text, never through a float. `ValueError` is raised for a schema or a
+version that is not this one, for an unknown key anywhere, for an `origins` entry whose path names nothing, and
+for `NaN` or an infinity. Reading checks the form only: [validation](#validation) checks the values. Nothing is
+filled as a default when a file is read; `with_defaults()` does that.
+
+The file of the small reference plant, `sr01_config()`, with its defaults filled, abridged here to a few fields
+of four groups:
 
 ```json
 {
@@ -429,5 +455,22 @@ plant, `sr01_config()`, with its defaults filled, abridged here to a few fields 
 }
 ```
 
-An experiment declares this file as an input of its model, and scalar parameters named with `__` override single
-fields of it.
+## A plant in an experiment
+
+An [experiment](../../observe/experiments.md) runs a model function over configurations and replications. For a
+plant these rules hold:
+
+| Rule | Why |
+|---|---|
+| The configuration is a file, declared as an input: `@simulatte.model(..., inputs=("plant.json",))` | the file becomes part of every run, so a result records exactly which plant it ran |
+| A parameter of the model that overrides a field is named by the field's path with `__` for each `.`: `energy__E_max` | a parameter name cannot hold a dot; `with_overrides` accepts both forms |
+| The decorator's `warmup` equals `run.warm_up` | `build_plant` refuses an environment whose KPI warm-up differs from `run.warm_up` |
+| The decorator's `horizon` equals `run.warm_up + run.observation_duration` | the plant's KPI window ends at that time |
+| The model builds the plant in the environment it is given, attaches the KPIs and does not call `plant.run()` | the experiment runs the environment |
+| `run.seed` is not read: replication `i` runs with the seed `base_seed + i` in every configuration | the configurations face the same demand at each index |
+| Each successful replication publishes its demand trace, `demand-trace.jsonl`, and the results list its [hash](demand.md#the-demand-trace) | equal hashes show that two configurations faced the same orders |
+
+A parameter's default is applied in every run, as an override of the file. Give a field a parameter only when the
+experiment varies it.
+
+[Run a plant experiment](../how-to/run-an-experiment.md) builds such a project step by step.

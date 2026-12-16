@@ -4,7 +4,8 @@ A plant run that cannot go on fails with a `RunFailure`. This page is the refere
 failure, the fields of the diagnosis each carries, the KPIs of a failed run, and the ways a run can end badly
 that are not failures: a standstill, a demand error and an exception.
 
-You need it to read why a run stopped. [Known limits](known-limits.md) says which failures to expect, and when.
+You need it to read why a run stopped. [Known limits](known-limits.md) says which failures to expect, and when,
+and [Diagnose a run failure](../../intralogistics/how-to/diagnose-a-run-failure.md) reads one step by step.
 
 ## The kinds
 
@@ -12,7 +13,7 @@ You need it to read why a run stopped. [Known limits](known-limits.md) says whic
 |---|---|
 | `invalid_decision` | a slot's decision breaks a [rule](slots.md#rule-names) |
 | `deadlock` | a cycle of blocked vehicles is found that the traffic policy does not resolve |
-| `battery_depleted` | a drain would take a battery below zero |
+| `battery_depleted` | a drain would take a battery below zero; [Batteries and charging](../how-to/batteries-and-charging.md) shows how to size and charge one |
 | `stalled` | an instant never settles, or a decision round never ends |
 
 `RunFailure` is imported from `simulatte.failures`. It has a `kind`, a `message` and a `diagnosis`. The run stops
@@ -51,7 +52,7 @@ The plant adds to `inputs`:
 | `residual`, `open_column`, `pick_column`, `drop_position`, `truck`, `dock` | what the view shows of that order |
 | `helpers` | each helper slot asked in the round, with its subject and its answers |
 | `dedication` | the truck that the decision's vehicle is dedicated to |
-| `rule_id` | an internal identifier of the rule; read `rule` |
+| `rule_id` | an identifier of the rule, as text; read `rule`, the name, to act on the refusal |
 
 ### `battery_depleted`
 
@@ -80,8 +81,9 @@ shapes you can meet.
 
 ## An example
 
-The block runs the small reference plant twice: with a rest slot that leaves vehicles on service nodes, and with
-a battery too small for one mission.
+The block makes two runs that fail: the small reference plant, `sr01_config()`, with a rest slot that leaves
+vehicles on service nodes, and the small reference plant with batteries, `sr02_config()`, with a battery too small
+for one mission.
 
 ```python { .run }
 from simulatte.failures import RunFailure
@@ -177,18 +179,14 @@ failure, that instant included.
 
 ## A standstill is not a failure
 
-A run can stand still to its horizon and end as a completed run. Two ways are known:
-
-- a vehicle waits behind another that nothing will move, a stuck wait that stays open to the end;
-- the policies give no more missions, for instance because a rest slot left a vehicle where it holds an aisle.
-
-The KPIs of such a run are those of a plant that stopped, and an experiment averages them with the good
-replications. Three KPIs point to it: `fleet-<key>/stuck_waits`, `coordinator/traffic_wait_open_max` and
-`coordinator/time_since_last_mission`. [Standstill](kpis.md#standstill) says how to read them.
+A run can stand still to its horizon and end as a completed run: no `RunFailure` is raised, and an experiment
+averages its KPIs with those of the good replications. [Standstills](known-limits.md#standstills) lists the known
+causes, and [Standstill](kpis.md#standstill) the KPIs that point to one.
 
 Read a replication that these KPIs flag before you average it: open its recording and decide whether it measures
 the policy or a defect of it. To exclude such replications, filter the completed ones by these KPIs and compute
-the statistics again over those you keep.
+the statistics again over those you keep. [Detect a standstill](../how-to/detect-a-standstill.md) has a check
+you can copy, for one run and for an experiment.
 
 ## What is not a failure
 
@@ -199,7 +197,7 @@ These end the run as themselves, not as a `RunFailure`:
 | an order that breaks a [check at its issue](demand.md#the-checks-at-the-issue) | `DemandError` |
 | an invalid configuration | `ConfigError`, before the plant is built |
 | required slots left empty, or a slot of the wrong kind | `PreflightError` or `TypeError`, before the plant is built |
-| a battery too small for the reserve that `EnergyAware` derives | `ValueError`, before the plant is built |
+| a battery too small for the [reserve that `EnergyAware` derives](policies.md#energyaware-and-its-reserve) | `ValueError`, before the plant is built |
 | an exception in your code or in the library, such as a `KeyError` in a slot | that exception |
 
 In an experiment such a replication has no result and no failure kind. It is listed among the replications

@@ -70,7 +70,7 @@ the expected one.
 
 The figures that depend on the orders can differ on another platform, where the maths library rounds
 differently; the lines about the profiles, the calibration and the sizer do not.
-[Demand](../reference/demand.md) describes profiles, their construction and the report.
+[Profiles](../reference/demand.md#profiles) describes profiles, their construction and the report.
 
 ## The script
 
@@ -92,11 +92,11 @@ every 600 s. Nothing in the script is a policy of yours: every slot is filled by
 4. ``builtin_demand()`` is the demand of the run. The plant's KPIs are attached before it, and the run stops at 3600 s.
 5. The orders that the run issued are summarised and printed beside what the profiles lead one to expect.
 
-The orders are drawn with the methods of ``random.Random`` from streams of the run's seed. For one seed they were the
-same on every CPython from 3.12 to 3.15 and on PyPy 3.12 on one platform, and they are not guaranteed to be the same on
-another platform (the maths library can differ in the last place of a ``log``): the numbers this script prints for the
-drawn orders can differ between machines. To give two runs the same orders on any machine, record the demand trace of
-one (``plant.demand_trace``) and replay it in the other (``examples/plant_user_policy.py``); the trace's hash is the
+The orders are drawn with the methods of ``random.Random`` from streams of the run's seed. For one seed they are the
+same on every supported interpreter on one platform, and they are not guaranteed to be the same on another platform,
+where the maths library can differ in the last place of a logarithm: the numbers this script prints for the drawn
+orders can differ between machines. To give two runs the same orders on any machine, record the demand trace of one
+(``plant.demand_trace``) and replay it in the other (``examples/plant_user_policy.py``); the trace's hash is the
 identity of a demand.
 """
 

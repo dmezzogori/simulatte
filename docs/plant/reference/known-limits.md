@@ -1,8 +1,8 @@
 # Known limits
 
-The plant is a first version of a benchmark. This page lists the limits you can meet in a run: what happens,
-under which conditions, and what to do about it. Read it before you choose a traffic policy, add vehicles, switch
-the battery on or write a policy of your own.
+This page lists the limits of the plant that you can meet in a run: what happens, under which conditions, and
+what to do about it. Read it before you choose a traffic policy, add vehicles, switch the battery on or write a
+policy of your own.
 
 Each limit that rests on a measurement names the script under `benchmarks/` that reproduces it. The scripts need a
 checkout of the repository.
@@ -19,9 +19,9 @@ checkout of the repository.
 
 ## Deadlocks under `WaitOnly`
 
-**What you can meet.** Under `WaitOnly` a blocked vehicle waits and nothing breaks a cycle of waiting vehicles,
-so a deadlock fails the run with `RunFailure("deadlock")`. The reference policies cannot prevent three shapes,
-which [Traffic and deadlocks in the plant](../explanation/traffic.md) draws:
+**What you can meet.** Under `WaitOnly` a blocked vehicle waits and nothing breaks a cycle of waiting vehicles, so
+a deadlock fails the run with a `RunFailure` of kind `deadlock`. The reference policies cannot prevent three
+shapes, which [Traffic and deadlocks in the plant](../explanation/traffic.md) draws:
 
 | Shape | Needs | Where to expect it |
 |---|---|---|
@@ -29,16 +29,16 @@ which [Traffic and deadlocks in the plant](../explanation/traffic.md) draws:
 | the swap of charging and parking | an active battery and two vehicles in one fleet | any such plant, at a low rate for each charge |
 | an aisle crossing | routes that cross a rack aisle on the way elsewhere | shared management of A and B in a longitudinal warehouse; internal cross aisles |
 
-The [reference plants](reference-plants.md) as given run to their horizon with the reference set. The small
-plants and the load plant have too few vehicles on a backbone for the first shape. The transverse plant has four,
-so the shape can form there, though the library's measurements of it met none.
+The [reference plants](reference-plants.md) as given run to their horizon with the reference set. The small plants
+and the load reference plant have too few vehicles on a backbone for the first shape. The transverse reference
+plant has four, so the shape can form there, and is rare at that plant's load.
 
 **What to do.** Use `StandardTrafficPolicy` for fleets of more than two vehicles, for fleets that charge, and
 under shared management of A and B. Keep `WaitOnly` for the reference plants as given, and where a comparison
 must not depend on a heuristic that breaks deadlocks.
 
-**The figure.** In a variant of the load plant with four vehicles in each fleet, three lines and six docks, all
-30 runs deadlocked under `WaitOnly` and none of the 30 failed under `StandardTrafficPolicy`:
+**The figure.** In a variant of the load reference plant with four vehicles in each fleet, three lines and six
+docks, all 30 runs deadlocked under `WaitOnly` and none of the 30 failed under `StandardTrafficPolicy`:
 
 ```bash
 uv run --all-extras python benchmarks/plant_deadlock_survey.py --family sr04x-drawn --area-assignment AssignAtRelease
@@ -97,6 +97,7 @@ warning. Its KPIs are those of a plant that stopped. The known causes:
   vehicles for those that are `IDLE`, for which `view.charging(agv)` is true and that stand on a station of the
   fleet, and send them to park. Fleets A and B may charge at either of stations A and B.
 - Check every run for a standstill before you average it, with the [standstill KPIs](kpis.md#standstill).
+  [Detect a standstill](../how-to/detect-a-standstill.md) has a check you can copy.
 - List in `listens` every trigger that can change your slot's answer;
   [changes that raise no trigger](slots.md#changes-that-raise-no-trigger) lists the four exceptions.
 
@@ -127,12 +128,14 @@ A battery that only passes the check of `build_plant` is not a size to run at: t
 their stations more than they work, and the traffic at the stations deadlocks.
 
 The plant makes no energy plan of its own: no rule checks, before a mission, that the battery covers it.
+[Batteries and charging](../how-to/batteries-and-charging.md) runs a plant with batteries of four sizes and shows
+the first and the third row of the table.
 
 ## Vehicles with a length
 
-**What you can meet.** The reference plants use point vehicles, and plants with a positive `vehicle_length` have
-been built but not run to a horizon in the library's tests. A vehicle with a body can break two assumptions of
-the network, and the plant checks neither:
+**What you can meet.** The reference plants use point vehicles. A plant with a positive `vehicle_length` builds,
+but its runs are not verified. A vehicle with a body can break two assumptions of the network, and the plant
+checks neither:
 
 - **A vehicle longer than a row's entrance.** A row's first position is 3.3 m from its junction with the default
   distances and pallet: half of `d_2` or `d_3`, plus the margin and half a pallet. A vehicle whose length plus
@@ -164,7 +167,8 @@ in what you publish.
 ## The sizer
 
 The sizer's counts are [nominal estimates](sizing.md), not predictions. A sized plant can be late, and a plant
-whose rack has few aisles can fall behind however many vehicles it has. Simulate before you rely on a count.
+whose rack has few aisles can fall behind however many vehicles it has. Simulate before you rely on a count, as
+[Size a plant](../how-to/size-a-plant.md) does.
 
 ## Fleets of ten or more vehicles
 

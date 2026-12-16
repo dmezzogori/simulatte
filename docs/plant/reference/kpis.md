@@ -143,8 +143,9 @@ also read `b_missions` and `c_missions`: a plant whose retrieval has stopped may
 its rack is full.
 
 The KPIs cannot tell a stuck wait that cleared from one that lasted, when another wait is open at the end. The
-trace of the replication can. [Failures](failures.md#a-standstill-is-not-a-failure) says what to do with such a
-replication.
+trace of the replication can. [Detect a standstill](../how-to/detect-a-standstill.md) turns these signs into a
+check for one run and for an experiment, and [Failures](failures.md#a-standstill-is-not-a-failure) says what to
+do with a replication that it flags.
 
 ## Fleet and traffic KPIs
 
@@ -156,11 +157,11 @@ replication.
 | `utilization` | the share of vehicle time in a busy state |
 | `missions`, `throughput` | the missions concluded, and their rate |
 | `mission_time`, `empty_leg_time`, `loaded_leg_time`, `mission_distance` | means over the missions concluded |
-| `charges`, `energy_consumed`, `energy_charged` | the charges, and the energy in kWh; the two energies only with an active battery |
+| `charges`, `energy_consumed`, `energy_charged` | the charges, and the energy in kWh; the two energies only with an active battery. [Batteries and charging](../how-to/batteries-and-charging.md) reads them in a run |
 
 `TrafficKPIs` reports `waits`, `blocked_time`, `stuck_waits`, `deadlocks_resolved`, `deadlocks_unresolved`,
-`reroutes`, `make_way_moves` and `give_ups`. The [fleet and traffic KPIs reference](../../intralogistics/reference/kpis.md)
-defines each of them.
+`reroutes`, `make_way_moves` and `give_ups`. The [fleet and traffic KPIs
+reference](../../intralogistics/reference/kpis.md) defines each of them.
 
 **A count is 0, never absent, for a window that was observed.** The traffic KPIs and `missions` and `charges` are
 reported in every run that reaches the end of the warm-up, so their mean over replications counts a replication
@@ -174,8 +175,8 @@ through a whole truck service, so fleet C's `time_service` includes the travel i
 ## Which KPIs separate policies
 
 In a plant with spare capacity every order due is completed on time whatever the policy, so `orders_due_completed`,
-`late_share` and `lateness_mean` do not tell policies apart. The [load plant](reference-plants.md#the-load-plant)
-is such a plant. Compare policies there on:
+`late_share` and `lateness_mean` do not tell policies apart. The [load reference
+plant](reference-plants.md#the-load-reference-plant) is such a plant. Compare policies there on:
 
 - the mission times, `a_mission_time_mean`, `b_mission_time_mean` and `c_mission_time_mean`;
 - the lines' wait for a pick-up, `pickup_wait_share`;
@@ -188,22 +189,6 @@ To make service itself differ between policies, size a plant with target utilisa
 
 ## Orders and trucks in a recording
 
-Orders and trucks in the yard are plain objects, not entities. The coordinator, the entity `coordinator`, records
-them in its state, so a recording shows them at every instant:
-`Trace.open(path).state_at(cursor)["coordinator"]`.
-
-| Key of the state | Holds |
-|---|---|
-| `yard` | the trucks waiting for a dock, each as `{order, arrival}`, by arrival |
-| `orders` | the open orders by id |
-| `completed`, `completed_late` | the orders completed since the start of the run, warm-up included, and those of them completed after their deadline |
-
-Each open order holds its `state` (the furthest of `issued`, `released`, `assigned`, `in_yard` and `at_dock`),
-`appointment`, `deadline`, `release`, `quantity`, the pallets `staged` and `loaded` so far, `area`, `dock`,
-`area_freed`, `truck_arrival` and `truck`. An order leaves `orders` at its completion.
-
-Only what has happened is recorded: a truck's arrival is absent until the truck reaches the yard. A deadline has
-no event, so an open order is late when the time of the frame is past its deadline.
-
-`completed` and `completed_late` are not KPIs: they count from the start of the run, not over the window.
-Studio draws the yard and the orders from this state; see [Reading the map](../../studio/reading-the-map.md).
+The KPIs summarise a window. To follow single orders and trucks through a run, read the state that the plant's
+coordinator records at every instant: [Recorded state](recorded-state.md) lists its fields. Its counts `completed`
+and `completed_late` are not KPIs: they count from the start of the run, not over the window.

@@ -500,9 +500,9 @@ def test_plant_reference_table_runs_two_scenarios(tmp_path: Path, capsys: pytest
         )
     )
     assert sr01.endswith("| 0 / 0 | - |") and not sr02.endswith("| - |")
-    # The rows of the two KPI tables (no platform column; fixed demand) are those of the measured results of the
-    # reference plants' page, for both area assignment policies. The page names each plant by the function that
-    # returns its configuration, where the script prints the scenario's name.
+    # The figures of the two KPI tables (no platform column; fixed demand) are those of the measured results of the
+    # reference plants' page, for both area assignment policies. The page shows them in three narrower tables, without
+    # the seed, with each plant under its plain name, and says in a sentence that no run has a stuck wait or a deadlock.
     page = (
         Path(plant_reference_table.__file__)
         .resolve()
@@ -510,11 +510,23 @@ def test_plant_reference_table_runs_two_scenarios(tmp_path: Path, capsys: pytest
         .joinpath("docs/plant/reference/reference-plants.md")
         .read_text(encoding="utf-8")
     )
-    kpi_rows = [line for line in captured.out.split("**Orders, missions")[1].splitlines() if line.startswith("| SR-0")]
-    names = {"SR-01": "`sr01_config()`", "SR-02": "`sr02_config()`"}
-    shown = [f"| {names[row.split('|')[1].strip()]} |{row.split('|', 2)[2]}" for row in kpi_rows]
-    assert len(kpi_rows) == 8 and all(row in page for row in shown)
-    assert [row.split("|")[3].strip() for row in kpi_rows] == ["AssignAtRelease", "AssignAtRetrievalStart"] * 4
+    kpi_rows = [
+        [cell.strip() for cell in line.strip("|").split("|")]
+        for line in captured.out.split("**Orders, missions")[1].splitlines()
+        if line.startswith("| SR-0")
+    ]
+    orders, fleets = kpi_rows[:4], kpi_rows[4:]
+    assert len(kpi_rows) == 8 and all(len(row) == 12 for row in orders) and all(len(row) == 8 for row in fleets)
+    names = {"SR-01": "small", "SR-02": "with batteries"}
+    shown = []
+    for plant, _, area, due, completed, late, mean, worst, missions, yard, stock, line_wait in orders:
+        shown.append(f"| {names[plant]} | {area} | {due} / {completed} | {late} | {mean} / {worst} | {yard} |")
+        shown.append(f"| {names[plant]} | {area} | {missions} | {stock} | {line_wait} |")
+    for plant, _, area, utilization, waits, stuck, deadlocks, energy in fleets:
+        shown.append(f"| {names[plant]} | {area} | {utilization} | {waits} | {energy} |")
+        assert (stuck, deadlocks) == ("0", "0 / 0")
+    assert all(row in page for row in shown) and "No run has a stuck wait or a deadlock" in page
+    assert [row[2] for row in kpi_rows] == ["AssignAtRelease", "AssignAtRetrievalStart"] * 4
 
 
 def test_plant_reference_table_formats_rows_and_flags_runs() -> None:

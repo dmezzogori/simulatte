@@ -163,8 +163,8 @@ aisle held for it. At most one mission is therefore active in a row or an aisle,
 for one. A request that cannot be served is passed over, and the policy is asked again when the row or the aisle
 is left.
 
-This is a rule of these policies, not of the plant. [Why deadlocks happen](../explanation/traffic.md) explains
-what it prevents.
+This is a rule of these policies, not of the plant.
+[How vehicles share the floor](../explanation/traffic.md#how-vehicles-share-the-floor) explains what it prevents.
 
 ### The order of service
 
@@ -193,14 +193,15 @@ subclass that returns an empty set there serves the queue without it.
 |---|---|
 | `NearestParking` | sends an idle vehicle to the nearest parking area of its fleet with a free place, and moves a vehicle that has charged off its station |
 
-`NearestParking` is the fleet layer's slot, and breaks ties between vehicles by the text of the vehicle's id.
-It decides a vehicle's rest once, when the vehicle ends a mission or a
-charge. A vehicle that must move and has no target is kept, and asked again when another vehicle releases what
-blocks it.
+`NearestParking` is the [rest slot](../../intralogistics/reference/decisions-and-rules.md#rest) of the fleet
+layer, the generic intralogistics components that the plant is built from. It breaks ties between vehicles by the
+text of the vehicle's id. It decides a vehicle's rest once, when the vehicle ends a mission or a charge. A vehicle
+that must move and has no target is kept, and asked again when another vehicle releases what blocks it.
 
 `StayInPlace`, the fleet layer's other rest slot, is not in the registry. Every plant mission ends on a service
-node, where a vehicle may not stay, so under congestion that slot never stays in place: it sends the vehicle to the
-node that the fleet layer's standard search finds, a parking area of its fleet when one has a place. You may still pass it as an object. Do not use it under free flow; see
+node, where a vehicle may not stay, so under congestion that slot never stays in place: it sends the vehicle to
+the node that the fleet layer's standard search finds, a parking area of its fleet when one has a place. You may
+still pass it as an object. Do not use it under free flow; see
 [known limits](known-limits.md#free-flow-with-a-rest-slot-that-stays).
 
 ## Charging
@@ -210,8 +211,9 @@ node that the fleet layer's standard search finds, a parking area of its fleet w
 | `ThresholdThenFull` | when it is idle or about to start a queued mission and its level is at most `threshold` of the capacity; at the nearest station it can reach | `threshold=0.2`, `until=1.0` |
 | `EnergyAware` | when its level does not cover its next mission and the way to a station, with a margin of `reserve` times the capacity | `reserve`, `until=1.0` |
 
-Both are the fleet layer's slots, and both break ties between vehicles by the text of the vehicle's id, so
-`AB-10` comes before `AB-2`.
+Both are the fleet layer's [charging slots](../../intralogistics/reference/decisions-and-rules.md#charging), and
+both break ties between vehicles by the text of the vehicle's id, so `AB-10` comes before `AB-2`.
+[Batteries and charging](../how-to/batteries-and-charging.md) runs a plant with each.
 
 !!! warning "`ThresholdThenFull` does not protect a battery that is small for one mission"
     It does not look at the mission that follows. A vehicle that is idle just above the threshold starts a
@@ -270,8 +272,9 @@ still fails the run. A large reserve sends the vehicles to charge often; pair it
 | `routing` | `FastestRouter` | the fastest route |
 | `routing` | `CongestionAwareRouter` | a route that avoids expected waits, by a heuristic |
 
-These are the fleet layer's policies and routers, and take its parameters; the
-[intralogistics guide](../../guides/intralogistics.md) describes them.
+These are the fleet layer's policies and routers, and take its parameters:
+[the traffic policy](../../intralogistics/reference/traffic.md#the-policy) and
+[Routers](../../intralogistics/reference/routing.md) describe them.
 
 ## What every reference policy keeps to
 

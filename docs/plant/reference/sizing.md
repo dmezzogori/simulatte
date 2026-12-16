@@ -5,7 +5,7 @@ production lead `k`, from the mean demand and target utilisations. This page is 
 formulas, its report and its warnings.
 
 You need the [configuration](configuration.md) fields, and [geometry](geometry.md) for the footprint formulas the
-sizer uses.
+sizer uses. [Size a plant](../how-to/size-a-plant.md) sizes a plant step by step and runs it.
 
 !!! warning "The formulas are nominal"
     The sizer uses top speeds and ignores acceleration, congestion, charging and the moves to parking. Its counts
@@ -214,7 +214,7 @@ production; when an order gets a staging area is a decision of the
 | `iterations` | the steps of an iterated `k`, each with `k_current`, `counts`, `X_warehouse`, `Y_warehouse` and `new_k` |
 | `k_mode` | `given`, `estimated_once` or `iterated` |
 | `utilizations` | the nominal utilisations on the final counts |
-| `warnings`, `errors` | `Problem`s, as [validation](configuration.md#validation) returns them |
+| `warnings`, `errors` | `Problem`s, as [validation](configuration.md#validation) returns them: read `path`, `value` and `constraint` |
 
 `report.to_dict()` gives the report as data that JSON can hold, with exact values as text.
 
