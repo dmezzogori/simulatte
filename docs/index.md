@@ -97,8 +97,6 @@ seeds, and opens a recorded run in Studio.
 
 ## Simulatte in 60 seconds
 
-## Simulatte in 60 seconds
-
 <video id="intro-video" controls preload="metadata" playsinline poster="assets/video/poster.jpg" style="width: 100%; border-radius: 8px;">
   <source src="assets/video/simulatte-promo.mp4" type="video/mp4">
   <track kind="captions" src="assets/video/simulatte-promo.en.vtt" srclang="en" label="English">
