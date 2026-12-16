@@ -78,7 +78,14 @@ LIFECYCLE_OWNERS: Mapping[str, str] = MappingProxyType({"create": "entity.create
 
 @dataclass(frozen=True, slots=True)
 class Deltas:
-    """An immutable sequence of delta operations (see the module docstring for their shapes)."""
+    """The changes an event makes to the recorded state of entities: an immutable sequence of delta operations.
+
+    Build one with ``Deltas.build()``, one call per operation, and ``done()``; ``Deltas.EMPTY`` is the value with
+    no operation. The module's docstring lists the shape of each operation.
+
+    Attributes:
+        ops: The operations, in the order they apply.
+    """
 
     ops: tuple[Op, ...] = ()
 
@@ -86,7 +93,11 @@ class Deltas:
 
     @staticmethod
     def build() -> DeltaBuilder:
-        """Start building a :class:`Deltas` value."""
+        """Start building a :class:`Deltas` value.
+
+        Returns:
+            A new, empty builder.
+        """
         return DeltaBuilder()
 
     def __len__(self) -> int:
@@ -100,7 +111,11 @@ Deltas.EMPTY = Deltas()
 
 
 class DeltaBuilder:
-    """Accumulates delta operations; values are frozen into wire values as they are added."""
+    """Collects delta operations and makes a :class:`Deltas` value of them.
+
+    Get one from :meth:`Deltas.build`. Each method adds one operation and returns the builder, so that calls chain;
+    :meth:`done` ends. Values are turned into immutable wire values (tuples, :class:`FrozenMap`) as they are added.
+    """
 
     __slots__ = ("_ops",)
 
@@ -108,39 +123,124 @@ class DeltaBuilder:
         self._ops: list[Op] = []
 
     def set(self, entity: str, field: str, value: object) -> DeltaBuilder:
+        """Set a field of an entity to `value`.
+
+        Args:
+            entity: The id of the entity.
+            field: The name of the field.
+            value: The new value: plain data.
+
+        Returns:
+            The builder, so that calls can be chained.
+        """
         self._ops.append(("set", entity, field, freeze(value)))
         return self
 
     def insert(self, entity: str, field: str, index: int, value: object) -> DeltaBuilder:
+        """Insert `value` into a list field at position `index`.
+
+        Args:
+            entity: The id of the entity.
+            field: The name of the field.
+            index: The position the value takes.
+            value: The value: plain data.
+
+        Returns:
+            The builder, so that calls can be chained.
+        """
         self._ops.append(("insert", entity, field, index, freeze(value)))
         return self
 
     def remove(self, entity: str, field: str, value: object) -> DeltaBuilder:
+        """Remove the first item equal to `value` from a list field.
+
+        Args:
+            entity: The id of the entity.
+            field: The name of the field.
+            value: The value to remove.
+
+        Returns:
+            The builder, so that calls can be chained.
+        """
         self._ops.append(("remove", entity, field, freeze(value)))
         return self
 
     def move(self, entity: str, field: str, value: object, index: int) -> DeltaBuilder:
-        """Move `value` so that it ends up at position `index` of the list."""
+        """Move `value` within a list field so that it ends up at position `index`.
+
+        Args:
+            entity: The id of the entity.
+            field: The name of the field.
+            value: The value to move; the first item equal to it moves.
+            index: The position it ends up at.
+
+        Returns:
+            The builder, so that calls can be chained.
+        """
         self._ops.append(("move", entity, field, freeze(value), index))
         return self
 
     def put(self, entity: str, field: str, key: str, value: object) -> DeltaBuilder:
+        """Set the entry `key` of a map field to `value`.
+
+        Args:
+            entity: The id of the entity.
+            field: The name of the field.
+            key: The key of the entry.
+            value: The value: plain data.
+
+        Returns:
+            The builder, so that calls can be chained.
+        """
         self._ops.append(("put", entity, field, key, freeze(value)))
         return self
 
     def delete(self, entity: str, field: str, key: str) -> DeltaBuilder:
+        """Delete the entry `key` of a map field.
+
+        Args:
+            entity: The id of the entity.
+            field: The name of the field.
+            key: The key of the entry.
+
+        Returns:
+            The builder, so that calls can be chained.
+        """
         self._ops.append(("delete", entity, field, key))
         return self
 
     def create(self, entity: str, kind: str, state: Mapping[str, object]) -> DeltaBuilder:
+        """Create an entity with its initial state; only the ``entity.created`` event carries it.
+
+        Args:
+            entity: The id of the new entity.
+            kind: The kind of the entity.
+            state: Its initial field values.
+
+        Returns:
+            The builder, so that calls can be chained.
+        """
         self._ops.append(("create", entity, kind, freeze(state)))
         return self
 
     def retire(self, entity: str) -> DeltaBuilder:
+        """Retire an entity; only the ``entity.retired`` event carries it.
+
+        Args:
+            entity: The id of the entity.
+
+        Returns:
+            The builder, so that calls can be chained.
+        """
         self._ops.append(("retire", entity))
         return self
 
     def done(self) -> Deltas:
+        """End the building.
+
+        Returns:
+            The operations added, in order; ``Deltas.EMPTY`` when there is none.
+        """
         return Deltas(tuple(self._ops)) if self._ops else Deltas.EMPTY
 
 
@@ -150,20 +250,27 @@ _ARITY: Mapping[str, int] = MappingProxyType(
 
 
 def apply_deltas(state: dict[str, dict[str, Any]], deltas: Deltas) -> None:
-    """Apply `deltas` in order to `state`, a map from entity id to its field values.
+    """Apply `deltas`, in order, to `state`, changing it in place.
 
-    Field values stay wire values: list operations replace the tuple with an updated copy and map
-    operations replace the :class:`FrozenMap`. ``create`` stores the entity kind under the reserved key
-    ``"$kind"`` next to the initial fields. A ``set`` on a field the entity does not hold yet creates it (the TypeScript
-    reader does the same). ``remove`` and ``move`` find the first item whose
-    canonical encoding equals the value's (:func:`~simulatte._wire.wire_equal`).
+    Field values stay immutable wire values: a list operation replaces the tuple with an updated copy and a map
+    operation replaces the :class:`FrozenMap`. ``create`` stores the entity's kind under the key ``"$kind"`` beside
+    its fields. A ``set`` on a field the entity does not hold yet adds the field. ``remove`` and ``move`` act on the
+    first item whose wire encoding equals the value's.
 
-    Operation shapes are checked as the TypeScript reader checks them: each operation has its arity, entity ids,
-    fields, keys and kinds are strings, indices integral numbers, ``create`` states maps, list operations need a
-    list field and map operations a map field. Raises `KeyError` for unknown entities, for the other field
-    operations on a missing field and for unknown map keys, `TypeError` for a wrong shape and `ValueError` for a
-    duplicate ``create``, a ``remove``/``move`` of a missing value, a wrong arity or an unknown operation.
+    Args:
+        state: A map from entity id to the entity's field values.
+        deltas: The operations to apply.
+
+    Raises:
+        KeyError: An unknown entity, a missing field for an operation other than ``set``, or an unknown map key.
+        TypeError: An operation of the wrong shape: an entity id, field, key or kind that is not a string, an index
+            that is not integral, a ``create`` state that is not a map, a list operation on a field that is not a
+            list, or a map operation on one that is not a map.
+        ValueError: An unknown operation, a wrong number of items, a ``create`` of an entity that exists, or a
+            ``remove`` or ``move`` of a value the list does not hold.
     """
+    # The shapes are checked as the TypeScript reader checks them, and a set on a missing field creates it there too,
+    # so that both readers rebuild the same state from a trace.
     for op in deltas.ops:
         if not op:
             raise ValueError("an empty delta operation")
@@ -356,7 +463,14 @@ _BASE_FIELDS = frozenset(f.name for f in dataclasses.fields(DomainEvent))
 
 @dataclass(frozen=True, slots=True)
 class FieldInfo:
-    """A payload field as declared in the catalog."""
+    """A payload field of an event type, as the catalog describes it.
+
+    Attributes:
+        name: The field's name.
+        wire_type: ``"str"``, ``"int"``, ``"float"``, ``"bool"``, ``"array"``, ``"map"`` or ``"any"``.
+        nullable: Whether the field may be None; always True for ``"any"``.
+        presentation: Whether the field is left out of the semantic projection.
+    """
 
     name: str
     wire_type: str  # "str", "int", "float", "bool", "array", "map" or "any"
@@ -366,7 +480,15 @@ class FieldInfo:
 
 @dataclass(frozen=True, slots=True, eq=True)
 class CatalogEntry:
-    """The catalog description of one event type."""
+    """The catalog description of one event type.
+
+    Attributes:
+        name: The type's name.
+        version: The version of its fields.
+        category: ``"domain"`` or ``"observer"``.
+        fields: Its payload fields, in declaration order.
+        touches: The state fields its deltas may change, by entity kind.
+    """
 
     name: str
     version: int
@@ -375,6 +497,11 @@ class CatalogEntry:
     touches: Mapping[str, tuple[str, ...]]
 
     def to_wire(self) -> FrozenMap:
+        """The entry as a trace records it.
+
+        Returns:
+            A map with the keys ``name``, ``version``, ``category``, ``fields`` and ``touches``.
+        """
         return FrozenMap(
             {
                 "name": self.name,
@@ -392,6 +519,14 @@ class CatalogEntry:
 
     @classmethod
     def from_wire(cls, wire: Wire) -> CatalogEntry:
+        """Read an entry back from the form of :meth:`to_wire`.
+
+        Args:
+            wire: The map :meth:`to_wire` returns.
+
+        Returns:
+            The entry.
+        """
         data: Any = wire
         return cls(
             name=data["name"],
@@ -403,7 +538,7 @@ class CatalogEntry:
 
 
 class Catalog:
-    """Registry of event types by name."""
+    """The registry of event types by name; :data:`CATALOG` is the one that :func:`event_type` fills."""
 
     __slots__ = ("_entries",)
 
@@ -411,19 +546,47 @@ class Catalog:
         self._entries: dict[str, CatalogEntry] = {}
 
     def register(self, entry: CatalogEntry) -> None:
-        """Register `entry`; re-registering an identical definition is a no-op, a different one raises."""
+        """Register `entry` under its name; registering an identical entry again does nothing.
+
+        Args:
+            entry: The description of an event type.
+
+        Raises:
+            ValueError: The name is registered with a different definition.
+        """
         existing = self._entries.get(entry.name)
         if existing is not None and existing != entry:
             raise ValueError(f"event type {entry.name!r} is already registered with a different definition")
         self._entries[entry.name] = entry
 
     def get(self, name: str) -> CatalogEntry:
+        """The entry registered under `name`.
+
+        Args:
+            name: The name of an event type.
+
+        Returns:
+            The entry.
+
+        Raises:
+            KeyError: No type is registered under `name`.
+        """
         return self._entries[name]
 
     def names(self) -> tuple[str, ...]:
+        """The names of the registered event types.
+
+        Returns:
+            The names, sorted.
+        """
         return tuple(sorted(self._entries))
 
     def to_wire(self) -> FrozenMap:
+        """The catalog as a trace records it.
+
+        Returns:
+            A map from each type's name, in sorted order, to :meth:`CatalogEntry.to_wire` of its entry.
+        """
         return FrozenMap({name: self._entries[name].to_wire() for name in self.names()})
 
     def __contains__(self, name: object) -> bool:
@@ -457,13 +620,26 @@ def event_type(
     touches: Mapping[str, tuple[str, ...]] | None = None,
     presentation: frozenset[str] = frozenset(),
 ) -> Callable[[_E], _E]:
-    """Declare and register an event type.
+    """Declare an event type: a class decorator that registers the class in :data:`CATALOG` under `name`.
 
-    The decorated class (a subclass of :class:`DomainEvent` or :class:`ObserverEvent`) becomes a frozen,
-    slotted, keyword-only dataclass. `touches` maps entity kinds to the state fields the type's deltas
-    may change; a field declared for a kind may also be changed on an entity whose class derives, with a kind of its
-    own, from that kind's class (:func:`simulatte.entities.base_kinds`). `presentation` names payload fields excluded
-    from the semantic projection.
+    The decorated class, a subclass of :class:`DomainEvent` or :class:`ObserverEvent`, becomes a frozen, slotted,
+    keyword-only dataclass whose annotations are the event's fields.
+
+    Args:
+        name: The type's name, as events and traces record it, for example ``"inspection.finished"``.
+        version: The version of the type's fields, from 1.
+        touches: A map from entity kind to the state fields the type's deltas may change. A field declared for a kind
+            may also be changed on an entity whose class derives, with a kind of its own, from that kind's class.
+            Only a domain event may declare it.
+        presentation: Names of payload fields left out of the semantic projection (the digest).
+
+    Returns:
+        The decorator, which returns the registered class.
+
+    Raises:
+        ValueError: An empty name, a version below 1, ``presentation`` naming an unknown field, ``touches`` on an
+            observer event, or a name already registered with a different definition.
+        TypeError: The decorated class is not a subclass of :class:`DomainEvent` or :class:`ObserverEvent`.
     """
     if not name:
         raise ValueError("event type name must be a non-empty string")
@@ -691,7 +867,7 @@ class Subscription:
         self.active = True
 
     def cancel(self) -> None:
-        """Stop delivering events to the handler (idempotent; takes effect from the next event)."""
+        """Stop delivering events to the handler, from the next event on; a second call does nothing."""
         if self.active:
             self.active = False
             self._bus._remove(self)
@@ -716,11 +892,21 @@ class _Interest(dict[type, bool]):
 
 
 class EventBus:
-    """Synchronous event delivery with nested emissions queued FIFO.
+    """Delivers each event to its subscribers, synchronously and in subscription order.
 
-    `probe`, when given, is called before and after each handler and returns the number of scheduled SimPy
-    events and the number of RNG draws; a change in either means the handler scheduled a SimPy event or
-    drew from ``env.rng``, which raises `RuntimeError` (debug mode).
+    Every environment has one bus, ``env.bus``; you do not build one. Subscribe with ``env.bus.subscribe(handler,
+    types)``, emit with :meth:`Environment.emit <simulatte.environment.Environment.emit>`, which stamps the event and
+    publishes it here, and guard the construction of an event with :attr:`Environment.wants
+    <simulatte.environment.Environment.wants>`. An event emitted while subscribers are being called is queued and
+    delivered after the current one, in order.
+
+    Args:
+        probe: Called before and after each handler; it returns the number of scheduled SimPy events and the number
+            of draws from ``env.rng``. The environment passes one in debug mode.
+
+    Raises:
+        RuntimeError: With a probe, from :meth:`publish`, when a handler scheduled a SimPy event or drew from
+            ``env.rng``.
     """
 
     __slots__ = ("_delivering", "_interest", "_log_interest", "_pending", "_probe", "_routes", "_subscriptions")
@@ -736,14 +922,25 @@ class EventBus:
 
     @property
     def delivering(self) -> bool:
-        """True while subscribers are being called."""
+        """Whether subscribers are being called now."""
         return self._delivering
 
     def subscribe(self, handler: Handler, types: tuple[type[Event], ...] | Literal["*", "**"]) -> Subscription:
-        """Deliver events to `handler` in subscription order.
+        """Deliver the events of `types` to `handler`, from now on.
 
-        `types` is a tuple of event classes (subclasses match too), ``"*"`` for every domain event,
-        including types registered later, or ``"**"`` for every event.
+        Handlers are called in the order they subscribed. Call ``cancel()`` on the returned subscription to stop.
+
+        Args:
+            handler: A callable that takes the event.
+            types: A non-empty tuple of event classes, whose subclasses match too; ``"*"`` for every domain event,
+                including types registered later; or ``"**"`` for every event, observer events included.
+
+        Returns:
+            The subscription.
+
+        Raises:
+            TypeError: `handler` is not callable, or `types` holds something that is not an event class.
+            ValueError: `types` is empty or of another form.
         """
         if not callable(handler):
             raise TypeError("handler must be callable")
@@ -765,14 +962,29 @@ class EventBus:
         return subscription
 
     def wants(self, cls: type[Event]) -> bool:
-        """Whether any subscriber listens to events of type `cls`."""
+        """Whether any subscriber listens to events of type `cls`.
+
+        ``env.wants`` answers the same, faster: use it to guard the construction of an event.
+
+        Args:
+            cls: An event class.
+
+        Returns:
+            True when at least one subscription matches `cls`.
+        """
         return self._interest[cls]
 
     def wants_log(self, priority: int) -> bool:
-        """Whether a log at `priority` has a subscriber (10 DEBUG, 20 INFO, etc.).
+        """Whether a log record at `priority` has a subscriber.
 
-        Sinks declare their minimum priority. Unfiltered subscriptions, including ``"**"``,
-        receive every level. Component filters remain the sink's responsibility.
+        A log sink declares its minimum priority; any other subscription to :class:`LogEvent`, including ``"**"``,
+        receives every level. Filtering by component is left to the sink.
+
+        Args:
+            priority: The numeric level of the record, as in :mod:`logging` (10 for DEBUG, 20 for INFO, and so on).
+
+        Returns:
+            True when at least one subscription would receive the record.
         """
         if priority not in self._log_interest:
             self._log_interest[priority] = any(
@@ -781,9 +993,17 @@ class EventBus:
         return self._log_interest[priority]
 
     def publish(self, event: Event) -> None:
-        """Deliver `event`, or queue it if delivery is in progress.
+        """Deliver `event` to its subscribers, or queue it when a delivery is in progress.
 
-        If a handler raises, the exception propagates, the queue is cleared and the bus stays usable.
+        Use :meth:`Environment.emit <simulatte.environment.Environment.emit>` instead: it stamps the event and checks
+        the emission rules before it calls this method. If a handler raises, the exception propagates, the queue is
+        cleared and the bus stays usable.
+
+        Args:
+            event: The event, already stamped.
+
+        Raises:
+            RuntimeError: With a probe, a handler scheduled a SimPy event or drew from ``env.rng``.
         """
         if self._delivering:
             self._pending.append(event)
