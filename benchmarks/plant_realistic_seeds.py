@@ -1,6 +1,7 @@
 """The realistic plant on several seeds: ``examples/plant_realistic.py`` as written, a Markdown row a seed and totals.
 
-W94, W104. The examples page's tables of "Plant realistic" compare two sets of these runs, written with ``--json``,
+The script measures the example's plant over a day on each seed, as it stands or with one thing changed, and is how
+the figures of the example's page are reproduced: its tables compare two sets of these runs, written with ``--json``,
 through ``benchmarks/plant_realistic_compare.py``.
 
 Run from the repository root; the table goes to standard output and the progress to standard error:
@@ -9,22 +10,22 @@ Run from the repository root; the table goes to standard output and the progress
   uv run --all-extras python benchmarks/plant_realistic_seeds.py --area-assignment AssignAtRelease --interarrival 654.5
 
 What runs. The text of ``examples/plant_realistic.py``, with its constants ``HOURS`` and ``SEED`` replaced (``--hours``,
-24 by default, a full day after the script's warm-up; ``--seeds``, 3001 to 3010 by default, the seeds of the examples
-page's table, which tuned nothing), executed in a fresh process for each seed, so that the table is the script's own and
+24 by default, a full day after the script's warm-up; ``--seeds``, 3001 to 3010 by default, the seeds of the example's
+page, on which nothing was tuned), executed in a fresh process for each seed, so that the table is the script's own and
 not a copy of its configuration. A change of the script's first lines that removes either constant stops this script
 before any run.
 
 The table is a pure function of the runs: a row for each seed (the orders due and completed, the late orders and the
 late share, the mean and the largest lateness, the yard wait's mean, count and maximum, the rack occupancy's mean and
 maximum, the mean dock stay, the utilisation and the charges of each fleet, and the run's outcome), then the totals over
-every seed and over the seeds that were not used to tune the plant (``--screening``; by default the seeds that tuned
-the script as it stands: 2001 to 2005 for its counts, under ``AssignAtRelease`` (W104), and 5101 to 5110 and 5211 to
-5220 for the reference set's margin factor and its confirmation (W111)). The wall time and the load go to standard
-error. The orders are drawn, so another platform can give other numbers (W91).
+every seed and over the seeds that were not used to tune the plant (``--screening``; by default the seeds on which
+the example's counts and the reference set's margin factor were chosen: 2001 to 2005, 5101 to 5110 and 5211 to 5220),
+so that a figure can be read on seeds that chose nothing. The wall time and the load go to standard error. The orders
+are drawn, so another platform can give other numbers.
 
-Variants (W104). ``--area-assignment NAME`` replaces the script's area assignment policy by the registry name
+Variants. ``--area-assignment NAME`` replaces the script's area assignment policy by the registry name
 ``NAME`` with no parameters (``AssignAtRelease`` or ``AssignAtRetrievalStart``), or by ``AssignAtRetrievalStart:F``,
-with ``margin_factor`` F (W103), and ``--interarrival MEAN`` runs the plant as the script sized it with its orders
+with ``margin_factor`` F, and ``--interarrival MEAN`` runs the plant as the script sized it with its orders
 arriving at an exponential interarrival of mean ``MEAN`` seconds (the script's mean over 1.1 for 10 % more orders):
 the sizer is not run again, so the counts, the rack and ``k`` are the script's. Both are made in the worker process
 before the script's text runs, by replacing ``plant_controller`` and ``build_plant`` of
@@ -34,17 +35,16 @@ and ``margin``, and the interarrival), so a script that no longer builds through
 an exception instead of running unchanged; each JSON record gives what was applied (``applied``). The table's first
 line names a variant and the warm-up read from the script's configuration.
 
-Lines. Every run also observes its production lines' states (P-02: ``free``, ``producing``, ``awaiting_pickup``) from
+Lines. Every run also observes its production lines' states (``free``, ``producing``, ``awaiting_pickup``) from
 the four bus events that change them, as an observer that changes nothing (``LineStates``): each line's idle share is
-its time ``free`` in the window over the window, beside its ``pickup_wait_share`` (W92). The table gives their least
+its time ``free`` in the window over the window, beside its ``pickup_wait_share``. The table gives their least
 and largest over the lines; the JSON records give each line's.
 
 Processes. Each run is one fresh worker process (the ``spawn`` start method, ``benchmarks/bounded_runs.py``), at most
 ``--jobs`` at once (4 by default, 4 at most), with a wall-clock limit per run (``--limit``, 1,200 s by default) that
 the parent enforces by terminating the process, so the script runs on Windows as on POSIX; a run it cuts is listed as
-``cut`` with no figures. A run of a full day of the example as it stands took 109 to 150 s on a workstation with four
-at once, under the reference set and under ``AssignAtRelease``, and 119 to 172 s with 10 % more orders (load averages
-2.6 to 9.9, from other work too). The exit status is 1 when a run did not complete (a ``RunFailure``, a cut run or an
+``cut`` with no figures. A run of a full day of the example as it stands takes two to three minutes on a workstation
+with four at once. The exit status is 1 when a run did not complete (a ``RunFailure``, a cut run or an
 exception) and 0 otherwise.
 """
 
@@ -88,7 +88,7 @@ def script_text(hours: float, seed: int) -> str:
 
 class LineStates:
     """The time each production line of `plant` spends in each of its states within ``[t_0, t_1]``, from the events
-    that change them (P-02: ``batch.assigned``, ``production.started``, ``production.finished``, ``batch.completed``).
+    that change them (``batch.assigned``, ``production.started``, ``production.finished``, ``batch.completed``).
     A subscriber of the bus that reads the lines and changes nothing (observers never change results)."""
 
     def __init__(self, plant: Any, t_0: float, t_1: float) -> None:
@@ -364,9 +364,17 @@ def table(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--seeds", type=int, nargs="+", default=list(range(3001, 3011)))
+    parser.add_argument(
+        "--seeds", type=int, nargs="+", default=list(range(3001, 3011)), help="SEED of the script, one run each"
+    )
     parser.add_argument("--hours", type=float, default=24.0, help="HOURS of the script: observed after the warm-up")
-    parser.add_argument("--screening", type=int, nargs="*", default=list(SCREENING), help="the seeds used to tune")
+    parser.add_argument(
+        "--screening",
+        type=int,
+        nargs="*",
+        default=list(SCREENING),
+        help="the seeds the plant was tuned on, left out of the second totals row",
+    )
     parser.add_argument("--jobs", type=int, default=MAX_JOBS, help=f"worker processes at once, at most {MAX_JOBS}")
     parser.add_argument("--limit", type=float, default=1200.0, help="wall-clock seconds a run, enforced by the parent")
     parser.add_argument("--json", type=Path, help="write one JSON record a run to this file")
@@ -374,7 +382,7 @@ def main(argv: list[str] | None = None) -> int:
         "--area-assignment",
         type=area_assignment_text,
         help="replace the script's area assignment policy by this registry name, with no parameters, or by "
-        "AssignAtRetrievalStart:F, with margin_factor F (W103)",
+        "AssignAtRetrievalStart:F, with margin_factor F",
     )
     parser.add_argument(
         "--interarrival",
