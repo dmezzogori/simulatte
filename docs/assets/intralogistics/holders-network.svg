@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 764 230" width="764" height="230" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">
+<rect width="764" height="230" rx="8" fill="#f8fafc"/>
+<line x1="420" y1="150" x2="534" y2="150" stroke="#bfdbfe" stroke-width="14" stroke-linecap="round"/>
+<line x1="40" y1="150" x2="724" y2="150" stroke="#475569" stroke-width="2"/>
+<line x1="382" y1="150" x2="477" y2="55" stroke="#475569" stroke-width="2"/>
+<line x1="572" y1="150" x2="477" y2="55" stroke="#475569" stroke-width="2"/>
+<circle cx="40" cy="150" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+<text x="40" y="174" text-anchor="middle" fill="#0f172a">IN</text>
+<circle cx="192" cy="150" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+<text x="192" y="174" text-anchor="middle" fill="#0f172a">R0</text>
+<circle cx="230" cy="150" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+<text x="230" y="174" text-anchor="middle" fill="#0f172a">R1</text>
+<circle cx="382" cy="150" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+<text x="382" y="174" text-anchor="middle" fill="#0f172a">J1</text>
+<circle cx="420" cy="150" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+<text x="420" y="174" text-anchor="middle" fill="#0f172a">SA</text>
+<circle cx="458" cy="150" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+<text x="458" y="174" text-anchor="middle" fill="#0f172a">P0</text>
+<circle cx="496" cy="150" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+<text x="496" y="174" text-anchor="middle" fill="#0f172a">P1</text>
+<circle cx="534" cy="150" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+<text x="534" y="174" text-anchor="middle" fill="#0f172a">EA</text>
+<circle cx="572" cy="150" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+<text x="572" y="174" text-anchor="middle" fill="#0f172a">J2</text>
+<circle cx="724" cy="150" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+<text x="724" y="174" text-anchor="middle" fill="#0f172a">D</text>
+<circle cx="477" cy="55" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+<text x="489" y="59" fill="#0f172a">BY</text>
+<rect x="13.25" y="186" width="53.5" height="22" rx="4" fill="#92400e"/>
+<text x="40" y="201" text-anchor="middle" fill="#fff" font-weight="600">Stand</text>
+<rect x="188.0" y="186" width="46.0" height="22" rx="4" fill="#92400e"/>
+<text x="211.0" y="201" text-anchor="middle" fill="#fff" font-weight="600">Rack</text>
+<rect x="424.0" y="186" width="106.0" height="22" rx="4" fill="#92400e"/>
+<text x="477.0" y="201" text-anchor="middle" fill="#fff" font-weight="600">Staging area</text>
+<rect x="701.0" y="186" width="46.0" height="22" rx="4" fill="#92400e"/>
+<text x="724" y="201" text-anchor="middle" fill="#fff" font-weight="600">Dock</text>
+<rect x="442.75" y="19" width="68.5" height="22" rx="4" fill="#475569"/>
+<text x="477" y="34" text-anchor="middle" fill="#fff" font-weight="600">Parking</text>
+<text x="422" y="136" fill="#64748b">start</text><text x="532" y="136" text-anchor="end" fill="#64748b">end</text>
+</svg>

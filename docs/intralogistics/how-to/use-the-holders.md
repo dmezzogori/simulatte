@@ -66,11 +66,10 @@ out. Nothing is picked up from a truck. `truck.depart()` takes it away with its 
 A line puts two pallets on a stand. A forklift stores them in the rack. When a truck arrives at 120 s, the
 forklift brings them to the staging area and loads them.
 
-```mermaid
-graph LR
-    IN["IN<br>stand"] --- R0["R0<br>rack"] --- R1["R1<br>rack"] --- J1 --- SA --- P0["P0<br>staging"] --- P1["P1<br>staging"] --- EA --- J2 --- D["D<br>dock"]
-    J1 --- BY["BY<br>parking"] --- J2
-```
+![The network of the program: a line of ten nodes from IN, with the stand, past R0 and R1, with the rack, to the staging row SA, P0, P1, EA between the junctions J1 and J2, and on to D, with the dock; a second way joins J1 and J2 through BY, where the parking area is](../../assets/intralogistics/holders-network.svg)
+
+*The row of the staging area, tinted, is entered at its start from `J1` to drop off and at its end from `J2` to
+pick up. The way through `BY` joins the two.*
 
 ```python { .run }
 import math

@@ -80,7 +80,13 @@ nav = [
       { "Known limits" = "intralogistics/reference/known-limits.md" },
     ]},
     { "Examples" = [
-      { "Examples" = "examples/intralogistics.md" },
+      { "Overview" = "intralogistics/examples/index.md" },
+      { "Simple" = "intralogistics/examples/simple.md" },
+      { "Intermediate" = "intralogistics/examples/intermediate.md" },
+      { "Advanced" = "intralogistics/examples/advanced.md" },
+      { "Traffic" = "intralogistics/examples/traffic.md" },
+      { "Components" = "intralogistics/examples/components.md" },
+      { "Plant examples" = "examples/intralogistics.md" },
     ]},
   ]},
   { "Plant warehouse" = [

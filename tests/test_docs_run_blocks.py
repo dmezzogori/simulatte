@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+import runpy
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -41,14 +43,8 @@ def test_pairs_cover_all_gallery_scripts() -> None:
     assert sorted(PAIRS.values()) == scripts
 
 
-# intralogistics.md embeds five scripts, in document order. Its three plant blocks that follow them are the copies
-# that the plant's example pages replaced (docs/plant/examples/, checked below) and are no longer compared.
-INTRALOGISTICS_BLOCKS = [
-    "intralogistics_simple.py",
-    "intralogistics_intermediate.py",
-    "intralogistics_advanced.py",
-    "intralogistics_traffic.py",
-    "intralogistics_components.py",
+# The former examples page embeds no script any more: each example has a page of its own, checked below.
+INTRALOGISTICS_BLOCKS: list[str] = [
 ]
 
 
@@ -532,3 +528,31 @@ def test_the_tutorials_last_step_records_a_trace_that_verifies(tmp_path: Path) -
     recorded = Trace.open(tmp_path / "agv.simtrace")
     recorded.check()
     assert recorded.verify()
+
+
+# The intralogistics example pages: each embeds its script whole in its one { .run } block and shows what the script
+# prints. A script that plots is run with `main(plot=False)`.
+INTRALOGISTICS_EXAMPLES = {
+    "simple.md": "intralogistics_simple.py",
+    "intermediate.md": "intralogistics_intermediate.py",
+    "advanced.md": "intralogistics_advanced.py",
+    "traffic.md": "intralogistics_traffic.py",
+    "components.md": "intralogistics_components.py",
+}
+
+
+@pytest.mark.parametrize("name", INTRALOGISTICS_EXAMPLES)
+def test_the_intralogistics_example_pages_embed_their_script_and_show_its_output(
+    name: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    page = (INTRALOGISTICS / "examples" / name).read_text(encoding="utf-8")
+    script = (EXAMPLES / INTRALOGISTICS_EXAMPLES[name]).read_text(encoding="utf-8")
+    (block,) = RUN_BLOCK.findall(page)
+    assert block.strip("\n") == script.strip("\n"), (
+        f"{name}: the block has drifted from {INTRALOGISTICS_EXAMPLES[name]}"
+    )
+    # The block is the script, so the script's file is run: its dataclasses need a module that `runpy` registers.
+    main = runpy.run_path(str(EXAMPLES / INTRALOGISTICS_EXAMPLES[name]))["main"]
+    main(plot=False) if "plot: bool" in block else main()
+    printed = capsys.readouterr().out
+    assert f"## The output\n\n```text\n{printed}```" in page, f"{name}: the page does not show what the script prints"
