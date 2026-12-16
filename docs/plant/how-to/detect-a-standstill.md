@@ -128,4 +128,5 @@ replications out, compute the statistics again over the ones you keep, with `sum
 - Whether a wait still open at the end is the one that was reported stuck. A run in which a stuck wait cleared
   and another wait is open at the end is flagged without having stood still.
 
-[KPIs](../reference/kpis.md#standstill) defines the KPIs the check reads.
+[Standstill](../reference/kpis.md#standstill) defines the KPIs the check reads, and
+[Standstills](../reference/known-limits.md#standstills) lists the known causes and how to avoid each.

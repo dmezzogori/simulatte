@@ -5,7 +5,7 @@ slots, the reference policies, the demand and the KPIs. Use it to look up a fiel
 query of `PlantView` or the parameters of a policy.
 
 Every name is imported from `simulatte.intralogistics.plant`, which `import simulatte` does not load. To learn
-the model, start from the [plant overview](../../guides/plant.md).
+the model, start from the [plant overview](../../plant/index.md).
 
 ## Configuration
 

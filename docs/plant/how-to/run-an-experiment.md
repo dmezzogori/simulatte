@@ -5,8 +5,10 @@ Python, and reads the results, failed replications included. After it you can se
 own.
 
 You should have done the [tutorial](../tutorial.md), whose last step runs a first experiment, and have
-[uv](https://docs.astral.sh/uv/) installed. [Experiments and comparisons](../../guides/experiments.md) is the
-full description of experiments: the file format, the statistics, resuming and replays.
+[uv](https://docs.astral.sh/uv/) installed. [Experiments and comparisons](../../observe/experiments.md) describes
+experiments in general: the statistics, resuming and replays.
+[Experiment files and results](../../observe/experiment-reference.md) is the reference for the file and the
+report.
 
 ## Steps
 
@@ -45,7 +47,7 @@ print("plant.json written")
 ```
 
 `python make_config.py` writes `plant.json`, which you can also edit by hand.
-[Configuration](../reference/configuration.md) describes the file.
+[The JSON form](../reference/configuration.md#the-json-form) describes the file.
 
 ### 3. Write the model
 
@@ -113,7 +115,8 @@ include = ["model.py"]
 
 `include` lists the model and every module of yours that it imports. A project that is not a Git project,
 as this one, needs it. In a Git project the tracked files are captured as well, and a model that is neither
-tracked nor included fails the run with `Selected model is missing from source membership`. [What a run captures](../../studio/running-a-model.md#what-a-run-captures) gives the rules.
+tracked nor included fails the run with `Selected model is missing from source membership`.
+[What a run captures](../../studio/running-a-model.md#what-a-run-captures) gives the rules.
 
 ### 5. Write the experiment and run it
 
@@ -190,8 +193,9 @@ None of these blocks has a Run button, because an experiment starts worker proce
 The first table gives each KPI's mean and confidence interval over the replications of one configuration. The
 second gives the paired differences from the baseline, replication by replication.
 
-With a battery of 0.06 kWh fleet B charges 4.6 times in two hours, where it never did with 0.5 kWh, and neither the B missions nor the
-orders completed change: the interval of the first contains 0 and the second is the same in every pair.
+With a battery of 0.06 kWh fleet B charges 4.6 times in two hours, where it never did with 0.5 kWh. Neither the
+B missions nor the orders completed change: the interval of the first contains 0 and the second is the same in
+every pair.
 
 **Failed replications.** The battery of 0.02 kWh fails every replication. A failed replication is left out of
 every mean, interval and difference and is never replaced: its rows are `insufficient`, and the paired table
@@ -210,7 +214,7 @@ configuration      index  status    attempt                           failure   
 ```
 
 When only some replications of a configuration fail, compare the configurations through the paired rows, which
-use the replications that both completed. [Failures](../reference/failures.md) describes each kind.
+use the replications that both completed. [Failures](../reference/failures.md#the-kinds) describes each kind.
 
 **Replications that stood still.** A plant can stop working without failing, and such a replication is averaged
 with the others. [Detect a standstill](detect-a-standstill.md) shows how to find them.
@@ -219,7 +223,8 @@ with the others. [Detect a standstill](detect-a-standstill.md) shows how to find
 so the configurations face the same orders at each index. The environment's seed is that seed: `run.seed` of
 the file is not read. The results list the hash of each replication's demand trace, and end that list with
 `demand-trace.jsonl: the same in every configuration at each index` when the demand was the same. Publish
-those hashes with a comparison.
+those hashes with a comparison. [A plant in an experiment](../reference/configuration.md#a-plant-in-an-experiment)
+states these rules in one place.
 
 ## The same from Python
 

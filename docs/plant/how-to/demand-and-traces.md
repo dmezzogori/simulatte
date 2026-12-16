@@ -23,7 +23,7 @@ You should have done the [tutorial](../tutorial.md).
    number from 1, the time it is issued, its `(SKU, quantity)` pairs, the time its truck is due, how much later
    than that the truck arrives, and the time by which the truck must be loaded.
 3. **Draw from the context's streams.** The factory receives a `DemandContext`: `context.skus` are the SKU ids,
-   `context.k` is the production lead time, and `context.stream(name)` is a random stream of the run's seed. A
+   `context.k` is the production lead `k`, and `context.stream(name)` is a random stream of the run's seed. A
    class whose constructor takes the context is a factory: pass the class itself as `demand`.
 4. **Record the trace.** Every run keeps the orders it issued in `plant.demand_trace`. `trace.write(path)`
    saves them, and `trace.sha256` is a hash of the orders that identifies the demand.
@@ -114,7 +114,8 @@ The plant checks every order when it issues it. Among the conditions: each issue
 the appointment is at least `k` after the issue, and the deadline is not before the appointment. An order that
 breaks one stops the run with a `DemandError` that names the generator, the order and the condition. A
 `DemandError` is an error of your generator, not a `RunFailure` of the plant.
-[Demand](../reference/demand.md) lists every condition and the format of the trace file.
+[The checks at the issue](../reference/demand.md#the-checks-at-the-issue) lists every condition, and
+[The demand trace](../reference/demand.md#the-demand-trace) gives the format of the trace file.
 
 ## When to use a trace
 

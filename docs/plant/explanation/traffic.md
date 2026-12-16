@@ -110,7 +110,7 @@ occur there once a fleet has three or more vehicles.
 
 ## A deadlock is a result, not an error
 
-A deadlock that the traffic policy does not resolve fails the run with `RunFailure("deadlock")`. The
+A deadlock that the traffic policy does not resolve fails the run with a `RunFailure` of kind `deadlock`. The
 [diagnosis](../reference/failures.md#deadlock) names the vehicles and what each holds and asks for, which is
 enough to recognise the shapes above: look at the nodes.
 
@@ -147,15 +147,16 @@ Choose by what your plant has:
 
 `WaitOnly` is the policy of the [reference set](../reference/policies.md#the-reference-set) for one reason: a
 reference result should not depend on a heuristic that picks which vehicle gives way. On the reference plants
-as given the two policies complete the same orders, so nothing is lost. On a plant that does, `WaitOnly` tells you so
-plainly and `StandardTrafficPolicy` lets you measure it anyway.
+as given the two policies complete the same orders, so nothing is lost. On a plant that deadlocks, `WaitOnly`
+tells you so plainly and `StandardTrafficPolicy` lets you measure it anyway.
 
 Whichever you choose, use the same one for every policy you compare. Capacities and traffic rules are part of the
 plant, and a comparison across traffic policies compares two plants.
 
-`StandardTrafficPolicy` resolves the three shapes above in the library's measurements, and is still not a
-guarantee: [known limits](../reference/known-limits.md#deadlocks-under-waitonly) lists the cases it does not
-resolve.
+`StandardTrafficPolicy` resolves the three shapes above, and is still not a guarantee:
+[known limits](../reference/known-limits.md#deadlocks-under-waitonly) lists the cases it does not resolve.
+[The traffic model](../../intralogistics/explanation/traffic.md) explains how both policies work in any
+network.
 
 ## Designing a plant that deadlocks less
 

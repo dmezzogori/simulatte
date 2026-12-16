@@ -3,8 +3,8 @@
 This page computes the number of production lines, docks, rack modules and vehicles of a plant from its demand,
 with the sizer, and runs the plant it gives. After it you can size a plant for a demand of your own.
 
-You should know the plant's [configuration](../reference/configuration.md) by its paths, as the
-[tutorial](../tutorial.md) uses them.
+You should know the plant's configuration by its paths, as the [tutorial](../tutorial.md) uses them.
+[Reading and changing values](../reference/configuration.md#reading-and-changing-values) lists the calls.
 
 ## Steps
 
@@ -130,7 +130,8 @@ Two figures of the report need a note:
   warning. `staging_from_retrieval` counts it from the start of retrieval, which is what the named policy
   `AssignAtRetrievalStart` does.
 
-[Sizing](../reference/sizing.md) states every formula and the conditions of each warning.
+[Sizing](../reference/sizing.md#formulas) states every formula, and its
+[warnings](../reference/sizing.md#warnings) the conditions of each.
 
 ## A demand drawn from profiles
 

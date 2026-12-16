@@ -69,7 +69,7 @@ The program has four parts:
   slots, one dock with two staging areas and one vehicle in each of the fleets A, B and C. Each order is six
   pallets. `with_overrides` returns a copy with three values changed, each named by its path in the
   configuration. [Configuration](reference/configuration.md) lists every path.
-- **The controller.** A plant has nine decision slots and no default for any of them. `plant_controller` fills
+- **The controller.** A plant has nine slots and no default for any of them. `plant_controller` fills
   each slot with the named policy you give. The battery of this plant is off, so the ninth slot, `charging`,
   stays empty. [Reference policies](reference/policies.md) says what each name does.
 - **The plant.** `plant_environment(config)` makes the environment with the configuration's seed.
@@ -318,9 +318,10 @@ The policy reads the plant only through `view`, a [`PlantView`](reference/view.m
   metres;
 - `view.ordinal(pallet)` is the pallet's order of creation, a last key that makes the sort deterministic.
 
-You pass the object where a name was: `run(retrieval=LowestThenNearest())`. The plant checks every answer. A
-pallet that is not in `view.stock(sku)`, or one given twice, fails the run with a
-[`RunFailure`](reference/failures.md) of kind `invalid_decision`; the plant never corrects an answer.
+You pass the object where a name was: `run(retrieval=LowestThenNearest())`. The plant checks every answer. A pallet
+that is not in `view.stock(sku)`, or one given twice, fails the run with a
+[`RunFailure`](reference/failures.md#invalid_decision) of kind `invalid_decision`; the plant never corrects an
+answer.
 
 In this run the mean B mission is 0.3 s shorter with your policy. One run is one sample: the next step finds
 out whether the difference holds.
@@ -494,7 +495,7 @@ is not what limits the trucks.
 - **More about experiments.** [Run a plant experiment](how-to/run-an-experiment.md) reads a configuration from
   a file, varies its fields, and handles replications that fail.
 - **Other slots.** [Write a decision slot](how-to/write-a-decision-slot.md) writes an area assignment policy,
-  and the [plant warehouse example](examples/plant-warehouse.md) a policy for every slot.
+  and the example [A policy of your own in every slot](examples/plant-warehouse.md) the missions policies too.
 - **A larger plant.** [Size a plant](how-to/size-a-plant.md) computes the lines, docks, rack and vehicles for
   a demand, and [A realistic plant](examples/plant-realistic.md) runs one with 22 vehicles.
 - **Demand of your own.** [Use your own demand and demand traces](how-to/demand-and-traces.md).

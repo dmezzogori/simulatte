@@ -7,8 +7,10 @@ You should have done the [tutorial](../tutorial.md), which writes a retrieval po
 
 ## The two kinds of slot
 
-A plant has nine slots. Seven take a policy object that you write; `traffic` and `routing` take a traffic
-policy and a router of the [fleet layer](../../guides/intralogistics.md).
+A plant has nine slots. Seven take a policy object that you write. The other two, `traffic` and `routing`, take
+a [traffic policy](../../intralogistics/reference/traffic.md#the-policy) and a
+[router](../../intralogistics/reference/routing.md) of the fleet layer, the generic intralogistics components
+that the plant is built from.
 
 | Slot | You write | It answers |
 |---|---|---|
@@ -25,8 +27,8 @@ applies each answer before it asks again, until the slot answers `None`. `storag
 **helpers**: they propose, and the missions slot chooses among their answers through `view.storage(pallet)` and
 `view.retrieval(order, sku)`.
 
-[Slots and triggers](../reference/slots.md) lists the triggers of each slot and the order in which a round asks
-them.
+[Triggers](../reference/slots.md#triggers) lists the triggers of each slot, and
+[The decision round](../reference/slots.md#the-decision-round) the order in which a round asks the slots.
 
 ## Steps
 
@@ -118,10 +120,10 @@ almost none, and a truck stays at the dock two and a half minutes longer, while 
 
 ## What the plant checks
 
-The plant checks every answer before it applies it, and never corrects one. An order that already has an area,
-or an area that is not free, fails the run with a `RunFailure` of kind `invalid_decision`. Its diagnosis names
-the slot, the decision and the rule that was broken: [Failures](../reference/failures.md) describes it, and
-[Slots and triggers](../reference/slots.md#rule-names) lists the rule names.
+The plant checks every answer before it applies it, and never corrects one. An order that already has an area, or
+an area that is not free, fails the run with a `RunFailure` of kind `invalid_decision`. Its diagnosis names the
+slot, the decision and the rule that was broken: [Failures](../reference/failures.md#invalid_decision) describes
+it, and [Slots and triggers](../reference/slots.md#rule-names) lists the rule names.
 
 A policy reads the plant only through the view's queries and the documented fields of what they return. It must
 not read the environment or the orders not yet issued:
@@ -132,10 +134,10 @@ not read the environment or the orders not yet issued:
 A missions slot is written the same way and has more to respect: a vehicle must be free, a rack slot must not
 be reserved, a truck accepts only the pallets of its order. The
 [plant warehouse example](../examples/plant-warehouse.md) writes both missions slots and both helpers from
-scratch, in about a hundred lines.
+scratch.
 
 !!! warning "Keep one mission per staging row and per rack aisle"
     The named missions policies never give a second vehicle a mission into a staging row or a rack aisle that a
     mission already uses. A policy without that rule can deadlock two vehicles under the `WaitOnly` traffic
     policy. `view.held_rows(agv)` and `view.held_aisles(agv)` give the rows and aisles to avoid;
-    [Traffic and deadlocks in the plant](../explanation/traffic.md) explains why.
+    [How vehicles share the floor](../explanation/traffic.md#how-vehicles-share-the-floor) explains why.

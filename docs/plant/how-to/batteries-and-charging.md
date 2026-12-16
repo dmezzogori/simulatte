@@ -20,7 +20,8 @@ You should have done the [tutorial](../tutorial.md).
 
 3. **Use `StandardTrafficPolicy` for traffic.** Vehicles that go to a station and come back cross the others
    more often, and `WaitOnly` can deadlock two vehicles of one fleet where one leaves its station as the other
-   arrives. [Known limits](../reference/known-limits.md) describes the case.
+   arrives. [The swap of charging and parking](../explanation/traffic.md#the-swap-of-charging-and-parking) draws
+   the case.
 4. **Keep `NearestParking` in the `rest` slot.** It moves a vehicle that has charged off its station, so that
    the next one can charge.
 
@@ -112,14 +113,15 @@ The two named policies treat a small battery differently:
   with a `BatteryWarning`: the vehicles then keep more of each charge in reserve than they work with.
 
 To choose the reserve yourself, build the policy with parameters and pass the object:
-`charging=policy("charging", "EnergyAware", reserve=0.3)`. [Reference policies](../reference/policies.md)
-gives the parameters of both policies and the formula of the reserve.
+`charging=policy("charging", "EnergyAware", reserve=0.3)`. [Charging](../reference/policies.md#charging)
+gives the parameters of both policies and the formula of the reserve, and
+[Batteries](../reference/known-limits.md#batteries) lists what a small battery can do.
 
 ## Read the energy KPIs
 
 Each fleet's collector, `collectors.fleets[key]`, reports `charges`, `energy_consumed` and `energy_charged`,
 and the shares of time `time_charging` and `time_charging_wait`, the second being the time spent queueing for a
-station. [KPIs](../reference/kpis.md) defines them.
+station. [Fleet and traffic KPIs](../reference/kpis.md#fleet-and-traffic-kpis) defines them.
 
 ## A rest slot of your own
 
