@@ -331,24 +331,51 @@ def test_the_plant_tutorials_files_run_as_the_tutorial_says(tmp_path: Path) -> N
             assert rows[label, kpi].paired.n == 10
 
 
-INSTALLATION = ROOT / "docs" / "introduction" / "installation.md"
+# The entry path: the home page and the Quickstart. Every block that prints is followed by a `text` block with its
+# output, and the two are compared, so the pages cannot show an output that the code no longer gives.
+HOME = ROOT / "docs" / "index.md"
+QUICKSTART = ROOT / "docs" / "introduction" / "quickstart.md"
+SHOWN = re.compile(
+    r"```python( \{ \.run \})?\n((?:(?!```).)*?)\n```\n(?:\n[^`\n][^\n]*\n)?\n```text\n(.*?\n)```", re.DOTALL
+)
+ENTRY_RUN_BLOCKS = {HOME: 1, QUICKSTART: 3}
 
 
-def test_the_installation_pages_record_script_runs_and_writes_its_trace(tmp_path: Path) -> None:
+def shown_blocks(page: Path) -> list[tuple[bool, str, str]]:
+    """The blocks of `page` that show their output: whether it has a Run button, the code and the output."""
+    return [(bool(run), code, output) for run, code, output in SHOWN.findall(page.read_text(encoding="utf-8"))]
+
+
+@pytest.mark.parametrize("page", ENTRY_RUN_BLOCKS, ids=lambda page: page.name)
+def test_the_entry_pages_run_blocks_print_the_output_they_show(page: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    count = ENTRY_RUN_BLOCKS[page]
+    assert len(RUN_BLOCK.findall(page.read_text(encoding="utf-8"))) == count, (
+        f"{page.name}: expected {count} run blocks"
+    )
+    blocks = [(code, output) for run, code, output in shown_blocks(page) if run]
+    assert len(blocks) == count, f"{page.name}: every run block shows its output"
+    for index, (code, output) in enumerate(blocks):
+        exec(compile(code, f"{page.name}:block-{index + 1}", "exec"), {"__name__": "__main__"})
+        assert capsys.readouterr().out == output, f"{page.name}: block {index + 1} no longer prints what the page shows"
+
+
+def test_the_quickstarts_recording_step_runs_and_writes_its_trace(tmp_path: Path) -> None:
     from simulatte.trace import Trace
 
-    (block,) = [
-        block
-        for block in PLAIN_BLOCK.findall(INSTALLATION.read_text(encoding="utf-8"))
-        if 'TraceRecorder(env, "run.simtrace")' in block
-    ]
-    (tmp_path / "record.py").write_text(block + "\n", encoding="utf-8")
+    ((code, output),) = [(code, output) for run, code, output in shown_blocks(QUICKSTART) if not run]
+    assert 'TraceRecorder(env, "shop.simtrace")' in code
+    (tmp_path / "shop.py").write_text(code + "\n", encoding="utf-8")
     done = subprocess.run(
-        [sys.executable, "record.py"], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=120
+        [sys.executable, "shop.py"], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=300
     )
-    assert done.stdout == "full completed True\n", "the page's comment shows the script's output"
-    trace = tmp_path / "run.simtrace"
-    assert trace.is_file()
-    recorded = Trace.open(trace)
+    assert done.stdout == output, "the page shows the script's output"
+    recorded = Trace.open(tmp_path / "shop.simtrace")
     recorded.check()
     assert recorded.verify()
+
+
+def test_the_citations_give_the_version_of_the_release() -> None:
+    cff = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
+    (version,) = re.findall(r'^version: "([^"]+)"$', cff, re.MULTILINE)
+    for page in (HOME, ROOT / "README.md"):
+        assert re.findall(r"version = \{([^}]+)\}", page.read_text(encoding="utf-8")) == [version], page.name

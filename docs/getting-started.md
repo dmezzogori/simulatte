@@ -1,4 +1,4 @@
 ---
 template: redirect.html
-location: /introduction/basic-usage/
+location: /introduction/quickstart/
 ---
