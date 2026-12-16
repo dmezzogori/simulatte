@@ -190,6 +190,8 @@ extensions = ["scripts/docs/griffe_roles.py"]
 # The API pages show every public member that has a docstring. `members` is left unset on purpose: unset, the
 # filters apply; `true` would show private names too, and `false` hides the members.
 docstring_style = "google"
+# A "Returns:" or "Yields:" section is one value described over several lines, not one value per line.
+docstring_options = { returns_multiple_items = false }
 docstring_section_style = "table"
 filters = ["!^_"]
 merge_init_into_class = true
