@@ -218,7 +218,7 @@ class Fleet(Entity, kind="fleet"):
         vehicles = tuple(vehicles)
         if vehicles and any(agv.agv_type != vehicles[0].agv_type for agv in vehicles):
             names = sorted({agv.agv_type.name for agv in vehicles})
-            raise ValueError(f"Fleet: the vehicles of a fleet share one AGVType (W29), got the types {names}")
+            raise ValueError(f"Fleet: the vehicles of a fleet share one AGVType, got the types {names}")
         self.env = env
         self._graph, self._pending_graph = graph_input(env, graph, component="Fleet")
         self.vehicles = vehicles

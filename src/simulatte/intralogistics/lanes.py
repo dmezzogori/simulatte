@@ -190,7 +190,7 @@ def _zone(where: str, nodes: tuple[Node, ...], zones: Sequence[Zone]) -> Zone:
             for member in zone.members
         )
 
-    rule = "a lane zone has capacity 1, hold_back and the row's positions and both access nodes as its nodes (W37)"
+    rule = "a lane zone has capacity 1, hold_back and the row's positions and both access nodes as its nodes"
     covering = [zone for zone in zones if touches(zone)]
     if not covering:
         raise LayoutError(f"{where}: no zone covers the row's nodes {_ids(nodes)}; {rule}")
