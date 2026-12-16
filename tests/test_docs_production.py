@@ -69,9 +69,11 @@ def test_the_production_pages_print_the_output_they_show(page: str, capsys: pyte
 
 @pytest.mark.timeout(600)
 def test_the_parallel_step_prints_what_the_sequential_one_does(tmp_path: Path) -> None:
-    """The last step of the Runner tutorial replaces the loops of step 1 and says it prints the same lines."""
+    """The last step of the Runner tutorial replaces everything below the functions of step 1, and says that the
+    file then prints the lines of steps 1 and 2. The file is run as a script, as the reader runs it: a line left
+    outside the guard would run again in every worker."""
     page = "tutorials/multi-run-experiments.md"
-    ((_, sequential, output), _) = shown_blocks(page)
+    ((_, sequential, output), (_, _, paired_output)) = shown_blocks(page)
     (parallel,) = [
         block for block in PLAIN_BLOCK.findall((DOCS / page).read_text(encoding="utf-8")) if "parallel=True" in block
     ]
@@ -81,7 +83,9 @@ def test_the_parallel_step_prints_what_the_sequential_one_does(tmp_path: Path) -
     done = subprocess.run(
         [sys.executable, "seeds.py"], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=500
     )
-    assert_same_output(done.stdout, output, f"{page}: the parallel step prints the lines of step 1")
+    assert_same_output(
+        done.stdout, output + paired_output, f"{page}: the parallel step prints the lines of steps 1 and 2"
+    )
 
 
 @pytest.mark.timeout(300)

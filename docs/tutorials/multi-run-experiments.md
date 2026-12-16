@@ -111,11 +111,14 @@ policy, or a function you pass to the model, draws from the same streams as the 
 
 ## 3. Run the seeds in parallel
 
-The runs are independent, so they can use every core. Pass `parallel=True`, and put the code that starts the
-runs under `if __name__ == "__main__":`, because each worker process imports your file. Replace the two loops
-that run and print with:
+The runs are independent, so they can use every core. Pass `parallel=True` to the runner. Each worker process
+imports your file, so every line that starts runs or reads their results must be under
+`if __name__ == "__main__":`. A line left outside it runs again in each worker. Replace everything below the
+`makespan` function, the lines of step 2 included, with:
 
 ```python
+from simulatte.statistics import paired
+
 if __name__ == "__main__":
     results = {}
     for build in (immediate, lumscor):
@@ -125,10 +128,18 @@ if __name__ == "__main__":
     for name, values in results.items():
         estimate = summarize(values)
         print(f"{name:<10} makespan {estimate.mean:.2f}, 95 % interval {estimate.lower:.2f} to {estimate.upper:.2f}")
+
+    for seed, a, b in zip(SEEDS, results["immediate"], results["lumscor"]):
+        print(f"seed {seed:>2}: immediate {a:5.2f}, lumscor {b:5.2f}, difference {b - a:+.2f}")
+
+    difference = paired(dict(zip(SEEDS, results["immediate"])), dict(zip(SEEDS, results["lumscor"]))).estimate
+    print(
+        f"lumscor - immediate: {difference.mean:+.2f}, 95 % interval {difference.lower:+.2f} to {difference.upper:+.2f}"
+    )
 ```
 
-This block has no Run button: the browser's Python cannot start processes. On your machine it prints the two
-lines of step 1, digit for digit, since a run depends on its seed and not on the process it runs in.
+This block has no Run button: the browser's Python cannot start processes. On your machine it prints the lines
+of steps 1 and 2, digit for digit, since a run depends on its seed and not on the process it runs in.
 
 Two rules follow from the worker processes:
 
