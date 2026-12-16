@@ -162,39 +162,49 @@ FIELD = re.compile(r"(?:^|, )`(\w+)`(?: \(((?:[^()]|\([^()]*\))*)\))?")
 TYPE_WORDS = {"int": "int", "float": "float", "bool": "bool", "array": "list", "map": "map", "any": "any value"}
 
 
-def event_classes() -> dict[str, type]:
-    import simulatte.intralogistics.plant
-    import simulatte.policies
-    import simulatte.psp
-    import simulatte.server
-    import simulatte.shopfloor  # noqa: F401  importing the modules registers their event types
-    from simulatte.events import Event
+# The built-in event types are listed in an interpreter of their own: in a whole test run other tests register event
+# types and load modules again, so this process's registry is not the library's alone.
+LIST_EVENT_TYPES = """
+import json
+import simulatte.intralogistics.plant
+import simulatte.policies
+import simulatte.psp
+import simulatte.server
+import simulatte.shopfloor
+from simulatte.events import CATALOG, Event
 
-    def subclasses(cls: type) -> list[type]:
-        return [found for sub in cls.__subclasses__() for found in (sub, *subclasses(sub))]
 
-    return {vars(cls)["type_name"]: cls for cls in subclasses(Event) if "type_name" in vars(cls)}
+def subclasses(cls):
+    return [found for sub in cls.__subclasses__() for found in (sub, *subclasses(sub))]
+
+
+classes = {vars(cls)["type_name"]: cls for cls in subclasses(Event) if "type_name" in vars(cls)}
+print(json.dumps({
+    name: {
+        "class": cls.__name__,
+        "fields": [[field.name, field.wire_type, field.nullable] for field in CATALOG.get(name).fields],
+    }
+    for name, cls in classes.items()
+}))
+"""
 
 
 def test_the_event_catalogue_lists_every_built_in_event_type_with_its_fields() -> None:
-    from simulatte.events import CATALOG
-
-    classes = {
-        name: cls for name, cls in event_classes().items() if cls.__module__.startswith("simulatte.")
-    }  # tests register event types of their own
+    done = subprocess.run([sys.executable, "-c", LIST_EVENT_TYPES], capture_output=True, text=True, check=True)
+    types = json.loads(done.stdout)
     found = ROW.findall(CATALOGUE.read_text(encoding="utf-8"))
     assert all(anchor == name for anchor, name, _, _ in found), "the anchor of a row is its event type"
     rows = {name: (cls, fields) for _, name, cls, fields in found}
-    assert sorted(rows) == sorted(classes), "the page has one row for each built-in event type, and no other"
+    assert sorted(rows) == sorted(types), "the page has one row for each built-in event type, and no other"
     for name, (cls, fields) in rows.items():
-        assert cls == classes[name].__name__, f"{name}: the page names the class {classes[name].__name__}"
+        assert cls == types[name]["class"], f"{name}: the page names the class {types[name]['class']}"
         listed = FIELD.findall(fields)
-        declared = CATALOG.get(name).fields
-        assert [field for field, _ in listed] == [field.name for field in declared], f"{name}: the fields, in order"
-        for (field, note), info in zip(listed, declared):
-            if info.wire_type != "str":
-                assert note.startswith(TYPE_WORDS[info.wire_type]), f"{name}.{field} is {TYPE_WORDS[info.wire_type]}"
-            if info.nullable:
+        declared = types[name]["fields"]
+        assert [field for field, _ in listed] == [field for field, _, _ in declared], f"{name}: the fields, in order"
+        for (field, note), (_, wire_type, nullable) in zip(listed, declared):
+            if wire_type != "str":
+                assert note.startswith(TYPE_WORDS[wire_type]), f"{name}.{field} is {TYPE_WORDS[wire_type]}"
+            if nullable:
                 assert "null" in note, f"{name}.{field} can be null"
 
 
