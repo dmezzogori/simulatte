@@ -105,9 +105,9 @@ def _validate(data: Mapping[str, Any]) -> None:
             raise LayoutError("invalid layout dependency origin")
     if data["network"] is not None:
         network = data["network"]
-        for field in ("nodes", "edges", "lineage", "adjacency", "weak_components", "strong_components"):
-            if not isinstance(network[field], (list, tuple)):
-                raise LayoutError(f"layout network {field} must be an array")
+        for attr in ("nodes", "edges", "lineage", "adjacency", "weak_components", "strong_components"):
+            if not isinstance(network[attr], (list, tuple)):
+                raise LayoutError(f"layout network {attr} must be an array")
         if not isinstance(network["graph"], Mapping):
             raise LayoutError("layout graph must be a map")
         for node in network["nodes"]:

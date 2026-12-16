@@ -464,9 +464,9 @@ class Trace:
                         }
                         if set(declaration) != fields:
                             raise ValueError("a KPI declaration must contain every declared metadata field")
-                        for field in ("name", "unit", "observation", "aggregation", "description"):
-                            if type(declaration[field]) is not str:
-                                raise TypeError(f"KPI {field} must be a string")
+                        for attr in ("name", "unit", "observation", "aggregation", "description"):
+                            if type(declaration[attr]) is not str:
+                                raise TypeError(f"KPI {attr} must be a string")
                         if type(declaration["ema_reset"]) is not bool:
                             raise TypeError("KPI ema_reset must be a bool")
                         if declaration["empty"] is not None:
