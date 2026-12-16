@@ -2,8 +2,7 @@
   "docs": {
     "api/intralogistics.md": 15,
     "examples/intralogistics.md": 49,
-    "guides/plant.md": 537,
-    "tutorials/plant-warehouse.md": 48
+    "guides/plant.md": 537
   },
   "docstrings": {
     "simulatte": 63,
@@ -75,6 +74,19 @@
     "observe/remote-workers.md",
     "observe/reproducibility.md",
     "observe/traces.md",
+    "plant/examples/plant-mini.md",
+    "plant/examples/plant-realistic.md",
+    "plant/examples/plant-reference.md",
+    "plant/examples/plant-user-policy.md",
+    "plant/examples/plant-warehouse.md",
+    "plant/how-to/batteries-and-charging.md",
+    "plant/how-to/demand-and-traces.md",
+    "plant/how-to/detect-a-standstill.md",
+    "plant/how-to/run-an-experiment.md",
+    "plant/how-to/size-a-plant.md",
+    "plant/how-to/write-a-decision-slot.md",
+    "plant/index.md",
+    "plant/tutorial.md",
     "production/reference.md",
     "reference/cli.md",
     "reference/events.md",
@@ -92,6 +104,7 @@
     "tutorials/index.md",
     "tutorials/logging.md",
     "tutorials/multi-run-experiments.md",
+    "tutorials/plant-warehouse.md",
     "tutorials/release-control-and-dispatching.md",
     "tutorials/shopfloor-extensibility.md"
   ]

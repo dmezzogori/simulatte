@@ -1,11 +1,8 @@
 from __future__ import annotations
 
-import json
 import re
-import shutil
 import subprocess
 import sys
-import textwrap
 from pathlib import Path
 
 import pytest
@@ -44,22 +41,20 @@ def test_pairs_cover_all_gallery_scripts() -> None:
     assert sorted(PAIRS.values()) == scripts
 
 
-# intralogistics.md embeds eight scripts, in document order.
+# intralogistics.md embeds five scripts, in document order. Its three plant blocks that follow them are the copies
+# that the plant's example pages replaced (docs/plant/examples/, checked below) and are no longer compared.
 INTRALOGISTICS_BLOCKS = [
     "intralogistics_simple.py",
     "intralogistics_intermediate.py",
     "intralogistics_advanced.py",
     "intralogistics_traffic.py",
     "intralogistics_components.py",
-    "plant_warehouse.py",
-    "plant_reference.py",
-    "plant_user_policy.py",
 ]
 
 
 def test_intralogistics_run_blocks_match_example_files() -> None:
     doc = (DOCS / "intralogistics.md").read_text(encoding="utf-8")
-    blocks = RUN_BLOCK.findall(doc)
+    blocks = [block for block in RUN_BLOCK.findall(doc) if "simulatte.intralogistics.plant" not in block]
     # The exact count is the escape guard: adding/removing an embedded block forces a test update.
     assert len(blocks) == len(INTRALOGISTICS_BLOCKS), (
         f"intralogistics.md: expected {len(INTRALOGISTICS_BLOCKS)} run blocks, found {len(blocks)}"
@@ -83,18 +78,19 @@ def test_the_run_blocks_of_the_fleet_layer_guides_execute() -> None:
             exec(compile(block, f"{name}:block-{index + 1}", "exec"), {"__name__": "__main__"})
 
 
-# The plant guide's first plant and the examples page's plant mini are `examples/plant_mini.py`, written as plain
+# The plant overview's first plant and the plant mini example page are `examples/plant_mini.py`, written as plain
 # `python` blocks: the script records a trace, which needs the thread that the browser's Python cannot start, so neither
-# block has a Run button. Both are equal to the file, and the guide's block runs here in a directory of its own.
+# block has a Run button. Both are equal to the file, and the overview's block runs here in a directory of its own.
 PLAIN_BLOCK = re.compile(r"```python\n(.*?)\n```", re.DOTALL)
-MINI_PAGES = (ROOT / "docs" / "guides" / "plant.md", DOCS / "intralogistics.md")
+PLANT = ROOT / "docs" / "plant"
+MINI_PAGES = (PLANT / "index.md", PLANT / "examples" / "plant-mini.md")
 
 
 def mini_blocks(page: Path) -> list[str]:
     return [block for block in PLAIN_BLOCK.findall(page.read_text(encoding="utf-8")) if block.startswith('"""A mini')]
 
 
-def test_the_plant_mini_example_is_equal_in_the_guide_and_on_the_examples_page() -> None:
+def test_the_plant_mini_example_is_equal_in_the_overview_and_on_its_example_page() -> None:
     script = (EXAMPLES / "plant_mini.py").read_text(encoding="utf-8")
     for page in MINI_PAGES:
         blocks = mini_blocks(page)
@@ -102,22 +98,23 @@ def test_the_plant_mini_example_is_equal_in_the_guide_and_on_the_examples_page()
         assert blocks[0].strip("\n") == script.strip("\n"), f"{page.name}: the block has drifted from plant_mini.py"
 
 
-def test_the_plant_guides_first_plant_runs_and_records_its_trace(
+def test_the_plant_overviews_first_plant_runs_and_records_its_trace(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from simulatte.trace import Trace
 
     (block,) = mini_blocks(MINI_PAGES[0])
     monkeypatch.chdir(tmp_path)
-    exec(compile(block, "plant.md:a-first-plant", "exec"), {"__name__": "__main__"})
+    exec(compile(block, "plant/index.md:a-first-plant", "exec"), {"__name__": "__main__"})
     output = capsys.readouterr().out.splitlines()
     assert re.fullmatch(r"t = 10800 s; \d+ orders issued, \d+ completed", output[0])
     assert re.fullmatch(r"orders_due_completed \d+ of \d+ due in the window, orders_completed \d+", output[1])
     assert output[2].startswith("late share ")
     assert [line.split(":")[0] for line in output[3:]] == ["fleet A", "fleet B", "fleet C"]
-    # The orders are SR-01's own at a fixed interval, so the guide's output is the script's, line for line.
-    shown = MINI_PAGES[0].read_text(encoding="utf-8").splitlines()
-    assert all(line in shown for line in output), "the guide shows the output of the script"
+    # The orders come at a fixed interval, so the output that both pages show is the script's, line for line.
+    for page in MINI_PAGES:
+        shown = page.read_text(encoding="utf-8").splitlines()
+        assert all(line in shown for line in output), f"{page.name} shows the output of the script"
     trace = tmp_path / "plant_mini.simtrace"
     assert trace.is_file(), "the script writes its trace to the current directory"
     recorded = Trace.open(trace)
@@ -125,10 +122,10 @@ def test_the_plant_guides_first_plant_runs_and_records_its_trace(
     assert recorded.verify()
 
 
-# The examples page's realistic plant is `examples/plant_realistic.py`, a plain `python` block (its run takes about 27 s
-# on bigboss, too long for a Run button). Its orders are drawn, so the numbers it prints depend on the platform (W91):
+# The realistic plant's example page shows `examples/plant_realistic.py` in a plain `python` block (its run takes about
+# half a minute, too long for a Run button). Its orders are drawn, so the numbers it prints can differ across platforms:
 # the test compares only what does not depend on the draws, the plant's counts (and that the sizer warns of nothing).
-REALISTIC_PAGE = DOCS / "intralogistics.md"
+REALISTIC_PAGE = PLANT / "examples" / "plant-realistic.md"
 
 
 def realistic_blocks() -> list[str]:
@@ -139,7 +136,7 @@ def realistic_blocks() -> list[str]:
     ]
 
 
-def test_the_realistic_plant_example_is_equal_on_the_examples_page() -> None:
+def test_the_realistic_plant_example_is_equal_on_its_page() -> None:
     script = (EXAMPLES / "plant_realistic.py").read_text(encoding="utf-8")
     blocks = realistic_blocks()
     assert len(blocks) == 1, f"expected one realistic plant block, found {len(blocks)}"
@@ -153,7 +150,7 @@ def test_the_realistic_plant_runs_with_named_policies_and_prints_its_kpis(
     (block,) = realistic_blocks()
     monkeypatch.chdir(tmp_path)
     scope = {"__name__": "__main__"}
-    exec(compile(block, "intralogistics.md:plant-realistic", "exec"), scope)
+    exec(compile(block, "plant-realistic.md", "exec"), scope)
     output = capsys.readouterr().out.splitlines()
     page = REALISTIC_PAGE.read_text(encoding="utf-8").splitlines()
     # The counts are the sizer's from the script's targets (W104); it warns of nothing, and says so.
@@ -195,7 +192,7 @@ def test_the_realistic_plant_says_when_a_kpi_is_absent(capsys: pytest.CaptureFix
     for line, short in (("HOURS = 4  #", "HOURS = 1  #"), ("warm_up=7 * 3600", "warm_up=3600")):
         assert block.count(line) == 1, f"the script's line {line!r} changed: update this test"
         block = block.replace(line, short)
-    exec(compile(block, "intralogistics.md:plant-realistic", "exec"), {"__name__": "__main__"})
+    exec(compile(block, "plant-realistic.md", "exec"), {"__name__": "__main__"})
     output = capsys.readouterr().out.splitlines()
     assert output[2] == "t = 7200 s; 0 orders due, 0 completed"
     assert output[3] == "late share: no order due in the window was completed"
@@ -225,110 +222,10 @@ def test_the_realistic_plant_prints_the_sizers_warnings_in_full(capsys: pytest.C
     (block,) = realistic_blocks()
     assert block.count("LINE_TARGET = 0.85\n") == 1 and block.count("config = report.config\n") == 1
     prefix = block.replace("LINE_TARGET = 0.85\n", "LINE_TARGET = 1\n").split("config = report.config\n")[0]
-    exec(compile(prefix, "intralogistics.md:plant-realistic", "exec"), {"__name__": "__main__"})
+    exec(compile(prefix, "plant-realistic.md", "exec"), {"__name__": "__main__"})
     (line,) = capsys.readouterr().out.splitlines()
     assert line.startswith("sizer, warning: utilizations.lines = ")
     assert "the nominal utilisation of" in line and line.endswith("[S-42]")
-
-
-# The plant tutorial: its code excerpts are slices of the two example scripts it is written around, and the files it
-# tells the reader to write run as written.
-TUTORIAL = ROOT / "docs" / "tutorials" / "plant-warehouse.md"
-TUTORIAL_SCRIPTS = ("plant_reference.py", "plant_user_policy.py")
-FENCE = re.compile(r"```(\w+)\n(.*?)\n```", re.DOTALL)
-FILE_HEADER = re.compile(r"# file: (\S+)\n")
-
-
-def is_slice(excerpt: str, script: str) -> bool:
-    """Whether `excerpt` is a run of consecutive lines of `script`, as written once the common indent of both is
-    removed (an excerpt of a function's body is shown at the left margin)."""
-    wanted = textwrap.dedent(excerpt).splitlines()
-    lines = script.splitlines()
-    return any(
-        textwrap.dedent("\n".join(lines[start : start + len(wanted)])).splitlines() == wanted
-        for start in range(len(lines) - len(wanted) + 1)
-    )
-
-
-def tutorial_files() -> dict[str, str]:
-    """The files that the tutorial has its reader write: a python or toml block whose first line is ``# file: NAME``,
-    and the experiment's json."""
-    files: dict[str, str] = {}
-    for language, text in FENCE.findall(TUTORIAL.read_text(encoding="utf-8")):
-        header = FILE_HEADER.match(text)
-        if language in ("python", "toml") and header is not None:
-            files[header.group(1)] = text + "\n"
-        elif language == "json" and '"model": "model.py:build"' in text:
-            files["plant.experiment.json"] = text + "\n"
-    return files
-
-
-def test_the_plant_tutorials_excerpts_are_slices_of_its_two_scripts() -> None:
-    scripts = [(EXAMPLES / name).read_text(encoding="utf-8") for name in TUTORIAL_SCRIPTS]
-    excerpts = [
-        text
-        for language, text in FENCE.findall(TUTORIAL.read_text(encoding="utf-8"))
-        if language == "python" and FILE_HEADER.match(text) is None
-    ]
-    assert len(excerpts) == 10, "the tutorial's excerpts changed: check each against its script, then change the count"
-    for text in excerpts:
-        assert any(is_slice(text, script) for script in scripts), f"not a slice of either script:\n{text}"
-    assert sorted(tutorial_files()) == [
-        "composer.py",
-        "make_plant_json.py",
-        "model.py",
-        "plant.experiment.json",
-        "pyproject.toml",
-        "record_plant.py",
-    ]
-
-
-@pytest.mark.timeout(600)
-def test_the_plant_tutorials_files_run_as_the_tutorial_says(tmp_path: Path) -> None:
-    """The tutorial's last two steps in a directory of their own: the composer script prints what the tutorial prints,
-    the input file is written, and the experiment runs its 30 replications of three retrieval policies to the end."""
-    from simulatte.execution.slots import SlotConfig
-    from simulatte.execution.store import RunStore
-    from simulatte.experiments import run
-    from simulatte.experiments.results import ExperimentReport
-
-    root = tmp_path / "plant-tutorial"
-    root.mkdir()
-    for name in TUTORIAL_SCRIPTS:
-        shutil.copyfile(EXAMPLES / name, root / name)
-    for name, text in tutorial_files().items():
-        (root / name).write_text(text, encoding="utf-8")
-
-    def script(name: str) -> str:
-        done = subprocess.run([sys.executable, name], cwd=root, capture_output=True, text=True, check=True, timeout=300)
-        return done.stdout
-
-    composer = script("composer.py").splitlines()
-    shown = TUTORIAL.read_text(encoding="utf-8")
-    assert composer[1:] == ["Same issue times: True", "Same appointments: True", "Orders of one SKU in the run: True"]
-    assert all(line in shown for line in composer[1:]), "the tutorial shows the output of the composer script"
-    assert script("make_plant_json.py") == "plant.json written\n"
-    assert script("record_plant.py") == "full completed True\n"
-    assert (root / "plant.simtrace").is_file()
-
-    experiment = json.loads((root / "plant.experiment.json").read_text(encoding="utf-8"))
-    summary = run(root / "plant.experiment.json", project=root, slots=SlotConfig(local=2), timeout=500)
-    assert summary["status"] == "completed"
-    labels = [f"{item['label']}/base" for item in experiment["configurations"]["explicit"]]
-    assert [item["label"] for item in summary["configurations"]] == labels
-    with RunStore.open(root / ".simulatte") as store:
-        report = ExperimentReport(store, summary["run_id"])
-        assert report.missing() == []
-        paired = report.paired("FifoPallet/base", 0.95)
-        # W91: at each replication index the three configurations faced one demand, as the results show.
-        hashes: dict[int, set[str]] = {}
-        for (_, index), files in store.replication_artifacts(summary["run_id"]).items():  # the guide's check
-            hashes.setdefault(index, set()).add(files["demand-trace.jsonl"])
-        assert sorted(hashes) == list(range(10)) and all(len(found) == 1 for found in hashes.values())
-    rows = {(row.label, row.kpi): row for row in paired}
-    for label in ("NearestPallet/base", "LowestLevelPallet/base"):
-        for kpi in experiment["kpis"]:
-            assert rows[label, kpi].paired.n == 10
 
 
 # The entry path: the home page and the Quickstart. Every block that prints is followed by a `text` block with its
@@ -411,3 +308,123 @@ def test_the_citations_give_the_version_of_the_release() -> None:
     (version,) = re.findall(r'^version: "([^"]+)"$', cff, re.MULTILINE)
     for page in (HOME, ROOT / "README.md"):
         assert re.findall(r"version = \{([^}]+)\}", page.read_text(encoding="utf-8")) == [version], page.name
+
+
+# The plant's example pages that run in the browser: each has one { .run } block, equal to its script. The script of
+# the first prints nothing that depends on a draw, so its page's output is compared too.
+PLANT_EXAMPLES = {
+    "plant-warehouse.md": "plant_warehouse.py",
+    "plant-reference.md": "plant_reference.py",
+    "plant-user-policy.md": "plant_user_policy.py",
+}
+
+
+@pytest.mark.parametrize("page", PLANT_EXAMPLES)
+def test_the_plant_example_pages_show_their_scripts(page: str) -> None:
+    blocks = RUN_BLOCK.findall((PLANT / "examples" / page).read_text(encoding="utf-8"))
+    assert len(blocks) == 1, f"{page}: expected one run block, found {len(blocks)}"
+    script = (EXAMPLES / PLANT_EXAMPLES[page]).read_text(encoding="utf-8")
+    assert blocks[0].strip("\n") == script.strip("\n"), f"{page}: the block has drifted from {PLANT_EXAMPLES[page]}"
+
+
+def test_the_plant_warehouse_example_page_shows_the_scripts_output() -> None:
+    page = (PLANT / "examples" / "plant-warehouse.md").read_text(encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, str(EXAMPLES / "plant_warehouse.py")], capture_output=True, text=True, check=True, timeout=300
+    )
+    assert f"```text\n{done.stdout}```" in page, "the page shows the output of the script"
+
+
+# The plant tutorial and the plant how-tos: every { .run } block is a complete program followed by the output it
+# prints, and the two are compared, as for the entry pages. The counts are the escape guard.
+PLANT_RUN_BLOCKS = {
+    PLANT / "tutorial.md": 4,
+    PLANT / "how-to" / "write-a-decision-slot.md": 1,
+    PLANT / "how-to" / "size-a-plant.md": 1,
+    PLANT / "how-to" / "batteries-and-charging.md": 1,
+    PLANT / "how-to" / "detect-a-standstill.md": 1,
+}
+
+
+@pytest.mark.timeout(300)
+@pytest.mark.parametrize("page", PLANT_RUN_BLOCKS, ids=lambda page: page.name)
+def test_the_plant_pages_run_blocks_print_the_output_they_show(page: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    count = PLANT_RUN_BLOCKS[page]
+    assert len(RUN_BLOCK.findall(page.read_text(encoding="utf-8"))) == count, f"{page.name}: expected {count} blocks"
+    blocks = [(code, output) for run, code, output in shown_blocks(page) if run]
+    assert len(blocks) == count, f"{page.name}: every run block shows its output"
+    for index, (code, output) in enumerate(blocks):
+        exec(compile(code, f"{page.name}:block-{index + 1}", "exec"), {"__name__": "__main__"})
+        assert capsys.readouterr().out == output, f"{page.name}: block {index + 1} no longer prints what the page shows"
+
+
+def test_the_demand_how_tos_program_records_and_replays_a_trace(tmp_path: Path) -> None:
+    """The program writes a file, so it is a plain block, run here as a script in a directory of its own."""
+    from simulatte.intralogistics.plant import DemandTrace
+
+    page = PLANT / "how-to" / "demand-and-traces.md"
+    ((code, output),) = [(code, output) for run, code, output in shown_blocks(page) if not run]
+    (tmp_path / "demand.py").write_text(code + "\n", encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, "demand.py"], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=300
+    )
+    assert done.stdout == output, "the page shows the script's output"
+    assert len(DemandTrace.read(tmp_path / "demand-trace.jsonl").orders) == 12
+
+
+FENCE = re.compile(r"```(\w+)\n(.*?)\n```", re.DOTALL)
+FILE_HEADER = re.compile(r"# file: (\S+)\n")
+
+
+def page_files(page: Path, experiment: str) -> dict[str, str]:
+    """The files that a page has its reader write: a python or toml block whose first line is ``# file: NAME``, and the
+    experiment's json, saved as `experiment`."""
+    files: dict[str, str] = {}
+    for language, text in FENCE.findall(page.read_text(encoding="utf-8")):
+        header = FILE_HEADER.match(text)
+        if language in ("python", "toml") and header is not None:
+            files[header.group(1)] = text + "\n"
+        elif language == "json" and '"model": "model.py:build"' in text:
+            files[experiment] = text + "\n"
+    return files
+
+
+@pytest.mark.timeout(600)
+def test_the_plant_tutorials_experiment_runs_and_separates_the_two_policies(tmp_path: Path) -> None:
+    """The tutorial's last step in a directory of its own: the three files the reader writes run 20 replications, the
+    two configurations face one demand at each index, and the paired difference reads as the page says."""
+    from simulatte.execution.slots import SlotConfig
+    from simulatte.execution.store import RunStore
+    from simulatte.experiments import run
+    from simulatte.experiments.results import ExperimentReport
+
+    files = page_files(PLANT / "tutorial.md", "retrieval.experiment.json")
+    assert sorted(files) == ["model.py", "pyproject.toml", "retrieval.experiment.json"]
+    for name, text in files.items():
+        (tmp_path / name).write_text(text, encoding="utf-8")
+
+    summary = run(tmp_path / "retrieval.experiment.json", project=tmp_path, slots=SlotConfig(local=2), timeout=500)
+    assert summary["status"] == "completed"
+    assert [item["label"] for item in summary["configurations"]] == ["FifoPallet/base", "LowestThenNearest/base"]
+    with RunStore.open(tmp_path / ".simulatte") as store:
+        report = ExperimentReport(store, summary["run_id"])
+        assert report.missing() == []
+        rows = {row.kpi: row.paired for row in report.paired("FifoPallet/base", 0.95)}
+        hashes: dict[int, set[str]] = {}
+        for (_, index), published in store.replication_artifacts(summary["run_id"]).items():
+            hashes.setdefault(index, set()).add(published["demand-trace.jsonl"])
+    assert sorted(hashes) == list(range(10)) and all(len(found) == 1 for found in hashes.values())
+    assert sorted(rows) == [
+        "coordinator/b_mission_time_mean",
+        "coordinator/dock_stay_mean",
+        "coordinator/orders_due_completed",
+    ]
+    assert all(row.n == 10 for row in rows.values())
+    # What the page reads in the table: shorter B missions, no difference at the dock, the same orders completed.
+    shorter, dock, orders = (
+        rows[f"coordinator/{name}"].estimate
+        for name in ("b_mission_time_mean", "dock_stay_mean", "orders_due_completed")
+    )
+    assert shorter.upper < 0
+    assert dock.lower < 0 < dock.upper
+    assert orders.state == "degenerate" and orders.mean == 0

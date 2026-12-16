@@ -1,79 +1,86 @@
-"""The code that the plant guide (``docs/guides/plant.md``) shows outside its executed blocks, read from the guide and
-run: the rest slot that moves the vehicles that have charged, free flow with ``StayInPlace``, and the experiment
-project, whose files are the guide's. The pieces are cut out of the guide's own text, so a change to the guide that
-breaks them fails here."""
+"""What the plant's how-to pages (``docs/plant/how-to/``) say and show outside their executed blocks, read from the
+pages and run: the rest slot that moves the vehicles that have charged, the battery that is too small, free flow with
+``StayInPlace``, and the experiment project, whose files are the page's. The policies of the runs are those of
+``examples/plant_warehouse.py``, which its example page shows."""
 
 from __future__ import annotations
 
 import json
 import re
+import runpy
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from simulatte.intralogistics import StayInPlace
+from simulatte.failures import RunFailure
+from simulatte.intralogistics import NearestParking, Send, ShortestDistanceRouter, StayInPlace, ThresholdThenFull
+from simulatte.intralogistics import WaitOnly
+from simulatte.intralogistics.plant import REST_TRIGGERS, PlantController, build_plant, plant_environment
 
 ROOT = Path(__file__).resolve().parents[3]
-GUIDE = (ROOT / "docs" / "guides" / "plant.md").read_text(encoding="utf-8")
+HOW_TO = ROOT / "docs" / "plant" / "how-to"
+BATTERIES = HOW_TO / "batteries-and-charging.md"
+EXPERIMENT = HOW_TO / "run-an-experiment.md"
 FENCE = re.compile(r"```(\w+)(?: \{ \.run \})?\n(.*?)\n```", re.DOTALL)
 
 
-def block(language: str, marker: str) -> str:
-    """The guide's fenced block of `language` that holds `marker`."""
-    found = [text for lang, text in FENCE.findall(GUIDE) if lang == language and marker in text]
-    assert len(found) == 1, f"{len(found)} {language} blocks hold {marker!r}"
+def block(page: Path, language: str, marker: str) -> str:
+    """The fenced block of `language` in `page` that holds `marker`."""
+    found = [
+        text for lang, text in FENCE.findall(page.read_text(encoding="utf-8")) if lang == language and marker in text
+    ]
+    assert len(found) == 1, f"{page.name}: {len(found)} {language} blocks hold {marker!r}"
     return found[0]
 
 
-FIRST_RUNS = block("python", "class AssignWhenReleasable")
-IMPORTS = FIRST_RUNS[: FIRST_RUNS.index("vehicle = {")]
-CONFIG = FIRST_RUNS[FIRST_RUNS.index("vehicle = {") : FIRST_RUNS.index("class AssignWhenReleasable")]
-POLICIES = FIRST_RUNS[FIRST_RUNS.index("class AssignWhenReleasable") : FIRST_RUNS.index("def run(")]
-FIVE_ORDERS = FIRST_RUNS[FIRST_RUNS.index("def five_orders") : FIRST_RUNS.index("class Listed")]
+@pytest.fixture(scope="module")
+def example() -> dict:
+    """The names of ``examples/plant_warehouse.py``: its configuration, its five orders and its five policies."""
+    return runpy.run_path(str(ROOT / "examples" / "plant_warehouse.py"), run_name="__headless__")
 
 
-def namespace(*parts: str) -> dict:
-    scope: dict = {"__name__": "guide"}
-    exec(compile("\n".join(parts), "plant.md", "exec"), scope)
-    return scope
-
-
-def run_plant(scope: dict, config, rest) -> dict:
-    """One run of the guide's controller with `rest`; the scalars of the plant's KPIs and what ended the run."""
-    env = scope["plant_environment"](config)
-    plant = scope["build_plant"](
-        env, config, controller=scope["controller"](config, rest), demand=scope["five_orders"]()
+def run_plant(example: dict, config, rest) -> dict:
+    """One run of the example's policies with `rest`; the scalars of the plant's KPIs and what ended the run."""
+    controller = PlantController(
+        area_assignment=example["AssignWhenReleasable"](),
+        storage=example["NearestSlots"](),
+        retrieval=example["OldestPallets"](),
+        missions_ab=example["StoreThenRetrieve"](),
+        missions_c=example["LoadNextPallet"](),
+        rest=rest,
+        charging=ThresholdThenFull() if config.energy.battery == "active" else None,
+        traffic=WaitOnly(),
+        routing=ShortestDistanceRouter(),
     )
+    plant = build_plant(plant_environment(config), config, controller=controller, demand=example["five_orders"]())
     collectors = plant.attach_kpis()
     ended = None
     try:
         plant.run()
-    except scope["RunFailure"] as error:
+    except RunFailure as error:
         ended = error
     return {**collectors.plant.scalars(), "ended": ended}
 
 
-@pytest.fixture(scope="module")
-def guide() -> dict:
-    return namespace(IMPORTS, CONFIG, POLICIES, FIVE_ORDERS)
+def park_idle_and_charged() -> object:
+    """The rest slot that the batteries page shows."""
+    scope: dict = {"__name__": "how_to"}
+    exec(compile(block(BATTERIES, "python", "class ParkIdleAndCharged"), BATTERIES.name, "exec"), scope)
+    return scope["ParkIdleAndCharged"]()
 
 
-def test_the_guides_rest_slot_moves_the_vehicles_that_have_charged(guide: dict) -> None:
-    """D5: a rest slot that sends only ``view.idle_vehicles()`` to parking leaves charged vehicles on their stations,
-    and the guide's slot moves them. The numbers are the guide's: SR-01, five orders, a battery of 0.05 kWh."""
-    exec(compile(block("python", "class ParkIdleAndCharged"), "plant.md", "exec"), guide)
-    battery = guide["config"].with_overrides(
-        {
-            "energy.battery": "active",
-            "energy.E_max": 0.05,
-            "energy.consumption_by_meter": 0.0001,
-            "energy.charging_rate": 0.001,
-        }
-    )
+ENERGY = {"energy.battery": "active", "energy.consumption_by_meter": 0.0001, "energy.charging_rate": 0.001}
+
+
+def test_the_pages_rest_slot_moves_the_vehicles_that_have_charged(example: dict) -> None:
+    """A rest slot that sends only ``view.idle_vehicles()`` to parking leaves charged vehicles on their stations, and
+    the page's slot moves them: the small reference plant, five orders, a battery of 0.05 kWh."""
+    battery = example["sr01"]().with_overrides({**ENERGY, "energy.E_max": 0.05})
 
     class ParkIdle:
-        listens = guide["REST_TRIGGERS"]
+        listens = REST_TRIGGERS
 
         def decide(self, view):
             for fleet in view.fleets():
@@ -82,100 +89,98 @@ def test_the_guides_rest_slot_moves_the_vehicles_that_have_charged(guide: dict) 
                     if not any(view.node(agv) == area.node for area in areas):
                         for area in areas:
                             if view.parking_free(area):
-                                return guide["Send"](agv, area, "rest")
+                                return Send(agv, area, "rest")
             return None
 
-    naive = run_plant(guide, battery, ParkIdle())
-    slot = run_plant(guide, battery, guide["ParkIdleAndCharged"]())
+    naive = run_plant(example, battery, ParkIdle())
+    slot = run_plant(example, battery, park_idle_and_charged())
     assert (naive["ended"], slot["ended"]) == (None, None)
     assert (naive["coordinator/orders_due_completed"], slot["coordinator/orders_due_completed"]) == (1.0, 2.0)
     assert slot["coordinator/orders_due"] == 2.0
 
 
-def test_the_battery_of_0_02_kwh_fails_and_the_one_of_0_03_does_not(guide: dict) -> None:
-    """The behaviour the guide warns of: ``ThresholdThenFull(0.2)`` does not protect a battery that is small for one
+def test_the_battery_of_0_02_kwh_fails_and_the_one_of_0_03_does_not(example: dict) -> None:
+    """What the batteries page warns of: ``ThresholdThenFull(0.2)`` does not protect a battery that is small for one
     mission."""
-    exec(compile(block("python", "class ParkIdleAndCharged"), "plant.md", "exec"), guide)
-    energy = {"energy.battery": "active", "energy.consumption_by_meter": 0.0001, "energy.charging_rate": 0.001}
-    small = run_plant(
-        guide, guide["config"].with_overrides({**energy, "energy.E_max": 0.02}), guide["ParkIdleAndCharged"]()
-    )
-    large = run_plant(
-        guide, guide["config"].with_overrides({**energy, "energy.E_max": 0.03}), guide["ParkIdleAndCharged"]()
-    )
+    config = example["sr01"]()
+    small = run_plant(example, config.with_overrides({**ENERGY, "energy.E_max": 0.02}), park_idle_and_charged())
+    large = run_plant(example, config.with_overrides({**ENERGY, "energy.E_max": 0.03}), park_idle_and_charged())
     assert small["ended"] is not None and small["ended"].kind == "battery_depleted"
     assert large["ended"] is None
 
 
 def test_free_flow_with_stay_in_place_stops_the_whole_plant_silently(
-    guide: dict, recwarn: pytest.WarningsRecorder
+    example: dict, recwarn: pytest.WarningsRecorder
 ) -> None:
-    """D10: 24 A missions, no B or C mission, no order completed, no failure and no warning."""
-    free = guide["config"].with_overrides({"network.congestion": False})
-    stopped = run_plant(guide, free, StayInPlace())
+    """The standstill of the standstill page, with the example's policies: 24 A missions, no B or C mission, no order
+    completed, no failure and no warning."""
+    free = example["sr01"]().with_overrides({"network.congestion": False})
+    stopped = run_plant(example, free, StayInPlace())
     assert stopped["ended"] is None and not recwarn.list
     assert [stopped[f"coordinator/{kind}_missions"] for kind in "abc"] == [24.0, 0.0, 0.0]
     assert (stopped["coordinator/orders_due_completed"], stopped["coordinator/orders_due"]) == (0.0, 2.0)
-    parked = run_plant(guide, free, guide["NearestParking"]())
+    parked = run_plant(example, free, NearestParking())
     assert parked["coordinator/orders_due_completed"] == 2.0
 
 
+def write_project(root: Path, *, include: bool = True) -> None:
+    """The files of the experiment page in `root`, a Git project whose files are all untracked."""
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    for name in ("make_config.py", "model.py", "study.py"):
+        (root / name).write_text(block(EXPERIMENT, "python", f"# file: {name}") + "\n", encoding="utf-8")
+    pyproject = block(EXPERIMENT, "toml", "# file: pyproject.toml") + "\n"
+    if not include:
+        pyproject = pyproject[: pyproject.index("[tool.simulatte.bundle]")]
+    (root / "pyproject.toml").write_text(pyproject, encoding="utf-8")
+    experiment = block(EXPERIMENT, "json", '"model": "model.py:build"') + "\n"
+    (root / "battery.experiment.json").write_text(experiment, encoding="utf-8")
+
+
 @pytest.mark.timeout(300)
-def test_the_experiment_project_of_the_guide_runs_from_an_untracked_git_project(
-    guide: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """D2, D3, D4: the five files of the guide's experiment, in a Git project whose files are all untracked (what
-    ``uv init`` makes), run through the experiments API: two configurations complete, the 0.02 kWh battery fails every
-    replication with ``battery_depleted`` at the instant the guide gives."""
+def test_the_experiment_project_of_the_page_runs_from_an_untracked_git_project(tmp_path: Path) -> None:
+    """The five files of the page's experiment, in a Git project whose files are all untracked (what ``uv init``
+    makes), run through the experiments API: two configurations complete, the 0.02 kWh battery fails every replication
+    with ``battery_depleted``, and the page's Python program then prints what the page shows."""
     from simulatte.execution.slots import SlotConfig
     from simulatte.execution.store import RunStore
     from simulatte.experiments import run
     from simulatte.experiments.results import ExperimentReport
 
     root = tmp_path / "plantstudy"
-    root.mkdir()
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
-    (root / "policies.py").write_text("\n".join([IMPORTS, POLICIES, FIVE_ORDERS]), encoding="utf-8")
-    (root / "model.py").write_text(block("python", "# model.py"), encoding="utf-8")
-    (root / "pyproject.toml").write_text(block("toml", "# pyproject.toml"), encoding="utf-8")
-    (root / "plant.experiment.json").write_text(block("json", '"model": "model.py:build"'), encoding="utf-8")
-    monkeypatch.chdir(root)
-    writer = block("python", 'config.with_overrides(\n    {\n        "run.warm_up": 300')
-    exec(compile(writer, "plant.md", "exec"), {"config": guide["config"]})
+    write_project(root)
 
-    summary = run(root / "plant.experiment.json", project=root, slots=SlotConfig(local=1), timeout=240)
+    def script(name: str) -> str:
+        done = subprocess.run([sys.executable, name], cwd=root, capture_output=True, text=True, check=True, timeout=240)
+        return done.stdout
+
+    assert script("make_config.py") == "plant.json written\n"
+    summary = run(root / "battery.experiment.json", project=root, slots=SlotConfig(local=2), timeout=240)
     counts = {item["label"]: item["counts"] for item in summary["configurations"]}
     assert summary["status"] == "completed"
     assert [
         (counts[name]["succeeded"], counts[name]["failed"])
-        for name in ("no battery/base", "0.5 kWh/base", "0.02 kWh/base")
-    ] == [
-        (3, 0),
-        (3, 0),
-        (0, 3),
-    ]
+        for name in ("0.5 kWh/base", "0.06 kWh/base", "0.02 kWh/base")
+    ] == [(5, 0), (5, 0), (0, 5)]
     with RunStore.open(root / ".simulatte") as store:
         report = ExperimentReport(store, summary["run_id"])
-        assert report.failures() == {"battery_depleted": 3}
-        assert [item.stopped_at for item in report.missing()] == [pytest.approx(1036.5, abs=0.05)] * 3
+        assert report.failures() == {"battery_depleted": 5}
+        assert len(report.missing()) == 5
         document = report.to_dict(0.95)
     assert document["configurations"][2]["label"] == "0.02 kWh/base"
     assert json.dumps(document)  # plain data
+    # The same experiment from Python is the same run: nothing is executed again, and the page shows its output.
+    assert f"```text\n{script('study.py')}```" in EXPERIMENT.read_text(encoding="utf-8")
 
 
 @pytest.mark.timeout(240)  # measured: 0.3 s with its run, which is bounded by 60 s
 def test_without_include_an_untracked_model_is_not_captured(tmp_path: Path) -> None:
-    """The guide's warning: in a Git project a model that is untracked and not in ``include`` is not part of the
+    """The page's warning: in a Git project a model that is untracked and not in ``include`` is not part of the
     snapshot."""
     from simulatte.execution.slots import SlotConfig
     from simulatte.experiments import run
 
     root = tmp_path / "plantstudy"
-    root.mkdir()
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
-    (root / "model.py").write_text(block("python", "# model.py"), encoding="utf-8")
-    pyproject = block("toml", "# pyproject.toml")
-    (root / "pyproject.toml").write_text(pyproject[: pyproject.index("[tool.simulatte.bundle]")], encoding="utf-8")
-    (root / "plant.experiment.json").write_text(block("json", '"model": "model.py:build"'), encoding="utf-8")
+    write_project(root, include=False)
     with pytest.raises(ValueError, match="missing from source membership"):
-        run(root / "plant.experiment.json", project=root, slots=SlotConfig(local=1), timeout=60)
+        run(root / "battery.experiment.json", project=root, slots=SlotConfig(local=1), timeout=60)
