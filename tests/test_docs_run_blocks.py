@@ -44,6 +44,16 @@ def test_pairs_cover_all_gallery_scripts() -> None:
     assert sorted(PAIRS.values()) == scripts
 
 
+GALLERY_OUTPUT = re.compile(r"## Output\n\n```text\n(.*?\n)```", re.DOTALL)
+
+
+@pytest.mark.parametrize("doc_name", PAIRS)
+def test_the_gallery_pages_show_the_output_of_their_scripts(doc_name: str, capsys: pytest.CaptureFixture[str]) -> None:
+    (shown,) = GALLERY_OUTPUT.findall((DOCS / doc_name).read_text(encoding="utf-8"))
+    runpy.run_path(str(EXAMPLES / PAIRS[doc_name]), run_name="__main__")
+    assert_same_output(capsys.readouterr().out, shown, f"{doc_name} no longer shows what {PAIRS[doc_name]} prints")
+
+
 # The plant overview's first plant and the plant mini example page are `examples/plant_mini.py`, written as plain
 # `python` blocks: the script records a trace, which needs the thread that the browser's Python cannot start, so neither
 # block has a Run button. Both are equal to the file, and the overview's block runs here in a directory of its own.

@@ -1,45 +1,46 @@
-"""WIP-cap release policies compared on one seeded shop.
+"""The two release policies that limit the number of jobs on the floor, compared on one seed.
 
-ConWIP (constant WIP, EDD release) vs DRACO (non-hierarchical WIP control that
-merges release, authorisation, and dispatching). Both keep shop WIP near a
-target; DRACO additionally governs dispatching with FOCUS internally.
+ConWIP keeps at most a fixed number of jobs on the floor. DRACO takes release and dispatching as one decision
+for each machine. Every run has the same seed, so both policies face the same jobs.
 
-Run: uv run python examples/gallery_release_wip.py
+Run: python gallery_release_wip.py
 """
 
 from __future__ import annotations
 
+from simulatte import Environment
 from simulatte.builders import build_conwip_system, build_draco_system
-from simulatte.environment import Environment
+from simulatte.collectors import ShopFloorKPIs
 
 SEED = 42
-HORIZON = 800.0
+WARMUP = 200.0
+UNTIL = 1200.0
 
-SYSTEMS = {
-    "ConWIP": lambda env: build_conwip_system(env=env, wip_cap=18),
-    "DRACO": lambda env: build_draco_system(env=env, wip_target=8, loop_target=4),
+# Each row is a builder and the parameters of its policy.
+POLICIES = {
+    "ConWIP": (build_conwip_system, {"wip_cap": 18}),
+    "DRACO": (build_draco_system, {"wip_target": 8, "loop_target": 4}),
 }
 
 
-def run_system(builder) -> tuple[int, float, float, float]:
+def run(build, **parameters) -> dict[str, float]:
+    """Run the default shop under one policy and return its KPIs without the owner's prefix."""
     with Environment(seed=SEED) as env:
-        _psp, _servers, shop_floor, _router, _policy = builder(env)
-        env.run(until=HORIZON)
-        done = shop_floor.jobs_done
-        n = len(done)
-        avg_tis = shop_floor.average_time_in_system
-        tardiness = [max(0.0, j.lateness) for j in done]
-        mean_tard = sum(tardiness) / n if n else 0.0
-        pct_tardy = 100.0 * sum(1 for t in tardiness if t > 0) / n if n else 0.0
-        return n, avg_tis, mean_tard, pct_tardy
+        env.configure_kpis(warmup=WARMUP)
+        system = build(env=env, **parameters)
+        kpis = ShopFloorKPIs(system.shop_floor).attach(env)
+        env.run(until=UNTIL)
+        return {name.split("/")[1]: value for name, value in kpis.scalars().items()}
 
 
 def main() -> None:
-    print("WIP-cap release policies (seed=42)")
-    print(f"{'Policy':<8}{'Done':>6}{'AvgTIS':>9}{'MeanTard':>10}{'%Tardy':>8}")
-    for name, builder in SYSTEMS.items():
-        n, tis, mt, pt = run_system(builder)
-        print(f"{name:<8}{n:>6}{tis:>9.2f}{mt:>10.2f}{pt:>7.1f}%")
+    print(f"{'policy':<8}{'makespan':>9}{'tardy':>8}{'tardiness':>11}{'jobs on floor':>15}{'throughput':>12}")
+    for name, (build, parameters) in POLICIES.items():
+        k = run(build, **parameters)
+        print(
+            f"{name:<8}{k['makespan']:>9.2f}{k['tardy_fraction']:>8.1%}{k['tardiness']:>11.2f}"
+            f"{k['jobs_in_system']:>15.2f}{k['throughput']:>12.3f}"
+        )
 
 
 if __name__ == "__main__":

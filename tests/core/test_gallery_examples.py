@@ -20,11 +20,11 @@ def test_gallery_dispatching_stateless_runs() -> None:
     out = _run("gallery_dispatching_stateless.py")
     for rule in ("SPT", "EDD", "ODD", "MODD", "CR", "FCFS", "WINQ"):
         assert rule in out
-    assert "%Tardy" in out
+    assert "tardiness" in out
 
 
 def test_gallery_dispatching_stateless_rows_differ() -> None:
-    # Spec success criterion: comparison rows must be distinct, not degenerate ties.
+    # The rows of a comparison must differ: a table of ties would show nothing.
     import importlib.util
 
     path = EXAMPLES / "gallery_dispatching_stateless.py"
@@ -33,60 +33,59 @@ def test_gallery_dispatching_stateless_rows_differ() -> None:
     mod = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(mod)
-    spt_tis = mod.run_rule(mod.RULES["SPT"])[1]
-    fcfs_tis = mod.run_rule(mod.RULES["FCFS"])[1]
-    assert spt_tis != fcfs_tis, "SPT and FCFS produced identical AvgTIS — harness is degenerate"
-    # Pin the ODD-vs-MODD collision: with binding due dates the full metric tuples
-    # (which diverge mainly in the tardiness columns) must differ.
-    odd = mod.run_rule(mod.RULES["ODD"])
-    modd = mod.run_rule(mod.RULES["MODD"])
-    assert odd != modd, "ODD and MODD produced identical metrics — due dates are not binding"
+    spt = mod.run(mod.RULES["SPT"])
+    fcfs = mod.run(mod.RULES["FCFS"])
+    assert spt["makespan"] != fcfs["makespan"], "SPT and FCFS have the same makespan: the rule is not applied"
+    # ODD and MODD differ only once an operation is past its due date, so their KPIs differ only when the due
+    # dates are tight enough to make jobs late.
+    odd = mod.run(mod.RULES["ODD"])
+    modd = mod.run(mod.RULES["MODD"])
+    assert odd != modd, "ODD and MODD have the same KPIs: the due dates are not tight"
 
 
 def test_gallery_dispatching_parameterized_runs() -> None:
     out = _run("gallery_dispatching_parameterized.py")
     for rule in ("PST", "S/RO", "ATC", "COVERT", "Raghu"):
         assert rule in out
-    assert "%Tardy" in out
+    assert "tardiness" in out
 
 
 def test_gallery_dispatching_focus_runs() -> None:
     out = _run("gallery_dispatching_focus.py")
-    assert "FOCUS" in out
-    assert "beta-dormant" in out or "beta" in out
-    assert "%Tardy" in out
+    for name in ("first come first served", "default weights", "mostly SPT", "equal weights"):
+        assert name in out
+    assert "tardiness" in out
 
 
 def test_gallery_benchmark_shops_runs() -> None:
     out = _run("gallery_benchmark_shops.py")
-    for name in ("PureJobShop", "GeneralFlowShop", "PureFlowShop"):
+    for name in ("pure job shop", "general flow shop", "pure flow shop"):
         assert name in out
-    assert "%Tardy" in out
+    assert "tardiness" in out
 
 
 def test_gallery_release_workload_runs() -> None:
     out = _run("gallery_release_workload.py")
-    for name in ("Immediate", "LumsCor", "SLAR", "SLAR-Limit", "Continuous"):
+    for name in ("immediate", "LUMS COR", "SLAR", "SLAR-Limit", "continuous"):
         assert name in out
-    assert "%Tardy" in out
+    assert "tardiness" in out
 
 
 def test_gallery_release_wip_runs() -> None:
     out = _run("gallery_release_wip.py")
     for name in ("ConWIP", "DRACO"):
         assert name in out
-    assert "%Tardy" in out
+    assert "tardiness" in out
 
 
 def test_gallery_release_triggers_runs() -> None:
     out = _run("gallery_release_triggers.py")
-    assert "Starvation-only" in out
-    assert "Periodic-release" in out
-    assert "Immediate" in out
+    for name in ("immediate", "starvation", "periodic"):
+        assert name in out
 
 
 def test_all_gallery_scripts_are_listed() -> None:
-    # Guard: every gallery_*.py has a runpy test above.
+    # Every gallery script has a test above.
     scripts = sorted(p.name for p in EXAMPLES.glob("gallery_*.py"))
     assert scripts == [
         "gallery_benchmark_shops.py",

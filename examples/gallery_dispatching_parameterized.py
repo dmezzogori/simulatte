@@ -1,14 +1,16 @@
-"""Parameterized dispatching rules compared on one seeded multi-stage shop.
+"""The dispatching rules that take a parameter, compared on one shop and one seed.
 
-Runs PST, S/RO, ATC, COVERT, and Raghu-Rajendran. Each is a factory: call it
-with its parameter(s) to obtain the queue-ordering callable.
+Each rule is made by a factory: call it with its parameter and pass what it returns as the dispatching rule. The
+shop has six machines, no pool and tight due dates.
 
-Run: uv run python examples/gallery_dispatching_parameterized.py
+Run: python gallery_dispatching_parameterized.py
 """
 
 from __future__ import annotations
 
+from simulatte import Environment
 from simulatte.builders import build_immediate_release_system
+from simulatte.collectors import ShopFloorKPIs
 from simulatte.dispatching_rules import (
     apparent_tardiness_cost,
     cost_over_time,
@@ -17,11 +19,13 @@ from simulatte.dispatching_rules import (
     slack_per_remaining_operation,
 )
 from simulatte.distributions import Uniform
-from simulatte.environment import Environment
 from simulatte.scenario import Scenario
 
 SEED = 42
-HORIZON = 800.0
+WARMUP = 200.0
+UNTIL = 1200.0
+# A job is due 10 to 18 time units after it arrives.
+SHOP = Scenario(due_date_offset=Uniform(10.0, 18.0))
 
 RULES = {
     "PST": planned_slack_time(allowance=2.0),
@@ -32,27 +36,24 @@ RULES = {
 }
 
 
-def run_rule(rule) -> tuple[int, float, float, float]:
+def run(rule) -> dict[str, float]:
+    """Run the shop under one dispatching rule and return its KPIs without the owner's prefix."""
     with Environment(seed=SEED) as env:
-        _, _servers, shop_floor, _, _ = build_immediate_release_system(
-            env=env, scenario=Scenario(due_date_offset=Uniform(10.0, 18.0)), priority_policies=rule
-        )
-        env.run(until=HORIZON)
-        done = shop_floor.jobs_done
-        n = len(done)
-        avg_tis = shop_floor.average_time_in_system
-        tardiness = [max(0.0, j.lateness) for j in done]
-        mean_tard = sum(tardiness) / n if n else 0.0
-        pct_tardy = 100.0 * sum(1 for t in tardiness if t > 0) / n if n else 0.0
-        return n, avg_tis, mean_tard, pct_tardy
+        env.configure_kpis(warmup=WARMUP)
+        system = build_immediate_release_system(env=env, scenario=SHOP, priority_policies=rule)
+        kpis = ShopFloorKPIs(system.shop_floor).attach(env)
+        env.run(until=UNTIL)
+        return {name.split("/")[1]: value for name, value in kpis.scalars().items()}
 
 
 def main() -> None:
-    print("Parameterized dispatching rules (immediate release, seed=42)")
-    print(f"{'Rule':<8}{'Done':>6}{'AvgTIS':>9}{'MeanTard':>10}{'%Tardy':>8}")
+    print(f"{'rule':<8}{'makespan':>9}{'tardy':>8}{'tardiness':>11}{'jobs on floor':>15}")
     for name, rule in RULES.items():
-        n, tis, mt, pt = run_rule(rule)
-        print(f"{name:<8}{n:>6}{tis:>9.2f}{mt:>10.2f}{pt:>7.1f}%")
+        k = run(rule)
+        print(
+            f"{name:<8}{k['makespan']:>9.2f}{k['tardy_fraction']:>8.1%}{k['tardiness']:>11.2f}"
+            f"{k['jobs_in_system']:>15.2f}"
+        )
 
 
 if __name__ == "__main__":
