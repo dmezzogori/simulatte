@@ -1,10 +1,11 @@
-"""W72: a rack aisle admits one vehicle at a time (companion G-38, G-36 as amended; design W72). Each service aisle is
-one zone of capacity 1 with hold-back, the reservation controller derives no corridor over it, and the end aisles of a
-transverse warehouse are two-lane. The gate of the ruling: SR-03A, SR-01 with two B vehicles and SR-01 with shared
-management of A and B, each of which deadlocked under ``WaitOnly`` before W72 (at 443.4, 1374.4 and 2158.4), run to
-their horizons with the test policies under ``WaitOnly`` and ``PlantInvariants`` after every event, within a cap of
-SimPy steps; and the invariants' aisle check finds two vehicles in one aisle. W72's second half (W77): the test
-policies keep at most one active mission per rack aisle (``PlantView.held_aisles``), asked again at ``AISLE_LEFT``.
+"""A rack aisle admits one vehicle at a time. Each service aisle is one zone of capacity 1 with hold-back, the
+reservation controller derives no corridor over it, and the end aisles of a transverse warehouse are two-lane. Without
+the zone two vehicles that meet in a single-lane aisle deadlock under ``WaitOnly``; with it the transverse plant
+(``sr03a_config()``), the small reference plant (``sr01_config()``) with two B vehicles and the same plant with shared
+management of A and B run to their horizons with the test policies under ``WaitOnly`` and ``PlantInvariants`` after
+every event, within a cap of SimPy steps; and the invariants' aisle check finds two vehicles in one aisle. The zone
+alone leaves a vehicle waiting at the aisle for the one inside, so the test policies also keep at most one active
+mission per rack aisle (``PlantView.held_aisles``), asked again at ``AISLE_LEFT``.
 """
 
 from __future__ import annotations
@@ -48,7 +49,8 @@ from tests.intralogistics.plant.support import (
 from tests.intralogistics.plant.test_intake import invariants_of, move
 
 STEPS = 100_000
-"""The cap of SimPy steps of each run: SR-03A takes about 9,800, the SR-01 variants about 4,900."""
+"""The cap of SimPy steps of each run: the transverse plant takes about 9,800, the small plant's variants about
+4,900."""
 
 
 @dataclass
@@ -87,7 +89,7 @@ def run(config: PlantConfig, rows: Any) -> Run:
 
 def assert_ran_to_the_horizon(found: Run) -> int:
     """The run reached 3600 with no failure and the invariants checked every event; the number of traffic waits for
-    an aisle zone, which W77's rule of the test policies makes rare (before W77, every gate had waits on ``aisle:W0``).
+    an aisle zone, which the test policies' rule of one active mission per aisle makes rare.
     """
     plant = found.plant
     env = plant.env
@@ -99,11 +101,10 @@ def assert_ran_to_the_horizon(found: Run) -> int:
 
 
 def test_sr03a_runs_to_its_horizon_under_wait_only() -> None:
-    """SR-03A (seed 20261129) with the test policies under ``WaitOnly`` and the ten orders of :data:`SR03A_ROWS` runs
-    to 3600 with no failure (before W72: ``deadlock`` at 443.4, AB-3 and AB-4 in aisle ``W0``). Orders 1 to 7 complete,
-    each truck leaving 186.1 or 189.3 s after its arrival; orders 8 to 10 are issued and not complete. Each of the four
-    AB vehicles concludes A and B missions, each C vehicle 21 C missions. With W77's rule, 3 traffic waits are for an
-    aisle zone (52 without it)."""
+    """The transverse plant with the test policies under ``WaitOnly`` and the ten orders of :data:`SR03A_ROWS` runs to
+    3600 with no failure. Orders 1 to 7 complete, each truck leaving 186.1 or 189.3 s after its arrival; orders 8 to 10
+    are issued and not complete. Each of the four AB vehicles concludes A and B missions, each C vehicle 21 C missions.
+    With the policies' rule of one active mission per aisle, 3 traffic waits are for an aisle zone."""
     found = run(sr03a_config(), SR03A_ROWS)
     assert assert_ran_to_the_horizon(found) == 3
     orders = found.plant.orders()
@@ -128,11 +129,10 @@ def test_sr03a_runs_to_its_horizon_under_wait_only() -> None:
 def test_sr01_variants_run_to_their_horizons_under_wait_only(
     overrides: dict[str, Any], vehicles: dict[str, int], aisle_waits: int
 ) -> None:
-    """SR-01 with two B vehicles (and two places in parking B) and SR-01 with shared management of A and B, with the
-    test policies under ``WaitOnly`` and SR-01's demand, run to 3600 with no failure (before W72: ``deadlock`` at
-    1374.4 and 2158.4). Orders 1 to 3 complete at SR-01's instants, 2052.3, 2653.9 and 3252.3; the missions concluded
-    by each vehicle and the traffic waits for an aisle zone are as listed (W77's rule: shared, 33 and 27 missions for
-    30 and 30, and 5 aisle waits for 15; ``N_B = 2``, 0 aisle waits for 18)."""
+    """The small reference plant with two B vehicles (and two places in parking B) and the same plant with shared
+    management of A and B, with the test policies under ``WaitOnly`` and the plant's own demand, run to 3600 with no
+    failure. Orders 1 to 3 complete at the instants of the plant as given, 2052.3, 2653.9 and 3252.3; the missions
+    concluded by each vehicle and the traffic waits for an aisle zone are as listed."""
     found = run(sr01_config().with_overrides(overrides), SR01_ROWS)
     assert assert_ran_to_the_horizon(found) == aisle_waits
     orders = found.plant.orders()
@@ -145,7 +145,7 @@ def test_sr01_variants_run_to_their_horizons_under_wait_only(
 
 
 def test_the_aisle_check_finds_two_vehicles_in_one_aisle() -> None:
-    """``PlantInvariants`` (W72): a vehicle moving onto a node of an aisle's zone while another stands in it raises;
+    """``PlantInvariants``: a vehicle moving onto a node of an aisle's zone while another stands in it raises;
     one that waits outside it, on the junction, and enters once the other has left, passes."""
     _, invariants = invariants_of()
     move(invariants, "A-1", ("A:1", "W0:in", "W0:0"))
@@ -160,9 +160,9 @@ def test_the_aisle_check_finds_two_vehicles_in_one_aisle() -> None:
 
 
 def test_no_vehicle_rests_on_a_node_of_an_aisle() -> None:
-    """W72 with W56 (G-36 as amended): every node of an aisle's zone is a service node, the accesses ``W0:in`` and
-    ``W0:out`` of SR-01's longitudinal aisle included (the rack's service nodes are its zone's nodes), so that no
-    vehicle rests in the aisle and holds it to the horizon: a rest move to ``W0:out`` is refused
+    """Every node of an aisle's zone is a service node, the accesses ``W0:in`` and
+    ``W0:out`` of the small reference plant's longitudinal aisle included (the rack's service nodes are its zone's
+    nodes), so that no vehicle rests in the aisle and holds it to the horizon: a rest move to ``W0:out`` is refused
     ``target_is_service_node``. The fleets' service nodes, with the stations of all three, are the network's."""
     config = sr01_config()
     env = plant_environment(config)
@@ -179,7 +179,7 @@ def test_no_vehicle_rests_on_a_node_of_an_aisle() -> None:
         fleet.send(fleet.vehicles[0], target, "rest")
 
 
-# --- W72's second half (W77): the test policies keep one active mission per rack aisle -----------------------------
+# --- The test policies keep one active mission per rack aisle ------------------------------------------------------
 
 
 class AisleLeftSpy:
@@ -198,12 +198,13 @@ class AisleLeftSpy:
 
 
 def test_an_aisle_is_held_by_a_vehicle_in_it_an_a_mission_until_concluded_and_a_b_mission_until_picked_up() -> None:
-    """W77, W72's second half, a rule of the reference policies (``PlantView.held_aisles``): SR-01's one aisle
-    ``aisle:W0`` is held for B-1 while A-1 is in it or A-1's A mission is not concluded, from its confirmation with A-1
-    at its parking to its drop-off, and for A-1 while B-1 is in it or B-1's B mission has not picked its pallet up; a B
-    mission on its loaded travel out of the aisle holds nothing. ``AISLE_LEFT``, subject the zone's id, is raised at
-    each departure from a node of the zone to a node outside it, and at no other departure; at that ask the vehicle that
-    left is out of the aisle (its motion goes out of it). A vehicle never holds an aisle for itself."""
+    """What ``PlantView.held_aisles`` answers, on which the policies' rule of one active mission per aisle rests: the
+    small reference plant's one aisle ``aisle:W0`` is held for B-1 while A-1 is in it or A-1's A mission is not
+    concluded, from its confirmation with A-1 at its parking to its drop-off, and for A-1 while B-1 is in it or B-1's B
+    mission has not picked its pallet up; a B mission on its loaded travel out of the aisle holds nothing.
+    ``AISLE_LEFT``, subject the zone's id, is raised at each departure from a node of the zone to a node outside it, and
+    at no other departure; at that ask the vehicle that left is out of the aisle (its motion goes out of it). A vehicle
+    never holds an aisle for itself."""
     config = sr01_config().replace("run.seed", 9950400)
     spy = AisleLeftSpy()
     env = plant_environment(config)
@@ -283,11 +284,11 @@ def test_an_aisle_is_held_by_a_vehicle_in_it_an_a_mission_until_concluded_and_a_
 
 
 def test_the_test_policies_give_no_second_mission_into_a_held_aisle_until_it_is_left() -> None:
-    """W77 (W72's second half) with ``AppointmentNearest``: in SR-01, at 631.9, A-1 is given its second A mission into
-    ``rack-W0`` and B-1, free, is not given order 1's first B mission, whose pallet is in the same aisle (``W0`` is held
-    for it); the slot passes over the request and B-1's first mission is confirmed at an instant at which
-    ``AISLE_LEFT`` was raised for ``aisle:W0``, when nothing holds the aisle for it. No answer of the slot up to 1100
-    names a rack slot in an aisle held for the vehicle it names."""
+    """``AppointmentNearest`` keeps one active mission per aisle: in the small reference plant, at 631.9, A-1 is given
+    its second A mission into ``rack-W0`` and B-1, free, is not given order 1's first B mission, whose pallet is in the
+    same aisle (``W0`` is held for it); the slot passes over the request and B-1's first mission is confirmed at an
+    instant at which ``AISLE_LEFT`` was raised for ``aisle:W0``, when nothing holds the aisle for it. No answer of the
+    slot up to 1100 names a rack slot in an aisle held for the vehicle it names."""
     asked: list[tuple[float, frozenset[str], frozenset[str], object]] = []
     into_held: list[Assign] = []
 
@@ -326,7 +327,7 @@ def test_the_test_policies_give_no_second_mission_into_a_held_aisle_until_it_is_
 
 
 def test_the_aisle_rule_switch_applies_to_the_default_slot_only() -> None:
-    """``test_controller``'s `aisle_rule` switches W77's rule of its own ``AppointmentNearest``, on by default;
+    """``test_controller``'s `aisle_rule` switches the aisle rule of its own ``AppointmentNearest``, on by default;
     passing it false with a `missions_ab` override, which it would not reach, is a ``TypeError``."""
     config = sr01_config()
     assert isinstance(test_controller(config).missions_ab, AppointmentNearest)

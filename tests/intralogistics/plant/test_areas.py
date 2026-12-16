@@ -1,7 +1,8 @@
-"""Area assignment and the staging columns (companion A-01, A-10 to A-13, A-30 to A-32, T-02, F-24; plan 3b Task 42).
+"""Area assignment and the staging columns: what an assignment gives an order and what it refuses, the positions an
+order's pallets are dropped at, and how the columns of an area open.
 
 The orders are assigned by the test policy ``ReleaseFirstFree`` (`policies.py`) or by a scripted area slot; B missions
-are given through the fleets' commands, which run the plant's rules (A-31).
+are given through the fleets' commands, which run the plant's rules.
 """
 
 from __future__ import annotations
@@ -74,11 +75,11 @@ def order_by_id(plant: Plant, order_id: str) -> ShippingOrder:
     return next(order for order in plant.orders() if order.id == order_id)
 
 
-# --- A-10 to A-12, T-02 --------------------------------------------------------------------------------------------
+# --- Area assignment -----------------------------------------------------------------------------------------------
 
 
 def test_an_assignment_gives_the_area_its_dock_and_a_sequence() -> None:
-    """A-10 to A-12, T-02: orders 1 and 2 issued at 600 and 601; at 601 an area slot assigns order 2 to ``area-0.0``
+    """Orders 1 and 2 are issued at 600 and 601; at 601 an area slot assigns order 2 to ``area-0.0``
     and then order 1 to ``area-0.1``: the sequence numbers follow the application order, not the orders' (2 gets 1),
     each order gets its area, the area's dock and the instant, and the dock's queue holds both in that order. An
     assignment reserves no position and no pallet and needs no vehicle; ``AREA_ASSIGNED`` and ``COLUMN_OPENED`` are
@@ -131,7 +132,7 @@ def test_an_assignment_gives_the_area_its_dock_and_a_sequence() -> None:
         second,
         first,
     )
-    # A-10, A-12: nothing reserved, no pallet committed, no vehicle moved
+    # an assignment reserves nothing, commits no pallet and moves no vehicle
     assert all(p.state is PositionState.FREE for area in plant.areas for p in area.positions)
     assert stock.holder is plant.racks[0].positions[0] and plant.racks[0].positions[0].exit_reserved_by is None
     assert view.commitment(stock) is None
@@ -142,7 +143,8 @@ def test_an_assignment_gives_the_area_its_dock_and_a_sequence() -> None:
 
 
 def test_eligible_orders_and_the_release_wait() -> None:
-    """A-11, §15 (``AssignAtRelease``): with ``k`` 600 s order 1 (issued 600, due 1800) is releasable at 1200.
+    """An order is eligible from its issue to its assignment, and ``ReleaseFirstFree`` (as ``AssignAtRelease``) assigns
+    it at its release, ``appointment - k``: with ``k`` 600 s order 1 (issued 600, due 1800) is releasable at 1200.
     ``ReleaseFirstFree`` answers ``Wait(until=1200)`` at the issue and assigns the order at 1200 to the first free area
     by (dock, area); the order is eligible until then, not after. Order 2 gets the second area at 1800; order 3,
     releasable at 2400 while both areas hold an order, gets none and stays eligible (no free area: None). Asked before
@@ -193,10 +195,10 @@ def test_eligible_orders_and_the_release_wait() -> None:
     ],
 )
 def test_area_assignment_refusals(case: str, rule: str, rule_id: str) -> None:
-    """A-11, A-01, F-25: an area assignment of an order assigned before (to the other, free area) fails
+    """An area assignment of an order assigned before (to the other, free area) fails
     ``order_assigned_once``; one to an area that holds an order fails ``area_not_free``; an order or an area that is
     not the plant's, None included (an ill-typed answer), fails ``unknown_order`` or ``unknown_area``. Each fails the
-    run with slot ``area_assignment``, the rule's companion id, the order and the area in the inputs (their ids, None
+    run with slot ``area_assignment``, the rule's id, the order and the area in the inputs (their ids, None
     for an answer without one), and changes nothing."""
     config = sr01_config().replace("run.seed", SEED + 2)
     other = plant_of(config)
@@ -290,13 +292,13 @@ def test_a_staging_area_of_the_plant_forwards_its_drop_offs() -> None:
         monkeypatch.undo()
 
 
-# --- A-30, A-31, A-32 ----------------------------------------------------------------------------------------------
+# --- The staging columns -------------------------------------------------------------------------------------------
 
 
 def test_expected_positions_of_an_order_of_four() -> None:
-    """A-30: the expected positions of an order of 4 are (3, 11), (2, 11), (1, 11), (3, 10), in the companion's
-    numbering (``area.position(row - 1, column - 1)``); before its assignment it has none, no open column and no drop
-    position."""
+    """The expected positions of an order of 4 are (3, 11), (2, 11), (1, 11), (3, 10) as (row, column) numbered from 1
+    (``area.position(row - 1, column - 1)``): the last column first, and in a column the farthest row first; before its
+    assignment it has none, no open column and no drop position."""
     config = sr01_config().replace("run.seed", SEED + 4)
     plant = plant_of(config, orders_of(config, (600.0, (("S1", 4),))), area_assignment=IdleSlot())
     checked_run(plant, steps=STEPS, until=610.0)()
@@ -315,7 +317,8 @@ def test_expected_positions_of_an_order_of_four() -> None:
 
 
 def test_drop_position_follows_the_sequence_and_opens_columns_by_history() -> None:
-    """A-31, A-32 (SR-01, an order of four S1, four pallets in stock, B missions through ``fleet.assign``):
+    """In the small reference plant, with an order of four S1, four pallets in stock and B missions through
+    ``fleet.assign``:
     ``drop_position`` gives (3, 11), then skips the reserved positions so that three B missions, one current and two
     queued, coexist in column 11; with all three reserved it is None (column 10 is not open). Revoking the queued
     mission to (2, 11) gives (2, 11) back (no skipping), and a new queued mission takes it. Column 10 opens only at the
@@ -390,7 +393,7 @@ def test_drop_position_follows_the_sequence_and_opens_columns_by_history() -> No
 
 
 def test_a_used_position_stays_unavailable_to_its_order() -> None:
-    """A-32: a position whose drop-off for the order happened and whose pallet has left it again is used: it is not
+    """A position whose drop-off for the order happened and whose pallet has left it again is used: it is not
     offered again, also while it is free, and the open column moves on by the history. A new order of the area starts
     with no history (the area's memory is reset)."""
     config = sr01_config().replace("run.seed", SEED + 6)

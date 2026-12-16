@@ -1,16 +1,18 @@
-"""The evidence of P3-D1 (two-lane interface backbones, W39; companion G-36): scripted scenarios on SR-01's generated
-network, with single-lane backbones (``backbone_lanes=1``) and with the generated two-lane ones.
+"""Why the plant's interface backbones have two lanes: scripted scenarios on the generated network of the small
+reference plant (``sr01_config()``), with single-lane backbones (``backbone_lanes=1``), on which they deadlock, and
+with the generated two-lane ones, on which the vehicles pass. The last scenarios are the deadlocks that two lanes
+still leave.
 
 Every scenario runs under ``ReservationController`` with ``WaitOnly`` and no corridor over the aisle's zone, as the
-plant's builder makes it (``no_corridor``, W72), on the SR-01 network declared through ``PlantNetwork.explicit()``,
-whose aisle ``W0`` is one zone of capacity 1 with hold-back (``aisle:W0``, ``W0:in`` to ``W0:out``; W72, companion
-G-38), so that no two vehicles start in the aisle; with plan 1 and 2 components bound by node id: the staging areas
+plant's builder makes it (``no_corridor``), on the plant's network declared through ``PlantNetwork.explicit()``,
+whose aisle ``W0`` is one zone of capacity 1 with hold-back (``aisle:W0``, ``W0:in`` to ``W0:out``), so that no two
+vehicles start in the aisle; with components of the generic layer bound by node id: the staging areas
 ``area-0.0`` and ``area-0.1`` on ``SA0.0`` and ``SA0.1`` (drop-offs from the left, pick-ups from the right), a source
 buffer of four pallets on ``W0:0``, a sink on ``PB``, and the vehicles of one fleet, at a constant 1 m/s with load and
 unload times of 4 s and length 0. A coordinator without slots decides nothing: the test process calls the fleet's
 commands. Every run is bounded by a cap of SimPy steps (``StepLimit`` fails the test) and by a horizon, and a run that
 does not fail must end quiescent: every mission concluded and no vehicle busy. The world has no rack, so the aisle's
-nodes are not service nodes here as they are in the plant (W72 with W56): a rest move may target ``W0:in`` or
+nodes are not service nodes here as they are in the plant: a rest move may target ``W0:in`` or
 ``W0:out``, and the cases that send one say where the plant differs.
 """
 
@@ -57,7 +59,7 @@ STEPS = 100_000
 HORIZON = 400.0
 
 TYPE = AGVType(name="plant", speed_profile=Steady(), battery_capacity=None, load_time=4.0, unload_time=4.0, length=0.0)
-"""Every vehicle: 1 m/s, 4 s to load or unload, length and gap 0 (the reference scenarios' vehicles, without the
+"""Every vehicle: 1 m/s, 4 s to load or unload, length and gap 0 (the reference plants' vehicles, without the
 acceleration, so that every time is a sum of the network's lengths)."""
 
 
@@ -105,11 +107,10 @@ class World:
 
 
 def world(lanes: int, starts: Mapping[str, str], *, rack: bool = False, aisle_zone: bool = True) -> World:
-    """SR-01's network with `lanes` lanes on its backbones, the components of the module's docstring and one vehicle
-    per entry of `starts` (vehicle id -> start node). With `rack`, also the plant's rack on the aisle's verticals
-    (``WarehouseRack``), whose service nodes are the aisle zone's nodes, as in the plant (W72 with W56). With
-    `aisle_zone` false the network is Task 37's, before W72: no aisle zone and so a corridor over the aisle. Not
-    activated."""
+    """The small reference plant's network with `lanes` lanes on its backbones, the components of the module's docstring
+    and one vehicle per entry of `starts` (vehicle id -> start node). With `rack`, also the plant's rack on the aisle's
+    verticals (``WarehouseRack``), whose service nodes are the aisle zone's nodes, as in the plant. With `aisle_zone`
+    false the network has no aisle zone, and so a corridor over the aisle. Not activated."""
     env = Environment(debug=True)
     config = sr01_config()
     net = plant_network(plant_geometry(config), config, backbone_lanes=lanes)  # type: ignore[arg-type]
@@ -181,8 +182,10 @@ def deadlock(w: World) -> tuple[str, tuple[str, ...], float]:
     return w.failure.kind, tuple(w.failure.diagnosis.vehicles), w.failure.diagnosis.time
 
 
-def assert_w70(w: World, waiter: str, leaver: str, before: str, junction: str, access: str) -> None:
-    """W70 (the maintainer's ruling on F1): with two-lane backbones a vehicle waiting for a row that `leaver` holds
+def assert_waits_before_the_junction(
+    w: World, waiter: str, leaver: str, before: str, junction: str, access: str
+) -> None:
+    """Where a vehicle waits for a held row: with two-lane backbones a vehicle waiting for a row that `leaver` holds
     waits for the row (its zone) on `before`, the node before the row's `junction`, and never on the junction or the
     row's `access` node with the zone among what it still needs. Once the leaver has left the access node, the waiter
     may stand on the junction and wait there for the connector `junction`-`access` only, held by the leaver, until the
@@ -204,7 +207,7 @@ def until_concluded(w: World, mission: Mission) -> Generator[Any, Any, None]:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# A waiter for a row, the vehicle leaving it and through traffic (plan 2's cycle)
+# A waiter for a row, the vehicle leaving it and through traffic
 
 
 def waiter_cycle(lanes: int, *, through: bool) -> World:
@@ -214,10 +217,9 @@ def waiter_cycle(lanes: int, *, through: bool) -> World:
     sent at 42 to rest on ``W0:out``. With `through`, T, on ``A:0``, is given at 26 a pallet for the sink on ``PB``:
     it waits on ``A:0`` for the aisle's zone, which W holds, until 34.4, then follows W through the aisle and reaches
     ``B:4`` at 52.1, on its way down backbone B; R is sent to rest on ``W0:out`` at 56, so that T meets W on ``B:3``
-    before R leaves the row. (Before W72 W started on ``W0:in`` and T on ``A:1``, and R was sent at 42 in both cases;
-    two vehicles may not start in the aisle's zone, and with T held back by it R sent at 42 would leave the row before
-    T reached ``B:3``. In the plant R could not rest on ``W0:out``, a service node since W72's fix; here it arrives
-    after everything the tests pin.)"""
+    before R leaves the row. (Two vehicles may not start in the aisle's zone, and with T held back by it R sent at 42
+    would leave the row before T reached ``B:3``. In the plant R could not rest on ``W0:out``, a service node; here it
+    arrives after everything the tests pin.)"""
     starts = {"R": "W0:0", "W": "A:1"} | ({"T": "A:0"} if through else {})
     w = world(lanes, starts)
     area = w.areas["SA0.0"]
@@ -245,8 +247,8 @@ def test_two_lane_backbones_break_the_waiter_cycle() -> None:
     and waits for ``B:3`` too, while W waits for ``B:2`` and the row: ``RunFailure`` ``deadlock`` at 60.5 naming R, T
     and W. Two-lane backbones: T passes W on ``B:3`` (at 52.9, while W waits there) and reaches the sink, R passes W
     on ``B:3`` without a wait, and every mission concludes. In both, T's only wait is for the aisle's zone, which W
-    holds, on ``A:0`` (W72). W waits for the row on ``B:3``; once R has left the row's access node, W stands on the
-    junction ``B:2`` and waits there for the connector until R reaches ``B:2`` (W70)."""
+    holds, on ``A:0``. W waits for the row on ``B:3``; once R has left the row's access node, W stands on the
+    junction ``B:2`` and waits there for the connector until R reaches ``B:2``."""
     one = waiter_cycle(1, through=True)
     assert deadlock(one) == ("deadlock", ("R", "T", "W"), pytest.approx(60.5, abs=1e-9))
     assert_waited_for_the_row_on_b3(one)
@@ -270,9 +272,9 @@ def test_two_lane_backbones_break_the_waiter_cycle() -> None:
     assert first.until == pytest.approx(58.0, abs=1e-9)
     assert two.at("T", "B:3") == pytest.approx(52.9, abs=1e-9)
     assert first.since < two.at("T", "B:3") < first.until  # while W waits there
-    # W70: W waits for the row on B:3 only; once R has left SA0.0:2.in, W stands on the junction B:2 from 58.8 and
+    # W waits for the row on B:3 only; once R has left SA0.0:2.in, W stands on the junction B:2 from 58.8 and
     # waits there for the connector until R reaches B:2 at 60.5.
-    assert_w70(two, "W", "R", "B:3", "B:2", "SA0.0:2.in")
+    assert_waits_before_the_junction(two, "W", "R", "B:3", "B:2", "SA0.0:2.in")
     assert [(wait.at, wait.since, wait.until) for wait in two.waits_of("W")][1:] == [
         ("B:2", pytest.approx(58.8, abs=1e-9), pytest.approx(60.5, abs=1e-9))
     ]
@@ -280,15 +282,15 @@ def test_two_lane_backbones_break_the_waiter_cycle() -> None:
 
 def test_a_leaver_and_a_waiter_pass_head_on() -> None:
     """The waiter cycle without T. Single-lane backbones: R comes out onto ``B:2`` and waits for ``B:3``, W waits for
-    ``B:2``: ``RunFailure`` ``deadlock`` at 46.5 naming R and W. Two lanes: they pass, W waits as W70 says and its
-    mission concludes."""
+    ``B:2``: ``RunFailure`` ``deadlock`` at 46.5 naming R and W. Two lanes: they pass, W waits before the junction as
+    :func:`assert_waits_before_the_junction` says and its mission concludes."""
     one = waiter_cycle(1, through=False)
     assert deadlock(one) == ("deadlock", ("R", "W"), pytest.approx(46.5, abs=1e-9))
     two = waiter_cycle(2, through=False)
     assert two.failure is None
     assert two.concluded["W"] == pytest.approx(53.8, abs=1e-9)
     assert_waited_for_the_row_on_b3(two)
-    assert_w70(two, "W", "R", "B:3", "B:2", "SA0.0:2.in")  # W70, as in the waiter cycle
+    assert_waits_before_the_junction(two, "W", "R", "B:3", "B:2", "SA0.0:2.in")  # as in the waiter cycle
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -341,18 +343,17 @@ def test_a_vehicle_leaving_a_dock_passes_a_vehicle_waiting_for_it() -> None:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# The residual of P3-D1: two waiters on one backbone node whose occupants both leave through it
+# What two lanes still leave: two waiters on one backbone node whose occupants both leave through it
 
 
-def residual_case(lanes: int) -> World:
-    """A user policy that sends a vehicle to a row another vehicle holds (W59, companion F-34: the reference policies
-    never do). O1, on ``W0:0``, and O2, on ``A:1``, drop pallets off at column 2 of ``SA0.0`` row 3 and of ``SA0.1``
-    row 1 and stay in their rows (concluded 21.1 and 33.5; O2 waits on ``A:1`` for the aisle until O1 has left it).
-    Then W1, on ``A:0``, and W2, on ``PA``, are given pallets for column 1 of the same rows: they come through the aisle
-    and wait for the rows on ``B:4``, between the two junctions ``B:3`` and ``B:5``. At 80 both occupants leave towards
-    ``W0:out``, through ``B:4``, and back through the aisle: O1 is sent to rest on ``A:1`` and O2 on ``A:0``. (Before
-    W72 O2 started on ``W0:in``, W1 on ``A:1`` and W2 on ``A:0``, and the occupants rested on ``W0:in`` and
-    ``W0:out``; with the aisle's zone two vehicles may not start in it, and a vehicle resting in it would hold the
+def two_waiters_case(lanes: int) -> World:
+    """A user policy that sends a vehicle to a row another vehicle holds (the reference policies never do: they keep
+    one active mission per row). O1, on ``W0:0``, and O2, on ``A:1``, drop pallets off at column 2 of ``SA0.0`` row 3
+    and of ``SA0.1`` row 1 and stay in their rows (concluded 21.1 and 33.5; O2 waits on ``A:1`` for the aisle until O1
+    has left it). Then W1, on ``A:0``, and W2, on ``PA``, are given pallets for column 1 of the same rows: they come
+    through the aisle and wait for the rows on ``B:4``, between the two junctions ``B:3`` and ``B:5``. At 80 both
+    occupants leave towards ``W0:out``, through ``B:4``, and back through the aisle: O1 is sent to rest on ``A:1`` and
+    O2 on ``A:0``. (With the aisle's zone two vehicles may not start in it, and a vehicle resting in it would hold the
     other out to the horizon.)"""
     w = world(lanes, {"O1": "W0:0", "O2": "A:1", "W1": "A:0", "W2": "PA"})
     low, high = w.areas["SA0.0"], w.areas["SA0.1"]
@@ -372,22 +373,23 @@ def residual_case(lanes: int) -> World:
 
 
 def test_two_waiters_on_one_backbone_node_do_not_close_a_cycle() -> None:
-    """W71 (the maintainer's ruling on F2): the example of the old known limit of P3-D1. Single lane: W1 waits on
+    """Two vehicles waiting on one backbone node for two rows whose occupants leave through that node close no cycle
+    with two-lane backbones. Single lane: W1 waits on
     ``B:4`` for ``B:3`` and row 3 and W2 behind it on ``W0:out``; O1 comes out onto ``B:3`` and waits for ``B:4``:
     ``RunFailure`` ``deadlock`` at 84.5 naming O1, W1 and W2. Two lanes: W1 and W2 both wait on ``B:4`` for their rows;
     when an occupant leaves its row's access node the zone is freed while the occupant holds one of its junction's two
     places, so each waiter moves onto its junction (``B:3``, ``B:5``) before its occupant reaches it and needs ``B:4``;
-    ``B:4`` empties and every mission concludes. Each waiter waits as W70 says."""
-    one = residual_case(1)
+    ``B:4`` empties and every mission concludes. Each waiter waits before its junction."""
+    one = two_waiters_case(1)
     assert deadlock(one) == ("deadlock", ("O1", "W1", "W2"), pytest.approx(84.5, abs=1e-9))
-    two = residual_case(2)
+    two = two_waiters_case(2)
     assert two.failure is None
     assert set(two.concluded) == {"O1", "O2", "W1", "W2"}
     assert (two.concluded["W1"], two.concluded["W2"]) == (pytest.approx(91.8, abs=1e-9), pytest.approx(91.8, abs=1e-9))
     on_b4 = [(wait.agv, wait.node, wait.blockers) for wait in two.waits if wait.at == "B:4" and wait.agv[0] == "W"]
     assert on_b4 == [("W1", "B:3", ("O1",)), ("W2", "B:5", ("O2",))]
     for waiter, occupant, junction, access in (("W1", "O1", "B:3", "SA0.0:3.in"), ("W2", "O2", "B:5", "SA0.1:1.in")):
-        assert_w70(two, waiter, occupant, "B:4", junction, access)
+        assert_waits_before_the_junction(two, waiter, occupant, "B:4", junction, access)
         assert (
             two.at(waiter, junction, after=80)
             < two.at(occupant, junction, after=80)
@@ -413,11 +415,11 @@ def head_on_pairs(lanes: int) -> World:
 
 
 def test_four_vehicles_head_on_across_two_backbone_nodes_deadlock() -> None:
-    """The residual of P3-D1, without a row (W71 as corrected by the stage's review): two vehicles going up fill
+    """A deadlock that two-lane backbones leave, without a row: two vehicles going up fill
     ``B:3`` and wait for ``B:4``, two going down fill ``B:4`` and wait for ``B:3``. Two lanes: ``RunFailure``
     ``deadlock`` at 12.4 naming the four. Single lane: the run deadlocks at the same instant among X1, X2 and Y2; Y1,
     still moving down behind Y2, is not a waiter when the cycle closes. Rest moves under ``WaitOnly`` suffice, so the
-    reference mission policies' row rule (W59) does not exclude it."""
+    reference mission policies' rule of one active mission per row does not exclude it."""
     two = head_on_pairs(2)
     assert deadlock(two) == ("deadlock", ("X1", "X2", "Y1", "Y2"), pytest.approx(12.4, abs=1e-9))
     assert two.failure is not None
@@ -436,9 +438,8 @@ def test_four_vehicles_head_on_across_two_backbone_nodes_deadlock() -> None:
 def full_junction(lanes: int) -> World:
     """Through a row. O1, on ``W0:0``, drops a pallet off at ``SA0.0`` row 3, column 2, and stays; W1, on ``A:1``, is
     given column 1 of that row and waits for it on ``B:4`` from 36.0. At 60 O1 is sent to rest on ``W0:out``, at 60.4
-    Y, on ``B:7``, to rest on ``B:0``, and at 60.7 X, on ``B:0``, to rest on ``B:4``. (Before W72 W1 started on
-    ``W0:in``, in the aisle with O1, and waited from 33.5. In the plant O1 could not rest on ``W0:out``, a service node
-    since W72's fix; the cycle closes before O1 gets past ``B:3``.)"""
+    Y, on ``B:7``, to rest on ``B:0``, and at 60.7 X, on ``B:0``, to rest on ``B:4``. (In the plant O1 could
+    not rest on ``W0:out``, a service node; the cycle closes before O1 gets past ``B:3``.)"""
     w = world(lanes, {"O1": "W0:0", "W1": "A:1", "X": "B:0", "Y": "B:7"})
     area = w.areas["SA0.0"]
 
@@ -457,8 +458,9 @@ def full_junction(lanes: int) -> World:
 
 
 def test_a_waiter_whose_junction_is_full_closes_a_cycle_through_a_row() -> None:
-    """The residual of P3-D1 through a row: when O1 frees the zone of row 3, X holds the second place of the junction
-    ``B:3``, so W1 is not admitted onto it (W71's mechanism needs a free place); Y fills ``B:4`` beside W1 and waits for
+    """A deadlock that two-lane backbones leave, through a row: when O1 frees the zone of row 3, X holds the second
+    place of the junction ``B:3``, so W1 is not admitted onto it (a waiter moves onto its junction only into a free
+    place); Y fills ``B:4`` beside W1 and waits for
     ``B:3``, X waits for ``B:4``, and O1 comes out onto ``B:3`` and waits for ``B:4``. Two lanes: ``RunFailure``
     ``deadlock`` at 64.5 naming O1, W1, X and Y. Single lane: the same four deadlock earlier, at 62.7, with O1 still on
     the row's access node."""
@@ -485,7 +487,7 @@ def three_on_one_node(lanes: int, *, aisle_zone: bool = True) -> World:
     """No row involved. V stands idle on ``W0:out``. At 10 P, on ``B:0``, and Q, on ``B:7``, are sent to rest on
     ``W0:in``: both routes go through ``B:4`` and ``W0:out``. At 20 V is sent to rest on ``B:0``, through ``B:4``. The
     run need not end quiescent: both rest on one node. (In the plant no vehicle stands idle on ``W0:out`` or rests on
-    ``W0:in``, nodes of the aisle's zone and service nodes since W72's fix; this module's world has no rack.)"""
+    ``W0:in``, nodes of the aisle's zone and service nodes; this module's world has no rack.)"""
     w = world(lanes, {"V": "W0:out", "P": "B:0", "Q": "B:7"}, aisle_zone=aisle_zone)
 
     def script(w: World) -> Generator[Any, Any, None]:
@@ -501,7 +503,7 @@ def three_on_one_node(lanes: int, *, aisle_zone: bool = True) -> World:
 def single_place_neighbours(net: PlantNetwork) -> list[tuple[str, str]]:
     """Every pair (backbone node of two places or more, neighbour of one place) whose neighbour is neither a member
     node of a hold-back zone (a row's or an aisle's) nor a node of a dead-end branch of the network's
-    :class:`TrafficNetwork`: the shape the third residual of P3-D1 needs."""
+    :class:`TrafficNetwork`: the shape the three-vehicle deadlock beside the aisle needs."""
     graph = net.graph
     held_back = {
         member
@@ -521,27 +523,27 @@ def single_place_neighbours(net: PlantNetwork) -> list[tuple[str, str]]:
     ]
 
 
-def test_the_third_residual_does_not_form_on_the_plant_networks() -> None:
-    """The residual of P3-D1 with three vehicles (found by the re-review of Task 37; W71's third example): before W72,
-    on this network, P and Q filled the two places of ``B:4`` waiting for ``W0:out``, held by V, idle there, and V,
-    sent to rest on ``B:0``, waited for ``B:4``: ``deadlock`` at 20.0 naming P, Q and V, with one lane or two. The shape
+def test_the_three_vehicle_deadlock_beside_the_aisle_does_not_form_on_the_plant_networks() -> None:
+    """The three-vehicle deadlock beside the aisle: without the aisle's zone, P and Q fill the two places of ``B:4``
+    waiting for ``W0:out``, held by V, idle there, and V, sent to rest on ``B:0``, waits for ``B:4``: ``deadlock`` at
+    20.0 naming P, Q and V, with one lane or two. The shape
     needs a two-place backbone node with a single-place neighbour on which a vehicle may stand idle or that a vehicle
     may hold while it waits for the backbone node: a neighbour in no hold-back zone (whose waiters stand before the
     zone) and in no dead-end branch (which a vehicle enters only when it can leave). With two-lane backbones the
-    plant's networks have no such neighbour since W72: every single-place neighbour of a backbone node is a row's
+    plant's networks have no such neighbour: every single-place neighbour of a backbone node is a row's
     access node or, in a longitudinal warehouse, an aisle's access (both in a hold-back zone; without the aisle zones
-    SR-01 has two, ``A:1``-``W0:in`` and ``B:4``-``W0:out``), or a line, a dock or a base node (each in a dead-end
-    branch, the base nodes in a parking or station branch); a transverse warehouse's end-aisle accesses have
-    ``cross_aisle_capacity`` places, 2 in these plants. So the residual does not form in the plant; a vehicle may not
-    stand idle in the aisle either, whose nodes are service nodes (W72 with W56). Checked on SR-01, SR-03A, SR-04 and
-    the 200 random plants of ``test_network``.
+    the small reference plant has two, ``A:1``-``W0:in`` and ``B:4``-``W0:out``), or a line, a dock or a base node (each
+    in a dead-end branch, the base nodes in a parking or station branch); a transverse warehouse's end-aisle accesses
+    have ``cross_aisle_capacity`` places, 2 in these plants. So the deadlock does not form in the plant; a vehicle may
+    not stand idle in the aisle either, whose nodes are service nodes. Checked on ``sr01_config()``, ``sr03a_config()``,
+    ``sr04_config()`` and the 200 random plants of ``test_network``.
 
     This is a structural check and not a run of the plant: the shape cannot be scripted in a plant, whose aisle nodes
     are service nodes (a rest move to one is refused, as the standstill test below shows), and none of the plants'
     networks has a node to script it on. What makes the check able to fail is the same helper finding the shape on
-    SR-01's network without its aisle zones, the network before W72 (the two neighbours named above), where
-    ``test_the_third_residual_forms_without_the_aisle_zone`` runs the scenario and the run deadlocks; with the zones,
-    the same scenario's run is the standstill test below, which does not fail."""
+    the small reference plant's network without its aisle zones (the two neighbours named above), where
+    ``test_the_three_vehicle_deadlock_beside_the_aisle_forms_without_the_aisle_zone`` runs the scenario and the run
+    deadlocks; with the zones, the same scenario's run is the standstill test below, which does not fail."""
     configs = [sr01_config(), sr03a_config(), sr04_config(), *(random_config(seed) for seed in SEEDS)]
     for config in configs:
         net = plant_network(plant_geometry(config), config)
@@ -555,25 +557,26 @@ def test_the_third_residual_does_not_form_on_the_plant_networks() -> None:
 
 
 @pytest.mark.parametrize("lanes", [1, 2])
-def test_the_third_residual_forms_without_the_aisle_zone(lanes: int) -> None:
-    """The run that the structural check of ``test_the_third_residual_does_not_form_on_the_plant_networks`` stands for:
-    SR-01's network without the aisle's zone (Task 37's, before W72), the scenario of ``three_on_one_node``: V idle on
+def test_the_three_vehicle_deadlock_beside_the_aisle_forms_without_the_aisle_zone(lanes: int) -> None:
+    """The run that the structural check of
+    ``test_the_three_vehicle_deadlock_beside_the_aisle_does_not_form_on_the_plant_networks`` stands for: the small
+    reference plant's network without the aisle's zone, the scenario of ``three_on_one_node``: V idle on
     ``W0:out``, P and Q sent to rest on ``W0:in`` and filling the two places of ``B:4`` while they wait for ``W0:out``,
     V sent to rest on ``B:0`` and waiting for ``B:4``. ``RunFailure`` ``deadlock`` at 20.0 naming P, Q and V, with one
-    lane or two (W71's third example); the bounded run is the evidence that the shape deadlocks where the check finds
+    lane or two; the bounded run is the evidence that the shape deadlocks where the check finds
     it."""
     w = three_on_one_node(lanes, aisle_zone=False)
     assert deadlock(w) == ("deadlock", ("P", "Q", "V"), pytest.approx(20.0, abs=1e-9))
 
 
-def test_the_third_residuals_example_is_a_standstill_with_two_lanes() -> None:
-    """W71's third example on two-lane backbones, which W72 removed as a deadlock (before W72: ``deadlock`` at 20.0
-    naming P, Q and V). ``W0:out`` is in the aisle's zone with hold-back, so P and Q wait for it before ``B:4``, on
+def test_three_vehicles_beside_the_aisle_stand_still_with_two_lanes() -> None:
+    """The scenario of ``three_on_one_node`` on two-lane backbones with the aisle's zone, which is no deadlock.
+    ``W0:out`` is in the aisle's zone with hold-back, so P and Q wait for it before ``B:4``, on
     ``B:3`` (from 12.0) and ``B:5`` (from 11.6), and ``B:4`` stays free: V passes ``B:4`` at 22.5 and reaches ``B:0``
     at 25.3, Q enters the aisle and rests on ``W0:in`` at 30.9, and P's wait for the aisle stays open to the horizon
     behind Q, idle in the zone. The run does not fail: it is a standstill of this hand-built case (both rest moves
-    target one node of the aisle), a stuck wait, not a deadlock and not a failure of a reference scenario. In the
-    plant it cannot be scripted so: the aisle's nodes are service nodes (W72 with W56), and with the plant's rack in
+    target one node of the aisle), a stuck wait, not a deadlock and not a failure of a reference plant. In the
+    plant it cannot be scripted so: the aisle's nodes are service nodes, and with the plant's rack in
     this world the rest move to ``W0:in`` is refused ``target_is_service_node``."""
     two = three_on_one_node(2)
     assert two.failure is None and two.env.now == HORIZON
@@ -598,12 +601,12 @@ def test_the_third_residuals_example_is_a_standstill_with_two_lanes() -> None:
 
 
 def test_three_vehicles_beside_the_aisle_meet_head_on_on_a_single_lane_backbone() -> None:
-    """The scenario of the third residual with single-lane backbones, on which W72 leaves a plain head-on: ``W0:out``
-    is in the aisle's zone with hold-back, so P and Q wait for it before ``B:4``, on ``B:3`` (from 12.0) and ``B:5``
-    (from 11.6), and ``B:4`` stays free until V, sent to rest on ``B:0`` at 20, enters it; V on ``B:4`` then waits for
-    ``B:3``, which P holds while it waits for ``B:4``: ``deadlock`` at 22.5 naming P, Q and V, a head-on of V and P
-    across ``B:3`` and ``B:4`` with Q behind V. Single-lane backbones admit a head-on with no third residual (as the
-    waiter cycle shows)."""
+    """The scenario of ``three_on_one_node`` with single-lane backbones and the aisle's zone, a plain head-on:
+    ``W0:out`` is in the aisle's zone with hold-back, so P and Q wait for it before ``B:4``, on ``B:3`` (from 12.0) and
+    ``B:5`` (from 11.6), and ``B:4`` stays free until V, sent to rest on ``B:0`` at 20, enters it; V on ``B:4`` then
+    waits for ``B:3``, which P holds while it waits for ``B:4``: ``deadlock`` at 22.5 naming P, Q and V, a head-on of V
+    and P across ``B:3`` and ``B:4`` with Q behind V. Single-lane backbones admit a head-on whatever the aisle's zone
+    does (as the waiter cycle shows)."""
     one = three_on_one_node(1)
     assert deadlock(one) == ("deadlock", ("P", "Q", "V"), pytest.approx(22.5, abs=1e-9))
     assert one.failure is not None
@@ -618,7 +621,7 @@ def test_three_vehicles_beside_the_aisle_meet_head_on_on_a_single_lane_backbone(
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# W69 on the generated network
+# A mission that pre-empts a rest move, on the generated network
 
 
 def preempted_case(lanes: int, *, deep: bool) -> tuple[World, dict[str, str], Mission, Mission]:
@@ -658,18 +661,19 @@ CONCLUDED = {
     (1, True): (55.1, 77.0),
     (2, True): (55.1, 76.2),
 }
-"""The conclusions of H's and M's missions in each W69 case (lanes, deep)."""
+"""The conclusions of H's and M's missions in each case (lanes, deep) of the pre-empted rest move."""
 
 
 @pytest.mark.parametrize("deep", [False, True])
 @pytest.mark.parametrize("lanes", [1, 2])
 def test_a_pre_empted_rest_move_does_not_stop_on_the_junction_of_its_row(lanes: int, deep: bool) -> None:
-    """W69 on the generated network. When M is given its pick-up its move would stop on ``C:2``, the junction of row
+    """A mission that pre-empts a rest move does not start on a junction of the row its first travel enters, here on
+    the generated network. When M is given its pick-up its move would stop on ``C:2``, the junction of row
     2; with the pick-up in row 2 the fleet predicts ``C:1``, the next node of its route that is not a junction of that
     row. The move goes on to ``C:1``, M's mission starts there, and both missions conclude, with one and two lanes.
     With one lane M waits for the row on ``C:1``, the node before the junction, while H leaves by ``C:2``. With two
-    lanes M waits as W70 says: for the row on ``C:1`` only (with `deep`; otherwise H has left the row before M gets
-    there), then on the junction ``C:2`` for the connector until H reaches ``C:2``."""
+    lanes M waits before the junction: for the row on ``C:1`` only (with `deep`; otherwise H has left the row before M
+    gets there), then on the junction ``C:2`` for the connector until H reaches ``C:2``."""
     w, predicted, first, second = preempted_case(lanes, deep=deep)
     assert w.failure is None
     assert predicted == {"plain": "C:2", "pick_up": "C:1"}
@@ -682,6 +686,6 @@ def test_a_pre_empted_rest_move_does_not_stop_on_the_junction_of_its_row(lanes: 
     if lanes == 1:
         assert [(wait.at, wait.node, wait.blockers) for wait in w.waits_of("M")] == [("C:1", "C:2", ("H",))]
         return
-    assert_w70(w, "M", "H", "C:1", "C:2", "SA0.0:2.out")
+    assert_waits_before_the_junction(w, "M", "H", "C:1", "C:2", "SA0.0:2.out")
     waits = [(wait.at, wait.node) for wait in w.waits_of("M")]
     assert waits == ([("C:1", "C:2")] if deep else []) + [("C:2", "SA0.0:2.out")]
