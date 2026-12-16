@@ -64,9 +64,9 @@ def test_intralogistics_run_blocks_match_example_files() -> None:
         assert block.strip("\n") == script.strip("\n"), f"intralogistics.md block has drifted from {script_name}"
 
 
-# The guides of the fleet layer and of the plant: every { .run } block executes, as the layout guide's do
-# (tests/layout/test_acceptance.py). The counts are the escape guard.
-FLEET_LAYER_GUIDES = {"plant.md": 6}
+# The earlier guides of the fleet layer and of the plant are redirect stubs now: their blocks are in the pages of the
+# intralogistics and plant sections, which have tests of their own below.
+FLEET_LAYER_GUIDES: dict[str, int] = {}
 
 
 def test_the_run_blocks_of_the_fleet_layer_guides_execute() -> None:

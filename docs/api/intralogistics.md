@@ -656,7 +656,7 @@ A `PlantConfig` is a frozen tree of the dataclasses below, read from and written
 
 ### Reference configurations
 
-`sr01_config()`, `sr02_config()`, `sr03a_config()`, `sr03b_config()` and `sr04_config()` return the reference scenarios SR-01 to SR-04 of the companion's section 16 as configurations, every count given and no policy chosen (W98). Their orders come from the custom composer `fixed`: build them with `builtin_demand(composer=FixedComposer())`. See [Reference configurations](../guides/plant.md#reference-configurations).
+`sr01_config()`, `sr02_config()`, `sr03a_config()`, `sr03b_config()` and `sr04_config()` return the reference scenarios SR-01 to SR-04 of the companion's section 16 as configurations, every count given and no policy chosen (W98). Their orders come from the custom composer `fixed`: build them with `builtin_demand(composer=FixedComposer())`. See [Reference configurations](../plant/reference/reference-plants.md).
 
 ::: simulatte.intralogistics.plant.sr01_config
     options:
@@ -685,7 +685,7 @@ A `PlantConfig` is a frozen tree of the dataclasses below, read from and written
 
 ### Sizer
 
-`size(demand, targets, base)` computes the counts a configuration leaves out and an estimate of `k` in exact fractions (S-01 to S-42); `SizingReport` holds the configuration it completes and every intermediate value, and its warnings include one for each nominal utilisation at or above 0.85 (S-42; `UTILIZATION_WARNING_THRESHOLD` in `simulatte.intralogistics.plant.sizing`, which the namespace does not export), the staging areas counted from the release (`utilizations["staging"]`) excepted: they are reported and not warned, and `staging_from_retrieval` (the areas from the retrieval start) and `aisles` (the rack aisles under one active mission per aisle) are warned with what they assume. A configuration that leaves `N_x` and `N_y` to the sizer must give `warehouse.search_radius` (X-04, S-21), which the [guide's sizing section](../guides/plant.md#sizing) explains.
+`size(demand, targets, base)` computes the counts a configuration leaves out and an estimate of `k` in exact fractions (S-01 to S-42); `SizingReport` holds the configuration it completes and every intermediate value, and its warnings include one for each nominal utilisation at or above 0.85 (S-42; `UTILIZATION_WARNING_THRESHOLD` in `simulatte.intralogistics.plant.sizing`, which the namespace does not export), the staging areas counted from the release (`utilizations["staging"]`) excepted: they are reported and not warned, and `staging_from_retrieval` (the areas from the retrieval start) and `aisles` (the rack aisles under one active mission per aisle) are warned with what they assume. A configuration that leaves `N_x` and `N_y` to the sizer must give `warehouse.search_radius` (X-04, S-21), which the [guide's sizing section](../plant/reference/sizing.md) explains.
 
 ::: simulatte.intralogistics.plant.size
     options:
@@ -860,7 +860,7 @@ A `PlantConfig` is a frozen tree of the dataclasses below, read from and written
 
 ### The built-in demand generator
 
-`builtin_demand(composer=None)` is a `DemandFactory` that draws orders from the profiles of the configuration, or from a composer of your own; `prepare_demand(config)` constructs and calibrates the profiles once and reports them, and `demand_shares(config)` gives the sizer the exact pallet shares of the saved profiles. The generator draws with the methods of `random.Random` from the streams `demand.interarrival`, `demand.composition`, `demand.lead_time` and `demand.deviation`: its demand for a seed is equal across the interpreters measured on one platform and not guaranteed equal across platforms (the maths library, W91); a demand trace is, and its hash identifies a demand. See [The built-in demand generator](../guides/plant.md#the-built-in-demand-generator).
+`builtin_demand(composer=None)` is a `DemandFactory` that draws orders from the profiles of the configuration, or from a composer of your own; `prepare_demand(config)` constructs and calibrates the profiles once and reports them, and `demand_shares(config)` gives the sizer the exact pallet shares of the saved profiles. The generator draws with the methods of `random.Random` from the streams `demand.interarrival`, `demand.composition`, `demand.lead_time` and `demand.deviation`: its demand for a seed is equal across the interpreters measured on one platform and not guaranteed equal across platforms (the maths library, W91); a demand trace is, and its hash identifies a demand. See [The built-in demand generator](../plant/reference/demand.md#the-built-in-generator).
 
 ::: simulatte.intralogistics.plant.builtin_demand
     options:
@@ -1073,7 +1073,7 @@ The plant's slots are area assignment, storage, retrieval, missions A and B, mis
 
 ### Reference policies
 
-`REFERENCE_POLICIES` is the read-only registry of the named reference policies, by slot in the order of the plant's slots, each under its class name: area assignment `AssignAtRelease`, `AssignAtRetrievalStart` (by its name with `margin_factor` 1, W103); storage `RandomFreeSlot`, `RandomNearestSlot`; retrieval `RandomPallet`, `FifoPallet`, `NearestPallet`, `FarthestPallet`; missions A and B `OldestRequestNearestVehicle`; missions C `ByAssignmentNearestVehicle`; rest `NearestParking`; charging `ThresholdThenFull`, `EnergyAware`; traffic `WaitOnly`, `StandardTrafficPolicy`; routing `ShortestDistanceRouter`, `FastestRouter`, `CongestionAwareRouter`. `policy(slot, name, **params)` builds one (`EnergyAware` without a `reserve` takes one that `build_plant` derives from the plant, W97) and `plant_controller(...)` builds a `PlantController` from names and objects; a slot that is not given stays empty, and no slot has a default. The rest, charging, traffic and routing classes are the [fleet layer's](#slots). `StayInPlace` is not a named rest policy of the plant. See [Reference policies](../guides/plant.md#reference-policies).
+`REFERENCE_POLICIES` is the read-only registry of the named reference policies, by slot in the order of the plant's slots, each under its class name: area assignment `AssignAtRelease`, `AssignAtRetrievalStart` (by its name with `margin_factor` 1, W103); storage `RandomFreeSlot`, `RandomNearestSlot`; retrieval `RandomPallet`, `FifoPallet`, `NearestPallet`, `FarthestPallet`; missions A and B `OldestRequestNearestVehicle`; missions C `ByAssignmentNearestVehicle`; rest `NearestParking`; charging `ThresholdThenFull`, `EnergyAware`; traffic `WaitOnly`, `StandardTrafficPolicy`; routing `ShortestDistanceRouter`, `FastestRouter`, `CongestionAwareRouter`. `policy(slot, name, **params)` builds one (`EnergyAware` without a `reserve` takes one that `build_plant` derives from the plant, W97) and `plant_controller(...)` builds a `PlantController` from names and objects; a slot that is not given stays empty, and no slot has a default. The rest, charging, traffic and routing classes are the [fleet layer's](#slots). `StayInPlace` is not a named rest policy of the plant. See [Reference policies](../plant/reference/policies.md).
 
 ::: simulatte.intralogistics.plant.policy
     options:
@@ -1137,7 +1137,7 @@ The plant's slots are area assignment, storage, retrieval, missions A and B, mis
 
 ### KPIs
 
-`Plant.attach_kpis()` attaches `PlantKPIs` to the coordinator, and `FleetKPIs` and `TrafficKPIs` to each fleet, and returns them as `PlantCollectors`. The KPIs are listed in [the plant guide](../guides/plant.md#the-kpis).
+`Plant.attach_kpis()` attaches `PlantKPIs` to the coordinator, and `FleetKPIs` and `TrafficKPIs` to each fleet, and returns them as `PlantCollectors`. The KPIs are listed in [the plant guide](../plant/reference/kpis.md).
 
 ::: simulatte.intralogistics.plant.PlantKPIs
     options:
