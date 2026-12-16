@@ -1,3 +1,0 @@
-Build started
-No issues found
-Build finished in 1.83s
