@@ -29,7 +29,18 @@ A `Controller` holds one slot of each kind and asks them in this order:
 ## 1. Read the model through the view
 
 `decide` receives a `View`: queries and no commands. A slot changes nothing itself; it answers, and the
-coordinator acts. The queries used most are `view.requests()`, `view.idle_vehicles()`, `view.node(agv)`,
+coordinator acts.
+
+The view sorts the vehicles that can take a decision in two groups. An **idle** vehicle has nothing in
+progress and no mission waiting: `view.idle_vehicles()`, and the trigger `VEHICLE_IDLE` when one becomes so. A
+**ready** vehicle has nothing in progress and a mission waiting, which starts when the round's decisions end:
+`view.ready_vehicles()`, and the trigger `VEHICLE_READY`. A charging slot looks at both, since it may send a
+ready vehicle to charge before its mission starts.
+
+`view.route_cost` takes the `purpose` of the travel it prices, `"travel"` by default. Pass `"charging"` for
+the way to a station: the fleet routes a charge with that purpose, and a router may treat purposes
+differently.
+ The queries used most are `view.requests()`, `view.idle_vehicles()`, `view.node(agv)`,
 `view.level(agv)`, `view.first_free(holder)` and `view.route_cost(agv, origin, destination)`.
 [The view's queries](../reference/view.md) lists them all.
 
@@ -39,7 +50,8 @@ Every decision is checked before it is applied. One that breaks a rule ends the 
 `invalid_decision`. Answer only what holds now:
 
 - `Assign` a vehicle from `view.idle_vehicles()`, to a free position, and name the request.
-- `Charge` a vehicle that is idle or ready and has no charge yet: `not view.charging(agv)`.
+- `Charge` a vehicle that is idle or ready and has no charge yet: `not view.charging(agv)`. `until` is the level
+  to charge to, as a fraction of the battery's capacity: `1.0` is full.
 - `Send` a vehicle to a node, or to a parking area with a free place: `view.parking_free(area) > 0`.
 
 [Rule names](../reference/decisions-and-rules.md#rule-names) lists every rule.

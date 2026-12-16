@@ -158,7 +158,7 @@ TrafficKPIs
 Reading it:
 
 - **The eight time shares sum to 1.** The vehicles were idle 23.2 % of the time and lost 8.3 % of it waiting in
-  traffic. `utilization` is the share in the busy states: the two travels, the service and the two waits of a
+  traffic. `utilization` is the share in the utilised states: the two travels, the service and the two waits of a
   mission.
 - **A mission took 67.9 s** from its confirmation: 28.3 s to reach the pallet and pick it up, and 39.6 s to carry it
   and drop it off.

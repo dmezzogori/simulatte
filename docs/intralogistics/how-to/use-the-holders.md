@@ -23,19 +23,38 @@ a pallet on it with `create_pallet`, which raises while the position is taken.
 ## 2. A rack: slots along an aisle
 
 ```python
-rack = Rack(env=env, name="Rack", aisle=[node("R0"), node("R1")], levels=(0.0, 2.0), sides=("left",))
-slot = rack.slot(span=1, place=0, side="left", level=1)  # the upper slot of the second column
+rack = Rack(
+    env=env,
+    name="Rack",
+    aisle=[node("R0"), node("R1")],
+    levels=(0.0, 2.0),
+    sides=("left",),
+)
+# the upper slot of the second column
+slot = rack.slot(span=1, place=0, side="left", level=1)
 ```
 
-`aisle` is one node for each column of slots, in order along the aisle, and `levels` the heights in metres from
-the floor. A slot above the floor costs a lift before the pallet changes hands and a descent after it, at the
+`aisle` is one node for each column of slots, in order along the aisle, `levels` the heights in metres from
+the floor, and `sides` the sides of the aisle that have slots.
+
+A slot has four coordinates. Columns are grouped in **spans** of `places_per_span` columns, one by default.
+`span` counts the spans along the aisle from 0 and `place` the columns inside the span, so with the default
+the column is `span` and `place` is 0. `side` is `"left"` or `"right"`, seen along the aisle from its first
+node, and `level` is the index into `levels`. [Rack](../reference/holders.md#rack) has a drawing.
+
+ A slot above the floor costs a lift before the pallet changes hands and a descent after it, at the
 speeds of `AGVType(lift=LiftSpeeds(...))`. A vehicle type without `lift` serves the floor only. One vehicle at a
 time serves a column; a second one waits.
 
 ## 3. A staging area: rows for one vehicle at a time
 
 ```python
-staging = StagingArea(env=env, name="Staging", rows=[[node("P0"), node("P1")]], access=[(node("SA"), node("EA"))])
+staging = StagingArea(
+    env=env,
+    name="Staging",
+    rows=[[node("P0"), node("P1")]],
+    access=[(node("SA"), node("EA"))],
+)
 ```
 
 Each row is a chain of nodes, one for each position, between two access nodes. A vehicle enters a row from one
@@ -142,7 +161,12 @@ node = env.layout.node
 
 stand = Stand(env=env, name="Line output", node=node("IN"))
 rack = Rack(env=env, name="Rack", aisle=[node("R0"), node("R1")], levels=(0.0, 2.0), sides=("left",))
-staging = StagingArea(env=env, name="Staging", rows=[[node("P0"), node("P1")]], access=[(node("SA"), node("EA"))])
+staging = StagingArea(
+    env=env,
+    name="Staging",
+    rows=[[node("P0"), node("P1")]],
+    access=[(node("SA"), node("EA"))],
+)
 dock = Dock(env=env, name="Dock", node=node("D"), length=6.0, width=2.4)
 
 forklift = AGVType(
@@ -214,6 +238,6 @@ Three lines of the slot are there because of the holders:
   the row first, and the rest slot takes it out;
 - the drop-off check chooses a position the holder lets the vehicle reach.
 
-[Holders](../reference/holders.md) gives every argument, field and rule name of the five holders, and
+[Holders](../reference/holders.md) gives every argument, field and rule name of the holders, and
 [Pallets, holders and missions](../explanation/pallets-holders-missions.md) explains services and their phases.
 The [components example](../examples/components.md) is a larger model with three fleets.

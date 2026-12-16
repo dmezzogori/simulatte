@@ -8,7 +8,17 @@ You need the `agv.py` of [step 6](traffic-control.md), and the `studio` extra to
 
 ## The program
 
-Change the marked lines, remove the subscription of step 6 and replace the prints:
+Change `agv.py` in five places:
+
+1. **The imports.** Add `TraceRecorder` to the first import and `FleetKPIs` and `TrafficKPIs` to the second.
+   Remove the import of `TrafficWaitEnded` and `TrafficWaitStarted`.
+2. **After the environment.** Add the two lines marked `new` under `env = Environment(seed=42)`.
+3. **Before the run.** Remove the `waits` list, the function `show` and the line `env.bus.subscribe(...)` of
+   step 6, and attach the two collectors in their place.
+4. **After the run.** Add `env.close()` under the `try` block.
+5. **The prints.** Replace the prints at the end of the file by the lines that read the KPIs.
+
+The whole file is then:
 
 ```python
 from simulatte import Environment, RunFailure, TraceRecorder  # changed
@@ -22,7 +32,7 @@ from simulatte.intralogistics import (
     Controller,
     Coordinator,
     Fleet,
-    FleetKPIs,
+    FleetKPIs,  # new
     LayoutGraph,
     NearestParking,
     Node,
@@ -30,7 +40,7 @@ from simulatte.intralogistics import (
     ReservationController,
     SKU,
     ThresholdThenFull,
-    TrafficKPIs,
+    TrafficKPIs,  # new
     TrapezoidalProfile,
     Trigger,
 )

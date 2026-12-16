@@ -23,7 +23,8 @@ what earlier decisions already claimed.
 ## Holders say how positions are served
 
 A holder is an entity that owns positions and answers three questions about each: from which node a vehicle
-serves it, whether a service is allowed now, and how long it takes. The library has six kinds.
+serves it, whether a service is allowed now, and how long it takes. The library has five, and a dock, which is the
+place of a truck and holds no pallet itself.
 
 | Holder | What it models |
 |---|---|
@@ -164,8 +165,8 @@ says which pallets and positions it is compatible with.
 At every instant a vehicle is in exactly one of eight states: idle, two of travel, with and without a pallet,
 one of service, three of waiting, for traffic, for a holder and for a charger, and one of charging. Their
 durations sum to the observed time, which is what lets a KPI say where the fleet's time went. The travels, the
-service and the waits for traffic and for a holder count as busy, and `utilization` is the share of time in
-them. [States](../reference/fleet-and-missions.md#states) lists the eight.
+service and the waits for traffic and for a holder are the utilised states, and `utilization` is the share of
+time in them. [States](../reference/fleet-and-missions.md#states) lists the eight.
 
 ## The fleet executes and never decides
 
