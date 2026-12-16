@@ -1,14 +1,14 @@
-"""The plant configuration: a frozen dataclass tree that reads from and writes to JSON (design W20, companion §2).
+"""The plant configuration: a frozen dataclass tree that reads from and writes to JSON.
 
-Field names are the companion's parameter names, grouped by its §2.2 to §2.9 (X-10). A field that is ``None`` was not
-given: ``with_defaults`` fills the companion's default (origin ``default``, X-10), the sizer fills a count (origin
-``computed``) and validation lists a required one (X-04). Nothing here checks a value: constructors convert and do
-not validate (X-11); only what a conversion itself cannot do raises ``ValueError``.
+Field names are the companion's parameter names, grouped by its §2.2 to §2.9. A field that is ``None`` was not
+given: ``with_defaults`` fills the companion's default (origin ``default``), the sizer fills a count (origin
+``computed``) and validation lists a required one. Nothing here checks a value: constructors convert and do
+not validate; only what a conversion itself cannot do raises ``ValueError``.
 
-Numbers (X-02, S-02): a count stays an ``int``; a ``bool`` or a non-integral value is kept as given, so that
+Numbers: a count stays an ``int``; a ``bool`` or a non-integral value is kept as given, so that
 validation can report it. Any other number is stored as a ``Decimal``, a float through its ``repr``, so ``0.1`` stays
 ``0.1``. JSON numbers are read as ``Decimal`` and written back as their own text. A derived value (geometry, nominal
-estimates, station capacities) is never stored (X-14).
+estimates, station capacities) is never stored.
 """
 
 from __future__ import annotations
@@ -39,21 +39,21 @@ SCHEMA = "simulatte.plant-config"
 VERSION = 1
 
 L_STAGING = TRUCK_BED_LENGTH = Decimal("13.6")
-"""The length of a staging area and of a truck bed, in metres (§2.4)."""
+"""The length of a staging area and of a truck bed, in metres."""
 STAGING_WIDTH = TRUCK_BED_WIDTH = Decimal("2.4")
-"""The width of a staging area and of a truck bed, in metres (§2.4)."""
+"""The width of a staging area and of a truck bed, in metres."""
 TRUCK_CAPACITY = 33
 STAGING_ROWS = 3
 STAGING_COLUMNS = 11
 BACKBONE_CAPACITY = 2
-"""Places of every node on an interface backbone (P3-D1, amending G-36)."""
+"""Places of every node on an interface backbone (amending G-36)."""
 
 _UNIONS = (typing.Union, types.UnionType)
 _FLEETS: tuple[str, ...] = ("A", "B", "C")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Conversion of numbers (X-02)
+# Conversion of numbers
 
 
 def _to_count(value: Any) -> Any:
@@ -152,7 +152,7 @@ def _per_key(mapping: Any, keys: tuple[str, ...] = _FLEETS) -> Any:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Distributions (§2.10)
+# Distributions
 
 _DIST_PARAMS: dict[str, tuple[str, ...]] = {
     "constant": ("value",),
@@ -165,7 +165,7 @@ _DIST_PARAMS: dict[str, tuple[str, ...]] = {
 
 @dataclass(frozen=True)
 class Dist(_Node):
-    """A distribution by its form and parameters only; its mean is computed (X-20). Nothing is checked here (X-21 and
+    """A distribution by its form and parameters only; its mean is computed. Nothing is checked here (X-21 and
     X-22 are validation's). ``params``: constant ``value``; exponential ``mean``; uniform ``min``, ``max``; gamma
     ``shape``, ``scale``; triangular ``min``, ``mode``, ``max``."""
 
@@ -197,7 +197,7 @@ class Dist(_Node):
 
     @property
     def lower(self) -> Fraction | None:
-        """The lower bound of the support (X-23): the value of a constant, the ``min`` of a uniform or triangular;
+        """The lower bound of the support: the value of a constant, the ``min`` of a uniform or triangular;
         None for exponential and gamma."""
         if self.form == "constant":
             return self._p("value")
@@ -207,7 +207,7 @@ class Dist(_Node):
 
     @property
     def mean(self) -> Fraction:
-        """The mean (X-20, D-13), exact: ``shape * scale`` for a gamma, ``(min + max) / 2`` for a uniform,
+        """The mean, exact: ``shape * scale`` for a gamma, ``(min + max) / 2`` for a uniform,
         ``(min + mode + max) / 3`` for a triangular."""
         if self.form == "constant":
             return self._p("value")
@@ -223,12 +223,12 @@ class Dist(_Node):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Demand (§2.2)
+# Demand
 
 
 @dataclass(frozen=True)
 class SkuRecord(_Node):
-    """One SKU of the master order (§2.2)."""
+    """One SKU of the master order."""
 
     id: str
     sku_class: Literal["A", "B", "C"] | None = field(default=None, metadata={"json": "class"})
@@ -237,7 +237,7 @@ class SkuRecord(_Node):
 
 @dataclass(frozen=True)
 class ProfileSpec(_Node):
-    """A manual or saved profile (D-20, D-49)."""
+    """A manual or saved profile."""
 
     id: str
     skus: tuple[str, ...]
@@ -248,7 +248,7 @@ class ProfileSpec(_Node):
 
 @dataclass(frozen=True)
 class CalibrationRecord(_Node):
-    """The record of the mono-SKU calibration (D-54); computed by the generator, only stored here."""
+    """The record of the mono-SKU calibration; computed by the generator, only stored here."""
 
     mode: Literal["simplified", "advanced"]
     target: Real | None
@@ -264,7 +264,7 @@ class CalibrationRecord(_Node):
 
 @dataclass(frozen=True)
 class ConstructionRecord(_Node):
-    """The record of an automatic construction of profiles (D-49); computed by the generator, only stored here. The
+    """The record of an automatic construction of profiles; computed by the generator, only stored here. The
     targets and the code shares are exact text: the decimal when it terminates (``"0.25"``), else the ratio in lowest
     terms (``"1/3"``)."""
 
@@ -328,14 +328,14 @@ class Profiles(_Node):
         profile_seed: int = 9960710,
         **fields: Any,
     ) -> Profiles:
-        """The short form of the built-in demand's composition (W98): automatic profiles (D-40 to D-49) with every
+        """The short form of the built-in demand's composition: automatic profiles with every
         parameter that §2.2 requires in automatic mode given a value here.
 
         The values are those of ``examples/plant_reference.py``: four profiles; code shares A 0.2, B 0.3, C 0.5 (also
         D-40's example) and pallet shares A 0.5, B 0.3, C 0.2, so that the first fifth of the SKUs carry half of the
         pallets; each SKU in one or two profiles; ``profile_seed`` 9960710. They are written into the record, so their
         origin is ``given`` and the configuration's file holds them; §2.2 keeps them required, and
-        ``Profiles(profile_mode="automatic")`` without them is refused as before (X-04). ``concentration_mode`` is
+        ``Profiles(profile_mode="automatic")`` without them is refused as before. ``concentration_mode`` is
         left absent and takes its default, ``simplified``, with ``mono_sku_percentage`` 45 and the other technical
         parameters of §2.2 (origin ``default``). `fields` sets any other field of :class:`Profiles`, for instance
         ``mono_sku_percentage=30`` or ``class_share_ratio=1``.
@@ -371,7 +371,7 @@ _PROFILES_FIELDS = frozenset(f.name for f in dataclasses.fields(Profiles))
 
 @dataclass(frozen=True)
 class CustomComposer(_Node):
-    """A user composer: identity, version and a serialisable record of parameters (§2.2, D-50)."""
+    """A user composer: identity, version and a serialisable record of parameters."""
 
     TAG: ClassVar[str | None] = "custom"
 
@@ -382,7 +382,7 @@ class CustomComposer(_Node):
 
 @dataclass(frozen=True)
 class DemandConfig(_Node):
-    """§2.2. ``composition`` is optional here (P3-D6)."""
+    """§2.2. ``composition`` is optional here."""
 
     skus: tuple[SkuRecord, ...] | None = None
     sku_count: int | None = None
@@ -395,7 +395,7 @@ class DemandConfig(_Node):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Production, docks, warehouse, network (§2.3 to §2.6)
+# Production, docks, warehouse, network
 
 
 @dataclass(frozen=True)
@@ -424,8 +424,8 @@ class DockConfig(_Node):
 
 @dataclass(frozen=True)
 class WarehouseConfig(_Node):
-    """§2.5. ``search_radius`` has no default: it is required when the sizer computes ``N_x`` and ``N_y`` (X-04) and
-    is the number of modules the sizer's search examines on each side of its estimate of each (S-21); 0 examines the
+    """§2.5. ``search_radius`` has no default: it is required when the sizer computes ``N_x`` and ``N_y`` and
+    is the number of modules the sizer's search examines on each side of its estimate of each; 0 examines the
     floor and the ceiling only."""
 
     warehouse_layout: Literal["longitudinal", "transverse"] | None = None
@@ -470,12 +470,12 @@ class NetworkConfig(_Node):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Fleets, energy, run (§2.7 to §2.9)
+# Fleets, energy, run
 
 
 @dataclass(frozen=True)
 class VehicleConfig(_Node):
-    """The vehicle parameters of one fleet (§2.7). The four lift and descent speeds are for fleets A and B."""
+    """The vehicle parameters of one fleet. The four lift and descent speeds are for fleets A and B."""
 
     v_loaded: Real | None = None
     v_unloaded: Real | None = None
@@ -534,7 +534,7 @@ class RunConfig(_Node):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Defaults (§2.2 to §2.9, X-10)
+# Defaults
 
 _SKIP: Any = object()
 """What a computed default answers when it does not apply."""
@@ -644,11 +644,11 @@ _DEFAULTS: list[tuple[str, Any]] = [
 ]
 """The default of each field of §2.2 to §2.9, in the order they are filled. A default that depends on the rest of the
 configuration is a function of it answering ``_SKIP`` when it does not apply. Counts that the sizer can compute
-(``N_lines``, ``N_docks``, ``N_x``, ``N_y``, ``N_A``, ``N_B``, ``N_C``) and ``k`` have no default (X-04, S-30); the
+(``N_lines``, ``N_docks``, ``N_x``, ``N_y``, ``N_A``, ``N_B``, ``N_C``) and ``k`` have no default; the
 parking capacity of a fleet takes its vehicle count when that is known."""
 
 _DEPENDENT: tuple[str, ...] = tuple(path for path, default in _DEFAULTS if callable(default))
-"""The paths whose default depends on another value: recomputed while their origin is ``default`` (X-14)."""
+"""The paths whose default depends on another value: recomputed while their origin is ``default``."""
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -846,7 +846,7 @@ def _reject_constant(token: str) -> Any:
 
 @dataclass(frozen=True)
 class PlantConfig(_Node):
-    """One plant, completely (X-10, W20). ``origins`` maps a dotted path to ``default`` or ``computed``; a path that
+    """One plant, completely. ``origins`` maps a dotted path to ``default`` or ``computed``; a path that
     is absent is ``given``. The configuration is a value: every method that changes it returns a new one."""
 
     demand: DemandConfig
@@ -883,7 +883,7 @@ class PlantConfig(_Node):
         A default that depends on another value (``skus`` on ``sku_count``, ``sku_count`` on ``skus``, a parking
         capacity on its fleet's count, ``aspect_ratio`` on ``warehouse_layout``, ``mono_sku_percentage`` on the
         concentration mode) and still has origin ``default`` is recomputed from the copy, or removed when it no longer
-        applies (X-14): no stale default is left behind. A value given by hand or computed is never touched."""
+        applies: no stale default is left behind. A value given by hand or computed is never touched."""
         return self._set(path, value, origin)._refresh()
 
     def _set(self, path: str, value: Any, origin: Origin) -> PlantConfig:
@@ -909,23 +909,23 @@ class PlantConfig(_Node):
         return config, cleared
 
     def _refresh(self) -> PlantConfig:
-        """Recompute every dependent default with origin ``default`` from the rest of the configuration (X-14)."""
+        """Recompute every dependent default with origin ``default`` from the rest of the configuration."""
         config, cleared = self._clear_dependent()
         return config._fill(frozenset(cleared)) if cleared else self
 
     def with_overrides(self, values: Mapping[str, Any]) -> PlantConfig:
-        """Set several paths as ``given`` (W20). A key is a dotted path or the same with ``__`` for ``.``, the form
+        """Set several paths as ``given``. A key is a dotted path or the same with ``__`` for ``.``, the form
         of a model parameter name; an unknown path raises ``KeyError``. No other value given by hand or computed is
-        touched; a dependent default follows its source, as in ``replace`` (X-14)."""
+        touched; a dependent default follows its source, as in ``replace``."""
         config = self
         for key, value in values.items():
             config = config.replace(key.replace("__", "."), value)
         return config
 
     def with_defaults(self) -> PlantConfig:
-        """A copy in which every absent field that has a default holds it, with origin ``default`` (X-10). A field
+        """A copy in which every absent field that has a default holds it, with origin ``default``. A field
         that was given, even equal to its default, stays ``given``. A default that depends on another value and has
-        origin ``default`` is treated as absent and computed again, so it follows that value (X-14)."""
+        origin ``default`` is treated as absent and computed again, so it follows that value."""
         return self._clear_dependent()[0]._fill(None)
 
     def _fill(self, only: frozenset[str] | None) -> PlantConfig:
@@ -988,7 +988,7 @@ class PlantConfig(_Node):
 
     @classmethod
     def from_json(cls, text: str) -> PlantConfig:
-        """Read the JSON text; numbers are read as their decimal text (S-02)."""
+        """Read the JSON text; numbers are read as their decimal text."""
         data = json.loads(text, parse_float=Decimal, parse_constant=_reject_constant)
         return cls.from_dict(data)
 

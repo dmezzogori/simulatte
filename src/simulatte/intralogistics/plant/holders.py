@@ -1,7 +1,7 @@
 """The plant's holders: the generic holders with the hooks the plant's fixed rules need.
 
 Each is a private subclass without ``kind=``, so it keeps its parent's entity kind, state schema and layout binding.
-Its listener, set by the plant, is private (W80): a slot that reads a rack, an area or a stand does not reach the
+Its listener, set by the plant, is private: a slot that reads a rack, an area or a stand does not reach the
 plant's coordinator or production through it.
 """
 
@@ -39,8 +39,8 @@ class PickUpListener(Protocol):
 
 class LineStand(Stand):
     """The stand of a production line: the generic :class:`~simulatte.intralogistics.stand.Stand`, whose ``picked_up``
-    hook (the end of the base pick-up, companion C-02) is forwarded to the plant's production, which starts the line's
-    next pallet or completes its batch there (P-05). Until a production listens (private, W80), it does nothing."""
+    hook (the end of the base pick-up) is forwarded to the plant's production, which starts the line's
+    next pallet or completes its batch there. Until a production listens (private), it does nothing."""
 
     _listener: PickUpListener | None = None
 
@@ -57,10 +57,10 @@ class DropOffListener(Protocol):
 
 class WarehouseRack(Rack):
     """A rack of the plant's warehouse: the generic :class:`~simulatte.intralogistics.rack.Rack`, whose ``dropped_off``
-    hook (the end of the base drop-off, companion K-05) is forwarded to the plant's coordinator, which sets the
-    pallet's warehouse entry time there (C-01) and raises ``PALLET_STORED``. Until a coordinator listens
-    (private, W80), it does nothing. Its service nodes are every node of its aisle's zone (W72 with W56, companion
-    G-36): the verticals and, in a longitudinal warehouse, the aisle's accesses ``W<k>:in`` and ``W<k>:out``, so that
+    hook (the end of the base drop-off) is forwarded to the plant's coordinator, which sets the
+    pallet's warehouse entry time there and raises ``PALLET_STORED``. Until a coordinator listens
+    (private), it does nothing. Its service nodes are every node of its aisle's zone:
+    the verticals and, in a longitudinal warehouse, the aisle's accesses ``W<k>:in`` and ``W<k>:out``, so that
     no vehicle rests in the aisle and holds it."""
 
     _listener: DropOffListener | None = None
@@ -91,10 +91,10 @@ class StagingListener(Protocol):
 
 class ShippingArea(StagingArea):
     """A staging area of a dock: the generic :class:`~simulatte.intralogistics.staging.StagingArea`, whose
-    ``dropped_off`` hook (the end of a B drop-off, companion C-02) and ``picked_up`` hook (the end of a C pick-up) are
+    ``dropped_off`` hook (the end of a B drop-off) and ``picked_up`` hook (the end of a C pick-up) are
     forwarded to the plant's coordinator. At a drop-off it records the drop-off in its order's history and opens the
-    order's next column (A-30, A-31); at a pick-up it records the pick-up, completes the order's pick column and frees
-    the area after the order's last pick-up (A-33, A-13). Until a coordinator listens (private, W80), it does
+    order's next column; at a pick-up it records the pick-up, completes the order's pick column and frees
+    the area after the order's last pick-up. Until a coordinator listens (private), it does
     nothing."""
 
     _listener: StagingListener | None = None
@@ -116,9 +116,9 @@ class LoadingListener(Protocol):
 
 class OrderTruck(Truck):
     """The truck of an order at its dock: the generic :class:`~simulatte.intralogistics.dock.Truck`, made by the
-    plant's coordinator at the order's admission with the coordinator as its `listener` (private, W80). Its
-    ``dropped_off`` hook (the end of the base drop-off, just after its ``pallet.moved``, T-06) is forwarded to the
-    coordinator, which counts the pallet among the order's pallets loaded (``order.loaded``, W100)."""
+    plant's coordinator at the order's admission with the coordinator as its `listener` (private). Its
+    ``dropped_off`` hook (the end of the base drop-off, just after its ``pallet.moved``) is forwarded to the
+    coordinator, which counts the pallet among the order's pallets loaded (``order.loaded``)."""
 
     def __init__(self, *, listener: LoadingListener, **kwargs: Any) -> None:
         self._listener = listener

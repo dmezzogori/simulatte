@@ -1,4 +1,4 @@
-"""Exact numbers of the plant model (companion S-02, X-02).
+"""Exact numbers of the plant model.
 
 Every decimal the plant's configuration, validation, sizer and geometry read goes through ``exact``: a number is read
 as the value it is written as, never as the binary float nearest to it, and every ceiling, floor and square root is
@@ -16,7 +16,7 @@ Exact = int | float | Decimal | str | Fraction
 
 
 def exact(value: Exact) -> Fraction:
-    """Read ``value`` as an exact ``Fraction`` (S-02).
+    """Read ``value`` as an exact ``Fraction``.
 
     An ``int`` and a ``Fraction`` are taken as they are. A ``Decimal`` and decimal text (``"0.8"``, ``"-2.5e2"``,
     ``"1/3"``) are read exactly. A ``float`` is read through ``repr(value)``, the shortest text that gives the float

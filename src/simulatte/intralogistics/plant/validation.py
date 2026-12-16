@@ -1,9 +1,9 @@
-"""Validation of the plant configuration: every problem is listed, none is corrected (companion X-11, X-12).
+"""Validation of the plant configuration: every problem is listed, none is corrected.
 
-``validate`` reads the configuration with its defaults filled (X-10) and returns one ``Problem`` for each violated
+``validate`` reads the configuration with its defaults filled and returns one ``Problem`` for each violated
 constraint: its parameter path, the value as given, the constraint in words naming every parameter involved, and the
-companion rule. Nothing is rounded, truncated or replaced (X-11), and the configuration given is never changed.
-Parameters of a mode that is not selected are neither required nor checked (X-13): the composition modes, the
+companion rule. Nothing is rounded, truncated or replaced, and the configuration given is never changed.
+Parameters of a mode that is not selected are neither required nor checked: the composition modes, the
 battery when inactive, and the shared management of A and B. A check that needs a value that is itself invalid or
 absent waits for it, so one fault is listed once and not again in every rule that reads it.
 """
@@ -57,7 +57,7 @@ _VEHICLE_FIELDS = (
 )
 _LIFT_FIELDS = frozenset(("v_lift_loaded", "v_lift_unloaded", "v_descent_loaded", "v_descent_unloaded"))
 _X06_TOLERANCE = Fraction(1, 10**12)
-"""The absolute and the relative tolerance of a sum that must be 1 (X-06)."""
+"""The absolute and the relative tolerance of a sum that must be 1."""
 
 
 @dataclass(frozen=True)
@@ -159,7 +159,7 @@ class _Checker:
         required: bool = False,
         rule: str = "X-12",
     ) -> Fraction | None:
-        """Check a number (X-02, X-04, X-12); returns its exact value when it is of the kind and in range."""
+        """Check a number; returns its exact value when it is of the kind and in range."""
         if value is None:
             if required:
                 self.add(path, None, f"{path} is required and has no default", "X-04")
@@ -179,7 +179,7 @@ class _Checker:
         return x
 
     def one_of(self, path: str, value: Any, options: tuple[Any, ...]) -> Any:
-        """Check a choice (X-04, X-12); returns the value when it is one of ``options``."""
+        """Check a choice; returns the value when it is one of ``options``."""
         if value is None:
             self.add(path, None, f"{path} is required and has no default", "X-04")
             return None
@@ -189,7 +189,7 @@ class _Checker:
         return value
 
     def shares(self, path: str, value: Any) -> None:
-        """Three shares or probabilities, each in [0, 1], that sum to 1 (X-06)."""
+        """Three shares or probabilities, each in [0, 1], that sum to 1."""
         if value is None:
             self.add(path, None, f"{path} is required and has no default", "X-04")
             return
@@ -201,7 +201,7 @@ class _Checker:
             shown = ", ".join(f"{f}={_show(value.get(f))}" for f in _FLEETS)
             self.add(path, None, f"{path} is missing the share of {', '.join(missing)}", "X-04", text=shown)
         items = value
-        # The shares that are present are checked whether or not another is missing (X-11); no sum without all three.
+        # The shares that are present are checked whether or not another is missing; no sum without all three.
         parts = [self.num(f"{path}.{f}", items[f], "real", ge=0, le=1) for f in _FLEETS if f not in missing]
         valid = [x for x in parts if x is not None]
         if not missing and len(valid) == len(_FLEETS):
@@ -209,7 +209,7 @@ class _Checker:
             self.check_sum(path, valid, shown, f"the shares of {path}")
 
     def table(self, path: str, value: Any) -> Mapping[str, Any]:
-        """A value kept per fleet must be a mapping (X-12); anything else is listed and read as empty."""
+        """A value kept per fleet must be a mapping; anything else is listed and read as empty."""
         if isinstance(value, Mapping):
             return value
         self.add(path, value, f"{path} must give a value for each of A, B and C", "X-12")
@@ -223,7 +223,7 @@ class _Checker:
                 path, None, f"{what} must sum to 1 within 10^-12 (the sum is {decimal_text(total)})", "X-06", text=shown
             )
 
-    # -- distributions (X-20 to X-23) -----------------------------------------------------------------------------
+    # -- distributions -----------------------------------------------------------------------------
 
     def dist(self, path: str, value: Any, forms: tuple[str, ...]) -> Dist | None:
         """Check one distribution: its form, its parameters and the rules of X-21, X-22; returns it when valid."""
@@ -271,7 +271,7 @@ def _form_faults(form: str, p: Mapping[str, Fraction]) -> list[str]:
 
 
 def _lower(dist: Dist | None) -> Fraction | None:
-    """The lower bound of a valid constant, uniform or triangular (X-23)."""
+    """The lower bound of a valid constant, uniform or triangular."""
     return None if dist is None else dist.lower
 
 
@@ -291,7 +291,7 @@ class _Validator(_Checker):
     # -- §2.2 demand ----------------------------------------------------------------------------------------------
 
     def demand(self) -> None:
-        """§2.2: ``sku_count``, ``Q``, the loading allowance, the SKU records and the composition (X-12, P3-D6)."""
+        """§2.2: ``sku_count``, ``Q``, the loading allowance, the SKU records and the composition."""
         d = self.config.demand
         count = self.num("demand.sku_count", d.sku_count, "count", gt=0)
         self.num("demand.Q", d.Q, "count", ge=1, le=33)
@@ -316,7 +316,7 @@ class _Validator(_Checker):
 
     def sku_records(self, skus: Any) -> set[str] | None:
         """Check the SKU records (at least one, unique ids, optional class and production time); the ids when all are
-        usable. An empty list is a problem: every order would name an unknown SKU (X-12, ``sku_count > 0``)."""
+        usable. An empty list is a problem: every order would name an unknown SKU (``sku_count > 0``)."""
         if skus is None:
             return None
         if not isinstance(skus, tuple):
@@ -357,7 +357,7 @@ class _Validator(_Checker):
             self.add(f"{base}.parameters", composer.parameters, "the composer's parameters must be a record", "X-12")
 
     def profiles(self, p: Profiles, known: set[str] | None) -> None:
-        """Composition by profiles (D-20, D-49, D-50): what each mode requires; a mode not chosen is not read (X-13)."""
+        """Composition by profiles: what each mode requires; a mode not chosen is not read."""
         base = "demand.composition"
         count = self.num(f"{base}.profile_count", p.profile_count, "count", gt=0, required=True)
         mode = self.one_of(f"{base}.profile_mode", p.profile_mode, ("manual", "automatic"))
@@ -477,7 +477,7 @@ class _Validator(_Checker):
             )
 
     def alpha_search(self, p: Profiles) -> None:
-        """The technical parameters of the simplified concentration search (D-50)."""
+        """The technical parameters of the simplified concentration search."""
         base = "demand.composition"
         b_lo = self.num(f"{base}.base_alpha_min", p.base_alpha_min, "real", gt=0)
         b_hi = self.num(f"{base}.base_alpha_max", p.base_alpha_max, "real", gt=0)
@@ -722,7 +722,7 @@ class _Validator(_Checker):
                 )
 
     def energy(self) -> None:
-        """§2.8: the battery's parameters are read only when it is active (X-13)."""
+        """§2.8: the battery's parameters are read only when it is active."""
         e = self.config.energy
         if self.one_of("energy.battery", e.battery, ("active", "inactive")) != "active":
             return
@@ -742,12 +742,12 @@ class _Validator(_Checker):
 
 
 def validate(config: PlantConfig, *, complete: bool = True) -> tuple[Problem, ...]:
-    """Every problem of ``config``, sorted by severity (error, warning, notice) and path (X-11, X-12).
+    """Every problem of ``config``, sorted by severity (error, warning, notice) and path.
 
     The configuration is read with its defaults filled and is never changed or corrected. ``complete=False`` is the
     sizer's input: the counts the sizer computes (``N_lines``, ``N_docks``, ``N_x``, ``N_y``, ``N_A``, ``N_B``,
-    ``N_C``) and ``k`` may be absent (S-30); with ``complete=True`` each is required (X-04). A count that is given is
-    checked either way. Parameters of a mode that is not selected are not checked (X-13).
+    ``N_C``) and ``k`` may be absent; with ``complete=True`` each is required. A count that is given is
+    checked either way. Parameters of a mode that is not selected are not checked.
     """
     checker = _Validator(config.with_defaults(), complete)
     checker.run()

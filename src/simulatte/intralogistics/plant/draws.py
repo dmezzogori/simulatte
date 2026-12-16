@@ -1,10 +1,9 @@
-"""Draws of the plant's distribution forms and of a policy's index (companion X-20, D-04, P-04; plan 4's P4-D1 and
-P4-D2).
+"""Draws of the plant's distribution forms and of a policy's index.
 
 Nothing here re-implements a method of ``random.Random``: each form is drawn with the method the decision names, from
 the stream the caller gives. Python guarantees only ``random()`` across interpreter versions, so the values drawn are
 measured equal for a seed across CPython 3.12 to 3.15 and PyPy 3.12 on one platform and not guaranteed across
-platforms (W53, W91).
+platforms.
 """
 
 from __future__ import annotations
@@ -19,7 +18,7 @@ __all__ = ["index", "sampler"]
 
 
 def index(rng: random.Random, n: int) -> int:
-    """``floor(rng.random() * n)``, the index rule of a policy's choice among ``n`` candidates (P-04): one ``random()``
+    """``floor(rng.random() * n)``, the index rule of a policy's choice among ``n`` candidates: one ``random()``
     also when ``n`` is 1, so that the stream advances by the same amount whatever the number of candidates. ``n`` is at
     least 1."""
     if n < 1:
@@ -28,7 +27,7 @@ def index(rng: random.Random, n: int) -> int:
 
 
 def sampler(dist: Dist, rng: random.Random) -> Callable[[], float]:
-    """A function that draws one value of ``dist`` from ``rng`` at each call (X-20, P4-D2).
+    """A function that draws one value of ``dist`` from ``rng`` at each call.
 
     ``constant`` draws nothing; ``exponential(mean)`` is ``rng.expovariate(1 / mean)``; ``uniform(min, max)`` is
     ``rng.uniform(min, max)``; ``triangular(min, mode, max)`` is ``rng.triangular(min, max, mode)``, the standard

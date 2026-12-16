@@ -1,18 +1,18 @@
-"""The plant's geometry, computed exactly from its configuration (companion §1.3, §3.1 to §3.3, S-11, S-22).
+"""The plant's geometry, computed exactly from its configuration.
 
 ``plant_geometry(config)`` places the production lines, the warehouse with its aisles, slots and cross aisles, the
 staging areas with their rows, columns and access nodes, the docks and the three interface backbones. Every value is
-read through ``exact`` and computed on ``Fraction``s (S-02): no float takes part, so a coordinate is the exact value of
+read through ``exact`` and computed on ``Fraction``s: no float takes part, so a coordinate is the exact value of
 the companion's formula and its float, where one is needed, is ``float`` of that fraction.
 
-One procedure serves both orientations (G-20, G-25): the warehouse is described along the span direction (x in a
+One procedure serves both orientations: the warehouse is described along the span direction (x in a
 longitudinal warehouse, y in a transverse one), where spans, blocks and cross aisles follow each other, and across it,
 where the service aisles stand one per module; the orientation only says which of the two is x. The same procedure
 serves any number of cross aisles, docks and areas per dock, and centres the shorter of the warehouse and the dock
-groups in the layout's height, whichever it is (G-24, G-27).
+groups in the layout's height, whichever it is.
 
-``WarehouseDimensions`` and ``docks_height`` hold the formulas the sizer shares with the geometry (G-20 to G-23, S-11,
-S-22); the sizer imports them from here.
+``WarehouseDimensions`` and ``docks_height`` hold the formulas the sizer shares with the geometry;
+the sizer imports them from here.
 """
 
 from __future__ import annotations
@@ -32,16 +32,16 @@ from simulatte.intralogistics.plant.exact import exact
 from simulatte.intralogistics.plant.validation import ConfigError, validate
 
 Point2 = tuple[Fraction, Fraction]
-"""A point ``(x, y)`` of the layout, in metres (G-01)."""
+"""A point ``(x, y)`` of the layout, in metres."""
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Formulas shared with the sizer (G-20 to G-23, S-11, S-22)
+# Formulas shared with the sizer
 
 
 @dataclass(frozen=True)
 class WarehouseDimensions:
-    """The rack and aisle dimensions of a validated configuration, read exactly (G-20 to G-23, S-20, S-22)."""
+    """The rack and aisle dimensions of a validated configuration, read exactly."""
 
     layout: Literal["longitudinal", "transverse"]
     R: int
@@ -81,7 +81,7 @@ class WarehouseDimensions:
 
     @classmethod
     def from_config(cls, config: PlantConfig) -> WarehouseDimensions:
-        """Read the warehouse of ``config`` with its defaults filled; the configuration must validate (§2.5).
+        """Read the warehouse of ``config`` with its defaults filled; the configuration must validate.
         ``pallet_depth`` is the horizontal side that is not ``pallet_front``."""
         w = config.with_defaults().warehouse
         side_1, side_2, front = exact(w.pallet_side_1), exact(w.pallet_side_2), exact(w.pallet_front)  # ty: ignore[invalid-argument-type]
@@ -188,18 +188,18 @@ class Box:
 
 @dataclass(frozen=True)
 class AisleGeometry:
-    """A service aisle (G-25, G-33). ``index`` counts the aisles from 0, from the bottom in a longitudinal warehouse
+    """A service aisle. ``index`` counts the aisles from 0, from the bottom in a longitudinal warehouse
     and from the left in a transverse one. ``axis`` is the aisle's y (longitudinal) or x (transverse).
 
     ``verticals`` holds, in increasing order, the coordinate along the aisle (x longitudinal, y transverse) of each
-    vertical: one per slot place ``q`` of each span, serving both sides and every level (K-03). ``spans`` holds one
+    vertical: one per slot place ``q`` of each span, serving both sides and every level. ``spans`` holds one
     ``(module, block)`` per span in the same order: ``module`` counts the modules along the aisle from 0, and
     ``block`` is the index of the span's block in ``PlantGeometry.blocks`` (G-21's order, so that in a transverse
     warehouse, whose blocks are counted from the top, the spans of increasing y run from block ``n`` down to block 0).
     The verticals of span ``i`` are ``verticals[i * R:(i + 1) * R]``.
 
     ``ends`` are the aisle's two ends in increasing order: the warehouse accesses at its left and right edges for a
-    longitudinal aisle, its crossings with the centres of the lower and upper end aisles for a transverse one (G-33).
+    longitudinal aisle, its crossings with the centres of the lower and upper end aisles for a transverse one.
     """
 
     index: int
@@ -211,10 +211,10 @@ class AisleGeometry:
 
 @dataclass(frozen=True)
 class AreaGeometry:
-    """A staging area (G-11, G-27): area ``index`` (0 to ``p - 1``, from the bottom) of the dock group ``dock``
+    """A staging area: area ``index`` (0 to ``p - 1``, from the bottom) of the dock group ``dock``
     (from 0, from the bottom). ``box`` is its footprint; ``rows`` the y of rows 1, 2, 3 (from the bottom);
     ``columns`` the x of columns 1 to 11 (from the warehouse side); ``access`` the x of its left and right access
-    nodes, the two ends of every row (G-34)."""
+    nodes, the two ends of every row."""
 
     dock: int
     index: int
@@ -226,19 +226,19 @@ class AreaGeometry:
 
 @dataclass(frozen=True)
 class PlantGeometry:
-    """The plant's geometry in exact fractions (G-01 to G-31, S-11, S-22).
+    """The plant's geometry in exact fractions.
 
-    Pallets and staging (G-10, G-11): ``pallet_longitudinal_side`` (the longer horizontal side, along x in a staging
-    area), ``pallet_transverse_side`` (the shorter), ``pallet_depth`` (the side that is not ``pallet_front``, G-20)
-    and the grid margins ``margin_x`` and ``margin_y``. Warehouse (G-20 to G-25): the module steps ``l_x`` and
+    Pallets and staging: ``pallet_longitudinal_side`` (the longer horizontal side, along x in a staging
+    area), ``pallet_transverse_side`` (the shorter), ``pallet_depth`` (the side that is not ``pallet_front``)
+    and the grid margins ``margin_x`` and ``margin_y``. Warehouse: the module steps ``l_x`` and
     ``l_y``, the modules of each block ``blocks`` in G-21's order, the footprint ``X_warehouse`` x ``Y_warehouse`` and
-    its ``warehouse`` box, the ``capacity`` (S-20), the ``level_heights`` (S-22), the service ``aisles`` (by index),
+    its ``warehouse`` box, the ``capacity``, the ``level_heights``, the service ``aisles`` (by index),
     the centres of the internal ``cross_aisles`` along the span direction in increasing order, and the centres of
-    the lower and upper ``end_aisles`` (a transverse warehouse only; empty otherwise). Placement (S-11, G-24, G-27):
+    the lower and upper ``end_aisles`` (a transverse warehouse only; empty otherwise). Placement:
     ``Y_docks``, ``Y_layout`` and the offsets of the warehouse and of the dock groups. ``lines`` are the production
-    lines' nodes, line ``i`` at index ``i - 1`` (G-26); ``areas`` the staging areas by dock, then by area; ``docks``
-    the dock nodes by dock (G-27); ``x_A``, ``x_B`` and ``x_C`` the interface backbones (G-31); ``area_start`` the x
-    at which every staging area starts (G-27).
+    lines' nodes, line ``i`` at index ``i - 1``; ``areas`` the staging areas by dock, then by area; ``docks``
+    the dock nodes by dock; ``x_A``, ``x_B`` and ``x_C`` the interface backbones; ``area_start`` the x
+    at which every staging area starts.
     """
 
     pallet_longitudinal_side: Fraction
@@ -271,7 +271,7 @@ class PlantGeometry:
 
 
 def _num(config: PlantConfig, path: str) -> Fraction:
-    """The exact value at ``path`` of a validated configuration with its defaults filled (S-02)."""
+    """The exact value at ``path`` of a validated configuration with its defaults filled."""
     return exact(config.get(path))
 
 
@@ -282,7 +282,7 @@ def _count(config: PlantConfig, path: str) -> int:
 
 @dataclass(frozen=True)
 class _Racks:
-    """The warehouse along its span direction (G-21, G-22, G-25): the verticals, the spans and the centres of the
+    """The warehouse along its span direction: the verticals, the spans and the centres of the
     cross and end aisles, as coordinates along that direction."""
 
     verticals: tuple[Fraction, ...]
@@ -324,10 +324,10 @@ def _racks(w: WarehouseDimensions, blocks: tuple[int, ...], start: Fraction, end
 
 
 def plant_geometry(config: PlantConfig) -> PlantGeometry:
-    """The geometry of a complete configuration, every value exact (S-02).
+    """The geometry of a complete configuration, every value exact.
 
-    ``config`` must validate with every count given (X-04, X-12); otherwise ``ConfigError`` lists the error problems
-    of ``validate(config)``. Defaults are read where a value is absent (X-10). The rules, in the order they are
+    ``config`` must validate with every count given; otherwise ``ConfigError`` lists the error problems
+    of ``validate(config)``. Defaults are read where a value is absent. The rules, in the order they are
     applied:
 
     - G-10, G-11: the longer horizontal pallet side is longitudinal in a staging area, the shorter transverse;

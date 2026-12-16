@@ -1,14 +1,14 @@
-"""The plant's controller and its slots (companion F-20, F-21, F-24; design §6.4).
+"""The plant's controller and its slots.
 
 The plant's slots are area assignment, storage, retrieval, missions A and B, missions C, rest, charging, traffic and
-routing (F-20). Rest and charging are the generic protocols of :mod:`simulatte.intralogistics.control`; traffic is
+routing. Rest and charging are the generic protocols of :mod:`simulatte.intralogistics.control`; traffic is
 a :class:`~simulatte.intralogistics.traffic.TrafficPolicy` and routing a
 :class:`~simulatte.intralogistics.routing.Router`. The protocols of the plant's own slots are given here with the shape
 the plant's round asks them by; the view they receive is the plant's read-only view
 (:class:`~simulatte.intralogistics.plant.view.PlantView`).
 
-The round (F-21) asks area assignment, charging, missions A and B, missions C and rest, in this order, each by its own
-``listens``; a slot may answer only the decisions :data:`PERMITTED` gives it (F-24). Every refusal of a plant decision
+The round asks area assignment, charging, missions A and B, missions C and rest, in this order, each by its own
+``listens``; a slot may answer only the decisions :data:`PERMITTED` gives it. Every refusal of a plant decision
 names a rule of :data:`PLANT_RULES` or of the generic layer's, and :data:`PLANT_RULE_IDS` gives the companion id of each
 name the plant can meet.
 """
@@ -70,23 +70,22 @@ __all__ = [
 
 
 class PlantTrigger(StrEnum):
-    """What makes the plant's round run at an instant, besides the generic triggers (F-24). ``ORDER_ISSUED``: an order
-    was issued, and ``ORDER_RELEASED``: it became releasable (P-01), each with the order's
+    """What makes the plant's round run at an instant, besides the generic triggers. ``ORDER_ISSUED``: an order
+    was issued, and ``ORDER_RELEASED``: it became releasable, each with the order's
     :class:`~simulatte.intralogistics.plant.orders.ShippingOrder` as subject. ``LINE_FREED``: a production line
-    completed its batch and is free (P-05), subject the line. ``PALLET_READY``: a pallet was created on a line's stand
-    and awaits its pick-up (P-05), subject the pallet. ``PALLET_STORED``: a pallet reached a rack slot at the end of
-    its base drop-off, its warehouse entry (K-05, C-01), subject the pallet. ``MISSION_REVOKED``: a confirmed mission
-    was revoked (F-10, E-08), subject the mission.
+    completed its batch and is free, subject the line. ``PALLET_READY``: a pallet was created on a line's stand
+    and awaits its pick-up, subject the pallet. ``PALLET_STORED``: a pallet reached a rack slot at the end of
+    its base drop-off, its warehouse entry, subject the pallet. ``MISSION_REVOKED``: a confirmed mission
+    was revoked, subject the mission.
 
-    The other members name the changes of staging, docks and dedication that the companion's slots listen to (F-24):
-    ``AREA_ASSIGNED`` (A-10, subject the order), ``COLUMN_OPENED`` (A-31, subject the order, also for its column 11 at
+    The other members name the changes of staging, docks and dedication that the companion's slots listen to:
+    ``AREA_ASSIGNED`` (subject the order), ``COLUMN_OPENED`` (subject the order, also for its column 11 at
     the assignment), ``PALLET_STAGED`` (the end of a drop-off in staging, subject the pallet), ``ROW_LEFT`` (a vehicle
-    leaves a staging row's access node, in either direction, W59, F-34; subject the area), ``AISLE_LEFT`` (a vehicle
-    leaves a service aisle: it departs from a node of the aisle's zone to a node outside it, W72, W77, G-38; subject the
-    zone's id, ``aisle:W<k>``), ``COLUMN_DONE`` (A-33,
-    subject the order), ``AREA_FREED`` (A-13, subject the area), ``TRUCK_IN_YARD`` (T-01, subject the order whose truck
-    arrived), ``TRUCK_ADMITTED`` (T-03, subject the order whose truck entered), ``DOCK_FREED`` (T-07, subject the
-    dock), ``ORDER_COMPLETED`` (T-07, subject the order) and ``DEDICATION_ENDED`` (F-03, E-08, subject the
+    leaves a staging row's access node, in either direction; subject the area), ``AISLE_LEFT`` (a vehicle
+    leaves a service aisle: it departs from a node of the aisle's zone to a node outside it; subject the
+    zone's id, ``aisle:W<k>``), ``COLUMN_DONE`` (subject the order), ``AREA_FREED`` (subject the area), ``TRUCK_IN_YARD`` (subject the order whose truck
+    arrived), ``TRUCK_ADMITTED`` (subject the order whose truck entered), ``DOCK_FREED`` (subject the
+    dock), ``ORDER_COMPLETED`` (subject the order) and ``DEDICATION_ENDED`` (subject the
     truck); each is raised by the rule that makes its change. ``ROW_LEFT`` and ``AISLE_LEFT`` come from
     ``PlantRules.departed``: a fleet whose rules are replaced, or a subclass of ``PlantRules`` that overrides
     ``departed`` without calling ``super()``, raises neither."""
@@ -114,7 +113,7 @@ class PlantTrigger(StrEnum):
 AREA_ASSIGNMENT_TRIGGERS: frozenset[StrEnum] = frozenset(
     {PlantTrigger.ORDER_ISSUED, PlantTrigger.AREA_FREED, PlantTrigger.PALLET_STORED, Trigger.TIMER}
 )
-"""The triggers of the area assignment slot (F-24): an order issued, an area freed, a pallet stored, its timer."""
+"""The triggers of the area assignment slot: an order issued, an area freed, a pallet stored, its timer."""
 
 MISSIONS_AB_TRIGGERS: frozenset[StrEnum] = frozenset(
     {
@@ -132,9 +131,8 @@ MISSIONS_AB_TRIGGERS: frozenset[StrEnum] = frozenset(
         Trigger.TIMER,
     }
 )
-"""The triggers of the missions A and B slot (F-24): a pallet ready on a line, a rack slot freed, a pallet stored, an
-area assigned, a column opened, a vehicle free (idle; a charged vehicle leaving its station's place, ``PLACE_FREED``,
-F-15, W55; a mission returned after a give-up), a mission revoked, a vehicle leaving a staging row (W59), a vehicle
+"""The triggers of the missions A and B slot: a pallet ready on a line, a rack slot freed, a pallet stored, an
+area assigned, a column opened, a vehicle free (idle; a charged vehicle leaving its station's place, ``PLACE_FREED``; a mission returned after a give-up), a mission revoked, a vehicle leaving a staging row, a vehicle
 leaving a service aisle (W77: a policy that keeps one active mission per aisle asks again when it is freed), its
 timer. Missions C do not listen to ``AISLE_LEFT``: they neither start nor end in a rack."""
 
@@ -152,22 +150,22 @@ MISSIONS_C_TRIGGERS: frozenset[StrEnum] = frozenset(
         Trigger.TIMER,
     }
 )
-"""The triggers of the missions C slot (F-24): a truck admitted, a pallet dropped off in staging, a column done, a
-vehicle free (as for A and B), a mission revoked (the C missions of a vehicle sent to charge, E-08), a dedication
-ended, a vehicle leaving a staging row (W59), its timer."""
+"""The triggers of the missions C slot: a truck admitted, a pallet dropped off in staging, a column done, a
+vehicle free (as for A and B), a mission revoked (the C missions of a vehicle sent to charge), a dedication
+ended, a vehicle leaving a staging row, its timer."""
 
 REST_TRIGGERS: frozenset[StrEnum] = frozenset({Trigger.VEHICLE_IDLE, Trigger.PLACE_FREED, Trigger.WAY_FREED})
 """The triggers of the stock rest slots (``NearestParking``, ``StayInPlace``): no ``TIMER``, since they answer no
-``Wait`` (W68); a rest slot that answers ``Wait`` adds ``TIMER`` to its own ``listens``."""
+``Wait``; a rest slot that answers ``Wait`` adds ``TIMER`` to its own ``listens``."""
 
 CHARGING_TRIGGERS: frozenset[StrEnum] = frozenset({Trigger.VEHICLE_IDLE, Trigger.VEHICLE_READY, Trigger.TIMER})
-"""The triggers of a charging slot of the plant (E-04): a vehicle idle, a queued mission about to start, its timer.
+"""The triggers of a charging slot of the plant: a vehicle idle, a queued mission about to start, its timer.
 The stock ``ThresholdThenFull`` listens to the first two only."""
 
 
 @dataclass(frozen=True, eq=False)
 class AssignArea:
-    """Assign the issued `order` to the free staging `area` (A-10, A-11); the area assignment slot's decision."""
+    """Assign the issued `order` to the free staging `area`; the area assignment slot's decision."""
 
     order: ShippingOrder
     area: StagingArea
@@ -180,7 +178,7 @@ PlantDecision = Assign | Revoke | ReplacePallet | Send | Charge | Stay | AssignA
 """What a slot of the plant may decide; the round applies it through the fleets' commands or the plant's rules."""
 
 BARRIER_SLOTS = ("area_assignment", "charging", "missions_ab", "missions_c", "rest")
-"""The slots the plant's round asks, in the order it asks them (F-21)."""
+"""The slots the plant's round asks, in the order it asks them."""
 
 PERMITTED: Mapping[str, tuple[type, ...]] = MappingProxyType(
     {
@@ -192,12 +190,12 @@ PERMITTED: Mapping[str, tuple[type, ...]] = MappingProxyType(
         "controller": (Assign, Revoke, ReplacePallet, Send, Charge, Stay, AssignArea),
     }
 )
-"""The decisions each slot may answer (F-24), by the name the round reports (``controller.asking``); a joint
+"""The decisions each slot may answer, by the name the round reports (``controller.asking``); a joint
 controller (``"controller"``) may answer all of them. An answer outside its slot's is refused ``not_permitted``, and so
 is a mission decision of the other missions slot's type: ``missions_ab`` decides A and B missions only and
 ``missions_c`` C missions only (an ``Assign`` by its pallet's holder, a ``Revoke`` or ``ReplacePallet`` by its
-mission's origin). The coordinator checks this table only in its round: outside it a decision is any code's command
-(W25), validated by its own rules."""
+mission's origin). The coordinator checks this table only in its round: outside it a decision is any code's command,
+validated by its own rules."""
 
 PLANT_RULES: frozenset[str] = frozenset(
     {
@@ -226,23 +224,23 @@ PLANT_RULES: frozenset[str] = frozenset(
     }
 )
 """The rules of the plant's own refusals: ``wrong_fleet``, a mission given to a vehicle whose fleet does not serve its
-type (F-02, F-04); ``not_a_rack_slot``, an A mission whose destination is not a rack slot (F-08, K-06);
-``not_permitted``, a decision outside its slot's, or a mission of the other missions slot's type (F-24);
+type; ``not_a_rack_slot``, an A mission whose destination is not a rack slot;
+``not_permitted``, a decision outside its slot's, or a mission of the other missions slot's type;
 ``not_a_free_slot``, an answer of the storage slot that is not
-a free, unreserved rack slot, or repeats one (F-24).
+a free, unreserved rack slot, or repeats one.
 
-An area assignment (A-10 to A-13): ``unknown_order`` and ``unknown_area``, an order or an area that is not the plant's;
-``order_completed``, a completed order; ``order_assigned_once``, an order assigned before (A-11); ``area_not_free``, an
-area that holds an order (A-01, A-13). A B mission (F-08, A-31, C-04): ``not_a_staging_position``, a destination that is
+An area assignment: ``unknown_order`` and ``unknown_area``, an order or an area that is not the plant's;
+``order_completed``, a completed order; ``order_assigned_once``, an order assigned before; ``area_not_free``, an
+area that holds an order. A B mission: ``not_a_staging_position``, a destination that is
 not a position of the plant's staging areas; ``no_order``, an area that holds no order; ``no_residual``, an order whose
 residual of the pallet's SKU is 0; ``wrong_position``, a destination that is not the position A-31 allows. Another
-pallet for a mission (C-05, F-10): ``not_b_mission``, a mission that is not B; ``wrong_sku``, a pallet of another SKU;
+pallet for a mission: ``not_b_mission``, a mission that is not B; ``wrong_sku``, a pallet of another SKU;
 ``pallet_committed``, a pallet committed to an order; ``pallet_not_available``, a pallet that is not available in a
-rack. A C mission (F-08, T-04, A-33): ``no_order``, a pallet committed to no order; ``truck_absent``, the truck of the
+rack. A C mission: ``no_order``, a pallet committed to no order; ``truck_absent``, the truck of the
 pallet's order is not at its dock; ``wrong_truck``, a destination that is not a position of that truck;
-``column_not_current``, a pallet that is not in its order's pick column; under dedicated management of fleet C (F-03),
+``column_not_current``, a pallet that is not in its order's pick column; under dedicated management of fleet C,
 ``dedicated_elsewhere``, a vehicle dedicated to another truck, and ``truck_dedicated``, a truck with another dedicated
-vehicle. The retrieval slot's answers (F-24):
+vehicle. The retrieval slot's answers:
 ``pallet_not_available`` and ``wrong_sku``. Registered with ``register_rules`` at import."""
 
 register_rules(sorted(PLANT_RULES))
@@ -293,7 +291,7 @@ PLANT_RULE_IDS: Mapping[str, str] = MappingProxyType(
         "unknown_station": "E-09",
         "invalid_level": "E-05",
         "level_reached": "E-05",
-        # the decision round (plan 1); the plant opens no transport request (design §6.4)
+        # the decision round (plan 1); the plant opens no transport request
         "stay_on_service_node": "F-13",
         "wait_not_later": "F-23",
         "request_closed": "F-24",
@@ -325,7 +323,7 @@ rows' A-21."""
 
 
 class AreaAssignment(Protocol):
-    """Which issued order gets which free staging area, or to wait (F-24); asked when a trigger of `listens` was
+    """Which issued order gets which free staging area, or to wait; asked when a trigger of `listens` was
     raised."""
 
     listens: frozenset[StrEnum]
@@ -334,19 +332,19 @@ class AreaAssignment(Protocol):
 
 
 class Storage(Protocol):
-    """A helper slot (F-24): the rack slots proposed for a pallet ready on a line, best first."""
+    """A helper slot: the rack slots proposed for a pallet ready on a line, best first."""
 
     def choose(self, view: PlantView, pallet: Pallet) -> Sequence[Position]: ...
 
 
 class Retrieval(Protocol):
-    """A helper slot (F-24): the pallets of `sku` proposed for `order`, best first."""
+    """A helper slot: the pallets of `sku` proposed for `order`, best first."""
 
     def choose(self, view: PlantView, order: ShippingOrder, sku: SKU) -> Sequence[Pallet]: ...
 
 
 class MissionsAB(Protocol):
-    """The missions of fleets A and B, now or queued, their revocation and reassignment (F-24); asked when a trigger of
+    """The missions of fleets A and B, now or queued, their revocation and reassignment; asked when a trigger of
     `listens` was raised."""
 
     listens: frozenset[StrEnum]
@@ -355,7 +353,7 @@ class MissionsAB(Protocol):
 
 
 class MissionsC(Protocol):
-    """The missions of fleet C, now or queued, and their revocation (F-24); asked when a trigger of `listens` was
+    """The missions of fleet C, now or queued, and their revocation; asked when a trigger of `listens` was
     raised."""
 
     listens: frozenset[StrEnum]
@@ -364,12 +362,12 @@ class MissionsC(Protocol):
 
 
 class PlantController(Controller):
-    """The plant's slots (F-20), every one keyword-only and None when not given.
+    """The plant's slots, every one keyword-only and None when not given.
 
     `rest` and `charging` are the generic controller's; the other slots are kept as attributes of the same names, with
     `traffic` the policy of the plant's traffic controller and `routing` the router of its fleets. `uses_helpers` false
-    declares that the controller does not use the storage and retrieval helpers, which are then not required (F-20).
-    The plant has no dispatch slot: it does not use transport requests (design §6.4).
+    declares that the controller does not use the storage and retrieval helpers, which are then not required.
+    The plant has no dispatch slot: it does not use transport requests.
 
     :meth:`decide` asks the five barrier slots in the order of F-21 (:data:`BARRIER_SLOTS`): area assignment, charging,
     missions A and B, missions C, rest. A slot is asked when it listens to a raised trigger, by its own ``listens``, or
@@ -377,7 +375,7 @@ class PlantController(Controller):
     answer is yielded before the next question, and :attr:`asking` names the slot asked. A slot that lists ``TIMER`` is
     also asked at another slot's timer: the generic round matches a listed trigger whatever its subject. The helpers,
     storage and retrieval, are asked by the missions slots through the view. A slot that draws defines
-    ``attach(rng)``, which ``build_plant`` calls once with the stream ``policy.<slot name>`` (R-02).
+    ``attach(rng)``, which ``build_plant`` calls once with the stream ``policy.<slot name>``.
 
     A joint controller subclasses it and overrides :meth:`decide`: it then decides for the five barrier slots (area
     assignment, charging, missions A and B, missions C, rest) itself and still names `traffic` and `routing`; its
@@ -417,8 +415,8 @@ class PlantController(Controller):
     @property
     def decides_rest(self) -> bool:
         """Whether the controller decides where idle vehicles rest, so that the round's end checks F-13 (rule
-        ``stay_on_service_node``; design §5.4, W56): when the rest slot is set, and always for a joint controller,
-        which decides for the rest slot itself (F-20), whether or not it fills `rest`. A joint controller that leaves a
+        ``stay_on_service_node``): when the rest slot is set, and always for a joint controller,
+        which decides for the rest slot itself, whether or not it fills `rest`. A joint controller that leaves a
         vehicle idle on a service node it can leave fails the round, the diagnosis naming the slot ``controller``."""
         return self.joint or self.rest is not None
 

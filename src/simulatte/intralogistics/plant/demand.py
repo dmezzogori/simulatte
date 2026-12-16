@@ -1,11 +1,10 @@
-"""The demand of a plant: the order record, the generator contract, the checks of each order and the demand trace
-(companion §5.1, D-01 to D-03, §5.8, D-70, D-71, R-07; design §6.5).
+"""The demand of a plant: the order record, the generator contract, the checks of each order and the demand trace.
 
 A :data:`DemandFactory` is called once per run with a :class:`DemandContext` and returns a :class:`DemandGenerator`,
 which the plant asks for its first order at the start and for the next one each time it issues an order. The plant
 checks every order with :func:`check_order` and stops the run with a :class:`DemandError`, never a ``RunFailure``,
-at the first violation (R-07). The orders a run issued form its :class:`DemandTrace` (D-70), a canonical file whose
-SHA-256 is its identity, which another run can be given in place of a factory (D-71).
+at the first violation. The orders a run issued form its :class:`DemandTrace`, a canonical file whose
+SHA-256 is its identity, which another run can be given in place of a factory.
 """
 
 from __future__ import annotations
@@ -42,11 +41,11 @@ __all__ = [
 
 @dataclass(frozen=True)
 class Order:
-    """An order as a generator yields it and a demand trace stores it (D-01).
+    """An order as a generator yields it and a demand trace stores it.
 
     `sequence` numbers the orders 1, 2, ...; `issue` is when the plant receives it; `composition` the ``(SKU id,
-    quantity)`` pairs in the order their batches are produced (P-02), never re-sorted; `appointment` the truck's
-    appointment, `deviation` the truck's arrival deviation and `deadline` the end of loading (D-11). `profile` is the
+    quantity)`` pairs in the order their batches are produced, never re-sorted; `appointment` the truck's
+    appointment, `deviation` the truck's arrival deviation and `deadline` the end of loading. `profile` is the
     index of the profile it was drawn from, when there is one."""
 
     sequence: int
@@ -64,19 +63,19 @@ class Order:
 
     @property
     def quantity(self) -> int:
-        """The order's quantity ``q``: the sum of its quantities (D-01)."""
+        """The order's quantity ``q``: the sum of its quantities."""
         return sum(quantity for _, quantity in self.composition)
 
     @property
     def actual_arrival(self) -> float:
-        """``appointment + deviation`` (D-01, D-11)."""
+        """``appointment + deviation``."""
         return self.appointment + self.deviation
 
 
 class DemandGenerator(Protocol):
-    """What yields a plant's orders (D-03). `name` names it in a demand error. :meth:`next_order` gives the next order,
+    """What yields a plant's orders. `name` names it in a demand error. :meth:`next_order` gives the next order,
     or None when there is no further one. A generator may declare ``quantity: int``, the size every one of its orders
-    must have, which the plant then checks at each issue (D-02)."""
+    must have, which the plant then checks at each issue."""
 
     name: str
 
@@ -85,7 +84,7 @@ class DemandGenerator(Protocol):
 
 @dataclass(frozen=True)
 class DemandContext:
-    """What a generator receives (D-03): the SKU ids in master order, ``Q``, the demand parameters of the configuration
+    """What a generator receives: the SKU ids in master order, ``Q``, the demand parameters of the configuration
     and the production lead ``k``, and its own random streams; nothing of the simulation's state."""
 
     skus: tuple[str, ...]
@@ -95,17 +94,17 @@ class DemandContext:
     _env: Environment = field(repr=False, compare=False)
 
     def stream(self, name: str) -> random.Random:
-        """The environment's stream ``demand.<name>`` (R-02)."""
+        """The environment's stream ``demand.<name>``."""
         return self._env.rng("demand." + name)
 
 
 DemandFactory = Callable[[DemandContext], DemandGenerator]
-"""Makes the generator of a run from its context (D-03). A factory may define ``check(config: PlantConfig) -> None``,
+"""Makes the generator of a run from its context. A factory may define ``check(config: PlantConfig) -> None``,
 raising ``ConfigError`` for a configuration it cannot serve; ``build_plant`` calls it before it builds anything."""
 
 
 class DemandError(ValueError):
-    """An order that breaks D-01 or D-02 (R-07): `generator` names the generator, `order` the order's sequence (None
+    """An order that breaks D-01 or D-02: `generator` names the generator, `order` the order's sequence (None
     for an output that is not an order), `output` is the ``repr`` of what the generator gave, `constraint` the
     violated constraint in words. Not a ``RunFailure``: the replication ends in error.
 
@@ -139,7 +138,7 @@ def _count(value: object) -> bool:
 
 
 def _profile(value: object) -> bool:
-    """Whether `value` is a profile index: None or a non-negative integer (D-01, D-70)."""
+    """Whether `value` is a profile index: None or a non-negative integer."""
     return value is None or (isinstance(value, int) and not isinstance(value, bool) and value >= 0)
 
 
@@ -156,7 +155,7 @@ def _utf8(text: object) -> bool:
 
 def issue_problem(order: Order, previous: Order | None) -> str | None:
     """The violated constraint of D-02 on the issue time, or None: a finite issue, ``issue_1 > 0``, and each issue
-    strictly later than the previous one (D-10). The plant checks it before it waits for the issue."""
+    strictly later than the previous one. The plant checks it before it waits for the issue."""
     if not _time(order.issue):
         return f"the times are finite numbers (issue {order.issue!r})"
     if previous is None:
@@ -174,14 +173,14 @@ def check_order(order: Order, *, previous: Order | None, skus: Collection[str], 
     `Q` the size every order must have, for a generator that declares one (the built-in generator), else None. In
     order: the issue (:func:`issue_problem`); the sequence numbers 1, 2, ...; finite times; the composition a tuple of
     ``(SKU, quantity)`` pairs; SKUs known and distinct; quantities positive integers; the profile None or a
-    non-negative integer index (D-01, D-70); ``1 <= q <= 33``; ``q = Q``; ``appointment >= issue + k``;
+    non-negative integer index; ``1 <= q <= 33``; ``q = Q``; ``appointment >= issue + k``;
     ``actual_arrival >= issue``; ``deadline >= appointment``.
 
     The two time constraints are tested in the form in which a generator computes the time, since a float sum is
     monotone in each operand: ``issue + k`` is at most ``fl(issue + L)`` for every lead time ``L >= k``, and
     ``issue - deviation`` is at most ``fl(issue + L)`` for every deviation ``>= -L``. The difference
     ``appointment - issue`` and the sum ``appointment + deviation`` can fall short of ``k`` and of ``issue``, by at most
-    half a unit in the last place of the appointment, for an order that D-11's own formula yields (W79)."""
+    half a unit in the last place of the appointment, for an order that D-11's own formula yields."""
     problem = issue_problem(order, previous)
     if problem is not None:
         return problem
@@ -226,7 +225,7 @@ def check_order(order: Order, *, previous: Order | None, skus: Collection[str], 
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# The demand trace (D-70, D-71)
+# The demand trace
 
 
 TRACE_SCHEMA = "simulatte.demand-trace"
@@ -234,7 +233,7 @@ TRACE_SCHEMA = "simulatte.demand-trace"
 TRACE_VERSION = 1
 """The ``version`` of a demand trace's header line."""
 TRACE_FILE = "demand-trace.jsonl"
-"""The name of the trace a plant writes under ``env.artifacts_dir`` (D-70)."""
+"""The name of the trace a plant writes under ``env.artifacts_dir``."""
 
 _HEADER_KEYS = ("schema", "skus", "version")
 _ORDER_KEYS = ("appointment", "composition", "deadline", "deviation", "issue", "profile", "sequence")
@@ -247,12 +246,12 @@ def _line(record: dict[str, Any]) -> bytes:
 
 
 def trace_header(skus: tuple[str, ...]) -> bytes:
-    """The header line of a trace of `skus` (D-70)."""
+    """The header line of a trace of `skus`."""
     return _line({"schema": TRACE_SCHEMA, "skus": list(skus), "version": TRACE_VERSION})
 
 
 def trace_line(order: Order) -> bytes:
-    """The line of `order`, canonical (:func:`canonical_order` first, so equal orders give equal bytes) (D-70)."""
+    """The line of `order`, canonical (:func:`canonical_order` first, so equal orders give equal bytes)."""
     order = canonical_order(order)
     return _line(
         {
@@ -276,8 +275,8 @@ def _real(value: object, name: str) -> float:
 
 def canonical_order(order: Order) -> Order:
     """`order` with every time a float (``-0.0`` as ``0.0``), every count an ``int`` and its composition a tuple of
-    ``(str, int)`` pairs in its order (D-01): equal orders become identical records, whose lines are equal. A value of
-    another type is a ``ValueError``. The order's constraints (D-02) are not checked here: the plant checks them at each
+    ``(str, int)`` pairs in its order: equal orders become identical records, whose lines are equal. A value of
+    another type is a ``ValueError``. The order's constraints are not checked here: the plant checks them at each
     issue."""
     if not isinstance(order, Order):
         raise ValueError(f"DemandTrace: an order is an Order, got {order!r}")
@@ -307,14 +306,14 @@ def canonical_order(order: Order) -> Order:
 
 @dataclass(frozen=True)
 class DemandTrace:
-    """The orders of a run, by sequence, with the master order of the configuration's SKUs (D-70, design §6.5).
+    """The orders of a run, by sequence, with the master order of the configuration's SKUs.
 
     Its file (:meth:`to_bytes`) is canonical: UTF-8, lines ended by ``\\n``, no other whitespace. Line 1 is the header
     ``{"schema":"simulatte.demand-trace","skus":[...],"version":1}``; each following line is one order, with the keys
-    ``appointment``, ``composition`` (``[[SKU, quantity], ...]`` in the order's order, D-01), ``deadline``,
+    ``appointment``, ``composition`` (``[[SKU, quantity], ...]`` in the order's order), ``deadline``,
     ``deviation``, ``issue``, ``profile`` (null when there is none) and ``sequence``, sorted, separators ``,`` and
     ``:``, times as JSON numbers in the shortest ``repr`` of the float that round-trips, counts as integers. Nothing
-    else is written: no generator, seed or policy, so that a run given a trace (D-71) writes the trace it was given.
+    else is written: no generator, seed or policy, so that a run given a trace writes the trace it was given.
     The bytes are a function of the orders alone, the same on every interpreter and under every ``PYTHONHASHSEED``, and
     :attr:`sha256`, their SHA-256, is the trace's identity.
 
@@ -344,7 +343,7 @@ class DemandTrace:
 
     @property
     def sha256(self) -> str:
-        """``"sha256:"`` and the hexadecimal SHA-256 of :meth:`to_bytes` (D-70)."""
+        """``"sha256:"`` and the hexadecimal SHA-256 of :meth:`to_bytes`."""
         return "sha256:" + hashlib.sha256(self.to_bytes()).hexdigest()
 
     def to_bytes(self) -> bytes:
@@ -427,7 +426,7 @@ class DemandTrace:
 
     def until(self, horizon: float) -> DemandTrace:
         """The trace of the orders issued before `horizon`: those before the first whose issue is at or after it, as a
-        run to `horizon` given this trace issues them (D-70). A horizon that is not a number, or is NaN, is a
+        run to `horizon` given this trace issues them. A horizon that is not a number, or is NaN, is a
         ``ValueError``."""
         if isinstance(horizon, bool) or not isinstance(horizon, (int, float)) or horizon != horizon:
             raise ValueError(f"DemandTrace.until: the horizon is a number, got {horizon!r}")

@@ -1,5 +1,4 @@
-"""The plant's builder and its preflight (companion F-01 to F-05, F-20, E-01, E-02, R-01, R-03, G-35, G-37; design
-§6.1, W7, W51, W52).
+"""The plant's builder and its preflight.
 
 ``build_plant(env, config, controller=, demand=)`` checks everything before it declares or creates anything, then
 declares the plant's network on the environment's layout and builds the plant's components, vehicles, fleets and
@@ -90,7 +89,7 @@ SLOT_NAMES = (
     "traffic",
     "routing",
 )
-"""The plant's slots (F-20), in the order the preflight lists them."""
+"""The plant's slots, in the order the preflight lists them."""
 
 _DECISION_SLOT = ("a decision slot", ("listens", "decide"))
 _HELPER_SLOT = ("a helper slot", ("choose",))
@@ -114,13 +113,13 @@ _INTERFACES = ("A", "B", "C")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# The preflight (F-20, W7)
+# The preflight
 
 
 @dataclass(frozen=True)
 class Preflight:
     """The slots a configuration requires of a controller (`required`, in :data:`SLOT_NAMES` order) and those of them
-    the controller leaves empty (`missing`) (F-20)."""
+    the controller leaves empty (`missing`)."""
 
     required: tuple[str, ...]
     missing: tuple[str, ...]
@@ -132,7 +131,7 @@ class Preflight:
 
 
 class PreflightError(ValueError):
-    """``build_plant`` refused a controller that leaves required slots empty (F-20, W7): `preflight` lists them."""
+    """``build_plant`` refused a controller that leaves required slots empty: `preflight` lists them."""
 
     def __init__(self, preflight: Preflight) -> None:
         super().__init__(preflight)
@@ -144,10 +143,10 @@ class PreflightError(ValueError):
 
 
 def preflight(config: PlantConfig, controller: PlantController) -> Preflight:
-    """The slots `config` requires of `controller` and those it leaves empty (F-20).
+    """The slots `config` requires of `controller` and those it leaves empty.
 
     Required: area assignment, missions A and B, missions C, rest, traffic and routing; charging when the battery is
-    active (E-01); storage and retrieval unless ``controller.uses_helpers`` is false. A joint controller (one that
+    active; storage and retrieval unless ``controller.uses_helpers`` is false. A joint controller (one that
     overrides ``decide``) decides for the five barrier slots itself and is required only traffic and routing.
     ``TypeError`` for a controller that is not a :class:`PlantController`, and ``TypeError`` naming, in
     :data:`SLOT_NAMES` order, every slot given a class instead of an instance or an object without the slot's
@@ -195,7 +194,7 @@ def _listed(names: Sequence[str]) -> str:
 
 
 def plant_environment(config: PlantConfig, **kwargs: Any) -> Environment:
-    """An environment for `config` (P3-D14, W51): ``Environment(seed=run.seed, **kwargs)`` with the KPI warm-up
+    """An environment for `config`: ``Environment(seed=run.seed, **kwargs)`` with the KPI warm-up
     ``run.warm_up`` (``configure_kpis``)."""
     run = config.with_defaults().run
     env = Environment(seed=run.seed, **kwargs)
@@ -209,11 +208,11 @@ def plant_environment(config: PlantConfig, **kwargs: Any) -> Environment:
 
 @dataclass(frozen=True, eq=False)
 class Plant:
-    """What :func:`build_plant` built (design §6.1): the environment and the configuration, the geometry and the
+    """What :func:`build_plant` built: the environment and the configuration, the geometry and the
     network, the coordinator, the production lines and their stands by line, the racks by service aisle, the staging
     areas by dock then area, the docks, the fleets (``"A"``, ``"B"``, ``"C"`` under separate management, ``"AB"``,
     ``"C"`` under shared), the parking areas and the stations by interface, the traffic controller, the router, and
-    the end of the run ``horizon``, ``t_1 = warm_up + observation_duration`` (R-03)."""
+    the end of the run ``horizon``, ``t_1 = warm_up + observation_duration``."""
 
     env: Environment
     config: PlantConfig
@@ -233,7 +232,7 @@ class Plant:
     horizon: float
 
     def fleet_of(self, role: Literal["A", "B", "C"]) -> Fleet:
-        """The fleet that serves `role` (F-02): the AB fleet for A and B under shared management."""
+        """The fleet that serves `role`: the AB fleet for A and B under shared management."""
         fleet = self.fleets.get(role)
         if fleet is None and role in ("A", "B"):
             fleet = self.fleets.get("AB")
@@ -247,27 +246,27 @@ class Plant:
 
     @property
     def demand_trace(self) -> DemandTrace:
-        """The demand trace of the orders issued so far (D-70): a run given a trace has, at its end, that trace's
-        ``until(horizon)`` (D-71)."""
+        """The demand trace of the orders issued so far: a run given a trace has, at its end, that trace's
+        ``until(horizon)``."""
         return self.coordinator.demand_trace
 
     def run(self) -> None:
-        """Run the environment to the horizon: events at the horizon are not processed (R-03)."""
+        """Run the environment to the horizon: events at the horizon are not processed."""
         self.env.run(until=self.horizon)
 
     def attach_kpis(self) -> PlantCollectors:
-        """Attach the plant's KPIs (companion §14, design §6.6) and return them: :class:`PlantKPIs` on the
-        coordinator (M-01 to M-09, M-11, M-13 to M-15), and plan 1's ``FleetKPIs`` (M-10, the charges and energy of
+        """Attach the plant's KPIs and return them: :class:`PlantKPIs` on the
+        coordinator, and plan 1's ``FleetKPIs`` (the charges and energy of
         M-12) and ``TrafficKPIs`` (the waits, stuck waits and deadlocks of M-12) of every fleet, by its key of
         :attr:`fleets`.
 
         ``RuntimeError`` naming ``attach_kpis`` once the environment is activated, and ``ValueError`` when a collector
         of the environment already produces one of their KPIs, in both cases with nothing attached: KPIs attached after
         activation would miss the start of the window. Collectors are observers: attaching them changes no digest, draw
-        or decision (R-05).
+        or decision.
 
         The travel inside a truck is counted apart from the drop-off by :class:`PlantKPIs` (``<t>_service_time_mean``
-        leaves it out, M-10). Plan 1's ``FleetKPIs`` reads the vehicle's state, which stays ``SERVICE`` through a
+        leaves it out). Plan 1's ``FleetKPIs`` reads the vehicle's state, which stays ``SERVICE`` through a
         service's phases, so its ``time_service`` includes the bed travel: a deviation of the generic layer from M-10,
         left open."""
         env = self.env
@@ -315,54 +314,52 @@ def build_plant(
     env: Environment, config: PlantConfig, *, controller: PlantController, demand: DemandFactory | DemandTrace
 ) -> Plant:
     """Build the plant of `config` on `env` with `controller` and the demand of `demand`, a factory or a
-    :class:`~simulatte.intralogistics.plant.demand.DemandTrace` (design §6.1, D-71).
+    :class:`~simulatte.intralogistics.plant.demand.DemandTrace`.
 
     Before it declares or creates anything it raises, in this order: ``ConfigError`` with the error problems of
     ``validate(config)``; ``TypeError`` from :func:`preflight` for a slot given a class or an object without the
-    slot's interface (I8); :class:`PreflightError` for a controller that leaves required slots empty (F-20, W7);
+    slot's interface (I8); :class:`PreflightError` for a controller that leaves required slots empty;
     ``ValueError`` when `env` has a coordinator; ``RuntimeError`` when `env` is activated; ``LayoutError`` (a
     ``ValueError``) when a network is declared on its layout; ``ValueError`` when ``env.warmup`` differs from
-    ``run.warm_up`` (P3-D14); for a trace, ``ValueError`` when its SKUs are not the configuration's in master order
-    (D-71); else ``TypeError`` when `demand` is not callable and what the factory's own ``check(config)`` raises, when
+    ``run.warm_up``; for a trace, ``ValueError`` when its SKUs are not the configuration's in master order;
+    else ``TypeError`` when `demand` is not callable and what the factory's own ``check(config)`` raises, when
     it defines one; and ``ValueError`` naming every entity of `env` whose name is one the plant gives to a
     component, a node, or under ``congestion`` a zone or a segment (they share one namespace), or starts
-    with ``truck-order-``, the prefix of the trucks the plant admits during the run (T-03); and, for the charging
+    with ``truck-order-``, the prefix of the trucks the plant admits during the run; and, for the charging
     slot ``EnergyAware`` by its registry name (built with no ``reserve``), ``RuntimeError`` when a plant has set its
     reserve already and ``ValueError`` when the reserve this plant needs is not below the slot's ``until`` (its message
     gives ``E_max``, the bound's metres with D, W and the bed, and the least ``E_max`` that passes, or the ``until`` to
     raise when that is the small term, each the least of four significant digits that this test accepts, and the size
-    below which the build warns, W109); the slot takes that reserve once the plant is built (W97,
-    :func:`_named_reserve`; 0 with an inactive battery). A reserve above half of ``until`` warns with a
-    :class:`BatteryWarning` before anything is built, then the build goes on (W105). The environment's seed is used,
-    never ``run.seed`` (W51).
+    below which the build warns); the slot takes that reserve once the plant is built (:func:`_named_reserve`; 0 with an inactive battery). A reserve above half of ``until`` warns with a
+    :class:`BatteryWarning` before anything is built, then the build goes on. The environment's seed is used,
+    never ``run.seed``.
 
     Then it declares the network (``plant_network(...).explicit()``) and builds, every component before activation:
 
     - traffic: a ``ReservationController`` with the configuration's ``node_capacity``, ``controller.traffic`` as its
-      policy and the nodes of the aisle zones as ``no_corridor`` under ``congestion``, else a ``FreeFlowController``
-      (F-33), shared by every fleet; routing: ``controller.routing``, the router of every fleet. No corridor is derived
-      over the rows (W67) or the aisle zones (W72, companion G-38), which their zones alone govern; on the plant's
+      policy and the nodes of the aisle zones as ``no_corridor`` under ``congestion``, else a ``FreeFlowController``,
+      shared by every fleet; routing: ``controller.routing``, the router of every fleet. No corridor is derived
+      over the rows or the aisle zones, which their zones alone govern; on the plant's
       network that leaves no corridor at all;
     - a production line ``line-L<i>`` and its stand ``stand-L<i>`` (a :class:`LineStand`, which forwards its pick-ups to
-      the production) on each line ``L<i>`` (P-02); a rack ``rack-W<k>`` per service aisle (a :class:`WarehouseRack`,
+      the production) on each line ``L<i>``; a rack ``rack-W<k>`` per service aisle (a :class:`WarehouseRack`,
       which forwards its drop-offs to the coordinator; both sides, the level heights, ``R`` places per span); a staging
       area ``area-<g>.<a>`` per area (a :class:`ShippingArea`, which forwards its drop-offs to the coordinator;
-      drop-offs from the warehouse side, pick-ups from the dock side, F-04); a dock ``dock-D<g>`` per dock, with the
+      drop-offs from the warehouse side, pick-ups from the dock side); a dock ``dock-D<g>`` per dock, with the
       truck bed's length and width; a parking area ``parking-<f>`` on ``P<f>`` with ``parking_capacity[f]`` places and a
-      station ``station-<f>`` on ``S<f>`` with ``N_f`` places per interface (G-35);
-    - one vehicle type per fleet (G-37, E-02, F-04, :func:`_vehicle_type`), the vehicles ``<f>-<i>`` started on their
-      interface's parking node, parked there, with ``initial_charge x E_max`` when the battery is active (F-05, R-01);
+      station ``station-<f>`` on ``S<f>`` with ``N_f`` places per interface;
+    - one vehicle type per fleet (:func:`_vehicle_type`), the vehicles ``<f>-<i>`` started on their
+      interface's parking node, parked there, with ``initial_charge x E_max`` when the battery is active;
     - one :class:`~simulatte.intralogistics.plant.rules.PlantRules`, made before the fleets and given to each of them
       (``rules=``), and bound to the coordinator once that exists;
-    - the fleets ``fleet-A``, ``fleet-B``, ``fleet-C`` (separate management) or ``fleet-AB``, ``fleet-C`` (shared,
-      F-02), each with the parking areas and stations of G-35; the SKUs ``SKU(id, 1.0, 1.0)`` in master order;
+    - the fleets ``fleet-A``, ``fleet-B``, ``fleet-C`` (separate management) or ``fleet-AB``, ``fleet-C`` (shared), each with the parking areas and stations of G-35; the SKUs ``SKU(id, 1.0, 1.0)`` in master order;
     - the :class:`~simulatte.intralogistics.plant.coordinator.PlantCoordinator` ``coordinator`` with the controller,
-      the racks, the staging areas with their docks, the member nodes of each aisle zone (W72) and the fleet of each
+      the racks, the staging areas with their docks, the member nodes of each aisle zone and the fleet of each
       role, whose intake starts at activation: it calls the factory then, or issues a trace's orders at their times
-      and calls no generator (D-71), and records the demand trace of the run (D-70, :attr:`Plant.demand_trace`);
+      and calls no generator, and records the demand trace of the run (:attr:`Plant.demand_trace`);
     - each slot of the controller that defines ``attach`` gets, once, the stream ``policy.<slot name>`` of the
-      environment (R-02), in the order of :data:`SLOT_NAMES`;
-    - explicit layout placements of the racks and the staging areas at their boxes (:func:`_rack_box`, G-11); the
+      environment, in the order of :data:`SLOT_NAMES`;
+    - explicit layout placements of the racks and the staging areas at their boxes (:func:`_rack_box`); the
       docks are placed by their outlines.
     """
     errors = [problem for problem in validate(config) if problem.severity == "error"]
@@ -441,8 +438,8 @@ def build_plant(
 
 
 class BatteryWarning(UserWarning):
-    """``build_plant`` built a plant whose battery is too small to run at (W105): the reserve that ``EnergyAware`` by
-    its name derives from the plant (W97) is more than half of its ``until``. The threshold of refusal, a reserve not
+    """``build_plant`` built a plant whose battery is too small to run at: the reserve that ``EnergyAware`` by
+    its name derives from the plant is more than half of its ``until``. The threshold of refusal, a reserve not
     below ``until``, is not a size to run at: in the plant of ``examples/plant_realistic.py`` as first written (an
     order every 600 s, a rack of seven aisles) a battery of 0.05 kWh, whose reserve is 0.79 of ``until``, deadlocked
     under ``StandardTrafficPolicy`` in the runs measured (the plant guide). The warning is raised before the build, so
@@ -452,7 +449,7 @@ class BatteryWarning(UserWarning):
 
 @dataclass(frozen=True)
 class _Sizes:
-    """The sizes the refusal and the warning of the named reserve suggest (W105, W109), each the least value with four
+    """The sizes the refusal and the warning of the named reserve suggest, each the least value with four
     significant digits that the build's own test accepts: `energy`, the bound's energy in kWh, over ``E_max`` is the
     reserve, refused when not below ``until`` and warned of when above half of it."""
 
@@ -513,7 +510,7 @@ def _least_on_grid(estimate: float, passes: Callable[[Decimal], bool]) -> Decima
     """The least number with the four significant digits of `estimate` (positive) for which `passes`, a test monotone
     in its argument, holds: from the grid point at or below `estimate`, down while the point below passes, then up while
     it does not. Each candidate is tested as the decimal a user would write, so a float round trip that lands one ulp
-    off the bound cannot suggest a refused value (W109)."""
+    off the bound cannot suggest a refused value."""
     exact_value = Decimal(estimate)  # the float's exact binary value
     step = Decimal(1).scaleb(exact_value.adjusted() - 3)
     value = (exact_value / step).to_integral_value(rounding=ROUND_FLOOR) * step
@@ -529,7 +526,7 @@ def _text(value: Decimal) -> str:
 
 
 def _reserve_terms(network: PlantNetwork, c: PlantConfig) -> str:
-    """The derivation of the named reserve in words (W97, W109): the metres of the bound and their terms, the energy
+    """The derivation of the named reserve in words: the metres of the bound and their terms, the energy
     at the plant's consumption, and ``E_max``."""
     outside, way = _travel_terms(network)
     bed = float(TRUCK_BED_LENGTH)
@@ -582,7 +579,7 @@ class _Builder:
                 graph=graph,
                 node_capacity=self.count("network.node_capacity"),
                 policy=controller.traffic,
-                no_corridor=self.network.aisle_nodes(),  # W72 (G-38): no corridor over an aisle zone, W67 extended
+                no_corridor=self.network.aisle_nodes(),  # W72: no corridor over an aisle zone, W67 extended
             )
             traffic = cast("TrafficController", reservation)
         else:
@@ -693,7 +690,7 @@ class _Builder:
 
     def fleet_plan(self) -> list[tuple[str, VehicleConfig, list[str]]]:
         """Each fleet's key, vehicle parameters and the interface whose parking node each of its vehicles starts on,
-        in vehicle order (F-02, F-05): ``A``, ``B``, ``C`` under separate management; ``AB`` (the parameters of A, its
+        in vehicle order: ``A``, ``B``, ``C`` under separate management; ``AB`` (the parameters of A, its
         first ``N_A`` vehicles at A and the others at B) and ``C`` under shared management."""
         c = self.c
         vehicles = {f: self.count(f"fleets.N_{f}") for f in _INTERFACES}
@@ -708,7 +705,7 @@ class _Builder:
     def names(self) -> list[str]:
         """Every entity name the build gives: the components, the fleets, the vehicles and the coordinator; the bindings
         of the network's nodes; and, under ``congestion``, the reservation controller's zones and segments (on the
-        plant's network it derives no corridor, W72)."""
+        plant's network it derives no corridor)."""
         geometry = self.geometry
         names = [f"stand-L{i}" for i in range(1, len(geometry.lines) + 1)]
         names += [f"line-L{i}" for i in range(1, len(geometry.lines) + 1)]
@@ -729,7 +726,7 @@ class _Builder:
     # Components
 
     def rack(self, aisle: AisleGeometry) -> Rack:
-        """The rack of service aisle `aisle` (G-25, K-03): its verticals' nodes, the level heights (S-22), both sides,
+        """The rack of service aisle `aisle`: its verticals' nodes, the level heights, both sides,
         ``R`` places per span; its outline constants from the geometry (:func:`_rack_box`) and its heading along the
         aisle, given always since a rack of one vertical has none from its nodes."""
         env = self.env
@@ -752,8 +749,8 @@ class _Builder:
         return rack
 
     def area(self, index: int) -> StagingArea:
-        """The staging area of `index` (G-11, G-27, G-34): ``rows[r - 1][c - 1]`` the position (r, c), each row's
-        access nodes, drop-offs entering from the warehouse side and pick-ups from the dock side (F-04), the pallet's
+        """The staging area of `index`: ``rows[r - 1][c - 1]`` the position (r, c), each row's
+        access nodes, drop-offs entering from the warehouse side and pick-ups from the dock side, the pallet's
         longitudinal and transverse sides as pitch and the grid's margins; heading 0, along its rows."""
         env, geometry = self.env, self.geometry
         box = geometry.areas[index]
@@ -776,12 +773,12 @@ class _Builder:
         return area
 
     def vehicle_type(self, key: str, vehicle: VehicleConfig, *, lifts: bool) -> AGVType:
-        """The vehicle type of fleet `key`, read from `vehicle` (G-37, E-02, F-04, W52)."""
+        """The vehicle type of fleet `key`, read from `vehicle`."""
         return _vehicle_type(key, vehicle, self.c, lifts=lifts)
 
     def vehicle(self, kind: AGVType, name: str, interface: str, area: ParkingArea) -> AGV:
         """The vehicle `name`, started on the parking node of `interface` and parked in its area `area`, with
-        ``initial_charge x E_max`` when the battery is active (F-05, R-01)."""
+        ``initial_charge x E_max`` when the battery is active."""
         env = self.env
         agv = AGV(env=env, agv_type=kind, agv_id=name, initial_node=env.layout.node(f"P{interface}"))
         if agv.battery is not None:
@@ -806,19 +803,18 @@ def _holder(item: Pallet | Position) -> object:
 
 
 def _reserve_energy(network: PlantNetwork, c: PlantConfig) -> float:
-    """The energy of the named reserve's bound in kWh (W97): ``consumption_by_meter`` times ``4 * T +
+    """The energy of the named reserve's bound in kWh: ``consumption_by_meter`` times ``4 * T +
     truck_bed_length`` metres, T :func:`_travel_bound`."""
     per_metre = float(exact(c.energy.consumption_by_meter))  # ty: ignore[invalid-argument-type]
     return per_metre * (4.0 * _travel_bound(network) + float(TRUCK_BED_LENGTH))
 
 
 def _named_reserve(network: PlantNetwork, c: PlantConfig) -> float:
-    """The reserve of ``EnergyAware`` by its registry name in the plant of `network` (W97), a share of ``E_max``: the
+    """The reserve of ``EnergyAware`` by its registry name in the plant of `network`, a share of ``E_max``: the
     energy of ``4 * T + truck_bed_length`` metres, T :func:`_travel_bound`.
 
     Between two decision points of the charging slot a vehicle makes at most four travels: the rest of a rest or
-    make-way move, a mission's unloaded and loaded travels (the ready rule does not see a mission given during a move,
-    F-14) and then the way from the destination to a station; and inside a truck it travels the bed's length (E-02).
+    make-way move, a mission's unloaded and loaded travels (the ready rule does not see a mission given during a move) and then the way from the destination to a station; and inside a truck it travels the bed's length.
     So a vehicle the slot leaves uncharged with more than the way to a station plus this reserve still has the way to a
     station at the next decision point."""
     capacity = float(exact(c.energy.E_max))  # ty: ignore[invalid-argument-type]
@@ -826,14 +822,14 @@ def _named_reserve(network: PlantNetwork, c: PlantConfig) -> float:
 
 
 def _travel_bound(network: PlantNetwork) -> float:
-    """The longest travel of a vehicle over `network` on the routes of ``ShortestDistanceRouter`` (W97), in metres:
+    """The longest travel of a vehicle over `network` on the routes of ``ShortestDistanceRouter``, in metres:
     ``D + 2 * W``, by arc length (:func:`_travel_terms`)."""
     outside, way = _travel_terms(network)
     return outside + 2.0 * way
 
 
 def _travel_terms(network: PlantNetwork) -> tuple[float, float]:
-    """``(D, W)`` of the longest travel over `network` (W97), in metres, by arc length.
+    """``(D, W)`` of the longest travel over `network`, in metres, by arc length.
 
     A travel is composed by ``lane_route``: the way out of the row the vehicle stands in, by the side it entered, a
     route outside the rows, which avoids every node of a row but the travel's own way out and way in, and the way into
@@ -950,7 +946,7 @@ def _full_speed(level: float) -> float:
 
 
 def _rack_frame(dimensions: WarehouseDimensions) -> tuple[Fraction, Fraction, Fraction, float]:
-    """The outline constants of a rack (G-20, G-22, G-25) and its heading: the bay, ``pallet_front + 2 x
+    """The outline constants of a rack and its heading: the bay, ``pallet_front + 2 x
     (side_clearance + upright_thickness)``, twice the distance from a vertical at either end of the aisle to the
     rack's edge; the depth of the slots on each side, ``pallet_depth + rear_clearance``; the aisle's clear width; and
     the direction of increasing verticals, 0 degrees (x) in a longitudinal warehouse and 90 (y) in a transverse one."""
@@ -961,7 +957,7 @@ def _rack_frame(dimensions: WarehouseDimensions) -> tuple[Fraction, Fraction, Fr
 
 
 def _rack_box(aisle: AisleGeometry, dimensions: WarehouseDimensions) -> Box:
-    """The box of the rack of `aisle` (G-20 to G-25): along the aisle, from half a bay before its first vertical to
+    """The box of the rack of `aisle`: along the aisle, from half a bay before its first vertical to
     half a bay after its last, the edges of the warehouse in a longitudinal warehouse and those of its end aisles in a
     transverse one; across it, its module (``aisle axis -/+ module_depth / 2``). It is the outline the layout computes
     from the rack's constants (:func:`_rack_frame`)."""

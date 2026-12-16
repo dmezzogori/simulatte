@@ -1,12 +1,12 @@
-"""The plant's KPIs over the observation window (companion M-01 to M-15, R-05, R-08; design §6.6, W58, W82, W92, W101).
+"""The plant's KPIs over the observation window.
 
 :class:`PlantKPIs` is a :class:`~simulatte.kpi.Collector` scoped to the plant's coordinator: its scalars are keyed
-``"coordinator/<name>"``. It computes the measures of companion §14 that are the plant's (M-02 to M-09, M-11, M-13,
-M-15) and the lines' wait for a pick-up (M-14) from the events alone and from the static description of the plant taken
+``"coordinator/<name>"``. It computes the measures of companion §14 that are the plant's
+and the lines' wait for a pick-up from the events alone and from the static description of the plant taken
 when it is built (the docks, the racks and their slots, the staging areas, the lines and their stands, the holders of
 each mission type, the vehicles of each fleet and the arc lengths of the plant's network); it never reads state that a
-later event changes, so attaching it changes no digest, draw or decision (R-05). Vehicle time by exclusive state (M-10)
-and traffic and energy (M-12) are plan 1's ``FleetKPIs`` and ``TrafficKPIs``, which
+later event changes, so attaching it changes no digest, draw or decision. Vehicle time by exclusive state
+and traffic and energy are plan 1's ``FleetKPIs`` and ``TrafficKPIs``, which
 :meth:`Plant.attach_kpis <simulatte.intralogistics.plant.builder.Plant.attach_kpis>` attaches for every fleet with this
 collector (:class:`PlantCollectors`).
 """
@@ -61,12 +61,12 @@ if TYPE_CHECKING:  # pragma: no cover
 __all__ = ["MISSION_TYPES", "PlantCollectors", "PlantKPIs"]
 
 MISSION_TYPES = ("a", "b", "c")
-"""The mission types in the KPI names (C-03): ``a`` from a stand, ``b`` from a rack, ``c`` from a staging area."""
+"""The mission types in the KPI names: ``a`` from a stand, ``b`` from a rack, ``c`` from a staging area."""
 
 _TRAVEL_OR_SERVICE = frozenset(
     state.name for state in (AGVState.UNLOADED_TRAVEL, AGVState.LOADED_TRAVEL, AGVState.SERVICE)
 )
-"""The vehicle states of productive activity while a mission is in progress (M-11)."""
+"""The vehicle states of productive activity while a mission is in progress."""
 
 _SERVICE = AGVState.SERVICE.name
 
@@ -234,7 +234,7 @@ _FIXED: tuple[KPI, ...] = (
         "Mean over the production lines of their share of time with a finished pallet on the stand waiting for its "
         "pick-up (W92).",
     ),
-    # M-13 (W82): a standstill made visible
+    # M-13: a standstill made visible
     _kpi(
         "traffic_wait_open_max",
         "s",
@@ -323,7 +323,7 @@ class _Tally:
 
 
 class _Mission:
-    """What :class:`PlantKPIs` keeps of a confirmed mission until it concludes or is revoked (M-09)."""
+    """What :class:`PlantKPIs` keeps of a confirmed mission until it concludes or is revoked."""
 
     __slots__ = ("confirmed", "kind", "loaded", "service", "started", "unloaded")
 
@@ -338,7 +338,7 @@ class _Mission:
 
 class _Vehicle:
     """What :class:`PlantKPIs` keeps of a vehicle: its fleet, its state, whether it carries a pallet, its mission in
-    progress, its started missions, the arc it is travelling and the start of its service (M-09, M-11)."""
+    progress, its started missions, the arc it is travelling and the start of its service."""
 
     __slots__ = ("arc", "carrying", "current", "fleet", "occupied", "productive", "service_since", "started", "state")
 
@@ -355,58 +355,58 @@ class _Vehicle:
 
 
 class PlantKPIs(Collector):
-    """The plant's KPIs over the observation window (M-01 to M-09, M-11, M-13 to M-15, R-08), keyed
+    """The plant's KPIs over the observation window, keyed
     ``"coordinator/<name>"``.
 
     The window is :func:`~simulatte.kpi.observation_window`: ``[t_0, t_1)`` after ``plant.run()``, ``[t_0, t_stop]``
-    after a failure (R-08); `D` below is its length, the effective duration. With ``D <= 0`` every KPI divided by `D`
+    after a failure; `D` below is its length, the effective duration. With ``D <= 0`` every KPI divided by `D`
     (rates, time-weighted means, ``observed_duration``) and every clipped mean of open activities is absent. A mean
     over no observation is absent and its count is present and 0. The values at "the window's end" are those of the
-    state just before it (M-01); after a run that stopped before the warm-up ended they are not observed, and their
+    state just before it; after a run that stopped before the warm-up ended they are not observed, and their
     counts are 0. A failure at exactly ``t_0`` gives the window ``[t_0, t_0]`` of length 0: the events at ``t_0`` are in
     it and the counts at its end are reported, while every duration-based KPI is absent. Each KPI's description names
     its population, and the count KPI that gives its size.
 
-    - Run (R-08): ``planned_duration`` (s, ``observation_duration``), ``observed_duration`` (s, `D`).
-    - Orders (M-02), over ``O_W``, the orders (``order.issued``) whose deadline is in the window whatever their issue:
+    - Run: ``planned_duration`` (s, ``observation_duration``), ``observed_duration`` (s, `D`).
+    - Orders, over ``O_W``, the orders (``order.issued``) whose deadline is in the window whatever their issue:
       ``orders_due``, ``orders_due_completed`` (an ``order.completed`` processed, so ``loading_end < t_1``),
       ``orders_incomplete``, ``incomplete_share``; over the completed ones ``lateness_mean``, ``lateness_max`` and
       ``late_share`` (lateness ``max(0, loading_end - deadline)``); over the incomplete ones past their deadline at the
       window's end ``overdue_count``, ``overdue_delay_mean`` and ``overdue_delay_max`` (the window's end less the
       deadline, a minimum delay). After a failure the window's end is ``t_stop``: an order incomplete then is censored
-      there (R-08), not treated as incomplete at ``t_1``. Over every order and not ``O_W``,
-      ``orders_completed`` (M-15) counts the orders whose ``loading_end`` is in the window, whatever their
+      there, not treated as incomplete at ``t_1``. Over every order and not ``O_W``,
+      ``orders_completed`` counts the orders whose ``loading_end`` is in the window, whatever their
       deadline.
-    - Backlog at the window's end (M-03), the issued orders not completed whatever their deadline:
+    - Backlog at the window's end, the issued orders not completed whatever their deadline:
       ``backlog_past_deadline`` (deadline before the end) and ``backlog_not_past_deadline``.
-    - Trucks (M-04): yard waits from ``truck.yard_arrived`` to ``truck.admitted``, ``yard_wait_count`` and
+    - Trucks: yard waits from ``truck.yard_arrived`` to ``truck.admitted``, ``yard_wait_count`` and
       ``yard_wait_mean`` over the waits ended in the window, ``yard_wait_open_count`` and ``yard_wait_open_mean``
       (clipped) over the trucks in the yard at the end; dock stays from ``truck.admitted`` to ``truck.departed``,
       ``dock_stay_count``, ``dock_stay_mean``, ``dock_stay_open_count`` and ``dock_stay_open_mean`` alike.
-    - Throughput (M-05): ``truck_throughput`` (departures in the window over `D`) and ``pallet_throughput`` (pallets
+    - Throughput: ``truck_throughput`` (departures in the window over `D`) and ``pallet_throughput`` (pallets
       moved into an admitted truck in the window over `D`), not limited to ``O_W``.
-    - Docks (M-06): ``dock_utilization``, the docks occupied (admission to departure) over ``N_docks x D``.
-    - Racks (M-07), over all rack slots: ``rack_occupancy_mean``, ``rack_occupancy_max``, ``rack_occupancy_relative``
+    - Docks: ``dock_utilization``, the docks occupied (admission to departure) over ``N_docks x D``.
+    - Racks, over all rack slots: ``rack_occupancy_mean``, ``rack_occupancy_max``, ``rack_occupancy_relative``
       (the mean over the slots), ``rack_free_mean`` and ``rack_reserved_mean`` (slots reserved for a drop-off). A
       pallet is present in its slot until the ``pallet.moved`` that takes it onto the vehicle, its exit reservation
       notwithstanding, and counts once.
-    - Staging areas (M-08): per area ``<area id>:pallets_mean``, ``<area id>:assigned_share`` (from
+    - Staging areas: per area ``<area id>:pallets_mean``, ``<area id>:assigned_share`` (from
       ``order.assigned`` to ``area.freed``) and ``<area id>:assigned_empty_share`` (assigned and holding no pallet);
       ``staging_pallets_mean`` the pallets of all areas, ``staging_assigned_share`` and
       ``staging_assigned_empty_share`` the means of the areas' shares.
-    - Production lines (M-14, W92): per line ``<line id>:pickup_wait_share``, the time a finished pallet stands on the
+    - Production lines: per line ``<line id>:pickup_wait_share``, the time a finished pallet stands on the
       line's stand waiting for its pick-up, from its ``pallet.created`` there to the ``pallet.moved`` that takes it onto
       the vehicle, clipped to the window, over `D` (a stand holds one pallet); ``pickup_wait_share`` the mean of the
       lines' shares, the time summed over the lines over ``N_lines x D``. The time itself is the share times
       ``observed_duration``. A pallet on the stand at the window's end counts up to the end, the failure's instant after
       a failure.
-    - Missions (M-09), for ``t`` in ``a``, ``b``, ``c`` (the origin a stand, a rack, a staging area), over the missions
+    - Missions, for ``t`` in ``a``, ``b``, ``c`` (the origin a stand, a rack, a staging area), over the missions
       concluded in the window: ``<t>_missions``, ``<t>_mission_time_mean`` (confirmation to conclusion),
       ``<t>_active_time_mean`` (first start to conclusion), ``<t>_loaded_distance_mean`` and
       ``<t>_unloaded_distance_mean`` (the arcs the vehicle completed while the mission was in progress, by the
       ``loaded`` of their ``agv.move_started``, each of the length of the plant's network, and the distances of the
       mission's ``service.phase`` events, loaded while the pallet is on the vehicle: the travel into a truck is loaded,
-      the travel out is not, so the bed counts once per pallet, T-06), ``<t>_service_time_mean`` (the time of the
+      the travel out is not, so the bed counts once per pallet), ``<t>_service_time_mean`` (the time of the
       vehicle in ``SERVICE`` while the mission was in progress, less the duration of every ``service.phase`` of the
       mission with a positive distance: by the split by mission phase that M-10 as amended by W87 keeps for this
       collector, the travel inside a truck is travel, counted apart from the drop-off, while ``FleetKPIs`` counts it as
@@ -415,19 +415,19 @@ class PlantKPIs(Collector):
       start). A mission that gave up starts again (``mission.started`` once more): its start is its first start, so the
       retry delay is part of its active time and of its open partial time. A revoked mission (``mission.revoked``) is
       dropped.
-    - Occupancy (M-11), per fleet key of ``Plant.fleets`` and in total: ``<fleet key>:operational_occupancy`` and
+    - Occupancy, per fleet key of ``Plant.fleets`` and in total: ``<fleet key>:operational_occupancy`` and
       ``operational_occupancy``, the time of the vehicles with a started mission (from its first start to its
       conclusion or revocation, its waits and its retry delays included) over ``N x D``;
       ``<fleet key>:productive_activity`` and ``productive_activity``, the time of the vehicles travelling or in
       service while a mission is in progress (from a start to its give-up or conclusion), so neither a wait nor a move
       to park, to charge or out of the way, over ``N x D``.
-    - Standstill (M-13, W82), at the window's end, both absent when `D` is not positive:
+    - Standstill, at the window's end, both absent when `D` is not positive:
       ``traffic_wait_open_max``, the age of the oldest traffic wait of the plant's vehicles still open
       (``traffic.wait_started`` without its ``traffic.wait_ended``), clipped to the window like every open activity,
       0 when no wait is open; ``time_since_last_mission``, the window's end less the last ``mission.concluded`` of a
       mission of type ``a``, ``b`` or ``c`` in the window, or `D` when none concluded in it (the time is counted from
       the window's start). After a failure the window's end is ``t_stop``. A stuck wait open at the end is not a
-      failure (W82): a replication with one is read before it is averaged.
+      failure: a replication with one is read before it is averaged.
 
     Attach it before activation (``RuntimeError`` after), through ``Plant.attach_kpis()`` or ``attach(env)``.
     """
@@ -490,7 +490,7 @@ class PlantKPIs(Collector):
             for target, _ in graph.outgoing(node)
         }
         self._area_ids = frozenset(self._areas)
-        self._lines = {line.stand.id: line.id for line in plant.lines}  # stand id -> its line's id (W92)
+        self._lines = {line.stand.id: line.id for line in plant.lines}  # stand id -> its line's id
         rack_positions = [position for rack in plant.racks for position in rack.positions]
         self._values: dict[str, float] = {
             "rack:present": float(sum(p.pallet is not None for p in rack_positions)),
@@ -522,8 +522,8 @@ class PlantKPIs(Collector):
         self._dropped = 0  # pallets moved into trucks in the window
         self._missions: dict[str, _Mission] = {}  # confirmed and not concluded or revoked
         self._concluded = {t: [_Tally() for _ in range(5)] for t in MISSION_TYPES}
-        self._last = -math.inf  # the conclusion of the last mission of a type (M-13)
-        self._waits: dict[str, float] = {}  # vehicle id -> start of its open traffic wait (M-13)
+        self._last = -math.inf  # the conclusion of the last mission of a type
+        self._waits: dict[str, float] = {}  # vehicle id -> start of its open traffic wait
         # the instance's KPIs, read by attach: the fixed ones, then those of each staging area and each fleet; written
         # to the instance's dictionary, since Collector declares kpis a class variable
         vars(self)["kpis"] = (
@@ -601,7 +601,7 @@ class PlantKPIs(Collector):
         self._set(f"area:{area}:empty", t, float(empty))
 
     def _refresh(self, agv: _Vehicle, t: float) -> None:
-        """Bring the vehicle's occupancy flags (M-11) up to date at `t`."""
+        """Bring the vehicle's occupancy flags up to date at `t`."""
         occupied = bool(agv.started)
         productive = agv.current is not None and agv.state in _TRAVEL_OR_SERVICE
         if occupied != agv.occupied:
@@ -880,7 +880,7 @@ class PlantKPIs(Collector):
 @dataclass(frozen=True)
 class PlantCollectors:
     """The collectors :meth:`Plant.attach_kpis <simulatte.intralogistics.plant.builder.Plant.attach_kpis>` attached:
-    the plant's (:class:`PlantKPIs`), and plan 1's ``FleetKPIs`` (M-10, M-12's charges and energy) and ``TrafficKPIs``
+    the plant's (:class:`PlantKPIs`), and plan 1's ``FleetKPIs`` (M-12's charges and energy) and ``TrafficKPIs``
     (M-12's waits, stuck waits and deadlocks, ``deadlocks_resolved`` and ``deadlocks_unresolved``) of each fleet, by its
     key of ``Plant.fleets``."""
 

@@ -1,12 +1,12 @@
-"""The sizer of the plant, in exact fractions, with its report (companion §4, S-01 to S-42; design W9).
+"""The sizer of the plant, in exact fractions, with its report.
 
 ``size(demand, targets, base)`` is a pure function: it fills the counts that ``base`` does not give and ``k`` when it is
 omitted, and reports every input, every intermediate value, the warehouse candidates, the iterations of ``k``, the
-nominal utilisations, the warnings and the errors (S-40 to S-42). Every decimal is read through ``exact`` (S-02), looked
+nominal utilisations, the warnings and the errors. Every decimal is read through ``exact``, looked
 up at each call in this module and, for the warehouse dimensions, in ``geometry``; every ceiling, floor and square root
 is taken on a ``Fraction``. No float decides a count, a comparison or a search bound.
 
-The formulas the sizer shares with the geometry (G-20 to G-23, S-11, S-22) are ``geometry.WarehouseDimensions`` and
+The formulas the sizer shares with the geometry are ``geometry.WarehouseDimensions`` and
 ``geometry.docks_height``, so that both read one definition.
 """
 
@@ -44,7 +44,7 @@ _COUNT_PATHS: dict[str, str] = {
     "N_B": "fleets.N_B",
     "N_C": "fleets.N_C",
 }
-"""The counts the sizer computes when they are not given (S-01), with their configuration paths."""
+"""The counts the sizer computes when they are not given, with their configuration paths."""
 _DEMAND_PATHS = (
     "demand.Q",
     "demand.sku_count",
@@ -79,7 +79,7 @@ _K_FREE = frozenset(
         "h",
     )
 )
-"""The values that do not depend on ``k``: all that a failed iteration of ``k`` reports (S-32)."""
+"""The values that do not depend on ``k``: all that a failed iteration of ``k`` reports."""
 
 
 def _within(path: str, prefixes: tuple[str, ...]) -> bool:
@@ -101,14 +101,14 @@ def _text(value: Any) -> str:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Inputs (S-04, §2.3 to §2.7)
+# Inputs
 
 
 @dataclass(frozen=True)
 class DemandSummary:
-    """The demand inputs of the sizer (S-04, D-13, X-23): ``Q``, the mean interarrival time ``T``, the lower bounds
+    """The demand inputs of the sizer: ``Q``, the mean interarrival time ``T``, the lower bounds
     of the lead time and of the deviation, and the mean production time ``t_prod``. Every time is read through
-    ``exact`` at construction (S-02), so a float is its ``repr``; ``Q`` is kept as given and checked by ``size``."""
+    ``exact`` at construction, so a float is its ``repr``; ``Q`` is kept as given and checked by ``size``."""
 
     Q: int
     T: Fraction
@@ -122,9 +122,9 @@ class DemandSummary:
 
     @classmethod
     def from_config(cls, config: PlantConfig, *, pallet_shares: Mapping[str, Exact] | None = None) -> DemandSummary:
-        """Summarise the demand of ``config`` (S-04). ``t_prod = sum of p_s x pallet_production_time[s]`` over the
+        """Summarise the demand of ``config``. ``t_prod = sum of p_s x pallet_production_time[s]`` over the
         SKUs' pallet shares ``p_s``, normalised exactly to sum 1; when every SKU has the same production time no
-        share is needed. ``ConfigError`` with the validation errors of the demand, or (rule S-04) when shares are
+        share is needed. ``ConfigError`` with the validation errors of the demand, or when shares are
         needed and absent, name an unknown SKU, are negative, not numbers or all zero. Equal shares are never
         assumed."""
         problems = _errors_at(config.replace("production.k", None), _DEMAND_PATHS)
@@ -153,7 +153,7 @@ def _share_problem(sku: str, value: Any, constraint: str) -> Problem:
 
 
 def _production_time(config: PlantConfig, shares: Mapping[str, Exact] | None) -> Fraction:
-    """S-04: the mean production time per pallet. The SKU list is not empty: validation refuses an empty one (X-12)
+    """S-04: the mean production time per pallet. The SKU list is not empty: validation refuses an empty one
     before this is called."""
     default = exact(config.production.pallet_production_time)  # ty: ignore[invalid-argument-type]
     skus = config.demand.skus or ()
@@ -202,7 +202,7 @@ def _production_time(config: PlantConfig, shares: Mapping[str, Exact] | None) ->
 @dataclass(frozen=True)
 class Targets:
     """The target utilisations and availabilities of §2.3 to §2.7 that the sizer sizes against. Every value is read
-    through ``exact`` at construction (S-02), so a float is its ``repr``; ``size`` checks the ranges."""
+    through ``exact`` at construction, so a float is its ``repr``; ``size`` checks the ranges."""
 
     line_utilization: Fraction
     dock_utilization: Fraction
@@ -246,7 +246,7 @@ class Targets:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# The report (S-40 to S-42)
+# The report
 
 
 @dataclass(frozen=True)
@@ -261,7 +261,7 @@ class Candidate:
 
 @dataclass(frozen=True)
 class Iteration:
-    """One step of the iteration of ``k`` (S-32): the ``k`` sized with, the counts and geometry, the new estimate."""
+    """One step of the iteration of ``k``: the ``k`` sized with, the counts and geometry, the new estimate."""
 
     k_current: Fraction
     counts: Mapping[str, int]
@@ -285,7 +285,7 @@ def _jsonable(value: Any) -> Any:
 
 @dataclass(frozen=True)
 class SizingReport:
-    """What the sizer did (S-40 to S-42). ``config`` is None when an error leaves no configuration; ``inputs`` holds
+    """What the sizer did. ``config`` is None when an error leaves no configuration; ``inputs`` holds
     every input as decimal text by dotted path; ``values`` every intermediate value by the companion's name (integer
     results as ``Fraction``s of denominator 1)."""
 
@@ -375,12 +375,12 @@ class _Sizer:
         return exact(value)
 
     def origin(self, path: str) -> str:
-        """The origin of the value at ``path`` in words (X-10)."""
+        """The origin of the value at ``path`` in words."""
         return _ORIGIN_TEXT[self.config.origin(path)]
 
     def count(self, out: _Pass, name: str, auto: int) -> int:
-        """A count present in the configuration, else its nominal estimate (S-01); a present count below the estimate
-        is kept and warned, the warning naming its origin (S-40, X-10)."""
+        """A count present in the configuration, else its nominal estimate; a present count below the estimate
+        is kept and warned, the warning naming its origin."""
         given = self.given[name]
         if given is None:
             return auto
@@ -399,13 +399,13 @@ class _Sizer:
         return given
 
     def size_with(self, k: Fraction) -> _Pass:
-        """One pass of S-01's order with ``k`` as the production lead; stops at the first error. Demand (S-04);
-        docks: ``d_transverse``, ``d_C_outbound``, ``t_cycle_C``, ``t_dock_nominal``, ``N_docks_auto`` (S-10) and
-        ``Y_docks`` (S-11); warehouse: capacity (S-20), the given pair or the search (S-21) and the footprint (G-23);
-        placement ``Y_layout = max(Y_warehouse, Y_docks)`` (S-11, G-24); heights (S-22); ``d_A``,
-        ``t_line_occupancy``, ``d_B``, the missions and ``N_lines_auto``, ``N_f_auto`` (S-23); a count present is
-        kept (S-01, S-40); then ``M``, ``c_Q``, ``T_production_A``, ``T_B_preliminary``, ``T_B``, ``k_reference`` and
-        ``k_estimated`` (S-30)."""
+        """One pass of S-01's order with ``k`` as the production lead; stops at the first error. Demand;
+        docks: ``d_transverse``, ``d_C_outbound``, ``t_cycle_C``, ``t_dock_nominal``, ``N_docks_auto`` and
+        ``Y_docks``; warehouse: capacity, the given pair or the search and the footprint;
+        placement ``Y_layout = max(Y_warehouse, Y_docks)``; heights; ``d_A``,
+        ``t_line_occupancy``, ``d_B``, the missions and ``N_lines_auto``, ``N_f_auto``; a count present is
+        kept; then ``M``, ``c_Q``, ``T_production_A``, ``T_B_preliminary``, ``T_B``, ``k_reference`` and
+        ``k_estimated``."""
         out = _Pass()
         val = out.values
         d, t = self.demand, self.targets
@@ -489,8 +489,8 @@ class _Sizer:
             + B("t_dropoff_base")
         )
         t_mission["C"] = t_cycle_C + (Y_layout / 3) / self.num("fleets.C.v_unloaded")
-        # S-41's rack aisles (W107): t_mission_B without its loaded travel and drop-off, and one service aisle across
-        # the spans of each unit module (G-20).
+        # S-41's rack aisles: t_mission_B without its loaded travel and drop-off, and one service aisle across
+        # the spans of each unit module.
         t_aisle_B = d_B / B("v_unloaded") + B("t_pickup_base") + h / B("v_lift_unloaded") + h / B("v_descent_loaded")
         n_aisles = N_y if w.layout == "longitudinal" else N_x
         auto = {f: ceil(lambda_p * t_mission[f] / (t.fleet_utilization[f] * t.fleet_availability[f])) for f in _FLEETS}
@@ -529,8 +529,8 @@ class _Sizer:
         return out
 
     def warehouse_pair(self, out: _Pass, required: int, module_count: int) -> tuple[int, int] | None:
-        """The given pair, or the smallest admissible pair of S-21's search; None after an error (S-01, S-20, S-21).
-        A given pair whose capacity is below ``required_capacity`` is warned (S-40)."""
+        """The given pair, or the smallest admissible pair of S-21's search; None after an error.
+        A given pair whose capacity is below ``required_capacity`` is warned."""
         umc = self.warehouse.unit_module_capacity
         N_x, N_y = self.given["N_x"], self.given["N_y"]
         if N_x is not None and N_y is not None:
@@ -602,11 +602,11 @@ class _Sizer:
 
 
 _ORIGIN_TEXT = {"given": "given by hand", "computed": "computed by an earlier sizing", "default": "a default"}
-"""How a warning names the origin of a value it keeps (X-10): a value already in the configuration is kept whatever
-its origin (P3-D5), and the text says where it came from."""
+"""How a warning names the origin of a value it keeps: a value already in the configuration is kept whatever
+its origin, and the text says where it came from."""
 
 UTILIZATION_WARNING_THRESHOLD = Fraction(17, 20)
-"""A nominal utilisation at or above this value is warned about (S-42, W99): 0.85. The formulas are nominal, so no
+"""A nominal utilisation at or above this value is warned about: 0.85. The formulas are nominal, so no
 value of it separates a plant that queues from one that does not; 0.85 is below the 0.90 and 0.98 of a sized plant
 that was measured late under the reference policies."""
 
@@ -622,7 +622,7 @@ _UTILIZATION_NAMES = {
 """How the text of S-42 names each utilisation it warns about."""
 
 _UTILIZATION_NOT_WARNED = frozenset({"staging"})
-"""The utilisations of S-41 that S-42 reports and does not warn about (W107): ``staging``, the staging areas from the
+"""The utilisations of S-41 that S-42 reports and does not warn about: ``staging``, the staging areas from the
 release, is 1.246 in the first reference scenario by design and 2.2255 in the realistic example as first written
 (2.2713 as it now stands), which had 1 late order of 707 under ``AssignAtRelease`` on five seeds of a day, and below
 0.85 in the plant measured to collapse."""
@@ -640,12 +640,12 @@ _UTILIZATION_ASSUMPTIONS = {
         "pick-up and the descent after it, one active mission per rack aisle as the named missions policies keep"
     ),
 }
-"""What a warned utilisation assumes, said in its warning (S-41, W107)."""
+"""What a warned utilisation assumes, said in its warning."""
 
 
 def _utilization_warnings(utilizations: Mapping[str, Fraction]) -> list[Problem]:
     """One warning for each nominal utilisation that S-42 warns about at or above ``UTILIZATION_WARNING_THRESHOLD``,
-    in the order of S-41; ``staging`` is not warned (W107), and the configuration is not changed."""
+    in the order of S-41; ``staging`` is not warned, and the configuration is not changed."""
     threshold = decimal_text(UTILIZATION_WARNING_THRESHOLD)
     warnings: list[Problem] = []
     for name, value in utilizations.items():
@@ -675,7 +675,7 @@ def _problem(path: str, value: Any, constraint: str, rule: str) -> Problem:
 
 def _input_errors(demand: DemandSummary, targets: Targets) -> list[Problem]:
     """The demand and targets ``size`` can work with: ``Q`` a positive count, ``T`` and ``t_prod`` positive, each
-    target in (0, 1] and writable as decimal text (§2.2 to §2.7)."""
+    target in (0, 1] and writable as decimal text."""
     problems: list[Problem] = []
     if not isinstance(demand.Q, int) or isinstance(demand.Q, bool) or demand.Q < 1:
         problems.append(_problem("demand.Q", demand.Q, "Q must be a positive count", "S-04"))
@@ -720,18 +720,18 @@ def _k_mode(base: PlantConfig) -> KMode:
 
 
 def size(demand: DemandSummary, targets: Targets, base: PlantConfig) -> SizingReport:
-    """Size ``base`` for ``demand`` against ``targets`` (S-01 to S-42).
+    """Size ``base`` for ``demand`` against ``targets``.
 
     ``base`` is validated with the counts and ``k`` allowed absent; its errors are returned without sizing, and so
-    are a missing ``search_radius`` when the warehouse is computed (X-04, S-21) and a ``demand.Q`` that differs from
-    ``base``'s (S-04). Each count of S-01 present in ``base`` is kept, whatever its origin (P3-D5), and warned when
-    below its nominal estimate (S-40); an absent one is computed (``N_x`` and ``N_y`` together). ``k`` (S-30, S-31,
-    S-32) is used as present; omitted with the warehouse given, it is estimated once; omitted with the warehouse
+    are a missing ``search_radius`` when the warehouse is computed and a ``demand.Q`` that differs from
+    ``base``'s. Each count of S-01 present in ``base`` is kept, whatever its origin, and warned when
+    below its nominal estimate; an absent one is computed (``N_x`` and ``N_y`` together). ``k``
+    is used as present; omitted with the warehouse given, it is estimated once; omitted with the warehouse
     computed, it is iterated to a fixed point from ``k_initial`` and a failure reports the iterations and no ``k``.
-    ``L_min >= k`` is checked after (S-33). Each nominal utilisation of S-41 but ``staging`` at or above
-    ``UTILIZATION_WARNING_THRESHOLD`` is warned (S-42, W107). The returned configuration has every count and ``k``
+    ``L_min >= k`` is checked after. Each nominal utilisation of S-41 but ``staging`` at or above
+    ``UTILIZATION_WARNING_THRESHOLD`` is warned. The returned configuration has every count and ``k``
     filled, the computed ones with origin ``computed``, the targets that differ from the configuration written back as
-    given, and its defaults filled (X-10, X-14; a parking capacity takes its computed vehicle count, §2.6); it is None
+    given, and its defaults filled (a parking capacity takes its computed vehicle count); it is None
     after any error.
     """
     mode = _k_mode(base)
@@ -805,7 +805,7 @@ def size(demand: DemandSummary, targets: Targets, base: PlantConfig) -> SizingRe
                 "S-33",
             )
         )
-    # S-41 (staging_from_retrieval and aisles, W107)
+    # S-41 (staging_from_retrieval and aisles)
     counts, lambda_p = final.counts, val["lambda_p"]
     areas_time = demand.T * sizer.p * counts["N_docks"]
     utilizations = {
@@ -835,7 +835,7 @@ _PASS_FAILURES = {
     "S-20": "the required capacity is 0, so the warehouse cannot be computed",
     "S-21": "no admissible warehouse",
 }
-"""The errors that stop a pass of the sizer, as an iteration's failure names them (S-32)."""
+"""The errors that stop a pass of the sizer, as an iteration's failure names them."""
 
 
 def _iterate(sizer: _Sizer, iterations: list[Iteration]) -> tuple[_Pass, Fraction | None]:
@@ -881,10 +881,10 @@ def _iterate(sizer: _Sizer, iterations: list[Iteration]) -> tuple[_Pass, Fractio
 def _configured(
     base: PlantConfig, sizer: _Sizer, counts: Mapping[str, int], k: Fraction, targets: Targets
 ) -> PlantConfig:
-    """The configuration of a successful sizing (X-10, X-14, S-31): the computed counts and ``k`` with origin
+    """The configuration of a successful sizing: the computed counts and ``k`` with origin
     ``computed``; no other value given by hand is touched. A target equal to the value ``base`` holds or defaults to
     keeps its text and its origin (``given`` or ``default``); a target that differs is written back as given. The
-    defaults are filled last, so a parking capacity takes its computed vehicle count (§2.6)."""
+    defaults are filled last, so a parking capacity takes its computed vehicle count."""
     config = base
     for name, path in _COUNT_PATHS.items():
         if sizer.given[name] is None:

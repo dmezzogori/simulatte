@@ -1,9 +1,9 @@
-"""The reference configurations of companion §16, SR-01 to SR-04, and the composer of their fixed demand (W98).
+"""The reference configurations of companion §16, SR-01 to SR-04, and the composer of their fixed demand.
 
 Each function returns a new :class:`~simulatte.intralogistics.plant.config.PlantConfig` with every count given by hand,
 the values of §16 and nothing else: the scenarios are test data, not defaults and not a real plant, and their numbers
 are the oracles of the plant's tests, which import them from here. A configuration chooses no policy: SR-01's policies
-(§16.1) and SR-02's charging policy (§16.2) are named when the plant is built, as for any other configuration.
+and SR-02's charging policy are named when the plant is built, as for any other configuration.
 
 SR-01 to SR-04 draw their orders with a custom composer, the record ``fixed`` version ``1``, whose composer is
 :class:`FixedComposer`: build them with ``builtin_demand(composer=FixedComposer())``.
@@ -36,7 +36,7 @@ __all__ = ["FixedComposer", "sr01_config", "sr02_config", "sr03a_config", "sr03b
 
 
 class FixedComposer:
-    """A custom composer (companion D-60) that returns its record's ``parameters["composition"]``, a list of
+    """A custom composer that returns its record's ``parameters["composition"]``, a list of
     ``[SKU, quantity]`` lists, for every order, and draws nothing: the composer of SR-01 to SR-04, whose record
     :meth:`record` writes."""
 

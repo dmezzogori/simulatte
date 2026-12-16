@@ -1,21 +1,20 @@
-"""The plant's reference policies (companion §15; plan 4's P4-D11 to P4-D14): area assignment, storage and retrieval.
+"""The plant's reference policies: area assignment, storage and retrieval.
 
-Each policy is chosen by name (design §6.4, W7); none is selected by default. What every policy here keeps to:
+Each policy is chosen by name; none is selected by default. What every policy here keeps to:
 
-- It reads only the plant view's listed queries and the documented fields of what they return (F-22, W80): no
+- It reads only the plant view's listed queries and the documented fields of what they return: no
   attribute whose name starts with ``_`` except its own, no ``env``, no ``coordinator``. An ``ast`` check of the test
   suite holds the module to it.
 - A policy that draws (``RandomFreeSlot``, ``RandomNearestSlot``, ``RandomPallet``) draws only from the stream
   ``attach`` gave it (R-02: ``build_plant`` gives ``policy.storage`` or ``policy.retrieval``), and only with
-  ``random()``: one draw per question, whatever the number of candidates, by the index rule ``floor(u * n)`` (P-04,
-  :func:`~simulatte.intralogistics.plant.draws.index`), made and left unused when there is no candidate. So the draws
+  ``random()``: one draw per question, whatever the number of candidates, by the index rule ``floor(u * n)`` (:func:`~simulatte.intralogistics.plant.draws.index`), made and left unused when there is no candidate. So the draws
   of a run depend on the questions asked, not on the state the candidates come from. Asked before ``attach``, or
-  attached a second time, it raises ``RuntimeError`` (P4-D14): one instance serves one plant.
-- A helper answers every candidate, best first (F-24), so that a missions slot that passes over the first (a slot in
-  an aisle held for its vehicle, W77) takes the next one.
-- Distances are lengths over the plant's network (``PlantView.distance``, P4-D11), in metres; nominal times are in
-  seconds. Two values within ``1e-9`` of each other are a tie (X-06's geometric tolerance), broken by an index
-  (P4-D12): a slot's order in ``free_slots()``, a pallet's creation ordinal (``PlantView.ordinal``), never the text of
+  attached a second time, it raises ``RuntimeError``: one instance serves one plant.
+- A helper answers every candidate, best first, so that a missions slot that passes over the first (a slot in
+  an aisle held for its vehicle) takes the next one.
+- Distances are lengths over the plant's network (``PlantView.distance``), in metres; nominal times are in
+  seconds. Two values within ``1e-9`` of each other are a tie (X-06's geometric tolerance), broken by an index:
+  a slot's order in ``free_slots()``, a pallet's creation ordinal (``PlantView.ordinal``), never the text of
   an id.
 
 The mission policies (``OldestRequestNearestVehicle``, ``ByAssignmentNearestVehicle``) keep no memory between
@@ -80,12 +79,12 @@ __all__ = [
 ]
 
 TIE_TOLERANCE = 1e-9
-"""Two distances (metres) or nominal times (seconds) within this of each other are a tie (P4-D11, X-06)."""
+"""Two distances (metres) or nominal times (seconds) within this of each other are a tie."""
 
 
 def _ranked[T](entries: Sequence[tuple[float, int, T]]) -> list[list[T]]:
     """`entries`, each ``(value, tie index, item)``, in groups of increasing value: a group holds the least value left
-    and every value within :data:`TIE_TOLERANCE` of it, its items by tie index (P4-D11, P4-D12)."""
+    and every value within :data:`TIE_TOLERANCE` of it, its items by tie index."""
     ordered = sorted(entries, key=lambda entry: (entry[0], entry[1]))
     groups: list[list[T]] = []
     start = 0
@@ -108,7 +107,7 @@ def _loaded_distance(view: PlantView, origin: object, destination: Node | Positi
 
 
 class _Drawing:
-    """A policy that draws from the stream ``attach`` gives it (R-02, P-04, P4-D14)."""
+    """A policy that draws from the stream ``attach`` gives it."""
 
     _label = "a drawing policy"
 
@@ -116,8 +115,8 @@ class _Drawing:
         self._rng: random.Random | None = None
 
     def attach(self, rng: random.Random) -> None:
-        """Keep `rng`, the stream ``build_plant`` gives this slot (``policy.<slot>``, R-02). A second call raises
-        ``RuntimeError`` and keeps the first stream (P4-D14): one instance serves one plant."""
+        """Keep `rng`, the stream ``build_plant`` gives this slot (``policy.<slot>``). A second call raises
+        ``RuntimeError`` and keeps the first stream: one instance serves one plant."""
         if self._rng is not None:
             raise RuntimeError(
                 f"{self._label}: already attached to a stream; one instance serves one plant, so give each plant its "
@@ -134,7 +133,7 @@ class _Drawing:
         return rng
 
     def _pick(self, rng: random.Random, count: int) -> int | None:
-        """The index of the candidate the question's one draw picks among `count` (P-04), or None when there is none:
+        """The index of the candidate the question's one draw picks among `count`, or None when there is none:
         the draw is then made and unused."""
         if count == 0:
             rng.random()
@@ -142,19 +141,19 @@ class _Drawing:
         return index(rng, count)
 
 
-# --- Area assignment (A-10, A-11) -----------------------------------------------------------------------------------
+# --- Area assignment -----------------------------------------------------------------------------------
 
 
 class AssignAtRelease:
-    """Area assignment (§15, A-10, A-11, F-24), no draw: the eligible orders (``view.eligible()``: issued, not
-    completed, never assigned) by (appointment, sequence); the first whose release, ``appointment - k`` (P-01), is not
+    """Area assignment, no draw: the eligible orders (``view.eligible()``: issued, not
+    completed, never assigned) by (appointment, sequence); the first whose release, ``appointment - k``, is not
     later than now gets the first free area by (dock, area) (``view.free_areas()``). With a free area and no releasable
-    order it answers ``Wait`` until the least release, which is later than now (F-23); with no free area, or no
-    eligible order, None. The use of ``k`` belongs to this policy, not to the model (S-34).
+    order it answers ``Wait`` until the least release, which is later than now; with no free area, or no
+    eligible order, None. The use of ``k`` belongs to this policy, not to the model.
 
     It is asked again when an order is issued, an area is freed, a pallet is stored, and at its timer
     (:data:`~simulatte.intralogistics.plant.control.AREA_ASSIGNMENT_TRIGGERS`). Its answers are legal by construction:
-    an eligible order and a free area (A-01, A-11)."""
+    an eligible order and a free area."""
 
     listens: frozenset[StrEnum] = AREA_ASSIGNMENT_TRIGGERS
 
@@ -188,7 +187,7 @@ def _non_negative(name: str, kind: str, value: object) -> float:
 
 
 class AssignAtRetrievalStart:
-    """Area assignment (§15, W96, W103, A-10, A-11, F-24), no draw: as :class:`AssignAtRelease`, with each order's
+    """Area assignment, no draw: as :class:`AssignAtRelease`, with each order's
     release replaced by the instant at which its retrieval must start, with a margin, so that its pallets wait in the
     rack until then.
 
@@ -209,21 +208,21 @@ class AssignAtRetrievalStart:
     is exact.
 
     At a question: with no free area, None; otherwise the first eligible order by (appointment, sequence) whose start
-    is not later than now gets a free area of the dock with the least committed work (W111): of ``view.free_areas()``,
+    is not later than now gets a free area of the dock with the least committed work: of ``view.free_areas()``,
     by (dock, area), the first whose dock (``view.dock_of(area)``) has the fewest orders of ``view.orders()`` (issued,
     not departed) assigned to it, the orders whose truck waits in the yard for it among them; otherwise, with eligible
-    orders, ``Wait`` until the least start, which is later than now (F-23); with none, None. The start is never before
+    orders, ``Wait`` until the least start, which is later than now; with none, None. The start is never before
     the release, so no order is assigned before ``AssignAtRelease`` could assign it. The estimate aims at having the
-    order staged by its appointment and does not guarantee it, nor punctuality (companion §15).
+    order staged by its appointment and does not guarantee it, nor punctuality.
 
-    `margin_factor` is dimensionless, 1.0 by default, the reference set's (W103, W111, companion §15): the order's
+    `margin_factor` is dimensionless, 1.0 by default, the reference set's: the order's
     margin is ``margin_factor * T_B(q)``, a multiple of its own nominal retrieval time. `margin` is an absolute term in
     seconds added to it, 0 by default. Both are keyword-only. Each is an ``int``, ``float``, ``Decimal`` or
     ``Fraction``, finite and at least 0: a ``bool`` or a value of another type raises ``TypeError``; a negative one, or
     one that is not finite as a float (an infinity, a NaN, an ``int`` or ``Fraction`` beyond the largest float),
     ``ValueError``.
 
-    The network and the racks do not change during a run (W16), so ``N_B``, ``t_B`` and the distances behind it are
+    The network and the racks do not change during a run, so ``N_B``, ``t_B`` and the distances behind it are
     computed at the first question a plant asks and kept, in a dict keyed by that plant's view (its coordinator's one
     ``PlantView``, compared by identity): one instance may serve several plants, and keeps a reference to each plant's
     view for its own life. Each maximum leaves out the pairs without a route; a maximum that leaves out every pair has
@@ -257,7 +256,7 @@ class AssignAtRetrievalStart:
     @staticmethod
     def area(view: PlantView, free: tuple[StagingArea, ...]) -> StagingArea:
         """Of the free areas `free` (by dock, then area), the first whose dock has the least committed work: the fewest
-        orders of ``view.orders()`` (issued, not departed) assigned to it (W111)."""
+        orders of ``view.orders()`` (issued, not departed) assigned to it."""
         committed = Counter(order.dock for order in view.orders() if order.dock is not None)
         return min(free, key=lambda area: committed[view.dock_of(area)])
 
@@ -286,7 +285,7 @@ class AssignAtRetrievalStart:
         if n_b is None:
             raise ValueError("AssignAtRetrievalStart: the configuration has no N_B")
         b = fleets.B
-        # validation requires these speeds and base times of fleet B (§2.7, X-04)
+        # validation requires these speeds and base times of fleet B
         v_unloaded = float(exact(b.v_unloaded))  # ty: ignore[invalid-argument-type]
         v_loaded = float(exact(b.v_loaded))  # ty: ignore[invalid-argument-type]
         t_pickup = float(exact(b.t_pickup_base))  # ty: ignore[invalid-argument-type]
@@ -309,12 +308,12 @@ class AssignAtRetrievalStart:
         return int(n_b), t_b
 
 
-# --- Storage (F-24, K-06) -------------------------------------------------------------------------------------------
+# --- Storage -------------------------------------------------------------------------------------------
 
 
 class RandomFreeSlot(_Drawing):
-    """Storage (§15, F-24), stream ``policy.storage``: one draw picks a slot of ``view.free_slots()`` (the free,
-    unreserved rack slots, K-06, by rack then index) with the index rule (P-04); the answer is that slot, then every
+    """Storage, stream ``policy.storage``: one draw picks a slot of ``view.free_slots()`` (the free,
+    unreserved rack slots, by rack then index) with the index rule; the answer is that slot, then every
     other free slot in the view's order. ``view.storage`` validates the answer again."""
 
     _label = "RandomFreeSlot"
@@ -329,11 +328,11 @@ class RandomFreeSlot(_Drawing):
 
 
 class RandomNearestSlot(_Drawing):
-    """Storage (§15, F-24), stream ``policy.storage``: the nominal time of a free slot is
-    ``distance(pallet's position, slot, loaded=True) / v_loaded_A + level_height(slot) / v_lift_loaded_A``, in seconds
-    (P4-D11), a slot without a route left out. One draw picks a slot among those within ``1e-9`` s of the least, in the
-    view's order (P-04); the answer is that slot, then the other slots of that group in the view's order, then every
-    other slot by nominal time, ties within ``1e-9`` s by the view's order (P4-D12). A pallet that is not at a position
+    """Storage, stream ``policy.storage``: the nominal time of a free slot is
+    ``distance(pallet's position, slot, loaded=True) / v_loaded_A + level_height(slot) / v_lift_loaded_A``, in seconds,
+    a slot without a route left out. One draw picks a slot among those within ``1e-9`` s of the least, in the
+    view's order; the answer is that slot, then the other slots of that group in the view's order, then every
+    other slot by nominal time, ties within ``1e-9`` s by the view's order. A pallet that is not at a position
     (on board, or removed) has no candidate: the answer is (), after the question's draw."""
 
     _label = "RandomNearestSlot"
@@ -341,7 +340,7 @@ class RandomNearestSlot(_Drawing):
     def choose(self, view: PlantView, pallet: Pallet) -> tuple[Position, ...]:
         rng = self._stream()
         vehicle = view.config.fleets.A
-        # validation requires both speeds of fleet A, the lift speeds whatever the racks' levels (§2.7, X-04)
+        # validation requires both speeds of fleet A, the lift speeds whatever the racks' levels
         v_loaded = float(exact(vehicle.v_loaded))  # ty: ignore[invalid-argument-type]
         v_lift = float(exact(vehicle.v_lift_loaded))  # ty: ignore[invalid-argument-type]
         origin = pallet.holder
@@ -359,13 +358,13 @@ class RandomNearestSlot(_Drawing):
         return (first[drawn], *first[:drawn], *first[drawn + 1 :], *rest)
 
 
-# --- Retrieval (F-24, C-03) -----------------------------------------------------------------------------------------
+# --- Retrieval -----------------------------------------------------------------------------------------
 
 
 class RandomPallet(_Drawing):
-    """Retrieval (§15, F-24), stream ``policy.retrieval``: one draw picks a pallet of ``view.stock(sku)`` (the pallets
-    available in the racks, C-03, by rack then slot index) with the index rule (P-04); the answer is that pallet, then
-    every other pallet of the stock in the view's order. ``view.retrieval`` validates the answer again (C-05, F-08)."""
+    """Retrieval, stream ``policy.retrieval``: one draw picks a pallet of ``view.stock(sku)`` (the pallets
+    available in the racks, by rack then slot index) with the index rule; the answer is that pallet, then
+    every other pallet of the stock in the view's order. ``view.retrieval`` validates the answer again."""
 
     _label = "RandomPallet"
 
@@ -379,10 +378,10 @@ class RandomPallet(_Drawing):
 
 
 class FifoPallet:
-    """Retrieval (§15, F-24), no draw: ``view.stock(sku)`` by (warehouse entry, ordinal): the entry is
-    ``view.entered_at(pallet)``, the end of its drop-off into a rack slot (C-01, K-05), and for a pallet that never
+    """Retrieval, no draw: ``view.stock(sku)`` by (warehouse entry, ordinal): the entry is
+    ``view.entered_at(pallet)``, the end of its drop-off into a rack slot, and for a pallet that never
     entered a rack slot by a drop-off (one created in a rack: ``entered_at`` None) its creation time; pallets entered at
-    one instant by creation ordinal (P4-D12)."""
+    one instant by creation ordinal."""
 
     def choose(self, view: PlantView, order: ShippingOrder, sku: SKU) -> tuple[Pallet, ...]:
         def entry(pallet: Pallet) -> tuple[float, int]:
@@ -393,7 +392,7 @@ class FifoPallet:
 
 
 class _ByDistance:
-    """Retrieval by the distance from each pallet of the stock to the order's drop position (§15, A-31, P4-D11), in
+    """Retrieval by the distance from each pallet of the stock to the order's drop position, in
     the direction `_sign` gives."""
 
     _sign = 1.0
@@ -412,24 +411,24 @@ class _ByDistance:
 
 
 class NearestPallet(_ByDistance):
-    """Retrieval (§15, F-24), no draw: the destination is ``view.drop_position(order)`` (A-31); ``view.stock(sku)`` by
-    increasing ``distance(pallet's position, destination, loaded=True)``, ties within ``1e-9`` m by ordinal (P4-D11,
-    P4-D12), a pallet without a route left out; () when the destination is None (the order holds no area, or every
+    """Retrieval, no draw: the destination is ``view.drop_position(order)``; ``view.stock(sku)`` by
+    increasing ``distance(pallet's position, destination, loaded=True)``, ties within ``1e-9`` m by ordinal,
+    a pallet without a route left out; () when the destination is None (the order holds no area, or every
     position its next drop-off may take is reserved)."""
 
 
 class FarthestPallet(_ByDistance):
-    """Retrieval (§15, F-24), no draw: as :class:`NearestPallet`, by decreasing distance, ties within ``1e-9`` m by
+    """Retrieval, no draw: as :class:`NearestPallet`, by decreasing distance, ties within ``1e-9`` m by
     ordinal."""
 
     _sign = -1.0
 
 
-# --- Missions (§15, F-08 to F-16, F-34, W77, W78, W83, W86, W88) ----------------------------------------------------
+# --- Missions ----------------------------------------------------
 
 
 def _nearest(view: PlantView, vehicles: Sequence[AGV], origin: Position) -> AGV | None:
-    """The vehicle of `vehicles` nearest to `origin` (§15, P4-D11, P4-D12): the least ``route_length`` from where a
+    """The vehicle of `vehicles` nearest to `origin`: the least ``route_length`` from where a
     mission that picks up at `origin` would start (``start_node(agv, pick_up=origin)``, W69), ties within ``1e-9`` m
     by the order of `vehicles` (the fleet's order). A vehicle at infinite distance is not a candidate; None when none
     is."""
@@ -443,7 +442,7 @@ def _nearest(view: PlantView, vehicles: Sequence[AGV], origin: Position) -> AGV 
 
 
 class _Holds:
-    """The aisles (W77) and rows (F-34, W83) held for each vehicle, read from the view once per question."""
+    """The aisles and rows held for each vehicle, read from the view once per question."""
 
     def __init__(self, view: PlantView) -> None:
         self._view = view
@@ -469,10 +468,10 @@ _Request = tuple[
 
 
 def _requests(view: PlantView) -> list[_Request]:
-    """The open A and B requests of P4-D18 in one queue, by key (W78, W86): an A request is a pallet of
+    """The open A and B requests of P4-D18 in one queue, by key: an A request is a pallet of
     ``ready_pallets()`` whose position carries no exit reservation, key ``(ready_at(pallet), 1, ordinal(pallet))``; a B
     request is an assigned order of ``orders()`` and a SKU of its composition with a positive residual, key
-    ``(assigned_at, 0, sequence, position in the composition)`` (the SKUs of a composition are distinct, D-02). At
+    ``(assigned_at, 0, sequence, position in the composition)`` (the SKUs of a composition are distinct). At
     equal opening times B comes first."""
     found: list[_Request] = []
     for pallet in view.ready_pallets():
@@ -491,23 +490,23 @@ def _requests(view: PlantView) -> list[_Request]:
 
 
 class OldestRequestNearestVehicle:
-    """Missions A and B (§15, F-08 to F-11, F-14, F-15, F-24), no draw, one ``Assign`` per answer with no ``after``
+    """Missions A and B, no draw, one ``Assign`` per answer with no ``after``
     (it queues nothing), else None.
 
-    The open requests form one queue, built afresh at each question by the key of P4-D18 (W78, W86): opening time
+    The open requests form one queue, built afresh at each question by the key of P4-D18: opening time
     (``view.ready_at(pallet)`` for A, ``order.assigned_at`` for B); at a tie B before A; then ``view.ordinal(pallet)``
     for A and ``(order.sequence, position in the composition)`` for B. The first request that can be served is served:
 
     - an A request (a ready pallet whose position carries no exit reservation): the fleet ``view.fleet_of("A")``; with
-      no free vehicle (``view.free_vehicles``, §15) the next request; otherwise the nearest free vehicle to the pallet
+      no free vehicle (``view.free_vehicles``) the next request; otherwise the nearest free vehicle to the pallet
       (least ``route_length`` from ``start_node(agv, pick_up=position)``, W69; ties within ``1e-9`` m by fleet index,
       P4-D11, P4-D12; a vehicle at infinite distance is no candidate), then the first slot of ``view.storage(pallet)``
-      whose aisle (``view.aisle_of``) is neither in ``view.held_aisles(agv)`` (W77) nor reserved (W88); with none, the
+      whose aisle (``view.aisle_of``) is neither in ``view.held_aisles(agv)`` nor reserved; with none, the
       request is passed over;
     - a B request (an assigned order and a SKU of its composition with a positive residual): the fleet
-      ``view.fleet_of("B")`` and the destination ``view.drop_position(order)`` (A-31); with no free vehicle, or no
+      ``view.fleet_of("B")`` and the destination ``view.drop_position(order)``; with no free vehicle, or no
       destination, the next request; when the destination's row (``view.row_of``) is in ``view.held_rows(v)`` for every
-      free vehicle ``v``, the request is passed over without asking retrieval (F-34, W83); otherwise, for each pallet of
+      free vehicle ``v``, the request is passed over without asking retrieval; otherwise, for each pallet of
       ``view.retrieval(order, sku)`` in its order, the nearest free vehicle to it, and the pallet is taken when its
       aisle is neither held for that vehicle nor reserved and the destination's row is not held for it; with no pallet
       taken, the request is passed over.
@@ -525,9 +524,9 @@ class OldestRequestNearestVehicle:
 
     It listens to :data:`~simulatte.intralogistics.plant.control.MISSIONS_AB_TRIGGERS`: every change that can make a
     request servable raises one of them (a pallet ready, a slot freed, a pallet stored, an area assigned or a column
-    opened, a vehicle idle, returned or revoked, a charged vehicle leaving its station, ``PLACE_FREED``, P4-D8; a held
+    opened, a vehicle idle, returned or revoked, a charged vehicle leaving its station, ``PLACE_FREED``; a held
     row freed: ``MISSION_REVOKED``, ``VEHICLE_IDLE`` or ``ROW_LEFT``; a held aisle freed: the same or ``AISLE_LEFT``).
-    Its answers are legal by construction (F-08, C-03 to C-05, A-31, K-06, F-15)."""
+    Its answers are legal by construction."""
 
     listens: frozenset[StrEnum] = MISSIONS_AB_TRIGGERS
 
@@ -547,14 +546,14 @@ class OldestRequestNearestVehicle:
 
     def reserve(self, aisles: frozenset[str]) -> frozenset[str]:
         """The aisles that a request passed over for the aisle rule reserves against every younger request of the
-        question (W88): `aisles`, those that blocked it. A subclass that answers an empty set serves the queue as
+        question: `aisles`, those that blocked it. A subclass that answers an empty set serves the queue as
         P4-D18 first worded it, the first request that can be served."""
         return aisles
 
     def _store(
         self, view: PlantView, holds: _Holds, pallet: Pallet, reserved: set[str]
     ) -> tuple[Assign | None, frozenset[str]]:
-        origin = cast("Position", pallet.holder)  # a ready pallet stands on its line's stand (P-05)
+        origin = cast("Position", pallet.holder)  # a ready pallet stands on its line's stand
         agv = _nearest(view, view.free_vehicles(view.fleet_of("A")), origin)
         if agv is None:
             return None, frozenset()
@@ -582,9 +581,9 @@ class OldestRequestNearestVehicle:
             return None, frozenset()
         blocking: set[str] = set()
         for pallet in view.retrieval(order, sku):
-            origin = cast("Position", pallet.holder)  # the view validates a pallet available in a rack slot (C-03)
+            origin = cast("Position", pallet.holder)  # the view validates a pallet available in a rack slot
             aisle = view.aisle_of(origin)
-            if aisle is not None and aisle in reserved:  # blocked whatever the vehicle (W88)
+            if aisle is not None and aisle in reserved:  # blocked whatever the vehicle
                 continue
             agv = _nearest(view, vehicles, origin)
             if agv is None:
@@ -599,21 +598,21 @@ class OldestRequestNearestVehicle:
 
 
 class ByAssignmentNearestVehicle:
-    """Missions C (§15, F-03, F-08, F-24, A-33, T-04, F-34), no draw, one ``Assign`` per answer with no ``after``, else
+    """Missions C, no draw, one ``Assign`` per answer with no ``after``, else
     None.
 
     The orders whose truck is at its dock, by assignment sequence (``order.assignment``); for each with a
-    ``view.truck_position(order)`` (T-04), each pallet of ``view.pick_pallets(order)`` (its pick column, by decreasing
-    row, A-33) in its order, with the nearest free C vehicle (as for A and B: ``route_length`` from ``start_node``,
+    ``view.truck_position(order)``, each pallet of ``view.pick_pallets(order)`` (its pick column, by decreasing
+    row) in its order, with the nearest free C vehicle (as for A and B: ``route_length`` from ``start_node``,
     ties by fleet index) among those the dedication allows (F-03: under dedicated management the truck's dedicated
     vehicle when it has one, otherwise a vehicle dedicated to no truck). A pallet whose row is held for that vehicle
     (``view.row_of(position) in view.held_rows(agv)``, F-34, W83) is skipped for the next pallet, and an order with no
     pallet that can be given for the next order; the first pallet that can be given is given, ``Assign(pallet,
-    truck_position, agv)``. A C mission holds its row until it concludes at the truck (P4-D16).
+    truck_position, agv)``. A C mission holds its row until it concludes at the truck.
 
     It listens to :data:`~simulatte.intralogistics.plant.control.MISSIONS_C_TRIGGERS`: a truck admitted, a pallet
     staged, a column done, a dedication ended, a vehicle idle, returned or revoked, a charged vehicle leaving its
-    station (``PLACE_FREED``, P4-D8), and a held row freed (``MISSION_REVOKED``, ``VEHICLE_IDLE`` at the conclusion of
+    station (``PLACE_FREED``), and a held row freed (``MISSION_REVOKED``, ``VEHICLE_IDLE`` at the conclusion of
     a C mission, ``ROW_LEFT`` for a B vehicle leaving the row)."""
 
     listens: frozenset[StrEnum] = MISSIONS_C_TRIGGERS
@@ -635,7 +634,7 @@ class ByAssignmentNearestVehicle:
             if not allowed:
                 continue
             for pallet in view.pick_pallets(order):
-                origin = cast("Position", pallet.holder)  # a pick pallet stands in its staging position (A-33)
+                origin = cast("Position", pallet.holder)  # a pick pallet stands in its staging position
                 agv = _nearest(view, allowed, origin)
                 if agv is None or view.row_of(origin) in holds.rows(agv):
                     continue
@@ -649,11 +648,11 @@ def _assignment(order: ShippingOrder) -> int:
 
 
 class _NamedEnergyAware(EnergyAware):
-    """``EnergyAware`` as :func:`policy` builds it by its name with no `reserve` (W97): ``build_plant`` sets its
+    """``EnergyAware`` as :func:`policy` builds it by its name with no `reserve`: ``build_plant`` sets its
     :attr:`reserve` from the plant before the run, and it then decides as ``EnergyAware(reserve=...)`` with that value.
 
     A mission that a missions slot gives to a vehicle on a rest or make-way move starts where the move ends with no
-    ``VEHICLE_READY`` (F-14), so the ready rule does not see it: the reserve covers it. ``build_plant`` derives it as
+    ``VEHICLE_READY``, so the ready rule does not see it: the reserve covers it. ``build_plant`` derives it as
     the energy of ``4 * (D + 2 * W) + truck_bed_length`` metres over ``E_max``: four travels between two decision
     points (the rest of a rest or make-way move, a mission's unloaded and loaded travels, the way from its destination
     to a station), each at most a way out of a row, a route outside the rows and a way into a row (W the longest way
@@ -666,7 +665,7 @@ class _NamedEnergyAware(EnergyAware):
         self._derived = False
 
     def _check_unset(self) -> None:
-        """Raise ``RuntimeError`` when a plant has set the reserve already (W97): one instance serves one plant."""
+        """Raise ``RuntimeError`` when a plant has set the reserve already: one instance serves one plant."""
         if self._derived:
             raise RuntimeError(
                 "EnergyAware: a plant has set its reserve already; one instance serves one plant, so give each plant "
@@ -674,7 +673,7 @@ class _NamedEnergyAware(EnergyAware):
             )
 
     def _derive(self, reserve: float) -> None:
-        """Take `reserve`, the share of ``E_max`` that ``build_plant`` derived from the plant (W97)."""
+        """Take `reserve`, the share of ``E_max`` that ``build_plant`` derived from the plant."""
         self._check_unset()
         self.reserve = reserve
         self._derived = True
@@ -688,7 +687,7 @@ class _NamedEnergyAware(EnergyAware):
         return super().decide(view)
 
 
-# --- The registry (P4-D13, W7, W57, W75) ----------------------------------------------------------------------------
+# --- The registry ----------------------------------------------------------------------------
 
 _BY_SLOT: tuple[tuple[str, tuple[tuple[str, type], ...]], ...] = (
     ("area_assignment", (("AssignAtRelease", AssignAtRelease), ("AssignAtRetrievalStart", AssignAtRetrievalStart))),
@@ -726,7 +725,7 @@ class, no alias), read-only: area assignment ``AssignAtRelease``, ``AssignAtRetr
 ``FarthestPallet``; missions A and B ``OldestRequestNearestVehicle``; missions C ``ByAssignmentNearestVehicle``; rest
 ``NearestParking``; charging ``ThresholdThenFull``, ``EnergyAware``; traffic ``WaitOnly``, ``StandardTrafficPolicy``;
 routing ``ShortestDistanceRouter``, ``FastestRouter``, ``CongestionAwareRouter``. ``StayInPlace`` is plan 1's stock rest
-slot and not a named rest policy of the plant (W75): under a traffic controller that controls occupancy it sends a
+slot and not a named rest policy of the plant: under a traffic controller that controls occupancy it sends a
 vehicle that ends a mission on a service node to the standard search's node, and under free flow it leaves vehicles on
 service nodes, where with the aisle rule retrieval stops; a user may still pass it as an object."""
 
@@ -745,10 +744,10 @@ def _home(cls: type) -> tuple[str, str] | None:
 
 
 def policy(slot: str, name: str, /, **params: Any) -> object:
-    """The reference policy `name` of `slot`, built with `params` (P4-D13): ``policy("charging", "ThresholdThenFull",
+    """The reference policy `name` of `slot`, built with `params`: ``policy("charging", "ThresholdThenFull",
     threshold=0.3)``. ``KeyError`` for an unknown slot (listing the slots) and for a name the slot does not have
     (listing the slot's names, or naming the slot of a name of another slot). ``EnergyAware`` without a `reserve` is
-    an ``EnergyAware`` whose reserve ``build_plant`` derives from the plant (W97); with one, it is the class itself."""
+    an ``EnergyAware`` whose reserve ``build_plant`` derives from the plant; with one, it is the class itself."""
     names = REFERENCE_POLICIES.get(slot)
     if names is None:
         raise KeyError(f"policy: no slot {slot!r}; the slots are {', '.join(REFERENCE_POLICIES)}")
@@ -792,14 +791,14 @@ def plant_controller(
     routing: str | object | None = None,
     uses_helpers: bool = True,
 ) -> PlantController:
-    """A :class:`~simulatte.intralogistics.plant.control.PlantController` from names and objects (P4-D13, W7).
+    """A :class:`~simulatte.intralogistics.plant.control.PlantController` from names and objects.
 
     A name is looked up in :data:`REFERENCE_POLICIES` for its slot and built without parameters (``KeyError`` as
     :func:`policy`); an object is used as given (a user policy, or a reference policy built with :func:`policy` and
     parameters), except that a reference policy, or its class, given for another slot raises ``TypeError`` naming its
     slot, and a reference class given for its own slot raises ``TypeError`` (give an instance or the name). A slot not
     given stays empty: nothing is filled by default, and ``build_plant``'s preflight lists the required slots left
-    empty (W7, F-20). ``OldestRequestNearestVehicle`` asks the storage and retrieval helpers, so with
+    empty. ``OldestRequestNearestVehicle`` asks the storage and retrieval helpers, so with
     `uses_helpers` false it raises ``ValueError``."""
     ab = _slot("missions_ab", missions_ab)
     if not uses_helpers and isinstance(ab, OldestRequestNearestVehicle):
