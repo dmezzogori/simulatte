@@ -33,7 +33,11 @@ class Configuration:
     layout_ref: Mapping[str, Any]
 
     def to_dict(self) -> dict[str, Any]:
-        """The mapping ``RunStore.create_experiment_run`` records for this configuration."""
+        """Return the mapping the run store records for this configuration.
+
+        Returns:
+            The label, the parameters, and the layout's hash and reference.
+        """
         return {
             "label": self.label,
             "parameters": _plain(self.parameters),

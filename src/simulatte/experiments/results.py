@@ -36,6 +36,11 @@ class Row:
     n_succeeded: int
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the row as plain data.
+
+        Returns:
+            The row's fields, with the estimate as a dictionary.
+        """
         return {
             "configuration": self.configuration,
             "label": self.label,
@@ -56,6 +61,11 @@ class PairedRow:
     removed_by_failure: int  # indices where either side failed with a RunFailure
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the row as plain data, without the differences of each replication index.
+
+        Returns:
+            The row's fields, with the estimate of the differences as a dictionary.
+        """
         # The per-index differences stay out of the document to keep it bounded.
         return {
             "configuration": self.configuration,
@@ -72,14 +82,23 @@ class PairedRow:
 class Missing:
     """A replication that has no result (failed, cancelled, lost, or not finished).
 
-    One that failed with a :class:`~simulatte.failures.RunFailure` also has its kind, the instant of the failure, its
-    KPIs over the window up to that instant and the failure's diagnosis (``Diagnosis.to_dict()`` as the child stored
-    it); the four are None for every other replication, and the diagnosis is None for a store written before it was
-    kept. ``kpis`` holds the finite numbers only: a KPI that is infinite or NaN at the failure (a mean over an empty
-    window, for example) is left out, so that the report stays plain JSON. ``error`` is the message its last attempt
-    ended with, the failure's or the text of an exception in the model (None when the attempt kept none), so that a
-    replication in error can be read; ``exception`` is the name of that exception's type (``KeyError``), None when
-    the attempt did not report one.
+    ``failure_kind``, ``stopped_at``, ``kpis`` and ``diagnosis`` are set for a replication that failed with a
+    :class:`~simulatte.failures.RunFailure`, and None for every other one.
+
+    Attributes:
+        configuration: The index of the configuration in the experiment's configurations, not its label.
+        index: The replication index.
+        status: The replication's state.
+        attempt: The id of its last attempt, or None.
+        failure_kind: The kind of the run failure.
+        stopped_at: The instant of the failure.
+        kpis: The KPIs over the window up to that instant; finite numbers only, so a KPI that is infinite or NaN
+            at the failure (a mean over an empty window, for example) is left out and the report stays plain JSON.
+        diagnosis: The failure's diagnosis, as ``Diagnosis.to_dict()``; None also for a store written by an older
+            version.
+        error: The message the last attempt ended with, the failure's or the text of an exception in the model;
+            None when the attempt kept none.
+        exception: The name of that exception's type (``KeyError``); None when the attempt reported none.
     """
 
     configuration: int
@@ -94,6 +113,11 @@ class Missing:
     exception: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the entry as plain data.
+
+        Returns:
+            The entry's fields by name.
+        """
         return {
             "configuration": self.configuration,
             "index": self.index,

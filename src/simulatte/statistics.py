@@ -127,6 +127,11 @@ class Estimate:
     level: float
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the estimate as plain data.
+
+        Returns:
+            The estimate's fields by name.
+        """
         return {
             "n": self.n,
             "mean": self.mean,

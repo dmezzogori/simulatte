@@ -62,10 +62,13 @@ def build_immediate_release_system(
         ``psp, servers, shop_floor, router, policy``.
 
     Example:
-        >>> env = Environment()
+        >>> from simulatte import Environment
+        >>> from simulatte.builders import build_immediate_release_system
+        >>> env = Environment(seed=1)
         >>> _, servers, shop_floor, router, _ = build_immediate_release_system(env=env)
         >>> env.run(until=1000)
         >>> print(f"Jobs completed: {len(shop_floor.jobs_done)}")
+        Jobs completed: 1529
     """
     scenario = Scenario() if scenario is None else scenario
     sf, servers = scenario.build_floor(
@@ -118,7 +121,9 @@ def build_focus_system(
         ``psp, servers, shop_floor, router, policy``.
 
     Example:
-        >>> env = Environment()
+        >>> from simulatte import Environment
+        >>> from simulatte.builders import build_focus_system
+        >>> env = Environment(seed=1)
         >>> _, servers, shop_floor, router, _ = build_focus_system(env=env)
         >>> env.run(until=1000)
 
@@ -149,8 +154,7 @@ def build_lumscor_system(
 ) -> BuiltSystem[LumsCor]:
     """Build a LumsCor (load-based) pull system with workload control.
 
-    Creates a pull system using LUMS-COR (Land's Upper limit for Make-Span
-    with CORrected workload) release policy. Jobs are held in a Pre-Shop Pool
+    Creates a pull system using the LUMS COR release policy. Jobs are held in a Pre-Shop Pool
     and released only when server workloads stay below configured norms.
 
     Uses CorrectedWIPStrategy which discounts downstream workload by position,
@@ -179,7 +183,9 @@ def build_lumscor_system(
         ``psp, servers, shop_floor, router, policy``.
 
     Example:
-        >>> env = Environment()
+        >>> from simulatte import Environment
+        >>> from simulatte.builders import build_lumscor_system
+        >>> env = Environment(seed=1)
         >>> psp, servers, shop_floor, router, policy = build_lumscor_system(
         ...     env=env, check_timeout=10.0, wl_norm_level=5.0, allowance_factor=2
         ... )
@@ -251,7 +257,9 @@ def build_slar_system(
         Unpacks as ``psp, servers, shop_floor, router, policy``.
 
     Example:
-        >>> env = Environment()
+        >>> from simulatte import Environment
+        >>> from simulatte.builders import build_slar_system
+        >>> env = Environment(seed=1)
         >>> psp, servers, shop_floor, router, policy = build_slar_system(
         ...     env=env, allowance_factor=3.0
         ... )
@@ -283,16 +291,12 @@ def build_slar_limit_system(
     wl_norm_level: float,
     collect_workload: bool = False,
 ) -> BuiltSystem[SlarLimit]:
-    """Build a SLAR-Limit (load-bounded SLAR) pull system.
+    """Build a SLAR-Limit (SLAR with a workload norm) pull system.
 
-    Creates a pull system using SLAR-Limit release policy. SLAR-Limit
-    extends classic SLAR by adding a workload-norm limit to the urgent
-    insertion branch: urgent PSP candidates are iterated in ascending SPT
-    order and the first whose corrected workload contribution PT/(i+1)
-    fits all server norms is released. If none fits, the policy falls back
-    to the standard SLAR postponed-starvation branch.
-
-    Uses ``CorrectedWIPStrategy`` on the shopfloor (required by the norm check).
+    SLAR-Limit adds a workload norm to SLAR's release of urgent jobs: the urgent jobs of the pool are tried in
+    order of shortest processing time, and the first whose corrected workload keeps every server of its routing
+    at or under the norm is released. If none fits, SLAR's other rules still apply. The shop floor uses
+    :class:`~simulatte.shopfloor.CorrectedWIPStrategy`.
 
     Args:
         env: The simulation environment.
@@ -319,7 +323,9 @@ def build_slar_limit_system(
         ``psp, servers, shop_floor, router, policy``.
 
     Example:
-        >>> env = Environment()
+        >>> from simulatte import Environment
+        >>> from simulatte.builders import build_slar_limit_system
+        >>> env = Environment(seed=1)
         >>> psp, servers, shop_floor, router, policy = build_slar_limit_system(
         ...     env=env, allowance_factor=3.0, wl_norm_level=5.0
         ... )
@@ -355,30 +361,17 @@ def build_draco_system(
     total_impact_weights: tuple[float, float, float] = (0.25, 0.25, 0.5),
     collect_workload: bool = False,
 ) -> BuiltSystem[Draco]:
-    """Build a DRACO (non-hierarchical WIP control) pull system.
+    """Build a pull system controlled by DRACO, which takes release and dispatching as one decision.
 
-    Creates a pull system using the DRACO policy (Kasper, Land, Teunter
-    2023, IJPE 257, 108768) that merges release, authorization, and
-    dispatching into a single per-server decision. On every job
-    completion at any server ``k``, DRACO scores every candidate in
-    ``Q_k ∪ P_k`` by a weighted total impact ``w^R·R + w^A·A + w^D·D``
-    and selects the maximum. The winner is dispatched to ``k`` next.
-
-    Wiring (performed by ``Draco.__init__``):
-
-        - ``priority_policy``: ``Draco.priority_policy`` (queue-side
-          DRACO score; returns ``-inf`` one-shot for forced PSP winners
-          to preserve strict paper semantics).
-        - ``shop_floor.on_processing_end``: ``Draco.decide_next_job``.
-        - ``psp.on_arrival(starvation_avoidance)``: prevents idle-server
-          starvation when a new arrival's first server is idle.
+    Each time a server ``k`` finishes an operation, :class:`~simulatte.policies.Draco` scores the jobs queued at
+    ``k`` and the pool's jobs whose first server is ``k``, and the winner is processed next at ``k``. The
+    policy wires itself into the router, the shop floor and the pool; its page has the score.
 
     Args:
         env: The simulation environment.
-        wip_target: Target shop WIP ``τ`` (count of jobs).
-        loop_target: Target overlapping loop ``ε_{k,u}``. Scalar applied
-            to every pair; for per-pair targets, instantiate ``Draco``
-            directly with a ``dict[(Server, Server), int]``.
+        wip_target: Target number of jobs on the shop floor.
+        loop_target: Target number of jobs between a server and the next server of a job's routing, for every
+            pair; for a target per pair, construct :class:`~simulatte.policies.Draco` with a dictionary.
         focus_weights: FOCUS mechanism weights ``(w1, w2, w3, w4, w5)``.
         total_impact_weights: ``(w^R, w^A, w^D)`` for the DRACO total
             impact; must sum to 1. Defaults to ``(0.25, 0.25, 0.5)`` — the
@@ -398,7 +391,9 @@ def build_draco_system(
         Unpacks as ``psp, servers, shop_floor, router, policy``.
 
     Example:
-        >>> env = Environment()
+        >>> from simulatte import Environment
+        >>> from simulatte.builders import build_draco_system
+        >>> env = Environment(seed=1)
         >>> psp, servers, shop_floor, router, policy = build_draco_system(
         ...     env=env, wip_target=8, loop_target=4
         ... )
@@ -464,7 +459,9 @@ def build_conwip_system(
         ``psp, servers, shop_floor, router, policy``.
 
     Example:
-        >>> env = Environment()
+        >>> from simulatte import Environment
+        >>> from simulatte.builders import build_conwip_system
+        >>> env = Environment(seed=1)
         >>> psp, servers, shop_floor, router, policy = build_conwip_system(env=env, wip_cap=8)
         >>> env.run(until=1000)
 
@@ -521,7 +518,9 @@ def build_continuous_release_system(
         ``psp, servers, shop_floor, router, policy``.
 
     Example:
-        >>> env = Environment()
+        >>> from simulatte import Environment
+        >>> from simulatte.builders import build_continuous_release_system
+        >>> env = Environment(seed=1)
         >>> psp, servers, shop_floor, router, policy = build_continuous_release_system(
         ...     env=env, wl_norm_level=6.0
         ... )
@@ -578,7 +577,9 @@ def build_starvation_avoidance_system(
         ``psp, servers, shop_floor, router, policy``.
 
     Example:
-        >>> env = Environment()
+        >>> from simulatte import Environment
+        >>> from simulatte.builders import build_starvation_avoidance_system
+        >>> env = Environment(seed=1)
         >>> psp, servers, shop_floor, router, _ = build_starvation_avoidance_system(env=env)
         >>> env.run(until=1000)
     """

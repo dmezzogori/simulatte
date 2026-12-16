@@ -66,9 +66,14 @@ class EMACollector(Collector):
     :meth:`~simulatte.environment.Environment.fingerprint`; :class:`ShopFloorKPIs` has the windowed results.
 
     Example:
-        A shop floor attaches one by default::
+        A shop floor attaches one by default, as ``shop_floor.metrics``; ``ShopFloor(ema_alpha=...)`` sets its
+        ``alpha``::
 
-            shop_floor = ShopFloor(env=env, ema_alpha=0.05)
+            from simulatte import Environment
+            from simulatte.builders import build_immediate_release_system
+
+            env = Environment(seed=1)
+            _, servers, shop_floor, router, _ = build_immediate_release_system(env=env)
             env.run(until=1000)
             print(shop_floor.metrics.ema_makespan)
 
@@ -95,6 +100,11 @@ class EMACollector(Collector):
         self.ema_total_queue_time: float = 0.0
 
     def on_event(self, event: JobFinished) -> None:  # ty: ignore[incompatible-method-override]  # subscribes to it only
+        """Update the averages from an event of this shop floor; the environment calls it.
+
+        Args:
+            event: The event.
+        """
         if event.shopfloor != self._scope_id:
             return
         job: ProductionJob = self._entities.get(event.job)  # ty: ignore[invalid-assignment]  # a job id
@@ -128,8 +138,14 @@ class ShopFloorTimeSeries(Collector):
     - ``lateness_ts``: lateness of each job at its completion.
 
     Example:
-        ::
+        Plotting needs the ``plot`` extra (matplotlib)::
 
+            from simulatte import Environment
+            from simulatte.builders import build_immediate_release_system
+            from simulatte.collectors import ShopFloorTimeSeries
+
+            env = Environment(seed=1)
+            _, servers, shop_floor, router, _ = build_immediate_release_system(env=env)
             series = ShopFloorTimeSeries(shop_floor).attach(env)
             env.run(until=1000)
             series.plot_wip()
@@ -150,6 +166,11 @@ class ShopFloorTimeSeries(Collector):
         self.lateness_ts: list[tuple[float, float]] = []
 
     def on_event(self, event: Event) -> None:
+        """Record the series' points from an event of this shop floor; the environment calls it.
+
+        Args:
+            event: The event.
+        """
         shopfloor = self._shopfloor
         now = event.t
         if isinstance(event, ShopFloorWipUpdated):
@@ -255,6 +276,11 @@ class CurrentWorkloadCollector(Collector):
         self._jobs: set[str] = set()  # ids of this shop floor's unfinished jobs
 
     def on_event(self, event: Event) -> None:
+        """Update the remaining work from an event of this shop floor; the environment calls it.
+
+        Args:
+            event: The event.
+        """
         work = self._work
         if isinstance(event, OperationCompleted):
             if event.job not in self._jobs:  # an operation of another shop floor's job
@@ -304,6 +330,11 @@ class ServerTimeSeries(Collector):
         return server.count / server.capacity
 
     def on_event(self, event: Event) -> None:
+        """Update the queue length and utilization from an event of this server; the environment calls it.
+
+        Args:
+            event: The event.
+        """
         now = event.t
         if not isinstance(event, JobReleased):  # the queue changed
             qt = self.qt
@@ -429,12 +460,18 @@ class ShopFloorKPIs(Collector):
         return self._server_ids
 
     def on_activate(self) -> None:
+        """Start the time-weighted signals from the shop floor's state at the start of the window."""
         start = self.window.start
         shopfloor = self._shopfloor
         self._busy = TimeWeighted(start, sum(server.count for server in shopfloor.servers))
         self._jobs = TimeWeighted(start, len(shopfloor.jobs))
 
     def on_event(self, event: Event) -> None:
+        """Update the KPIs from an event of this shop floor; the environment calls it.
+
+        Args:
+            event: The event.
+        """
         if isinstance(event, (JobGranted, JobReleased)):
             busy = self._busy
             if busy is not None and event.server in self._servers():
@@ -454,6 +491,12 @@ class ShopFloorKPIs(Collector):
                 self._completed += 1
 
     def scalar_values(self) -> Mapping[str, float | None]:
+        """Compute ``throughput``, ``utilization`` and ``jobs_in_system`` over the window.
+
+        Returns:
+            The three values by KPI name; None for one that has no value (an empty window, no capacity, or
+            not activated).
+        """
         window = self.window
         length = window.length
         busy, jobs = self._busy, self._jobs

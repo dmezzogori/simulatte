@@ -140,6 +140,12 @@ def observation_window(env: Environment) -> Window:
     It starts at the warm-up. After ``run(until=horizon)`` it is ``[warmup, horizon)``, matching SimPy, which
     does not process events scheduled at the horizon; otherwise (exhaustion, a run in progress, no run yet) it
     is ``[warmup, now]``. A run shorter than the warm-up gives the empty window ``[warmup, warmup)``.
+
+    Args:
+        env: The environment.
+
+    Returns:
+        The window.
     """
     start = env.warmup
     now = wire_float(env.now)
@@ -259,7 +265,15 @@ class TimeWeighted:
         return self._value
 
     def update(self, t: float, value: float) -> None:
-        """The signal takes `value` from time `t` on; `t` must not precede the previous update."""
+        """Set the signal to `value` from time `t` on.
+
+        Args:
+            t: The time of the change; it must not precede the previous update.
+            value: The new value.
+
+        Raises:
+            ValueError: `t` precedes the previous update.
+        """
         if t < self._last:
             raise ValueError(f"update at {t} precedes the previous update at {self._last}")
         self._last = t
@@ -271,8 +285,16 @@ class TimeWeighted:
     def mean(self, window_start: float, window_end: float) -> float | None:
         """The mean over ``[window_start, window_end)``, the current value holding after the last update.
 
-        `window_start` must be the accumulator's `start` and `window_end` must not precede the last update.
-        Returns None for an empty window. Raises `ValueError` for a window it cannot compute.
+        Args:
+            window_start: The start of the window; it must be the accumulator's `start`.
+            window_end: The end of the window; it must not precede the last update.
+
+        Returns:
+            The time-weighted mean, or None for an empty window.
+
+        Raises:
+            ValueError: `window_start` differs from `start`, or `window_end` precedes `window_start` or the last
+                update.
         """
         if window_start != self.start:
             raise ValueError(f"window_start {window_start} differs from the accumulator start {self.start}")

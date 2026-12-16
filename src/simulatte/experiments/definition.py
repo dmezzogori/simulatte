@@ -86,12 +86,29 @@ class Replications:
             raise ValueError("Replication seeds exceed 2**63")
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the replications as plain data, in the form of an ``*.experiment.json`` file.
+
+        Returns:
+            ``count`` and ``base_seed``; a seed above ``2**53 - 1`` as decimal text.
+        """
         # Wire integers stop at 2**53 - 1; larger seeds use canonical decimal text, as requests do.
         seed = self.base_seed if self.base_seed <= MAX_SAFE_INT else str(self.base_seed)
         return {"count": self.count, "base_seed": seed}
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Replications:
+        """Read the replications from plain data, in the form of an ``*.experiment.json`` file.
+
+        Args:
+            data: ``count`` and an optional ``base_seed`` (0 when absent); a seed above ``2**53 - 1`` is given as
+                canonical decimal text.
+
+        Returns:
+            The replications.
+
+        Raises:
+            ValueError: A key is missing or unknown, or the seed is not in the form its size requires.
+        """
         if not isinstance(data, Mapping) or "count" not in data or not set(data) <= {"count", "base_seed"}:
             raise ValueError("replications needs count and optional base_seed")
         seed = data.get("base_seed", 0)
@@ -148,6 +165,11 @@ class Grid:
         return math.prod(len(values) for _, values in self.parameters)
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the grid as plain data, in the form of an ``*.experiment.json`` file.
+
+        Returns:
+            ``{"grid": {name: values}}``.
+        """
         return {"grid": {name: list(values) for name, values in self.parameters}}
 
 
@@ -195,6 +217,11 @@ class Explicit:
         return len(self.configurations)
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the configurations as plain data, in the form of an ``*.experiment.json`` file.
+
+        Returns:
+            ``{"explicit": [...]}``, one item per configuration with its ``parameters`` and, when set, its ``label``.
+        """
         items = []
         for label, parameters in self.configurations:
             items.append(({} if label is None else {"label": label}) | {"parameters": dict(parameters)})
@@ -225,6 +252,11 @@ class LayoutVariant:
             raise ValueError(f"Invalid layout file: {error}") from None
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the variant as plain data, in the form of an ``*.experiment.json`` file.
+
+        Returns:
+            ``label`` and ``file``.
+        """
         return {"label": self.label, "file": self.file}
 
 
@@ -331,6 +363,17 @@ class Experiment:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Experiment:
+        """Read a definition from plain data, in the form of an ``*.experiment.json`` file.
+
+        Args:
+            data: The definition, as :meth:`to_dict` writes it; keys with defaults may be left out.
+
+        Returns:
+            The experiment.
+
+        Raises:
+            ValueError: The data has unknown or missing keys, an unsupported schema, or a malformed part.
+        """
         if not isinstance(data, Mapping) or not _REQUIRED <= set(data) or not set(data) <= _KEYS:
             raise ValueError("Unsupported experiment definition keys")
         if type(data["schema"]) is not int or data["schema"] != 1:

@@ -93,6 +93,11 @@ class ChunkLimits:
             raise ValueError(f"ChunkLimits.max_sim_window must be > 0 or None, got {self.max_sim_window}")
 
     def to_wire(self) -> FrozenMap:
+        """Return the limits as the map written to the trace header.
+
+        Returns:
+            The five limits by field name.
+        """
         return FrozenMap(
             {
                 "max_events": self.max_events,
