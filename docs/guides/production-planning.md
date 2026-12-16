@@ -130,4 +130,4 @@ your own must behave.
 rules, hooks and collectors, and [Troubleshooting](troubleshooting.md) for the mistakes that are easy to make.
 
 To record a shop and watch it, see the [Studio quickstart](../studio/index.md). To compare configurations over
-replications with stored results, see [experiments](experiments.md).
+replications with stored results, see [Experiments and comparisons](../observe/experiments.md).

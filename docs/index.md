@@ -81,15 +81,23 @@ seeds, and opens a recorded run in Studio.
 | model a job shop with release control and dispatching rules | [Production control](guides/production-planning.md) |
 | compare release policies | [Comparing release policies](tutorials/comparing-release-policies.md) |
 | move pallets with a fleet of AGVs | [Intralogistics](intralogistics/index.md) |
-| write my own dispatching, rest or charging decisions | [Decision slots and the coordinator](intralogistics/explanation/decision-round.md) |
-| draw a transport network and place facilities on it | [Layouts and networks](intralogistics/explanation/layouts.md) |
+| build an AGV model step by step | [The intralogistics tutorial](intralogistics/tutorial/network-and-buffers.md) |
+| write my own dispatching, rest or charging decisions | [Write a decision slot](intralogistics/how-to/write-a-decision-slot.md) |
+| draw a transport network and place facilities on it | [Declare a network and place facilities](intralogistics/how-to/declare-a-network.md) |
+| make vehicles wait for one another | [Enable traffic control](intralogistics/how-to/enable-traffic-control.md) |
+| find out why a run failed | [Diagnose a RunFailure](intralogistics/how-to/diagnose-a-run-failure.md) |
 | benchmark warehouse policies on a complete plant | [The plant warehouse](plant/index.md) |
-| record a run, replay it and read its KPIs | [Record and replay a trace](observe/traces.md) |
-| read the map that Studio draws | [The Studio map](guides/studio-map.md) |
+| write a policy for the plant | [The plant tutorial](plant/tutorial.md) |
+| measure KPIs | [Events and KPIs](observe/events-and-kpis.md) |
+| record a run and read it back | [Record and replay a trace](observe/traces.md) |
+| watch a recorded run in my browser | [Studio quickstart](studio/index.md) |
+| read the map that Studio draws | [Reading the map](studio/reading-the-map.md) |
 | run replications and compare configurations | [Experiments and comparisons](observe/experiments.md) |
 | run an experiment on other machines | [Remote workers](observe/remote-workers.md) |
 | look up a class or a function | [API reference](api/index.md) |
-| get help from an AI coding agent | [Agent skill](development/agent-skill.md) |
+| look up an event or a command | [Event catalogue](reference/events.md), [Command line](reference/cli.md) |
+| move my code to a newer version | [Upgrading](development/upgrading.md) |
+| get help from an AI coding agent | [Agent skills](development/agent-skill.md) |
 | contribute | [Contributing](development/contributing.md) |
 
 ## Citing Simulatte

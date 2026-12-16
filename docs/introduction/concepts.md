@@ -121,7 +121,8 @@ Studio is a viewer that runs on your machine and shows in your browser. `simulat
 a trace: a map or a scene of the model, a timeline, the events and the KPIs. `simulatte studio MODEL.py` runs a
 model from a form of its parameters and shows the result. It needs the `studio` extra.
 
-[The Studio map](../guides/studio-map.md) explains what the map draws.
+The [Studio quickstart](../studio/index.md) opens a first recording, and
+[Reading the map](../studio/reading-the-map.md) explains what the map draws.
 
 ## Experiments
 

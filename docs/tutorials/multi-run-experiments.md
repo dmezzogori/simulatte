@@ -147,5 +147,5 @@ and the same runs in parallel.
 
 `Runner` is the short way to repeat a model that lives in one file. For a comparison you want to keep, with
 configurations, replications, results stored on disk and intervals for every KPI, use
-[experiments](../guides/experiments.md). [Troubleshooting](../guides/troubleshooting.md) lists the mistakes that
+[Experiments and comparisons](../observe/experiments.md). [Troubleshooting](../guides/troubleshooting.md) lists the mistakes that
 are easy to make in a production model.

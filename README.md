@@ -80,10 +80,10 @@ Simulatte is a Python library for discrete-event simulation of production planni
 - Traffic control: free flow by default, or `ReservationController` with claims on nodes, lane segments, zones and corridors, deadlock detection and resolution (`StandardTrafficPolicy`) or none (`WaitOnly`), give-ups with retry delays, and vehicles that pass nodes at speed
 - Routers by distance (default), by travel time (`FastestRouter`) or by congestion (`CongestionAwareRouter`, a heuristic)
 - Window-aware KPIs (`FleetKPIs`, `TrafficKPIs`: time by vehicle state, missions, mission times, energy, waits and deadlocks) and time series with `plot_fleet_utilization()`, `plot_throughput()`, `plot_open_requests()` and `plot_buffer_fill()`
-- Ten progressive [examples](https://github.com/dmezzogori/simulatte/tree/main/examples): simple setup, manufacturing plant floor, multi-buffer distribution hub, traffic control on a two-way corridor, holder components (a stand, a rack, a staging area and a dock with trucks), and five plant warehouse examples, the first a mini warehouse that records its run for Studio, the last a realistic plant of 1,080 rack slots and 22 vehicles sized from target utilisations
+- Ten progressive [examples](https://github.com/dmezzogori/simulatte/tree/main/examples): simple setup, manufacturing plant floor, multi-buffer distribution hub, traffic control on a two-way corridor, holder components (a stand, a rack, a staging area and a dock with trucks), and five plant warehouse examples, from a mini warehouse that records its run for Studio to a realistic plant of 1,080 rack slots and 22 vehicles
 
 ### Plant warehouse
-The finished-goods warehouse of a production plant, built on the layers above: production lines that deliver pallets, a block of racks, staging areas, docks with trucks and three fleets of AGVs, with a built-in demand generator, named reference policies for every decision slot (area assignment, storage, retrieval, missions, rest, charging and traffic) and the plant's own KPIs. It is a first version of a benchmark: it exists to compare the policies that fill those slots, the reference ones or your own, on the same plant, the same demand and the same seeds, and to report the comparison as replication-level KPIs with confidence intervals and paired differences. Start with the [tutorial](https://simulatte.dev/tutorials/plant-warehouse/), which takes it from a configuration to a compared experiment; `import simulatte` does not load it.
+The finished-goods warehouse of a production plant, built on the layers above: production lines that deliver pallets, a block of racks, staging areas, docks with trucks and three fleets of AGVs, with a built-in demand generator, named reference policies for every decision slot (area assignment, storage, retrieval, missions, rest, charging and traffic) and the plant's own KPIs. It is a first version of a benchmark: it exists to compare the policies that fill those slots, the reference ones or your own, on the same plant, the same demand and the same seeds, and to report the comparison as replication-level KPIs with confidence intervals and paired differences. Start with the [overview](https://simulatte.dev/plant/), which runs a first plant, and the [tutorial](https://simulatte.dev/plant/tutorial/), which goes from a configuration to a compared experiment.
 
 ### Events, Traces and Logging
 - Typed events with state deltas for every component (Server, ShopFloor, Router, Buffer, pallets, missions, AGV, traffic, charging), delivered on a per-environment event bus
@@ -160,23 +160,27 @@ The [Quickstart](https://simulatte.dev/introduction/quickstart/) builds on this:
 
 ---
 
-## AI Coding Agent Skill
+## AI Coding Agent Skills
 
-Simulatte ships a skill for AI coding agents (Claude Code, Cursor, Windsurf, etc.) that helps them write correct Simulatte simulations — from choosing a release policy to running multi-seed experiments.
+Simulatte ships two skills for AI coding agents (Claude Code, Cursor, Windsurf and others that read `SKILL.md`): instructions that help an agent write correct Simulatte models, from choosing a release policy to diagnosing a failed fleet run.
 
-Install it with the [Vercel Skills CLI](https://github.com/vercel-labs/skills):
+Install one or both with the [Skills CLI](https://github.com/vercel-labs/skills):
 
 ```bash
+# production control: job shops, release policies, dispatching
 npx skills add https://github.com/dmezzogori/simulatte/tree/main/skills/simulatte-dev
+
+# intralogistics: pallets, AGV fleets, the plant warehouse
+npx skills add https://github.com/dmezzogori/simulatte/tree/main/skills/simulatte-intralogistics
 ```
 
-Once installed, invoke it with `/simulatte-dev` or let the agent auto-trigger it when working with Simulatte code.
+An agent loads a skill by itself when your request or your code concerns Simulatte. You can also ask for one by its name, `simulatte:dev` or `simulatte-intralogistics`. [Agent skills](https://simulatte.dev/development/agent-skill/) says what each covers.
 
 ---
 
 ## Documentation
 
-Full documentation is available at [simulatte.dev](https://simulatte.dev).
+Full documentation is available at [simulatte.dev](https://simulatte.dev): start with the [Quickstart](https://simulatte.dev/introduction/quickstart/), or with the overview of [production control](https://simulatte.dev/guides/production-planning/), [intralogistics](https://simulatte.dev/intralogistics/), the [plant warehouse](https://simulatte.dev/plant/) or [Studio](https://simulatte.dev/studio/).
 
 ---
 

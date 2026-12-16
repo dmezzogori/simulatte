@@ -44,7 +44,7 @@ Three behaviours changed and can end a run that used to continue:
 A recording made by 0.18 of a model with a warehouse opens in Studio and is refused by `Trace.open`. Record the
 model again.
 
-The [intralogistics overview](../guides/intralogistics.md) describes the present model, and the
+The [intralogistics overview](../intralogistics/index.md) describes the present model, and the
 [0.19.0 migration table](https://github.com/dmezzogori/simulatte/blob/main/CHANGELOG.md#migration) has every removed name with its replacement.
 
 ## From 0.17 or earlier

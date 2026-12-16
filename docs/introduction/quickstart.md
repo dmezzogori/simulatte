@@ -158,7 +158,7 @@ tardy_fraction: mean 0.205, standard deviation 0.083
 `extract_fn`. The result is a list in the order of the seeds.
 
 The seeds differ a great deal, seed 4 most of all: a conclusion from one run of this shop would be weak.
-[Multi-run experiments](../tutorials/multi-run-experiments.md) runs the seeds in parallel, and
+[Many seeds with Runner](../tutorials/multi-run-experiments.md) runs the seeds in parallel, and
 [Experiments and comparisons](../observe/experiments.md) reports confidence intervals over replications.
 
 ## 4. Record the run
@@ -222,11 +222,14 @@ timeline.
 
 ## Where next
 
-- **More on shops.** [Production control](../guides/production-planning.md) covers release policies, dispatching
-  rules and your own extensions.
-- **Moving pallets with vehicles.** The [intralogistics overview](../intralogistics/index.md) models buffers,
-  AGV fleets, charging and traffic.
+- **More on shops.** [Production control](../guides/production-planning.md) lists the release policies and
+  dispatching rules, and its tutorials start from [Build a shop by hand](../tutorials/basic-manufacturing-system.md).
+- **Moving pallets with vehicles.** The [intralogistics overview](../intralogistics/index.md) runs a first fleet
+  of AGVs, and [its tutorial](../intralogistics/tutorial/network-and-buffers.md) builds a model with charging and
+  traffic control step by step.
 - **A whole warehouse.** The [plant warehouse overview](../plant/index.md) runs a complete plant, from
-  production lines to trucks, and compares the policies that control it.
+  production lines to trucks, and [its tutorial](../plant/tutorial.md) compares the policies that control it.
+- **Measuring and watching a run.** [Events and KPIs](../observe/events-and-kpis.md) describes the collectors,
+  and the [Studio quickstart](../studio/index.md) the viewer.
 - **How the parts fit together.** [Concepts](concepts.md) explains the environment, events, traces, Studio and
   experiments.
