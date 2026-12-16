@@ -1,6 +1,7 @@
 """The events of the plant layer.
 
-Orders are plain objects, not entities. The plant's coordinator (entity kind ``plant_coordinator``) records the open orders and the yard, and the events that change them touch its state: the
+Orders are plain objects, not entities. The plant's coordinator (entity kind ``plant_coordinator``) records the open
+orders and the yard, and the events that change them touch its state: the
 issue, release, area assignment and completion of an order, the freeing of its area, a pallet dropped off for it in
 its area (``order.staged``) or loaded on its truck (``order.loaded``), and its truck's yard arrival and admission.
 Each puts the order's whole record (``orders``), changes the yard (``yard``) or, at the completion, deletes the record
@@ -105,7 +106,8 @@ class ProductionFinished(DomainEvent):
 
 @event_type("batch.completed", touches={"production_line": ("state", "batch", "since", "until")})
 class BatchCompleted(DomainEvent):
-    """The last pallet of `batch` was picked up from the stand of `line`: the batch is completed and the line is free."""
+    """The last pallet of `batch` was picked up from the stand of `line`: the batch is completed and the line is
+    free."""
 
     line: str
     batch: str

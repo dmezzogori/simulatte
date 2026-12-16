@@ -96,7 +96,8 @@ class PlantView(View):
         with :func:`~simulatte.intralogistics.plant.exact.exact`.
 
         The whole configuration is known to policies, the demand's parameters included: the arrival law, its deviation
-        (``demand.arrival_deviation``) and the composition parameters. The view hides each order's own deviation until its
+        (``demand.arrival_deviation``) and the composition parameters. The view hides each order's own deviation until
+        its
         truck arrives, not the law it is drawn from, so under a constant deviation a policy can infer an arrival before
         it happens."""
         return self._plant.config
@@ -604,7 +605,8 @@ _REFLECTION = frozenset({"vars", "attrgetter", "methodcaller", "__import__", "ev
 def forbidden_reads(source: str) -> list[str]:
     """The reads in `source`, the Python text of a policy module, that are outside the benchmark, each as
     ``"line <n>: <what>"``. A policy may read the view's listed queries and the documented fields of what they
-    return, and nothing else. The reads reported: an attribute ``env`` or ``coordinator`` (every holder the view returns has a public
+    return, and nothing else. The reads reported: an attribute ``env`` or ``coordinator`` (every holder the view returns
+    has a public
     ``env``, and ``view.areas()[0].env.rng("demand.deviation")`` is the stream of the arrival deviations); an
     attribute whose name starts with ``_``, but on ``self``, ``super()`` or ``type(self)``; a ``getattr`` of such a
     name or of a computed one; and a name that reads attributes by a computed name (``vars``, ``attrgetter``,

@@ -1,7 +1,8 @@
 """The plant's coordinator: the generic coordinator with the demand intake
 and the plant's round.
 
-It issues the orders, releases them, applies the fixed rules in the plant's round (production; admission), holds the plant's view and validates each answer against its slot. It applies the area assignments,
+It issues the orders, releases them, applies the fixed rules in the plant's round (production; admission), holds the
+plant's view and validates each answer against its slot. It applies the area assignments,
 keeps the commitment of pallets to orders and the orders' staging history, brings
 each order's truck to the yard, admits it to its dock and lets it leave once loaded. It
 keeps the dedication of C vehicles to trucks and raises the first decision point of every vehicle.
@@ -312,7 +313,7 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         return state
 
     def _record(self, order: ShippingOrder, stage: str | None = None, **changes: Any) -> dict[str, Any]:
-        """W100: the record of `order` with `changes`, its state advanced to `stage` when that is further on; kept as
+        """The recorded state of `order` with `changes`, its state advanced to `stage` when that is further on; kept as
         the order's record and returned."""
         record = self._records[order.id]
         if stage is not None and _RANK[stage] > _RANK[record["state"]]:
@@ -397,7 +398,8 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         return self._dedicated.get(truck)
 
     def _dedicate(self, agv: AGV, truck: Truck) -> None:
-        """F-03: `agv` serves only `truck` from now, and no other C vehicle serves it (``dedication.started``)."""
+        """Dedicate `agv` to `truck`: it serves only that truck from now, and no other C vehicle serves it
+        (``dedication.started``)."""
         self._dedications[agv] = truck
         self._dedicated[truck] = agv
         env = self.env
@@ -405,8 +407,8 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
             env.emit(DedicationStarted(agv=agv.id, truck=truck.id, deltas=Deltas.EMPTY))
 
     def _end_dedication(self, agv: AGV, reason: Literal["departed", "charging"]) -> None:
-        """F-03, E-08: the dedication of `agv` ends for `reason` (``dedication.ended``, ``DEDICATION_ENDED`` with the
-        truck as subject); nothing for a vehicle that is not dedicated."""
+        """End the dedication of `agv` for `reason`, its truck's departure or its own charge (``dedication.ended``,
+        ``DEDICATION_ENDED`` with the truck as subject); nothing for a vehicle that is not dedicated."""
         truck = self._dedications.pop(agv, None)
         if truck is None:
             return
@@ -559,7 +561,7 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
                     break
 
     def _enter(self, order: ShippingOrder, dock: Dock) -> None:
-        """T-03: the truck of `order` leaves the yard and enters `dock` (``truck.arrived``, ``truck.admitted``,
+        """Admit the truck of `order`: it leaves the yard and enters `dock` (``truck.arrived``, ``truck.admitted``,
         ``TRUCK_ADMITTED``)."""
         env = self.env
         self._yard.remove(order)  # first, so that the truck is never both in the yard and an entity
@@ -624,7 +626,7 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         self.raise_trigger(PlantTrigger.DOCK_FREED, dock)
         self.raise_trigger(PlantTrigger.ORDER_COMPLETED, order)
         agv = self._dedicated.get(truck)
-        if agv is not None:  # F-03: the truck left
+        if agv is not None:  # a dedication lasts until the truck leaves
             self._end_dedication(agv, "departed")
 
     # The plant's decisions
@@ -649,7 +651,7 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         return super().apply(item)
 
     def _check_permitted(self, item: object) -> None:
-        """F-24: refuse ``not_permitted`` a decision of the slot asked that its class, or its mission's type, puts
+        """Refuse ``not_permitted`` a decision of the slot asked that its class, or its mission's type, puts
         outside the slot's decisions."""
         asking = self.controller.asking
         permitted = PERMITTED.get(asking)
@@ -674,7 +676,7 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         return any(fleet is own for own in self.fleets)
 
     def _assign_area(self, order: ShippingOrder, area: StagingArea) -> None:
-        """A-10 to A-13: validate the assignment of `order` to `area` completely, then apply it.
+        """Validate the assignment of `order` to `area` completely, then apply it.
 
         Refusals, in this order: ``unknown_order`` and ``unknown_area``, an order or an area that is not the plant's;
         ``order_completed``, a completed order; ``order_assigned_once``, an order assigned before, to any
@@ -719,7 +721,7 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         self.admit()
 
     def _commit(self, pallet: Pallet, order: ShippingOrder, mission: Mission) -> None:
-        """C-04: `pallet` is committed to `order` by its B mission `mission` (``commitment.made``)."""
+        """Commit `pallet` to `order` at the confirmation of its B mission `mission` (``commitment.made``)."""
         self._commitments[pallet] = order
         order._commit(pallet.sku, 1)
         env = self.env
@@ -727,7 +729,7 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
             env.emit(CommitmentMade(order=order.id, pallet=pallet.id, mission=mission.id, deltas=Deltas.EMPTY))
 
     def _release_commitment(self, pallet: Pallet, mission: Mission, reason: str) -> ShippingOrder | None:
-        """C-05: the commitment of `pallet` is released, for `reason` (``commitment.released``); returns its order, or
+        """Release the commitment of `pallet`, for `reason` (``commitment.released``); returns its order, or
         None for a pallet that was committed to none."""
         order = self._commitments.pop(pallet, None)
         if order is None:
@@ -817,7 +819,7 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         self._helpers.append({"slot": slot, "subject": subject, "answers": shown})
 
     def _answer(self, item: object, error: InvalidDecision) -> str:
-        """A helper's refused answer as the ids of its items (I9): the last answer recorded for the helper slot the
+        """A helper's refused answer as the ids of its items: the last answer recorded for the helper slot the
         error names, when the error was raised while a slot was asked; else the decision's ``repr``."""
         if item is None and error.slot in ("storage", "retrieval") and self._helpers:
             asked = self._helpers[-1]
@@ -827,7 +829,8 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
 
     def _invalid(self, item: object, error: InvalidDecision) -> NoReturn:
         """The generic failure of an invalid decision, with the error kept while :meth:`inputs` reads it. The round's
-        end check of F-13 names the slot ``rest``; under a joint controller, which decides rest itself, the
+        end check of the service-node rule names the slot ``rest``; under a joint controller, which decides rest itself,
+        the
         diagnosis names ``controller`` instead."""
         if (
             error.slot == "rest"
@@ -863,7 +866,7 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
 
     @deferrable
     def _start_vehicles(self) -> None:
-        """E-04: at activation, every vehicle of the plant is idle, a decision point of the charging slot; the generic
+        """At activation, every vehicle of the plant is idle, a decision point of the charging slot; the generic
         layer raises no vehicle trigger at activation, so ``VEHICLE_IDLE`` is raised here for each, in fleet order."""
         for fleet in self.fleets:
             for agv in fleet.vehicles:
@@ -882,7 +885,7 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
                 raise DemandError(name, None, repr(order), "the generator yields an Order or None")
             issue = order.issue
             if isinstance(issue, (int, float)) and not isinstance(issue, bool) and issue >= self.horizon:
-                return  # D-70: at or after the end of the run, not issued and not checked
+                return  # an order at or after the end of the run is not issued and not checked
             problem = issue_problem(order, previous)
             if problem is not None:
                 raise DemandError(name, order.sequence, repr(order), problem)
@@ -958,7 +961,7 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         else:
             env.process(self._release_at(shipping))
         arrival = float(order.actual_arrival)
-        if arrival < self.horizon:  # T-01: a truck arriving at or after the end of the run never arrives
+        if arrival < self.horizon:  # a truck arriving at or after the end of the run never arrives
             self._sources[shipping] = order
             if arrival <= float(env.now):
                 self._arrive(shipping)
@@ -974,7 +977,7 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         self._arrive(order)
 
     def _arrive(self, order: ShippingOrder) -> None:
-        """T-01: the truck of `order` arrives in the yard now, at its actual arrival: the order's ``actual_arrival``
+        """The truck of `order` arrives in the yard now, at its actual arrival: the order's ``actual_arrival``
         becomes visible, ``truck.yard_arrived`` and ``TRUCK_IN_YARD``."""
         env = self.env
         arrival = order._actual_arrival = float(self._sources.pop(order).actual_arrival)
@@ -995,7 +998,7 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         self.raise_trigger(PlantTrigger.TRUCK_IN_YARD, order)
 
     def _release(self, order: ShippingOrder) -> None:
-        """P-01: `order` is releasable now: ``order.released``, its batches are pending and ``ORDER_RELEASED`` is
+        """`order` is releasable now: ``order.released``, its batches are pending and ``ORDER_RELEASED`` is
         raised."""
         env = self.env
         # an order assigned before its release is further on, and one completed before it has no record: neither changes
