@@ -6,7 +6,7 @@ const require = createRequire(
 const { ZipWriter, Uint8ArrayReader } = await import(
   require.resolve("@zip.js/zip.js")
 );
-const filename = process.argv[2] ?? "/tmp/sp3-zip64.zip";
+const filename = process.argv[2] ?? "/tmp/studio-bench-zip64.zip";
 const file = await open(filename, "w");
 let position = 0,
   peak = 0;

@@ -13,7 +13,7 @@ if (headed) args.splice(headedAt, 1);
 const shotAt = args.indexOf("--shot");
 const shot = shotAt < 0 ? null : args.splice(shotAt, 2)[1];
 if (shotAt >= 0 && !shot) throw new Error("--shot needs a png path");
-const [engine = "chromium", base, output = "/tmp/sp3-bench.json"] = args;
+const [engine = "chromium", base, output = "/tmp/studio-bench.json"] = args;
 const url = shot ? `${base}${base.includes("?") ? "&" : "?"}shot=1` : base;
 // Without a GPU, WebGL runs on SwiftShader and each frame is read back on the main thread at the next commit, which
 // the next seek's prepare then pays, so the seeks look far slower than in a user's browser (studio/bench/README.md).
@@ -85,7 +85,7 @@ try {
   await page.waitForFunction(
     () => document.querySelector("#status")?.textContent?.startsWith("{"),
     {},
-    { timeout: Number(process.env.SP3_BENCH_TIMEOUT_MS ?? 1200000) },
+    { timeout: Number(process.env.STUDIO_BENCH_TIMEOUT_MS ?? 1200000) },
   );
   const result = await page.evaluate(() => ({
     ...JSON.parse(document.querySelector("#status").textContent),

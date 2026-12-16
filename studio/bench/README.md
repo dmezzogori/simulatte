@@ -69,7 +69,7 @@ Use `?mode=video&frames=99999&width=320&height=180` for near-cap MP4,
 or `?mode=html` for offline HTML. The server writes the artifact to its `--output`
 path with `.bin` suffix and its result to `.json`. The runner's JSON adds browser
 errors, long tasks and available RSS measurements. The default timeout is 20
-minutes; override `SP3_BENCH_TIMEOUT_MS` for slower machines. Keep each output
+minutes; override `STUDIO_BENCH_TIMEOUT_MS` for slower machines. Keep each output
 before starting the next export, because the server reuses its configured path.
 
 Validate media independently with FFmpeg/ffprobe and Python `zipfile.testzip()`;
