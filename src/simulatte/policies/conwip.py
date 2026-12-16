@@ -37,12 +37,22 @@ class ConWIP:
     - ``on_arrival_release``: Wired via ``psp.on_arrival()``. When a job enters the
       PSP, immediately releases it if shop WIP is under the cap.
 
-    Construction is *active* (like ``Slar``): the instance wires a
-    completion-triggered release and ``on_arrival_release`` on PSP arrival.
+    Constructing it wires both triggers in.
 
     Example:
         ```python
-        conwip = ConWIP(shopfloor=shopfloor, psp=psp, wip_cap=12)
+        from simulatte import Environment
+        from simulatte.policies.conwip import ConWIP
+        from simulatte.psp import PreShopPool
+        from simulatte.scenario import Scenario
+
+        env = Environment(seed=1)
+        scenario = Scenario()
+        shop_floor, servers = scenario.build_floor(env)
+        psp = PreShopPool(env=env, shopfloor=shop_floor)
+        router = scenario.build_router(env, shop_floor, servers, psp=psp)
+        conwip = ConWIP(shopfloor=shop_floor, psp=psp, wip_cap=12)
+        env.run(until=1000)
         ```
     """
 

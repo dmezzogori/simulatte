@@ -1,7 +1,6 @@
 """LUMS-COR release policy for workload-based job release control.
 
-This module implements the LUMS-COR (Land's Upper limit for Make-Span with CORrected
-workload) policy for controlling job releases from a Pre-Shop Pool (PSP) to the
+This module implements the LUMS-COR policy for controlling job releases from a Pre-Shop Pool (PSP) to the
 shopfloor. The policy balances workload across servers while respecting planned
 release dates to meet due date targets.
 
@@ -31,28 +30,34 @@ if TYPE_CHECKING:
 
 
 class LumsCor:
-    """Workload-based release policy using corrected WIP and planned release dates.
+    """LUMS COR: periodic workload-controlled release with corrected WIP, plus release against starvation.
 
-    LUMS-COR controls job releases by:
+    Every ``check_timeout`` time units it goes through the pool in order of planned release date and releases
+    each job that keeps every server of its routing at or under its norm of corrected WIP. Between two checks,
+    a server that finishes an operation with an empty queue, or with one job left, gets a job from the pool.
 
-    1. Sorting PSP jobs by planned release date (earliest first)
-    2. Releasing a job only if adding it keeps each server's corrected WIP
-       at or below its workload norm
-
-    The starvation release complements periodic releases by immediately releasing
-    jobs when servers become idle or nearly idle.
-
-    Construction is *active* (like ``Slar``): the instance sets
-    ``CorrectedWIPStrategy`` on the shopfloor, the PST priority rule on the
-    router, a periodic release trigger, a completion-triggered starvation
-    release, and ``starvation_avoidance`` on PSP arrival.
+    Constructing it wires it in: it sets :class:`~simulatte.shopfloor.CorrectedWIPStrategy` on the shop floor
+    and planned slack time as the router's priority policy, starts the periodic release, registers the
+    starvation release on ``shopfloor.on_processing_end`` and
+    :func:`~simulatte.policies.starvation_avoidance.starvation_avoidance` on ``psp.on_arrival``.
 
     Example:
         ```python
+        from simulatte import Environment
+        from simulatte.policies.lumscor import LumsCor
+        from simulatte.psp import PreShopPool
+        from simulatte.scenario import Scenario
+
+        env = Environment(seed=1)
+        scenario = Scenario()
+        shop_floor, servers = scenario.build_floor(env)
+        psp = PreShopPool(env=env, shopfloor=shop_floor)
+        router = scenario.build_router(env, shop_floor, servers, psp=psp)
         lumscor = LumsCor(
-            shopfloor=shopfloor, psp=psp, router=router,
+            shopfloor=shop_floor, psp=psp, router=router,
             wl_norm=10.0, check_timeout=1.0, allowance_factor=2,
         )
+        env.run(until=1000)
         ```
     """
 

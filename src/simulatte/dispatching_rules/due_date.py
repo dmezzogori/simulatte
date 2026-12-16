@@ -18,6 +18,13 @@ def earliest_due_date(job: BaseJob, server: Server) -> float:
 
     Returns ``job.due_date``. Jobs with earlier due dates are served
     first. *server* is unused (rule is server-agnostic).
+
+    Args:
+        job: The queued job.
+        server: The server whose queue is sorted (unused).
+
+    Returns:
+        ``job.due_date``; lower is served first.
     """
     return job.due_date
 
@@ -42,12 +49,16 @@ def operational_due_date(job: BaseJob, server: Server) -> float:
     order release and priority dispatching, IJPR 52(4), 1059-1073.
     https://doi.org/10.1080/00207543.2013.836614
 
-    Note: this rule assumes each server appears at most once in a job's
-    routing, so ``.index()`` always finds the correct step. This holds in
-    practice because ``ProductionJob.routing`` is a ``dict`` keyed by
-    server, which structurally prevents duplicate entries.
+    Args:
+        job: The queued job.
+        server: The server whose queue is sorted.
+
+    Returns:
+        The operational due date ``o_ij``; lower is served first.
     """
     t_r = job.psp_exit_at if job.psp_exit_at is not None else job.created_at
+    # Each server appears at most once in a routing (ProductionJob.routing is a dict keyed by server), so
+    # index() finds the right step.
     n_ij = job.servers.index(server) + 1
     r_i = len(job.servers)
     slack_per_op = max(0.0, (job.due_date - t_r) / r_i) if r_i > 0 else 0.0
@@ -67,6 +78,13 @@ def modified_operational_due_date(job: BaseJob, server: Server) -> float:
     Reference: Baker & Kanet (1983), Job shop scheduling with modified
     due dates, *Journal of Operations Management*, 4(1), 11-22.
     https://doi.org/10.1016/0272-6963(83)90022-0
+
+    Args:
+        job: The queued job.
+        server: The server whose queue is sorted.
+
+    Returns:
+        The modified operational due date ``m_ij``; lower is served first.
     """
     now = server.env.now
     return max(operational_due_date(job, server), now + job.routing[server])

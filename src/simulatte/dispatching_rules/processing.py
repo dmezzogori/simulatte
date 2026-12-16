@@ -21,6 +21,13 @@ def shortest_processing_time(job: BaseJob, server: Server) -> float:
     at the candidate server are served first.
 
     Reference: Conway, Maxwell & Miller (1967), Theory of Scheduling.
+
+    Args:
+        job: The queued job.
+        server: The server whose queue is sorted.
+
+    Returns:
+        The job's processing time at ``server``; lower is served first.
     """
     return job.routing[server]
 
@@ -31,5 +38,12 @@ def first_come_first_served(job: BaseJob, server: Server) -> float:
     Returns ``0.0`` for every job, so the SimPy key tuple's ``time``
     component (entry timestamp) does the tiebreaking. Equivalent to
     the Router's no-rule default but explicit at the call site.
+
+    Args:
+        job: The queued job.
+        server: The server whose queue is sorted.
+
+    Returns:
+        0.0 for every job.
     """
     return 0.0

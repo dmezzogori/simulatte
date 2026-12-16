@@ -35,6 +35,13 @@ def critical_ratio(job: BaseJob, server: Server) -> float:
     Reference: Berry & Rao (1975), Critical Ratio Scheduling: An
     Experimental Analysis, *Management Science*, 22(2), 192-201.
     https://doi.org/10.1287/mnsc.22.2.192
+
+    Args:
+        job: The queued job.
+        server: The server whose queue is sorted.
+
+    Returns:
+        The critical ratio ``cr_ij``, or ``inf`` when no processing time remains; lower is served first.
     """
     now = server.env.now
     remaining_pt = math.fsum(job.routing[s] for s in job.unfinished_routing)

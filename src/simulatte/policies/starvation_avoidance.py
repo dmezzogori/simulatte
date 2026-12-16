@@ -27,7 +27,17 @@ def starvation_avoidance(job: ProductionJob, psp: PreShopPool) -> None:
         psp: The Pre-Shop Pool containing the job.
 
     Example:
+        >>> from simulatte import Environment
+        >>> from simulatte.policies.starvation_avoidance import starvation_avoidance
+        >>> from simulatte.psp import PreShopPool
+        >>> from simulatte.scenario import Scenario
+        >>> env = Environment(seed=1)
+        >>> scenario = Scenario()
+        >>> shop_floor, servers = scenario.build_floor(env)
+        >>> psp = PreShopPool(env=env, shopfloor=shop_floor)
+        >>> router = scenario.build_router(env, shop_floor, servers, psp=psp)
         >>> psp.on_arrival(starvation_avoidance)
+        >>> env.run(until=100)
     """
     if job not in psp:
         return

@@ -20,38 +20,36 @@ if TYPE_CHECKING:  # pragma: no cover
 
 
 class Slar:
-    """Superfluous Load Avoidance Release (SLAR) policy.
+    """Superfluous Load Avoidance Release (SLAR): releases a job when a machine would otherwise idle or an urgent
+    job is missing from its queue.
 
-    Implements the SLAR algorithm from Land & Gaalman (1998) extended with
-    a starvation-avoidance sub-trigger. On every job-completion event at a
-    server, `_consider_release` evaluates three branches (in order):
+    Each time a server finishes an operation, SLAR considers the pool's jobs whose first server is that server,
+    and applies the first of these rules that holds:
 
-    1. **Idle prevention** (paper rule): if the server queue is empty,
-       release the most urgent PSP candidate (lowest PST) to prevent the
-       server from idling.
-    2. **Urgent insertion** (paper rule): if no queued job is urgent
-       (negative PST) but the PSP holds an urgent candidate, release the
-       urgent candidate with the shortest processing time to minimise
-       disruption to the queue. Skipped if an urgent job is already in
-       the queue — the priority rule will dispatch it next.
-    3. **Drain safety net** (extension): if exactly one job remains in
-       the queue, schedule a postponed release of the most urgent PSP
-       candidate so the queue is replenished before it drains. Mutually
-       exclusive with (2): if (2) fires, (3) does not, to avoid
-       superfluous load.
+    1. The server's queue is empty: release the most urgent job (lowest planned slack time).
+    2. No queued job is urgent (negative planned slack time) and some pool jobs are: release the urgent one
+       with the shortest processing time.
+    3. One job is left in the queue: take the most urgent job from the pool, to enter the floor a moment
+       later. This rule is an addition to the paper's two.
 
-    Construction is *active*: the instance self-registers with
-    ``shopfloor.on_processing_end`` and ``psp.on_arrival(starvation_avoidance)``,
-    and (if a ``router`` is provided) sets ``router.priority_policies`` to
-    the PST dispatching rule. This makes it impossible to forget the
-    priority wiring that the algorithm depends on.
+    Constructing it wires it in: it registers on ``shopfloor.on_processing_end``, registers
+    :func:`~simulatte.policies.starvation_avoidance.starvation_avoidance` on ``psp.on_arrival``, and sets
+    ``router.priority_policies`` to planned slack time.
 
     Example:
         ```python
-        slar = Slar(
-            shopfloor=shop_floor, psp=psp, router=router,
-            allowance_factor=3.0,
-        )
+        from simulatte import Environment
+        from simulatte.policies.slar import Slar
+        from simulatte.psp import PreShopPool
+        from simulatte.scenario import Scenario
+
+        env = Environment(seed=1)
+        scenario = Scenario()
+        shop_floor, servers = scenario.build_floor(env)
+        psp = PreShopPool(env=env, shopfloor=shop_floor)
+        router = scenario.build_router(env, shop_floor, servers, psp=psp)
+        slar = Slar(shopfloor=shop_floor, psp=psp, router=router, allowance_factor=3.0)
+        env.run(until=1000)
         ```
 
     Reference:
