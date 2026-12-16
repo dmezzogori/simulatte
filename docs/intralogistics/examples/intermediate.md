@@ -12,7 +12,7 @@ You should know the parts of a model, as after the [tutorial](../tutorial/networ
 ## The model
 
 Raw Materials holds 20 pallets of each of three SKUs, and every order moves pallets from it to Finished Goods,
-80 m along a two-way corridor. A parking area sits on a spur, and a one-way lane from `PROD_A` to `PROD_B` is a
+80 m along a two-way corridor. A parking area sits on a spur, and a one-way arc from `PROD_A` to `PROD_B` is a
 second way forward. The traffic is free flow, so vehicles do not wait for one another.
 
 Eight orders arrive in three batches, at 0, 30 and 60 minutes. An order of `n` pallets is `n` transport requests.
@@ -160,7 +160,7 @@ def order_batches(
 
 
 def main(*, plot: bool = True) -> None:
-    with Environment() as env:
+    with Environment(seed=0) as env:
         # --- Nodes ---
         rm_in = Node(id="RM_IN", x=0, y=0)
         rm_out = Node(id="RM_OUT", x=20, y=0)

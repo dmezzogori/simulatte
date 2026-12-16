@@ -48,7 +48,7 @@ def run(attach: Callable[[Environment], object] = lambda env: None, **options: A
     made: list[Environment] = []
 
     class Attached(Environment):
-        def __init__(self) -> None:
+        def __init__(self, **_: Any) -> None:  # the script's own seed is replaced by the options
             super().__init__(**options)
             attach(self)
             made.append(self)
@@ -123,7 +123,7 @@ made = []
 
 
 class Digested(simulatte.environment.Environment):
-    def __init__(self):
+    def __init__(self, **_):  # the script's own seed is left out, as in `run`
         super().__init__()
         self.enable_digest()
         made.append(self)

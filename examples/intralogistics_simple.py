@@ -12,7 +12,7 @@ def fmt_time(value: float | None) -> str:
 
 
 def main() -> None:
-    with Environment() as env:
+    with Environment(seed=0) as env:
         # The builder declares its five-node line on the environment's layout and builds everything on handles: a
         # source buffer WH-A, a sink buffer WH-B, a fleet of two vehicles and the coordinator that dispatches them.
         system = build_simple_system(env)

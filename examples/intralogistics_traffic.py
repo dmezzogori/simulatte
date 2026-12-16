@@ -1,15 +1,15 @@
 """Traffic control on a two-way corridor with a passing place.
 
-Two bays at the ends of a single-lane corridor exchange crates in both directions; each bay holds a source buffer and a
-sink buffer. Each bay sits on a one-way loop, so a vehicle never meets another head-on at a bay. In the
+Two bays at the ends of a corridor with no room to pass exchange crates in both directions; each bay holds a source
+buffer and a sink buffer. Each bay sits on a one-way loop, so a vehicle never meets another head-on at a bay. In the
 middle of the corridor a siding (``C - S - D``) is the passing place, and its node ``S`` is the parking area::
 
                         S (parking, 3 slots)
                        / \\
     W loop -- J1 -- M1 -- C ----- D -- M2 -- J2 -- E loop
 
-A ``ReservationController`` grants every move as a claim on nodes, lane segments and corridors, so two vehicles never
-share a lane in opposite directions. ``FastestRouter`` ranks routes by travel time: the main lane ``C - D`` is faster
+A ``ReservationController`` grants every move as a claim on nodes, segments and corridors, so two vehicles never
+share a segment in opposite directions. ``FastestRouter`` ranks routes by travel time: the main way ``C - D`` is faster
 than the siding, whose speed limit is 1 m/s. ``TrafficKPIs`` counts the waits and deadlocks of the fleet.
 """
 
@@ -61,7 +61,7 @@ def order_stream(
 
 
 def main() -> None:
-    with Environment() as env:
+    with Environment(seed=19) as env:
         # --- Layout: one-way loops at the bays, a two-way corridor with a siding in the middle ---
         w_north, west_bay, w_south, j1 = Node("W_N", 0, 5), Node("W", -5, 0), Node("W_S", 0, -5), Node("J1", 5, 0)
         m1, c, s, d, m2 = Node("M1", 20, 0), Node("C", 35, 0), Node("S", 45, 6), Node("D", 55, 0), Node("M2", 70, 0)
@@ -83,7 +83,7 @@ def main() -> None:
             Arc(c, d),
             Arc(d, m2),
             Arc(m2, j2),
-            # the siding: the passing place, slower than the main lane
+            # the siding: the passing place, slower than the main way
             Arc(c, s, speed_limit=1.0),
             Arc(s, d, speed_limit=1.0),
         ]

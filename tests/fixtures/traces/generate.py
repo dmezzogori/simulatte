@@ -156,7 +156,7 @@ def record_example(path: Path, example: str, *, max_events: int, seed: int) -> N
     limits = ChunkLimits(max_events=max_events, max_bytes=1 << 30, max_latency_s=3600.0)
 
     class Recorded(Environment):
-        def __init__(self) -> None:
+        def __init__(self, **_: Any) -> None:  # the script's own seed is replaced by `seed`
             super().__init__(seed=seed, provenance=PROVENANCE)
             TraceRecorder(self, path, chunk_limits=limits)
 

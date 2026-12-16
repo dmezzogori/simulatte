@@ -1,11 +1,11 @@
 # Traffic: a two-way corridor with a passing place
 
-Three vehicles carry crates in both directions along a single-lane corridor under `ReservationController`. Read
+Three vehicles carry crates in both directions along a corridor with no room to pass, under `ReservationController`. Read
 it to see a layout designed for two-way traffic, waits, and deadlocks that the traffic policy resolves.
 
 You should know what traffic control is, as after [step 6 of the tutorial](../tutorial/traffic-control.md).
 
-![The map of the model: a corridor between two diamond-shaped loops at the bays West and East, with a siding and its parking area in the middle; one vehicle, amber with a dashed ring, waits at the left end of the siding for a vehicle that comes toward it, and the lanes the vehicles hold are tinted blue](../../assets/intralogistics/example-traffic.png)
+![The map of the model: a corridor between two diamond-shaped loops at the bays West and East, with a siding and its parking area in the middle; one vehicle, amber with a dashed ring, waits at the left end of the siding for a vehicle that comes toward it, and the floor the vehicles hold is tinted blue](../../assets/intralogistics/example-traffic.png)
 
 <!-- The harness shot `corridor-symbol` (node studio/harness/render.mjs): the fixture corridor-wait of studio/fixtures/map, a frame of examples/intralogistics_traffic.py recorded with seed 19, at t = 128 s. -->
 
@@ -17,10 +17,10 @@ other, in alternate directions.
 The layout is made for this traffic:
 
 - **A one-way loop at each bay**, so that vehicles never meet head-on where they are served.
-- **A single-lane corridor** on each side. Vehicles in it all travel one way, and a vehicle going the other way
+- **A corridor with no room to pass** on each side. Vehicles in it all travel one way, and a vehicle going the other way
   waits at its end.
-- **A siding in the middle**, between `C` and `D`: a second lane where two vehicles pass. It is also the parking
-  area. Its speed limit is 1 m/s, so `FastestRouter` prefers the main lane.
+- **A siding in the middle**, between `C` and `D`: a second way where two vehicles pass. It is also the parking
+  area. Its speed limit is 1 m/s, so `FastestRouter` prefers the main way.
 
 ## What to look at
 
@@ -52,7 +52,7 @@ AGV-3: state=IDLE, node=S
 All twelve orders are delivered. The 20 waits are mostly vehicles queuing for a corridor that oncoming traffic
 holds, or for a bay.
 
-The four deadlocks are head-on meetings on the main lane between `C` and `D`: one vehicle at `C` needs `D` and
+The four deadlocks are head-on meetings on the main way between `C` and `D`: one vehicle at `C` needs `D` and
 the corridor beyond it, and one at `D` needs `C`. The default traffic policy resolves each: one vehicle steps
 aside into the siding, the other passes, and the first goes on.
 
@@ -65,16 +65,16 @@ uv run python examples/intralogistics_traffic.py
 ```python { .run }
 """Traffic control on a two-way corridor with a passing place.
 
-Two bays at the ends of a single-lane corridor exchange crates in both directions; each bay holds a source buffer and a
-sink buffer. Each bay sits on a one-way loop, so a vehicle never meets another head-on at a bay. In the
+Two bays at the ends of a corridor with no room to pass exchange crates in both directions; each bay holds a source
+buffer and a sink buffer. Each bay sits on a one-way loop, so a vehicle never meets another head-on at a bay. In the
 middle of the corridor a siding (``C - S - D``) is the passing place, and its node ``S`` is the parking area::
 
                         S (parking, 3 slots)
                        / \\
     W loop -- J1 -- M1 -- C ----- D -- M2 -- J2 -- E loop
 
-A ``ReservationController`` grants every move as a claim on nodes, lane segments and corridors, so two vehicles never
-share a lane in opposite directions. ``FastestRouter`` ranks routes by travel time: the main lane ``C - D`` is faster
+A ``ReservationController`` grants every move as a claim on nodes, segments and corridors, so two vehicles never
+share a segment in opposite directions. ``FastestRouter`` ranks routes by travel time: the main way ``C - D`` is faster
 than the siding, whose speed limit is 1 m/s. ``TrafficKPIs`` counts the waits and deadlocks of the fleet.
 """
 
@@ -126,7 +126,7 @@ def order_stream(
 
 
 def main() -> None:
-    with Environment() as env:
+    with Environment(seed=19) as env:
         # --- Layout: one-way loops at the bays, a two-way corridor with a siding in the middle ---
         w_north, west_bay, w_south, j1 = Node("W_N", 0, 5), Node("W", -5, 0), Node("W_S", 0, -5), Node("J1", 5, 0)
         m1, c, s, d, m2 = Node("M1", 20, 0), Node("C", 35, 0), Node("S", 45, 6), Node("D", 55, 0), Node("M2", 70, 0)
@@ -148,7 +148,7 @@ def main() -> None:
             Arc(c, d),
             Arc(d, m2),
             Arc(m2, j2),
-            # the siding: the passing place, slower than the main lane
+            # the siding: the passing place, slower than the main way
             Arc(c, s, speed_limit=1.0),
             Arc(s, d, speed_limit=1.0),
         ]

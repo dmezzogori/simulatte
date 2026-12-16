@@ -7,7 +7,7 @@ requests become missions and how to read what happened.
 You need nothing but Simulatte [installed](../../introduction/installation.md). The
 [overview](../index.md#a-first-model) runs a shorter version of the same model.
 
-![The map of the model: a straight lane of 20 m from the buffer WH-A on the left to the buffer WH-B on the right, with a parking area and a charging station on it and two vehicles carrying a pallet each](../../assets/intralogistics/example-simple.png)
+![The map of the model: a straight line of 20 m from the buffer WH-A on the left to the buffer WH-B on the right, with a parking area and a charging station on it and two vehicles carrying a pallet each](../../assets/intralogistics/example-simple.png)
 
 <!-- The harness shot `simple-fit` (node studio/harness/render.mjs): the fixture simple-moving of studio/fixtures/map, a frame of examples/intralogistics_simple.py recorded with seed 0, at t = 12 s. -->
 
@@ -72,7 +72,7 @@ def fmt_time(value: float | None) -> str:
 
 
 def main() -> None:
-    with Environment() as env:
+    with Environment(seed=0) as env:
         # The builder declares its five-node line on the environment's layout and builds everything on handles: a
         # source buffer WH-A, a sink buffer WH-B, a fleet of two vehicles and the coordinator that dispatches them.
         system = build_simple_system(env)

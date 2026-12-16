@@ -88,7 +88,7 @@ def order_batches(
 
 
 def main(*, plot: bool = True) -> None:
-    with Environment() as env:
+    with Environment(seed=0) as env:
         # --- Nodes ---
         rm_in = Node(id="RM_IN", x=0, y=0)
         rm_out = Node(id="RM_OUT", x=20, y=0)
