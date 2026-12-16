@@ -71,8 +71,16 @@ nav = [
     ]},
   ]},
   { "Plant warehouse" = [
-    { "The Plant Warehouse Model" = "guides/plant.md" },
-    { "Tutorial" = "tutorials/plant-warehouse.md" },
+    { "Overview" = "plant/index.md" },
+    { "Tutorial" = "plant/tutorial.md" },
+    { "How-to" = [
+      { "Write a decision slot" = "plant/how-to/write-a-decision-slot.md" },
+      { "Size a plant" = "plant/how-to/size-a-plant.md" },
+      { "Your own demand and demand traces" = "plant/how-to/demand-and-traces.md" },
+      { "Batteries and charging" = "plant/how-to/batteries-and-charging.md" },
+      { "Run a plant experiment" = "plant/how-to/run-an-experiment.md" },
+      { "Detect a standstill" = "plant/how-to/detect-a-standstill.md" },
+    ]},
     { "Explanation" = [
       { "Traffic and deadlocks in the plant" = "plant/explanation/traffic.md" },
     ]},
@@ -89,6 +97,13 @@ nav = [
       { "Failures" = "plant/reference/failures.md" },
       { "Reference plants" = "plant/reference/reference-plants.md" },
       { "Known limits" = "plant/reference/known-limits.md" },
+    ]},
+    { "Examples" = [
+      { "Plant mini" = "plant/examples/plant-mini.md" },
+      { "A policy of your own in every slot" = "plant/examples/plant-warehouse.md" },
+      { "Demand drawn from profiles" = "plant/examples/plant-reference.md" },
+      { "One policy of your own, replayed demand" = "plant/examples/plant-user-policy.md" },
+      { "A realistic plant" = "plant/examples/plant-realistic.md" },
     ]},
   ]},
   { "Observe and experiment" = [
