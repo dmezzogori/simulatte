@@ -538,7 +538,7 @@ def test_conservation_finds_a_pallet_that_left_the_plant() -> None:
     pallet = create_pallet(plant.stands[0].position, plant.coordinator.skus["S2"])
     PlantInvariants(plant)
     plant.env.activate()
-    with pytest.raises(AssertionError, match="C-07"):
+    with pytest.raises(AssertionError, match="conservation"):
         remove_pallet(pallet)
 
 

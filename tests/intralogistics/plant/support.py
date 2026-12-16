@@ -1,13 +1,12 @@
 """Test support of the plant package: the helpers the tests of the reference configurations share (a fixed demand, a
-controller whose slots decide nothing, the plant's invariants) and SR-01's sizing bases.
+controller whose slots decide nothing, the plant's invariants) and the small reference plant's sizing bases.
 
-The reference configurations of companion §16 (``sr01_config`` to ``sr04_config``) and :class:`FixedComposer`, the
-composer of their ``fixed`` records, are the package's (``simulatte.intralogistics.plant``, W98), re-exported here.
-``SR01_POLICIES``, ``named_controller`` and ``AsFirstWorded`` live in ``named.py``, which an experiment's project can
-bundle, and are re-exported here.
+The reference plants (``sr01_config`` to ``sr04_config``) and :class:`FixedComposer`, the composer of their ``fixed``
+records, are the package's (``simulatte.intralogistics.plant``), re-exported here. ``SR01_POLICIES``,
+``named_controller`` and ``AsFirstWorded`` live in ``named.py``, which an experiment's project can bundle, and are
+re-exported here.
 
-Every configuration holds all its counts by hand; the mission policies and the charging policy named by the companion
-are not part of a configuration.
+Every configuration holds all its counts by hand, and none names a policy.
 """
 
 from __future__ import annotations
@@ -86,9 +85,9 @@ fixed_composer = FixedComposer.record
 
 
 def sr01_sizing_base() -> PlantConfig:
-    """§16.1 "Worked sizing": SR-01 with every count the sizer computes left out and ``k`` = 1200 s given, the
-    nominal parameters of the "Nominal parameters" row (utilisations and availabilities 1, ``target_occupancy`` 0.8,
-    ``aspect_ratio`` 0.5, ``search_radius`` 0) in place."""
+    """The small reference plant (``sr01_config()``) with every count the sizer computes left out and ``k`` = 1200 s
+    given, its nominal parameters (utilisations and availabilities 1, ``target_occupancy`` 0.8, ``aspect_ratio`` 0.5,
+    ``search_radius`` 0) in place: the input of the sizing worked by hand in ``test_sizing.py``."""
     return sr01_config().with_overrides(
         {
             "production.N_lines": None,
@@ -106,8 +105,9 @@ def sr01_sizing_base() -> PlantConfig:
 
 
 def sr01_cycling_base() -> PlantConfig:
-    """SR-01's sizing base with ``Q`` 12, ``n_levels`` 4, ``k`` omitted and every count computed: the iteration of
-    ``k`` (S-32) visits 86400, 1702, 926, 1062 and comes back to 926 (the plan's Review Focus 3)."""
+    """The sizing base of :func:`sr01_sizing_base` with ``Q`` 12, ``n_levels`` 4, ``k`` omitted and every count
+    computed: the sizer's iteration of ``k`` (the warehouse depends on ``k`` and ``k`` on the warehouse) visits 86400,
+    1702, 926, 1062 and comes back to 926, a cycle and not a fixed point."""
     return sr01_sizing_base().with_overrides({"demand.Q": 12, "warehouse.n_levels": 4, "production.k": None})
 
 
@@ -117,8 +117,8 @@ def sr01_cycling_base() -> PlantConfig:
 
 def orders_of(config: PlantConfig, *rows: tuple[float, Sequence[tuple[str, int]]]) -> list[Order]:
     """The orders of `rows`, each ``(issue, composition)``, numbered from 1 in row order, with the constant lead time,
-    deviation and loading time allowance of `config` (SR-01's 1200 s, 0 s and 600 s): ``appointment = issue + lead``,
-    ``deadline = appointment + allowance`` (D-11)."""
+    deviation and loading time allowance of `config` (1200 s, 0 s and 600 s in the small reference plant):
+    ``appointment = issue + lead``, ``deadline = appointment + allowance``."""
     demand = config.with_defaults().demand
     lead, deviation = demand.order_lead_time, demand.arrival_deviation
     assert lead is not None and deviation is not None and demand.loading_time_allowance is not None
@@ -141,13 +141,13 @@ def orders_of(config: PlantConfig, *rows: tuple[float, Sequence[tuple[str, int]]
 
 
 SR01_ROWS = tuple((600.0 * n, (("S1", 4), ("S2", 2))) for n in range(1, 7))
-"""§16.1: SR-01's orders issued every 600 s with the composition [(S1, 4), (S2, 2)]; the sixth, at 3600 s, is at the
-end of the run and is not issued."""
+"""The small reference plant's orders: issued every 600 s with the composition [(S1, 4), (S2, 2)]; the sixth, at
+3600 s, is at the end of the run and is not issued."""
 
 
 SR03A_ROWS = tuple((300.0 * n, (("S1", 4), ("S2", 2))) for n in range(1, 11))
-"""SR-03A's fixed demand (Task 44's probe, the acceptance record's "After Task 44"): ten orders issued every 300 s from
-300 to 3000 s, each SR-01's composition, with SR-01's lead of 1200 s, allowance of 600 s and deviation 0 (with SR-01's
+"""A fixed demand for the transverse plant (``sr03a_config()``): ten orders issued every 300 s from 300 to 3000 s, each
+with the small reference plant's composition, lead of 1200 s, allowance of 600 s and deviation 0 (with that plant's
 spacing of 600 s only five orders would be issued before the horizon of 3600)."""
 
 
@@ -187,8 +187,8 @@ class FixedDemand:
 
 
 def fixed_demand(orders: Iterable[Order], name: str = "fixed", *, quantity: int | None = None) -> FixedDemand:
-    """A demand factory whose generator, named `name`, yields `orders` in turn, then None (D-03); with `quantity` the
-    generator declares the size of every order (D-02)."""
+    """A demand factory whose generator, named `name`, yields `orders` in turn, then None; with `quantity` the
+    generator declares the size of every order, which the plant then checks each order against."""
     return FixedDemand(list(orders), name, quantity)
 
 
@@ -196,7 +196,7 @@ def fixed_demand(orders: Iterable[Order], name: str = "fixed", *, quantity: int 
 # the configurations here and the tests' SEED constants) were measured on macOS and pass on Linux, where CI runs, by the
 # seeds chosen: a seed's demand can differ between macOS and Linux, whose maths libraries differ in the last place of
 # `math.log` for a few arguments, and one such difference changes every later draw of its stream. A seed pinned anew is
-# checked on both. See "What the draws reproduce" in docs/guides/plant.md.
+# checked on both. See the warning under "The built-in generator" in docs/plant/reference/demand.md.
 def _drawn(law: Dist, stream: random.Random) -> float:
     """A value of `law`: its value when constant, with no draw; an exponential by ``expovariate`` and a uniform by
     ``uniform`` from `stream`."""
@@ -214,8 +214,7 @@ class DrawnGenerator:
     drawn from ``demand.interarrival``; its appointment is a lead time later (``demand.lead_time``; the float sum), its
     deviation is drawn from ``demand.deviation`` and its deadline is ``loading_time_allowance`` after the appointment;
     its composition is ``randint(0, Q)`` pallets of the first SKU drawn from ``demand.composition`` and the rest of
-    ``Q`` of the second, a SKU with no pallet left out. A constant law draws nothing. It declares ``quantity = Q``
-    (D-02)."""
+    ``Q`` of the second, a SKU with no pallet left out. A constant law draws nothing. It declares ``quantity = Q``."""
 
     name: str
     context: DemandContext
@@ -249,7 +248,7 @@ class DrawnGenerator:
 
 @dataclass
 class DrawnDemand:
-    """A small drawn demand for tests (companion D-03, R-02), not plan 4's generator: a factory whose generators draw
+    """A small drawn demand for tests, not the built-in generator: a factory whose generators draw
     from the context's ``demand.*`` streams only (:class:`DrawnGenerator`); `calls` counts the factory's calls."""
 
     name: str = "drawn"
@@ -305,8 +304,8 @@ def idle_controller(**slots: Any) -> PlantController:
 def timed_order(
     sequence: int, issue: float, composition: Sequence[tuple[str, int]], *, arrival: float | None = None
 ) -> Order:
-    """An order of SR-01's times (lead 1200 s, allowance 600 s) whose truck arrives at `arrival` (its appointment by
-    default)."""
+    """An order with the small reference plant's times (lead 1200 s, allowance 600 s) whose truck arrives at `arrival`
+    (its appointment by default)."""
     appointment = issue + 1200.0
     arrival = appointment if arrival is None else arrival
     return Order(
@@ -374,30 +373,31 @@ class PlantInvariants:
     """The plant's invariants, checked after every domain event (``checked`` counts them); a violation raises
     ``AssertionError`` out of the emitting call, so out of ``env.run()``.
 
-    - Plan 1's :class:`PalletInvariants` (subscribed alongside).
+    - The generic layer's :class:`PalletInvariants` (subscribed alongside).
     - The state durations of every vehicle sum to the time observed, and agree with those accounted from the
-      ``agv.state_changed`` events (design §5.7).
-    - C-07 per SKU: the pallets created equal those on the stands, in the racks, on the vehicles, in the staging areas
-      and in the trucks at the docks, plus those removed with departed trucks.
-    - T-04: at most one truck at each dock, and every pallet in a truck the plant admitted is committed to that
+      ``agv.state_changed`` events.
+    - Conservation, per SKU: the pallets created equal those on the stands, in the racks, on the vehicles, in the
+      staging areas and in the trucks at the docks, plus those removed with departed trucks.
+    - Docks: at most one truck at each dock, and every pallet in a truck the plant admitted is committed to that
       truck's order (from the ``truck.admitted`` and ``commitment.*`` events).
-    - C-04, from the ``commitment.*`` events: a pallet is committed to one order at a time; for every order and SKU of
-      its composition the pallets committed to it are ``order.committed(sku)``, and ``residual`` is
+    - Commitment, from the ``commitment.*`` events: a pallet is committed to one order at a time; for every order and
+      SKU of its composition the pallets committed to it are ``order.committed(sku)``, and ``residual`` is
       ``requested - committed``, never negative; every committed pallet's SKU is in its order's composition; a pallet
       is committed by its B mission, whose exit reservation it carries at the ``commitment.made``; each committed
       pallet is in exactly one of its states: in a rack slot, on a vehicle, in staging, in a truck, or delivered
-      (removed with its truck, which C-07 checks), and the coordinator names its order.
-    - A-11, from the ``order.assigned`` and ``area.freed`` events: an order is assigned at most once, and an area holds
-      at most one order, from its assignment to the ``area.freed`` of that order (A-13), after which it may hold a
+      (removed with its truck, which conservation checks), and the coordinator names its order.
+    - Areas, from the ``order.assigned`` and ``area.freed`` events: an order is assigned at most once, and an area
+      holds at most one order, from its assignment to the ``area.freed`` of that order, after which it may hold a
       later one.
-    - Under ``congestion`` (`lanes`, by default the configuration's), the lane checks of plan 2's ``LaneMonitor``, by
-      the same checks: at most one vehicle on the nodes of each row (standing on one, or moving onto one); a vehicle
-      enters a position holding a pallet only to pick it up (unloaded, its mission's origin that position); no
-      ``traffic.wait_started`` of a vehicle standing on a row's access node or junction whose resources include that
-      row's zone (a wait there for the connector alone is W70's and is not one); a vehicle leaves a row by the access
-      node it entered by. Vehicles are located from the ``agv.move_*`` events.
-    - Under ``congestion`` too, W72 (companion G-38): at most one vehicle on the nodes of each aisle zone (standing on
-      one, or moving onto one), by the same location as the rows'.
+    - Under ``congestion`` (`lanes`, by default the configuration's), the lane checks of ``LaneMonitor``
+      (``tests/intralogistics/lane_worlds.py``), by the same checks: at most one vehicle on the nodes of each row
+      (standing on one, or moving onto one); a vehicle enters a position holding a pallet only to pick it up
+      (unloaded, its mission's origin that position); no ``traffic.wait_started`` of a vehicle standing on a row's
+      access node or junction whose resources include that row's zone (a wait there for the two-place connector
+      alone, whose claim does not carry the row's zone, is not one); a vehicle leaves a row by the access node it
+      entered by. Vehicles are located from the ``agv.move_*`` events.
+    - Under ``congestion`` too, a rack aisle admits one vehicle: at most one vehicle on the nodes of each aisle zone
+      (standing on one, or moving onto one), by the same location as the rows'.
     """
 
     def __init__(self, plant: Plant, *, lanes: bool | None = None) -> None:
@@ -420,10 +420,10 @@ class PlantInvariants:
         self.at: dict[str, str | None] = {}
         self.moving: dict[str, tuple[str, str]] = {}
         self.entered: dict[str, tuple[int, str]] = {}
-        self.committed: dict[str, str] = {}  # pallet id -> order id (C-04)
-        self.assigned: Counter[str] = Counter()  # order id -> assignments (A-11)
-        self.holding: dict[str, str] = {}  # area id -> order id (A-11)
-        self.truck_order: dict[str, str] = {}  # truck id -> order id (T-04)
+        self.committed: dict[str, str] = {}  # pallet id -> order id
+        self.assigned: Counter[str] = Counter()  # order id -> assignments
+        self.holding: dict[str, str] = {}  # area id -> order id
+        self.truck_order: dict[str, str] = {}  # truck id -> order id
         self.pallets = PalletInvariants(env)
         env.bus.subscribe(self, "*")
 
@@ -469,28 +469,31 @@ class PlantInvariants:
             self.created[event.sku] += 1
             self.sku_of[event.pallet] = event.sku
         elif isinstance(event, PalletRemoved):
-            assert env.entities.kind_of(event.holder) == "truck", ("C-07: a pallet left the plant", event)
+            assert env.entities.kind_of(event.holder) == "truck", ("conservation: a pallet left the plant", event)
             self.departed[self.sku_of[event.pallet]] += 1
         elif isinstance(event, CommitmentMade):
-            assert event.pallet not in self.committed, ("C-04: a pallet committed twice", event)
+            assert event.pallet not in self.committed, ("commitment: a pallet committed twice", event)
             self.committed[event.pallet] = event.order
             pallet = next(p for p in live_pallets(env) if p.id == event.pallet)
             taker = pallet.holder.exit_reserved_by if isinstance(pallet.holder, Position) else None
-            assert taker is not None and taker.id == event.mission, ("C-04: committed by no B mission", event)
+            assert taker is not None and taker.id == event.mission, ("commitment: committed by no B mission", event)
         elif isinstance(event, CommitmentReleased):
-            assert self.committed.pop(event.pallet, None) == event.order, ("C-04: a release of no commitment", event)
+            assert self.committed.pop(event.pallet, None) == event.order, (
+                "commitment: a release of no commitment",
+                event,
+            )
         elif isinstance(event, OrderAssigned):
             self.assigned[event.order] += 1
-            assert self.assigned[event.order] == 1, ("A-11: an order assigned twice", event)
-            assert event.area not in self.holding, ("A-11: an area holds two orders", event, self.holding)
+            assert self.assigned[event.order] == 1, ("areas: an order assigned twice", event)
+            assert event.area not in self.holding, ("areas: an area holds two orders", event, self.holding)
             self.holding[event.area] = event.order
         elif isinstance(event, AreaFreed):
             assert self.holding.pop(event.area, None) == event.order, (
-                "A-13: freed an area its order does not hold",
+                "A-13: freed an area its order does not hold",  # test_trucks.py matches the text
                 event,
             )
         elif isinstance(event, TruckAdmitted):
-            assert event.truck not in self.truck_order, ("T-03: a truck admitted twice", event)
+            assert event.truck not in self.truck_order, ("docks: a truck admitted twice", event)
             self.truck_order[event.truck] = event.order
         elif isinstance(event, AgvStateChanged) and event.agv in self.vehicles:
             state, since = self.states[event.agv]
@@ -529,7 +532,12 @@ class PlantInvariants:
         for holder in (*plant.stands, *plant.racks, *plant.areas, *trucks):
             held.update(position.pallet.sku.id for position in holder.positions if position.pallet is not None)
         held.update(agv.pallet.sku.id for agv in self.vehicles.values() if agv.pallet is not None)
-        assert +(held + self.departed) == +self.created, ("C-07", dict(held), dict(self.departed), dict(self.created))
+        assert +(held + self.departed) == +self.created, (
+            "conservation",
+            dict(held),
+            dict(self.departed),
+            dict(self.created),
+        )
 
     def _commitment(self) -> None:
         coordinator = self.plant.coordinator
@@ -539,25 +547,28 @@ class PlantInvariants:
         for order in coordinator.orders():
             for sku, requested in order.composition:
                 mine = counted[(order.id, sku.id)]
-                assert mine == order.committed(sku), ("C-04: committed", order.id, sku.id, mine)
-                assert order.residual(sku) == requested - mine >= 0, ("C-04: residual", order.id, sku.id)
+                assert mine == order.committed(sku), ("commitment: committed", order.id, sku.id, mine)
+                assert order.residual(sku) == requested - mine >= 0, ("commitment: residual", order.id, sku.id)
         orders = {order.id: order for order in coordinator.orders()}
         for pallet_id, order_id in self.committed.items():
             requested = {sku.id for sku, _ in orders[order_id].composition}
-            assert self.sku_of[pallet_id] in requested, ("C-04: a pallet of a SKU its order does not hold", pallet_id)
+            assert self.sku_of[pallet_id] in requested, (
+                "commitment: a pallet of a SKU its order does not hold",
+                pallet_id,
+            )
             pallet = live.get(pallet_id)
             if pallet is None:
-                continue  # delivered: removed with its truck (C-07 allows no other removal)
+                continue  # delivered: removed with its truck (conservation allows no other removal)
             found = coordinator.commitment(pallet)
-            assert found is not None and found.id == order_id, ("C-04: the coordinator's commitment", pallet_id)
+            assert found is not None and found.id == order_id, ("commitment: the coordinator's commitment", pallet_id)
             holder = pallet.holder
             if isinstance(holder, AGV):
                 continue  # on board, towards staging or the truck
-            assert isinstance(holder, Position), ("C-04: a committed pallet nowhere", pallet_id, holder)
+            assert isinstance(holder, Position), ("commitment: a committed pallet nowhere", pallet_id, holder)
             if not any(holder.holder is rack for rack in racks):
                 kind = getattr(holder.holder, "kind", None)
                 assert any(holder.holder is area for area in areas) or kind == "truck", (
-                    "C-04: a committed pallet outside its states",
+                    "commitment: a committed pallet outside its states",
                     pallet_id,
                     holder.id,
                 )
@@ -566,7 +577,7 @@ class PlantInvariants:
         live = self.env.entities.live()
         for dock in self.plant.docks:
             at_dock = [entity for entity in live if entity.kind == "truck" and getattr(entity, "dock", None) is dock]
-            assert len(at_dock) <= 1, ("T-04: two trucks at one dock", dock.id, [truck.id for truck in at_dock])
+            assert len(at_dock) <= 1, ("docks: two trucks at one dock", dock.id, [truck.id for truck in at_dock])
             assert dock.truck is None or dock.truck in at_dock, (dock.id, dock.truck, at_dock)
             truck = dock.truck
             order = None if truck is None else self.truck_order.get(truck.id)
@@ -576,7 +587,7 @@ class PlantInvariants:
                 pallet = position.pallet
                 if pallet is not None:
                     assert self.committed.get(pallet.id) == order, (
-                        "T-04: a pallet of another order",
+                        "T-04: a pallet of another order",  # test_trucks.py matches the text
                         truck.id,
                         pallet.id,
                     )
@@ -649,13 +660,14 @@ class PlantInvariants:
         for row, who in inside.items():
             assert len(who) <= 1, ("LANE two vehicles on a row's nodes", self.rows[row].zone, sorted(who))
         for aisle, who in in_aisle.items():
-            assert len(who) <= 1, ("W72 two vehicles in an aisle zone", aisle, sorted(who))
+            assert len(who) <= 1, ("AISLE two vehicles in an aisle zone", aisle, sorted(who))
 
 
 class LaneCounts:
-    """Counts, from a run's events, of what the lane and aisle rules govern (plan 2's ``LaneMonitor`` measures, read
-    the same way), for the vehicles `vehicles` of `env`; `rows` gives, once the environment is activated, the zone id
-    of every row node by node id, and `aisles` the ids of the aisle zones (:meth:`of` fills the three from a plant):
+    """Counts, from a run's events, of what the lane and aisle rules govern (the measures of ``LaneMonitor`` in
+    ``tests/intralogistics/lane_worlds.py``, read the same way), for the vehicles `vehicles` of `env`; `rows` gives,
+    once the environment is activated, the zone id of every row node by node id, and `aisles` the ids of the aisle zones
+    (:meth:`of` fills the three from a plant):
 
     - `row_waits`: ``traffic.wait_started`` whose resources include a row's zone that another vehicle holds (a claim
       onto a junction always carries the row's zone, so a wait counts only when the zone is held); holdings from
@@ -663,8 +675,8 @@ class LaneCounts:
     - `held`: episodes in which a vehicle with no mission in progress (from ``mission.started`` to its conclusion,
       revocation or give-up) is on a row's nodes (standing on one, or moving onto one, as ``PlantInvariants`` locates
       it) while time advances, as ``(vehicle, zone, since, duration)``: an episode that ends at the instant it began
-      (a mission concluded in a row and the next one started at that instant) is not one; plan 2 counts those longer
-      than ``HELD_BOUND`` (ruling R4);
+      (a mission concluded in a row and the next one started at that instant) is not one; :meth:`summary` counts those
+      longer than ``HELD_BOUND``;
     - `returned`: by purpose, the rest and make-way moves (from their ``agv.routed``) that ended (the vehicle idle)
       without leaving the node they started from, as ``View.move_returned`` names them; `cut_short`: those that a
       mission or another move ended before the vehicle left that node; :meth:`close` reports the moves still under way
@@ -788,7 +800,7 @@ class LaneCounts:
                 self.open_at_start[purpose] += 1
 
     def summary(self) -> dict[str, Any]:
-        """The counts the acceptance record lists (after :meth:`close`)."""
+        """The counts as a dictionary (after :meth:`close`)."""
         from tests.intralogistics.lane_worlds import HELD_BOUND
 
         return {
