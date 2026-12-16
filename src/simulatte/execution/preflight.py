@@ -18,7 +18,7 @@ from simulatte.execution.snapshot import ProjectSpec, _members, non_source_membe
 
 DEFAULT_CAP = 64 << 20
 _PYPI = "https://pypi.org/simple"
-# Lock sources resolved inside the project root: local packages, never installed remotely (D47).
+# Lock sources resolved inside the project root: local packages, loaded from the snapshot, never installed remotely.
 LOCAL_SOURCES = ("editable", "directory", "virtual", "path")
 _VERSION = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")
 _CLAUSE = re.compile(r"(>=|<=|==|!=|>|<)\s*(\d+(?:\.\d+){0,2})")

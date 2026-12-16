@@ -191,7 +191,7 @@ class Coordinator:
             self._events: deque[dict] = deque()
             self._event_bytes = 0
             self._scheduler = Scheduler(self)
-            # This interpreter's version; preflight derives a remote Python request from it (D105).
+            # This interpreter's version; preflight derives a remote Python request from it.
             self.python = platform.python_version()
             # One transport factory per slot kind. ``uv`` (remote) factories take the WorkerSpec.
             self._transports: dict[str, Any] = {"local": self._local_transport, "uv": self._ssh_transport}
@@ -245,7 +245,7 @@ class Coordinator:
         return LocalTransport.start(self.runtime.root, external_roots=self.distribution_roots)
 
     def _ssh_transport(self, spec, *, python=None):
-        # D105: the supervisor runs on the provisioning spec's Python request, as uv sync does.
+        # The supervisor runs on the provisioning spec's Python request, as uv sync does.
         requested = ".".join(self.python.split(".")[:2]) if python is None else python
         return SshTransport.start(spec, runtime=self.runtime, python=requested)
 
@@ -652,7 +652,7 @@ class Coordinator:
             self._add_workers([spec])
         with self._condition:
             actors = list(self._actors.items())
-        # Without an explicit worker, only the original host qualifies (D100): never silently elsewhere.
+        # Without an explicit worker, only the original host qualifies: never silently elsewhere.
         slots = sorted(
             (
                 name
@@ -985,7 +985,7 @@ class SlotActor:
 
     def _start_worker(self, python: str | None = None):
         if self.worker is not None and python is not None and python != self.python:
-            self.worker.close()  # D105: one Python request per supervisor and environment.
+            self.worker.close()  # One Python request per supervisor and environment.
             self.worker = None
         if self.worker is None:
             try:
@@ -1008,7 +1008,7 @@ class SlotActor:
                     )
                     raise BootstrapError(reason, f"Remote bootstrap exited with status {code}: {error}") from error
                 raise WorkerUnreachable("Worker handshake failed") from error
-            # Protocol 1.0 supervisors predate remote staging; they serve local slots only.
+            # A supervisor that speaks protocol 1.0 has no remote staging; it serves local slots only.
             accepted = ((1, 0), (1, 1)) if self.kind == "local" else ((1, 1),)
             if (
                 hello.type != "hello"

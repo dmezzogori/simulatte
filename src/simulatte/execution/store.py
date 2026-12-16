@@ -49,7 +49,7 @@ _WINDOWS = os.name == "nt"
 _ACTIVE = ("queued", "preparing", "ready", "running", "finalizing")
 _TERMINAL = ("validation_failed", "failed", "cancelled", "lost", "superseded", "disk_full")
 INTERACTIVE = "interactive"
-# D97: a replication whose attempt was lost is dispatched again at most twice.
+# A replication whose attempt was lost is dispatched again at most twice.
 MAX_DISPATCHES = 3
 _REPLICATION = {
     "pending": ("reused", "cancelled"),

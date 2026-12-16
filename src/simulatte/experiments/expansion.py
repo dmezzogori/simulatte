@@ -169,7 +169,7 @@ def expand(
                 )
                 requests[(configuration.index, index, kind)] = request
                 ids.append(content_id(request))
-    # Replication-major order: early replications of every configuration first (D96).
+    # Replication-major order: early replications of every configuration first.
     rows: tuple[dict[str, Any], ...] = tuple(
         {
             "configuration": configuration.index,

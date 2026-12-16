@@ -302,7 +302,7 @@ class Scheduler:
                 else "lost"
             )
             self.store.set_replication_status(run_id, configuration, index, target, attempt=key.attempt_id)
-            # D97: a lost attempt is dispatched again, with the same request, at most twice.
+            # A lost attempt is dispatched again, with the same request, at most twice.
             if target == "lost" and row["dispatches"] < MAX_DISPATCHES and run_id in self._runs:
                 self.store.set_replication_status(run_id, configuration, index, "pending", unbind=not reached)
                 heapq.heappush(self._runs[run_id].queue, (index, configuration))

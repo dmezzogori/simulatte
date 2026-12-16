@@ -72,7 +72,7 @@ class ProjectSession:
                 self.monitor._ingest(change)
             return
         if change.state is not None and change.changed == {"experiments"}:
-            return  # Non-source inputs (D104) never restart preparation.
+            return  # Experiment files and layout variants are not source: they never restart preparation.
         self._epoch += 1
         base = self._pause(change)
         if base is None:
