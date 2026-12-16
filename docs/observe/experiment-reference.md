@@ -185,7 +185,7 @@ Each entry of `missing` has:
 | `error`, `exception` | for any other error: the message and the name of the exception's type |
 
 The first four fields of a `RunFailure` are null for a replication that ended in another error, and such a
-replication is not counted in `failures_by_kind`. [Run failures](../guides/decisions.md) describes the four
+replication is not counted in `failures_by_kind`. [Run failures](../intralogistics/reference/decisions-and-rules.md#run-failures) describes the four
 kinds.
 
 ### Published files

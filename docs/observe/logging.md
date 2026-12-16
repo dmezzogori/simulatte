@@ -133,7 +133,7 @@ runner = Runner(builder=build, seeds=range(10), log_dir=Path("logs"), log_format
 ```
 
 The files are named `sim_0000_seed_0.log`, `sim_0001_seed_1.log` and so on.
-[Multi-run experiments](../tutorials/multi-run-experiments.md) describes `Runner`.
+[Many seeds with Runner](../tutorials/multi-run-experiments.md) describes `Runner`.
 
 ## The complete program
 

@@ -95,6 +95,7 @@
     "observe/events-and-kpis.md",
     "observe/experiment-reference.md",
     "observe/experiments.md",
+    "observe/kpi-reference.md",
     "observe/logging.md",
     "observe/remote-workers.md",
     "observe/reproducibility.md",

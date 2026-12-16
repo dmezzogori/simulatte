@@ -5,7 +5,11 @@ repo_url = "https://github.com/dmezzogori/simulatte"
 edit_uri = "edit/main/docs/"
 docs_dir = "docs"
 site_dir = "site"
-extra_css = ["assets/stylesheets/pyodide-run.css", "assets/stylesheets/version-badge.css"]
+extra_css = [
+  "assets/stylesheets/pyodide-run.css",
+  "assets/stylesheets/tables.css",
+  "assets/stylesheets/version-badge.css",
+]
 extra_javascript = ["assets/javascripts/pyodide-run.js"]
 
 # The sections are those of the documentation's site map (.claude/skills/simulatte-docs/references/site-map.md).
@@ -126,6 +130,7 @@ nav = [
   ]},
   { "Observe and experiment" = [
     { "Events and KPIs" = "observe/events-and-kpis.md" },
+    { "KPI declarations and collectors" = "observe/kpi-reference.md" },
     { "Record and replay a trace" = "observe/traces.md" },
     { "Reproducibility" = "observe/reproducibility.md" },
     { "Logging" = "observe/logging.md" },

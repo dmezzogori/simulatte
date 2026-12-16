@@ -30,7 +30,7 @@ def shown_blocks(page: Path) -> list[tuple[bool, str, str]]:
 
 
 # Pages whose programs run in the browser: every Run block shows its output, and prints it.
-RUN_BLOCKS = {"events-and-kpis.md": 4, "reproducibility.md": 4, "logging.md": 1}
+RUN_BLOCKS = {"events-and-kpis.md": 4, "kpi-reference.md": 1, "reproducibility.md": 4, "logging.md": 1}
 
 
 @pytest.mark.parametrize("name", RUN_BLOCKS)
@@ -151,7 +151,7 @@ def test_the_experiments_page_project_runs_as_the_page_says(tmp_path: Path) -> N
 
 # The event catalogue: one table row for each registered event type, with its class and its fields in order.
 CATALOGUE = DOCS / "reference" / "events.md"
-ROW = re.compile(r"^\| <span[^>]*>`([a-z_.]+)`<br>`(\w+)`</span> \| .*? \| (.*) \|$", re.MULTILINE)
+ROW = re.compile(r"^\| `([a-z_.]+)`<br>`(\w+)` \| .*? \| (.*) \|$", re.MULTILINE)
 
 
 def event_classes() -> dict[str, type]:

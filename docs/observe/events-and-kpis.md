@@ -225,11 +225,12 @@ shopfloor/max_queue_time: 29.630
 does not receive the events of another. A collector is an observer, so the rule of subscribers holds for it
 too: it reads the model and changes nothing.
 
-The API reference of [`KPI` and `Collector`](../api/events-and-traces.md) lists the other settings of a
-declaration, such as the value of a KPI without observations and how Studio draws a series between samples.
+[KPI declarations and the Collector class](kpi-reference.md) lists every setting of a declaration and every
+method of the class, and shows a KPI that is a mean over time.
 
 ## See also
 
+- [KPI declarations and the Collector class](kpi-reference.md): the reference for collectors of your own.
 - [Event catalogue](../reference/events.md): every event type and its fields.
 - [Record and replay a trace](traces.md): keep the events and KPIs of a run in a file.
 - [Experiments and comparisons](experiments.md): KPIs over replications, with confidence intervals.

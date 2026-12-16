@@ -46,14 +46,41 @@ index must have them in its own uv configuration.
 
 ## 2. Check the worker
 
+`workers list` prints the name, the host and the slots of each worker of the file:
+
 ```bash
 simulatte workers list
+```
+
+```text
+lab  lab-machine  4
+```
+
+`workers check` connects to one worker, once, and installs nothing:
+
+```bash
 simulatte workers check lab
 ```
 
-`check` prints whether the machine is reachable, its platform, its login shell, the version of uv it has and
-whether the cache directory can be written. It connects once and installs nothing. If uv is missing, install it
-yourself, or let Simulatte ask:
+```text
+worker lab (lab-machine)
+  reachable: yes
+  platform: Darwin arm64
+  shell: /bin/zsh
+  uv: 0.13.16
+  cache: writable
+```
+
+| Line | A worker that can run replications shows |
+|---|---|
+| `reachable` | `yes`. With `no`, the next line is what `ssh` said, and the other lines are missing. |
+| `platform` | the system and the processor of the machine; not Windows |
+| `shell` | the login shell: `sh`, `bash`, `zsh` or `fish` |
+| `uv` | a version. `missing` means uv was not found. |
+| `cache` | `writable`: the check creates the directory if it is missing. With `not writable`, change `cache` in `workers.toml` or the directory's permissions. |
+
+The command exits with 0 when the worker is ready, 1 when it is reachable and uv or the cache is not, and 2 when
+it cannot be reached. If uv is missing, install it yourself, or let Simulatte ask:
 
 ```bash
 simulatte workers setup lab --install-uv

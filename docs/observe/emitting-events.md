@@ -194,5 +194,5 @@ A collector can now subscribe to `InspectionFinished` with `scope_field = "stati
 
 - [Event catalogue](../reference/events.md): the built-in event types, as models for your own.
 - [Events and traces API](../api/events-and-traces.md): `event_type`, `Entity`, `StateSchema` and `Deltas`.
-- [Extending the shop floor](../tutorials/shopfloor-extensibility.md): hooks and strategies of the production
+- [Extend the shop floor](../tutorials/shopfloor-extensibility.md): hooks and strategies of the production
   components.

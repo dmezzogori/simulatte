@@ -341,7 +341,7 @@ counts the others in `ema_in_window_jobs`, whereas `ShopFloorKPIs` calls tardy a
 date.
 
 [Extend the shop floor](../tutorials/shopfloor-extensibility.md#2-a-callback-and-a-kpi-of-your-own) writes a
-collector, and [Events, traces and KPIs](../guides/events-and-traces.md) describes events and KPI declarations.
+collector, and [KPI declarations and the Collector class](../observe/kpi-reference.md) is the reference for writing one.
 
 ## Runner
 
