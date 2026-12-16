@@ -1,185 +1,209 @@
-# Comparing Release Policies
+# Comparing release policies
 
-This tutorial builds a six-server job shop and compares three release policies side by side:
+This tutorial measures several release policies of the library on one shop, with the same arrivals for each, and
+then tunes a parameter of one of them. After it you can describe a shop as a `Scenario`, build it under any
+policy with one call, and compare policies on KPIs measured after a warm-up.
 
-- **Immediate Release** — push system, no workload control
-- **LumsCor** — load-based pull system (Land's LUMS-COR)
-- **SLAR** — superfluous-load avoidance pull system
+It is the fourth tutorial of the series. You need
+[Release control and dispatching](release-control-and-dispatching.md) and the KPI collector of the
+[Quickstart](../introduction/quickstart.md). Every block runs in your browser: press **Run**.
 
-By running each policy with the same random seed you get a controlled, apples-to-apples comparison.
+## 1. The shop as a scenario
 
-> Prefer to run it live? The [workload-control](../examples/release-workload.md) and [WIP-cap](../examples/release-wip.md) galleries compare these and related policies in-browser.
+In the first two tutorials you built the shop object by object. A `Scenario` describes the same shop as data: the
+number of machines, the products with their shares, processing times and due dates, and the utilization to aim
+at. A builder of `simulatte.builders` then makes the shop floor, the machines, the pool, the router and one
+release policy from it.
 
----
+Make an empty file, `compare.py`, and write:
 
-## Why release control matters
+```python { .run }
+from simulatte import Environment
+from simulatte.builders import build_immediate_release_system
+from simulatte.collectors import ShopFloorKPIs
+from simulatte.distributions import Deterministic, Exponential, Uniform
+from simulatte.scenario import Scenario, SkuFamily
 
-In a push system every arriving job enters the shop floor immediately. At high utilisation (≈ 90 %) queues grow without bound and most jobs finish late. A **release policy** holds new jobs in a pre-shop pool (PSP) and only releases them when servers can absorb the load — trading a little PSP waiting time for dramatically shorter queue times and better due-date performance.
+SHOP = Scenario(
+    n_servers=3,
+    target_utilization=0.90,
+    families=(
+        SkuFamily(name="A", weight=0.7, service_time=Uniform(0.5, 1.5), due_date_offset=Uniform(10.0, 20.0)),
+        SkuFamily(name="B", weight=0.3, service_time=Exponential(1.0), due_date_offset=Deterministic(25.0)),
+    ),
+)
+print(f"arrival rate: {SHOP.resolved_arrival_rate():.2f} jobs per time unit")
 
-Simulatte ships three of the ready-made builder functions that encapsulate the full wiring of shop floor, servers, pre-shop pool, router, and release triggers. That makes policy comparison a matter of calling each builder in turn.
+with Environment(seed=42) as env:
+    env.configure_kpis(warmup=500)
+    system = build_immediate_release_system(env=env, scenario=SHOP)
+    kpis = ShopFloorKPIs(system.shop_floor).attach(env)
+    env.run(until=5500)
 
----
+for name, value in kpis.scalars().items():
+    print(f"{name}: {value:.3f}")
+```
 
-## Scenario setup
+```text
+arrival rate: 1.35 jobs per time unit
+shopfloor/makespan: 12.057
+shopfloor/lateness: -5.885
+shopfloor/tardiness: 1.933
+shopfloor/tardy_fraction: 0.256
+shopfloor/total_queue_time: 10.054
+shopfloor/throughput: 1.330
+shopfloor/utilization: 0.889
+shopfloor/jobs_in_system: 16.036
+```
 
-Six servers, exponential inter-arrivals (λ ≈ 1.56/time-unit), truncated 2-Erlang service times (µ = 2.0), uniform due dates at 30–45 time units after arrival. Utilisation ≈ 88 %. Simulation duration: 2 000 time units. Fixed seed: 42.
+The scenario does not give an arrival rate. It derives the rate that loads the machines to `target_utilization`:
+1.35 jobs per time unit, the rate you wrote by hand in the first tutorial. A scenario's routing is that of a job
+shop unless you choose another shop type; [Benchmark shops](../examples/benchmark-shops.md) compares the three.
 
----
+`build_immediate_release_system` builds the shop with no pool. The machines are named `wc-0` to `wc-2`, so the
+random streams differ from those of the shop you built by hand and the numbers are close to it, not equal.
 
-## Running the three policies
+## 2. One function, several policies
 
-Each builder returns a `BuiltSystem` named tuple — `(psp, servers, shopfloor, router, policy)`. The PSP is `None` for the push system and a `PreShopPool` instance for the pull systems; `policy` is the wired release policy (or `None` for the push baseline).
+Every builder takes `env` and `scenario`, and then the parameters of its policy. Put the run in a function that
+takes the builder and those parameters, and call it for each policy. Replace the file with:
 
-```python
-"""Compare Immediate Release, LumsCor, and SLAR release policies.
-
-Runs each policy for a fixed simulation time using the same random seed,
-then prints a comparison table of key performance metrics.
-
-Simplification note: uses a single run per policy (same seed for each)
-rather than multi-seed averaging, to keep the script self-contained and
-deterministic. The same seed gives identical arrival / service-time
-streams to all three policies (common-random-numbers design).
-"""
-
-from __future__ import annotations
-
+```python { .run }
+from simulatte import Environment
 from simulatte.builders import (
+    build_continuous_release_system,
+    build_conwip_system,
+    build_draco_system,
     build_immediate_release_system,
     build_lumscor_system,
     build_slar_system,
 )
-from simulatte.environment import Environment
+from simulatte.collectors import ShopFloorKPIs
+from simulatte.distributions import Deterministic, Exponential, Uniform
+from simulatte.scenario import Scenario, SkuFamily
 
-SEED = 42
-SIM_TIME = 2000.0
-
-
-def run_policy(builder_fn, seed: int = SEED, until: float = SIM_TIME) -> dict:
-    """Run a single simulation with the given builder and seed."""
-    with Environment(seed=seed) as env:
-        psp, servers, shopfloor, _router, _policy = builder_fn(env)
-        env.run(until=until)
-
-        done = shopfloor.jobs_done
-        n_done = len(done)
-        psp_size = len(psp) if psp is not None else 0
-        n_late = sum(1 for j in done if j.late)
-        mean_tardiness = sum(max(0.0, j.lateness) for j in done) / n_done if n_done else 0.0
-        mean_makespan = sum(j.makespan for j in done) / n_done if n_done else 0.0
-        avg_util = sum(s.utilization_rate for s in servers) / len(servers)
-        # End-of-simulation WIP: remaining work queued / in-progress on the shop floor
-        end_wip = sum(shopfloor.wip.values())
-
-    return {
-        "completed": n_done,
-        "psp_remaining": psp_size,
-        "late_pct": n_late / n_done * 100 if n_done else 0.0,
-        "mean_tardiness": mean_tardiness,
-        "mean_makespan": mean_makespan,
-        "end_wip": end_wip,
-        "avg_util_pct": avg_util * 100,
-    }
+SHOP = Scenario(
+    n_servers=3,
+    target_utilization=0.90,
+    families=(
+        SkuFamily(name="A", weight=0.7, service_time=Uniform(0.5, 1.5), due_date_offset=Uniform(10.0, 20.0)),
+        SkuFamily(name="B", weight=0.3, service_time=Exponential(1.0), due_date_offset=Deterministic(25.0)),
+    ),
+)
 
 
-def main() -> None:
-    policies = {
-        "Immediate": lambda env: build_immediate_release_system(env=env),
-        "LumsCor": lambda env: build_lumscor_system(env=env, check_timeout=10.0, wl_norm_level=5.0, allowance_factor=2),
-        "SLAR": lambda env: build_slar_system(env=env, allowance_factor=3.0),
-    }
-
-    results = {name: run_policy(fn) for name, fn in policies.items()}
-
-    print(f"Release policy comparison  (seed={SEED}, sim_time={SIM_TIME:.0f})")
-    print()
-
-    headers = ["Policy", "Done", "PSP left", "Late %", "Mean tardy", "Mean span", "End WIP", "Util %"]
-    widths = [10, 6, 8, 7, 10, 10, 9, 7]
-    header_line = "  ".join(h.ljust(w) for h, w in zip(headers, widths, strict=False))
-    print(header_line)
-    print("-" * len(header_line))
-
-    for name, r in results.items():
-        row = [
-            name.ljust(widths[0]),
-            str(r["completed"]).ljust(widths[1]),
-            str(r["psp_remaining"]).ljust(widths[2]),
-            f"{r['late_pct']:.1f}%".ljust(widths[3]),
-            f"{r['mean_tardiness']:.2f}".ljust(widths[4]),
-            f"{r['mean_makespan']:.2f}".ljust(widths[5]),
-            f"{r['end_wip']:.1f}".ljust(widths[6]),
-            f"{r['avg_util_pct']:.1f}%".ljust(widths[7]),
-        ]
-        print("  ".join(row))
-
-    print()
-    print("Columns:")
-    print("  Done       = jobs completed by sim_time")
-    print("  PSP left   = jobs still held in the pre-shop pool at end")
-    print("  Late %     = % of completed jobs that finished after their due date")
-    print("  Mean tardy = average tardiness (0 for on-time / early jobs)")
-    print("  Mean span  = average makespan (creation -> finish)")
-    print("  End WIP    = total remaining work on the shop floor at sim_time")
-    print("  Util %     = average server utilization")
+def run(build, **parameters):
+    """Run the shop under one policy and return its KPIs without the owner's prefix."""
+    with Environment(seed=42) as env:
+        env.configure_kpis(warmup=500)
+        system = build(env=env, scenario=SHOP, **parameters)
+        kpis = ShopFloorKPIs(system.shop_floor).attach(env)
+        env.run(until=5500)
+        return {name.split("/")[1]: value for name, value in kpis.scalars().items()}
 
 
-if __name__ == "__main__":
-    main()
+policies = {
+    "immediate": (build_immediate_release_system, {}),
+    "ConWIP": (build_conwip_system, {"wip_cap": 8}),
+    "LUMS COR": (build_lumscor_system, {"check_timeout": 5.0, "wl_norm_level": 4.0, "allowance_factor": 2}),
+    "continuous": (build_continuous_release_system, {"wl_norm_level": 4.0, "allowance_factor": 2}),
+    "SLAR": (build_slar_system, {"allowance_factor": 3.0}),
+    "DRACO": (build_draco_system, {"wip_target": 6, "loop_target": 3}),
+}
+
+print(f"{'policy':<12}{'makespan':>9}{'tardy':>8}{'tardiness':>11}{'jobs on floor':>15}{'throughput':>12}")
+for name, (build, parameters) in policies.items():
+    k = run(build, **parameters)
+    print(
+        f"{name:<12}{k['makespan']:>9.2f}{k['tardy_fraction']:>8.1%}{k['tardiness']:>11.2f}"
+        f"{k['jobs_in_system']:>15.2f}{k['throughput']:>12.3f}"
+    )
 ```
-
-The complete runnable script is at [`examples/comparing_release_policies.py`](https://github.com/dmezzogori/simulatte/blob/main/examples/comparing_release_policies.py).
-
-**Run it:**
-
-```bash
-uv run python examples/comparing_release_policies.py
-```
-
----
-
-## Results
 
 ```text
-Release policy comparison  (seed=42, sim_time=2000)
-
-Policy      Done    PSP left  Late %   Mean tardy  Mean span   End WIP    Util % 
----------------------------------------------------------------------------------
-Immediate   2963    0         10.5%    1.10        19.40       243.2      87.6%
-LumsCor     2969    49        8.9%     0.97        18.77       52.7       87.4%
-SLAR        2974    49        2.5%     0.20        18.53       49.7       87.6%
-
-Columns:
-  Done       = jobs completed by sim_time
-  PSP left   = jobs still held in the pre-shop pool at end
-  Late %     = % of completed jobs that finished after their due date
-  Mean tardy = average tardiness (0 for on-time / early jobs)
-  Mean span  = average makespan (creation -> finish)
-  End WIP    = total remaining work on the shop floor at sim_time
-  Util %     = average server utilization
+policy       makespan   tardy  tardiness  jobs on floor  throughput
+immediate       12.06   25.6%       1.93          16.04       1.330
+ConWIP          84.26   98.1%      66.37           8.00       1.295
+LUMS COR        11.79   21.6%       1.75           6.13       1.331
+continuous       9.67   12.5%       1.64           6.20       1.324
+SLAR            11.51   11.4%       0.88           6.80       1.330
+DRACO            9.32   10.7%       0.88           5.95       1.330
 ```
 
----
+Read the table by column:
 
-## Interpretation
+- **Jobs on the floor.** Every policy with a pool holds the floor at six to eight jobs, against sixteen with
+  immediate release.
+- **Makespan** counts a job's wait in the pool, so it says what the customer sees. Only some of the policies
+  shorten it.
+- **Tardy** is the share of jobs completed after their due date, and **tardiness** the mean delay, counting zero
+  for a job on time.
+- **Throughput.** A policy cannot complete more jobs than arrive. One that completes fewer, as ConWIP does here,
+  is holding jobs back faster than it releases them, and its pool grows for the whole run.
 
-**Immediate Release** pushes every arrival straight onto the shop floor and completes 2 963 jobs. There is no PSP, so all the queueing happens on the floor: the run ends during a congested spell, End WIP is high (243.2 units of remaining work) and 10.5 % of jobs finish late.
+Each run starts from the same seed, and the router's random streams do not depend on the policy, so the six
+policies face the same jobs with the same processing times and due dates. The differences in the table come from
+the policies alone.
 
-**LumsCor** holds 49 jobs in the PSP at the end of the simulation. Its workload norm keeps the floor light (End WIP = 52.7 against 243.2 for Immediate) and trims tardiness slightly (8.9 % late, mean tardiness 0.97 vs 1.10). Because it checks periodically (`check_timeout=10`), a job held in the pool may already be close to or past its due date when it is released, which limits that gain. (LumsCor gate-checks each candidate individually against the workload norm; it is not a true batch burst.)
+## 3. Tune a parameter
 
-**SLAR** keeps lateness much lower (2.5 %) with a mean tardiness of 0.20. It is reactive rather than periodic: it only releases when a server risks starvation or an urgent job needs insertion. That responsiveness gives SLAR the lowest tardiness in the table and, in this run, also the lowest End WIP (49.7, close to LumsCor's 52.7).
+ConWIP with a cap of eight jobs is the worst line of the table. The cap is a parameter, and before you conclude
+anything about a policy you must look at its parameters. Keep `SHOP` and `run`, and replace the rest with a sweep
+of the cap:
 
-### When to choose which policy
+```python { .run }
+from simulatte import Environment
+from simulatte.builders import build_conwip_system
+from simulatte.collectors import ShopFloorKPIs
+from simulatte.distributions import Deterministic, Exponential, Uniform
+from simulatte.scenario import Scenario, SkuFamily
 
-| Policy | Best for |
-|--------|----------|
-| Immediate Release | Baseline; low-utilisation shops where queues stay short naturally |
-| LumsCor | Shops with predictable, stable arrival patterns; simple to tune via `wl_norm_level` |
-| SLAR | High-utilisation shops with tight due dates; reacts to starvation and urgency events |
+SHOP = Scenario(
+    n_servers=3,
+    target_utilization=0.90,
+    families=(
+        SkuFamily(name="A", weight=0.7, service_time=Uniform(0.5, 1.5), due_date_offset=Uniform(10.0, 20.0)),
+        SkuFamily(name="B", weight=0.3, service_time=Exponential(1.0), due_date_offset=Deterministic(25.0)),
+    ),
+)
 
----
 
-## Next steps
+def run(build, **parameters):
+    """Run the shop under one policy and return its KPIs without the owner's prefix."""
+    with Environment(seed=42) as env:
+        env.configure_kpis(warmup=500)
+        system = build(env=env, scenario=SHOP, **parameters)
+        kpis = ShopFloorKPIs(system.shop_floor).attach(env)
+        env.run(until=5500)
+        return {name.split("/")[1]: value for name, value in kpis.scalars().items()}
 
-- [Release control and dispatching](release-control-and-dispatching.md) — deeper walkthrough of PSP, triggers, and composable policies
-- [Release Policies API](../api/release-policies.md) — full parameter reference
+
+print(f"{'wip_cap':<9}{'makespan':>9}{'tardy':>8}{'jobs on floor':>15}{'throughput':>12}")
+for wip_cap in (8, 12, 16, 24, 32):
+    k = run(build_conwip_system, wip_cap=wip_cap)
+    print(f"{wip_cap:<9}{k['makespan']:>9.2f}{k['tardy_fraction']:>8.1%}{k['jobs_in_system']:>15.2f}{k['throughput']:>12.3f}")
+```
+
+```text
+wip_cap   makespan   tardy  jobs on floor  throughput
+8            84.26   98.1%           8.00       1.295
+12           24.58   62.1%          11.15       1.326
+16           15.19   38.8%          13.26       1.329
+24           12.32   26.7%          15.12       1.330
+32           12.07   25.7%          15.88       1.330
+```
+
+A tight cap throttles the shop, and a loose one is immediate release under another name. ConWIP counts jobs and
+does not see which machine they wait for, which is the fault of the rule you wrote in the previous tutorial; the
+policies that look at the load of each machine do better on this shop at any cap.
+
+## What you built
+
+A comparison of six release policies on common arrivals, with KPIs measured after a warm-up, and a parameter
+sweep. The table is one seed, so one sample: the next tutorial,
+[Many seeds with Runner](multi-run-experiments.md), repeats a comparison over seeds and puts an interval on the
+difference.
+
+- [Release policies](../production/reference.md#release-policies) describes each policy and its parameters.
+- The galleries [Release: workload control](../examples/release-workload.md) and
+  [Release: WIP cap](../examples/release-wip.md) compare the policies on the library's default shop.

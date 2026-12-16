@@ -1,275 +1,243 @@
-# ShopFloor extensibility
+# Extend the shop floor
 
-Goal: customize simulation behavior by composing a `ShopFloor` with hooks, WIP strategies, and collectors.
+This tutorial adds behaviour of your own to the shop of the first tutorial: a setup time when a machine changes
+product, a function called when a job finishes, a KPI that the library does not compute, and another way to
+measure the load of the machines. After it you can change what happens around an operation and measure what you
+need, without subclassing anything of the shop floor.
 
-## 1) Hooks: `on_before_operation` / `on_after_operation`
+You need [Build a shop by hand](basic-manufacturing-system.md), whose last program is the starting point. Every
+block runs in your browser: press **Run**.
 
-Hooks are called for each operation of each job:
+## 1. A setup time
 
-- `on_before_operation`: after the server is acquired, before material delivery and processing
-- `on_after_operation`: after processing (and WIP update), before the operation-completed signal is emitted
+A hook is a function that the shop floor calls for every operation of every job, with the job, the server, the
+index of the operation in the job's routing and its processing time. A hook given as `on_before_operation` runs
+when the job has the machine and before the processing starts. If the hook is a generator, the shop floor waits
+for the events it yields, and the machine stays taken meanwhile.
 
-Hooks may be **plain synchronous functions** (returning `None`) or **generator-based** (yielding SimPy events). Both styles can coexist in the same hook list.
+Write a hook that takes 0.1 time units when a machine changes product. It must remember the last product of each
+machine, so make it a method of a small class. Replace `shop.py` with:
 
-### Example: synchronous dispatch hook
-
-```python
-from simulatte.environment import Environment
-from simulatte.job import ProductionJob
+```python { .run }
+from simulatte import Environment
+from simulatte.distributions import Exponential, PureJobShopRouting, Uniform
+from simulatte.router import Router
 from simulatte.server import Server
 from simulatte.shopfloor import ShopFloor
 
 
-def dispatch_hook(job, server, op_index, processing_time) -> None:
-    server.sort_queue()
+class Changeover:
+    """A setup of `duration` before an operation whose product differs from the machine's last one."""
+
+    def __init__(self, duration):
+        self.duration = duration
+        self.last_product = {}
+        self.count = 0
+
+    def before_operation(self, job, server, op_index, processing_time):
+        if self.last_product.get(server) not in (None, job.sku):
+            self.count += 1
+            yield server.env.timeout(self.duration)
+        self.last_product[server] = job.sku
 
 
-env = Environment()
-shopfloor = ShopFloor(env=env, on_after_operation=dispatch_hook)
-```
+changeover = Changeover(duration=0.1)
 
-### Example: generator hook with setup time
-
-```python
-from simulatte.environment import Environment
-from simulatte.job import ProductionJob
-from simulatte.server import Server
-from simulatte.shopfloor import ShopFloor
-from simulatte.typing import ProcessGenerator
-
-
-def setup_hook(job, server, op_index, processing_time) -> ProcessGenerator:
-    yield server.env.timeout(2.0)  # fixed setup time
-
-
-env = Environment()
-shopfloor = ShopFloor(env=env, on_before_operation=setup_hook)
-server = Server(env=env, capacity=1, shopfloor=shopfloor)
-
-job = ProductionJob(env=env, sku="A", servers=[server], processing_times=[5.0], due_date=100.0)
-shopfloor.add(job)
-env.run()
-
-assert job.finished_at == 7.0
-```
-
-### Post-construction registration
-
-When the hook object needs a back-reference to the shopfloor (chicken-and-egg), register after construction:
-
-```python
-shopfloor = ShopFloor(env=env)
-shopfloor.on_after_operation(my_dispatcher.on_after_operation)
-shopfloor.on_job_finished(my_dispatcher.on_job_finished)
-```
-
-## 2) WIP strategies
-
-**WIP (Work-in-Progress)** is here treated as the overall workload — measured in time units — present in the shopfloor at a given moment. It is stored as `shopfloor.wip[server]` and updated when jobs enter the shopfloor and when operations complete.
-
-Built-ins:
-
-- `StandardWIPStrategy`: adds full processing time for each server in the routing
-- `CorrectedWIPStrategy`: discounts by operation position (1/1, 1/2, 1/3, …) and adjusts remaining operations as the job progresses
-
-### Choose a strategy at construction
-
-```python
-from simulatte.environment import Environment
-from simulatte.shopfloor import CorrectedWIPStrategy, ShopFloor
-
-env = Environment()
-shopfloor = ShopFloor(env=env, wip_strategy=CorrectedWIPStrategy())
-```
-
-### Swap a strategy later
-
-```python
-from simulatte.shopfloor import CorrectedWIPStrategy
-
-shopfloor.set_wip_strategy(CorrectedWIPStrategy())
-```
-
-## 3) Metrics: the default EMA collector
-
-Metrics come from **collectors** that listen to the events of the simulation (`simulatte.collectors`). Every `ShopFloor` attaches an `EMACollector` (EMA: exponential moving average) as `shopfloor.metrics`; it updates at each completed job. Its smoothing factor is `ema_alpha` (default 0.01):
-
-```python
-from simulatte.environment import Environment
-from simulatte.job import ProductionJob
-from simulatte.server import Server
-from simulatte.shopfloor import ShopFloor
-
-env = Environment()
-shopfloor = ShopFloor(env=env, ema_alpha=0.05)
-server = Server(env=env, capacity=1, shopfloor=shopfloor)
-shopfloor.add(ProductionJob(env=env, sku="A", servers=[server], processing_times=[5.0], due_date=10.0))
-env.run()
-
-metrics = shopfloor.metrics
-print(metrics.ema_makespan, metrics.ema_total_queue_time)
-```
-
-It exposes `ema_makespan`, `ema_tardy_jobs`, `ema_early_jobs`, `ema_in_window_jobs`, `ema_time_in_psp`, `ema_time_in_shopfloor` and `ema_total_queue_time`.
-
-The EMAs split jobs by the due-date window (±7 time units): `ema_tardy_jobs` counts late jobs *outside* the window and `ema_in_window_jobs` those inside it, so a job that finishes a little late is not "tardy" here. `ShopFloorKPIs` (below) defines tardy as any positive lateness.
-
-### Disable the default metrics
-
-```python
-shopfloor = ShopFloor(env=env, default_metrics=False)  # shopfloor.metrics is None
-```
-
-### Window-aware KPIs
-
-The EMAs include every completed job, warm-up included. `ShopFloorKPIs` computes results over the observation window, which starts at the warm-up set with `env.configure_kpis(warmup=...)`: job means (`makespan`, `lateness`, `tardiness`, `tardy_fraction`, `total_queue_time`) over the jobs completed in the window, `throughput`, and the time-weighted `utilization` of the servers and `jobs_in_system`, clipped at the window boundaries. The results are keyed `"<shop floor id>/<kpi>"` and also appear in `env.fingerprint().kpis`:
-
-```python
-from simulatte.collectors import ShopFloorKPIs
-
-env = Environment()
-env.configure_kpis(warmup=100.0)
-shopfloor = ShopFloor(env=env)
-kpis = ShopFloorKPIs(shopfloor).attach(env)
-# ... add servers and jobs, run ...
-print(kpis.scalars())  # {"shopfloor-0/makespan": ..., "shopfloor-0/utilization": ..., ...}
-```
-
-## 4) Time-series collectors and plotting
-
-Time-series collectors record `(time, value)` points over simulation time for analysis and plots. Attach them to their owner with `attach(env)` before the run; `env.collectors` lists every attached collector.
-
-### Shop-floor series
-
-```python
-from simulatte.collectors import ShopFloorTimeSeries
-from simulatte.environment import Environment
-from simulatte.job import ProductionJob
-from simulatte.server import Server
-from simulatte.shopfloor import ShopFloor
-
-env = Environment()
-shopfloor = ShopFloor(env=env)
-server = Server(env=env, capacity=1, shopfloor=shopfloor)
-series = ShopFloorTimeSeries(shopfloor).attach(env)
-
-job = ProductionJob(env=env, sku="A", servers=[server], processing_times=[5.0], due_date=10.0)
-shopfloor.add(job)
-env.run()
-
-# Plot collected metrics (requires matplotlib)
-series.plot_wip()
-series.plot_job_count()
-series.plot_throughput()
-series.plot_lateness()
-```
-
-`ShopFloorTimeSeries` tracks:
-
-- `wip_ts`: Total WIP over time
-- `job_count_ts`: Number of jobs in system over time
-- `throughput_ts`: Cumulative completed jobs
-- `lateness_ts`: Job lateness at completion
-
-### Access raw data
-
-```python
-# Each time-series is a list of (time, value) tuples
-for time, wip in series.wip_ts:
-    print(f"t={time}: WIP={wip}")
-```
-
-### Server series
-
-`ServerTimeSeries` records the queue length (`qt`) and the utilization (`ut`) of one server, with `plot_qt()` and `plot_ut()`:
-
-```python
-from simulatte.collectors import ServerTimeSeries
-
-queue = ServerTimeSeries(server).attach(env)
-# ... run ...
-queue.plot_qt()
-```
-
-### CurrentWorkloadCollector
-
-`CurrentWorkloadCollector` measures the **true remaining processing work** on the shop floor — the sum of the processing times of the operations not yet completed by the jobs on it — regardless of WIP strategy. Unlike `ShopFloorTimeSeries.wip_ts` (which reflects the active `WIPStrategy` and its position discounting), these values represent actual workload. Work leaves the total when its operation completes, even if an after-operation hook still holds the server.
-
-```python
-from simulatte.collectors import CurrentWorkloadCollector
-from simulatte.environment import Environment
-from simulatte.shopfloor import ShopFloor
-
-env = Environment()
-shopfloor = ShopFloor(env=env)
-workload = CurrentWorkloadCollector(shopfloor).attach(env)
-```
-
-It records a point on every job entry and every operation completion:
-
-```python
-# After simulation
-for time, remaining in workload.wip_ts:
-    print(f"t={time}: remaining work={remaining:.2f}")
-```
-
-The builder functions also accept `collect_workload=True` as a shorthand (and `build_immediate_release_system` accepts `collect_time_series=True`, which attaches a `ServerTimeSeries` to each server):
-
-```python
-from simulatte.builders import build_immediate_release_system
-from simulatte.collectors import CurrentWorkloadCollector
-
-_, servers, shopfloor, router, _ = build_immediate_release_system(
+env = Environment(seed=42)
+shop_floor = ShopFloor(env=env, on_before_operation=changeover.before_operation)  # new
+servers = [Server(env=env, capacity=1, shopfloor=shop_floor, name=name) for name in ("cutting", "welding", "painting")]
+router = Router(
     env=env,
-    collect_workload=True,
+    shopfloor=shop_floor,
+    servers=servers,
+    psp=None,
+    inter_arrival_distribution=Exponential(1.35),
+    sku_distributions={"A": 0.7, "B": 0.3},
+    sku_routings={"A": PureJobShopRouting(servers), "B": PureJobShopRouting(servers)},
+    sku_service_times={
+        "A": {server: Uniform(0.5, 1.5) for server in servers},
+        "B": {server: Exponential(1.0) for server in servers},
+    },
+    due_date_offset_distribution={"A": Uniform(10.0, 20.0), "B": 25.0},
 )
-workload = next(c for c in env.collectors if isinstance(c, CurrentWorkloadCollector))
+env.run(until=5000)
+
+done = shop_floor.jobs_done
+print(f"jobs completed: {len(done)}, setups: {changeover.count}")
+print(f"mean time on the floor: {shop_floor.average_time_in_system:.2f}")
+print(f"late jobs: {sum(job.late for job in done) / len(done):.1%}")
+print(f"mean utilization: {sum(server.utilization_rate for server in servers) / len(servers):.1%}")
 ```
 
-### Write your own collector
+```text
+jobs completed: 6694, setups: 5600
+mean time on the floor: 15.03
+late jobs: 34.7%
+mean utilization: 89.2%
+```
 
-A collector subclasses `simulatte.kpi.Collector`, names the event classes it listens to in `subscribes`, and handles them in `on_event`. With `scope_field = "shopfloor"` it only receives the events of its own shop floor. Collectors observe: they read objects without changing them and never schedule SimPy events or draw random numbers.
+A setup of a tenth of a time unit, less than one operation in two, raises the time on the floor from 10.2 to
+15.0 and the share of late jobs from 18 % to 35 %: at 90 % utilization the shop has little capacity to spare.
+The utilization printed has barely moved, because `utilization_rate` counts processing time only.
 
-```python
-from typing import ClassVar
+A hook is either a generator, like this one, or a plain function that returns nothing; a hook that returns
+anything else raises `TypeError`. `on_after_operation` takes hooks that run when the processing ends, with the
+machine still taken.
 
-from simulatte.kpi import Collector
-from simulatte.shopfloor import JobFinished
+## 2. A callback and a KPI of your own
+
+Two more extension points observe the shop instead of changing it:
+
+- `on_job_finished` takes a function called with each job that completes its routing.
+- A collector listens to the events of the simulation and turns them into KPIs. `ShopFloorKPIs` is one. You write
+  another by subclassing `Collector`: declare the KPI, name the events to receive, and record an observation for
+  each.
+
+Count the late jobs of each product with a callback, and measure the worst lateness with a collector. Add the
+lines marked `# new`:
+
+```python { .run }
+from typing import ClassVar  # new
+
+from simulatte import Environment
+from simulatte.distributions import Exponential, PureJobShopRouting, Uniform
+from simulatte.kpi import KPI, Collector  # new
+from simulatte.router import Router
+from simulatte.server import Server
+from simulatte.shopfloor import JobFinished, ShopFloor  # new: JobFinished
 
 
-class TardyTracker(Collector):
+class Changeover:
+    """A setup of `duration` before an operation whose product differs from the machine's last one."""
+
+    def __init__(self, duration):
+        self.duration = duration
+        self.last_product = {}
+        self.count = 0
+
+    def before_operation(self, job, server, op_index, processing_time):
+        if self.last_product.get(server) not in (None, job.sku):
+            self.count += 1
+            yield server.env.timeout(self.duration)
+        self.last_product[server] = job.sku
+
+
+class WorstLateness(Collector):  # new
+    """The largest lateness among the jobs completed after the warm-up."""
+
+    kpis: ClassVar = (KPI("worst_lateness", unit="time", aggregation="max"),)
     subscribes: ClassVar = (JobFinished,)
     scope_field: ClassVar = "shopfloor"
 
-    def __init__(self, shopfloor) -> None:
-        super().__init__(shopfloor)
-        self.tardy_times: list[float] = []
-
-    def on_event(self, event) -> None:
-        if event.lateness > 0:
-            self.tardy_times.append(event.t)
+    def on_event(self, event):
+        self.observe("worst_lateness", event.lateness)
 
 
-tracker = TardyTracker(shopfloor).attach(env)
+late = {"A": 0, "B": 0}  # new
+
+
+def count_late(job):  # new
+    if job.late:
+        late[job.sku] += 1
+
+
+changeover = Changeover(duration=0.1)
+
+env = Environment(seed=42)
+env.configure_kpis(warmup=500)  # new
+shop_floor = ShopFloor(
+    env=env,
+    on_before_operation=changeover.before_operation,
+    on_job_finished=count_late,  # new
+)
+servers = [Server(env=env, capacity=1, shopfloor=shop_floor, name=name) for name in ("cutting", "welding", "painting")]
+router = Router(
+    env=env,
+    shopfloor=shop_floor,
+    servers=servers,
+    psp=None,
+    inter_arrival_distribution=Exponential(1.35),
+    sku_distributions={"A": 0.7, "B": 0.3},
+    sku_routings={"A": PureJobShopRouting(servers), "B": PureJobShopRouting(servers)},
+    sku_service_times={
+        "A": {server: Uniform(0.5, 1.5) for server in servers},
+        "B": {server: Exponential(1.0) for server in servers},
+    },
+    due_date_offset_distribution={"A": Uniform(10.0, 20.0), "B": 25.0},
+)
+worst = WorstLateness(shop_floor).attach(env)  # new: before the run
+env.run(until=5000)
+
+print(f"late jobs by product: {late}")
+for name, value in worst.scalars().items():
+    print(f"{name}: {value:.2f}")
 ```
 
-The events of a job's life on the shop floor are `ShopFloorEntered`, `OperationStarted`, `OperationCompleted`, `ShopFloorWipUpdated` and `JobFinished` (in `simulatte.shopfloor`); the server events are `JobQueued`, `JobGranted`, `JobQueueLeft`, `JobReleased`, `ServerQueueReordered` and `ServerWorkCredited` (in `simulatte.server`).
-
-## 5) Job-finished callbacks
-
-Use `on_job_finished` to run synchronous callbacks when a job completes its full routing:
-
-```python
-finished = []
-
-
-def on_finished(job) -> None:
-    finished.append(job)
-
-
-shopfloor = ShopFloor(env=env, on_job_finished=on_finished)
+```text
+late jobs by product: {'A': 1941, 'B': 384}
+shopfloor-0/worst_lateness: 48.69
 ```
 
-## Next
+The collector has three class attributes. `kpis` declares the KPI and how its observations are aggregated.
+`subscribes` names the event classes that `on_event` receives. `scope_field` names the field of the event that
+holds the owner's id, so a collector attached to one shop floor ignores the jobs of another.
 
-- [Multi-run experiments](multi-run-experiments.md)
+`observe` keeps an observation only when it is made after the warm-up, so the KPI covers the same window as those
+of `ShopFloorKPIs`. The callback counts every job, the warm-up included.
+
+A collector only observes: it reads the event and must not change the model, schedule anything or draw a random
+number. The result is named `<owner>/<name>`; this shop floor has no `name=`, so its id is `shopfloor-0`.
+
+## 3. Another measure of load
+
+The shop floor keeps a load for each machine in `shop_floor.wip`: the processing time of the jobs on the floor
+that still have to visit it. Release policies read it. A WIP strategy decides how that load is counted, and you
+choose it with `wip_strategy=`.
+
+This small program adds the three jobs of the first tutorial to two shop floors and prints the load before
+anything runs:
+
+```python { .run }
+from simulatte import Environment
+from simulatte.job import ProductionJob
+from simulatte.server import Server
+from simulatte.shopfloor import CorrectedWIPStrategy, ShopFloor, StandardWIPStrategy
+
+for strategy in (StandardWIPStrategy(), CorrectedWIPStrategy()):
+    env = Environment(seed=42)
+    shop_floor = ShopFloor(env=env, wip_strategy=strategy)
+    cutting = Server(env=env, capacity=1, shopfloor=shop_floor, name="cutting")
+    welding = Server(env=env, capacity=1, shopfloor=shop_floor, name="welding")
+    jobs = [
+        ProductionJob(env=env, sku="A", servers=[cutting, welding], processing_times=[5.0, 3.0], due_date=12.0),
+        ProductionJob(env=env, sku="A", servers=[cutting, welding], processing_times=[4.0, 2.0], due_date=12.0),
+        ProductionJob(env=env, sku="B", servers=[welding], processing_times=[6.0], due_date=10.0),
+    ]
+    for job in jobs:
+        shop_floor.add(job)
+    load = {server.id: value for server, value in shop_floor.wip.items()}
+    print(f"{type(strategy).__name__}: {load}")
+```
+
+```text
+StandardWIPStrategy: {'cutting': 9.0, 'welding': 11.0}
+CorrectedWIPStrategy: {'cutting': 9.0, 'welding': 8.5}
+```
+
+`StandardWIPStrategy`, the default, counts the whole processing time of every operation to come: welding carries
+3 + 2 + 6. `CorrectedWIPStrategy` divides the time of an operation by its position in what is left of the job's
+routing, so the two jobs that reach welding second count for half: 1.5 + 1 + 6. Work that is still upstream
+weighs less, and the load of a machine is closer to what it will soon have to do.
+
+The library's workload policies set the corrected strategy themselves. A strategy of your own is a class with
+the two methods of [`WIPStrategy`](../api/core.md).
+
+## What you built
+
+A shop with a sequence-dependent setup, a callback, a collector with a KPI of its own, and a choice of WIP
+strategy. [Extension points](../production/reference.md#extension-points-of-the-shop-floor) lists every hook
+with its arguments and the moment it is called, and
+[Collectors](../production/reference.md#collectors) the collectors the library provides.
+
+The next tutorial, [Comparing release policies](comparing-release-policies.md), goes back to release control and
+measures the library's policies on this shop.

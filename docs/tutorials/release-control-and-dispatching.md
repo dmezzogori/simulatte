@@ -1,568 +1,320 @@
 # Release control and dispatching
 
-Goal: control when jobs enter the shopfloor using release policies and apply dispatching rules for queue ordering.
+This tutorial adds the two controls of a job shop to the shop of the previous tutorial: a pre-shop pool with a
+release rule, which decides when a job enters the shop floor, and a dispatching rule, which decides the order of
+each machine's queue. After it you can write both kinds of rule yourself and replace yours with one of the
+library's.
 
-> See the runnable [dispatching](../examples/dispatching-stateless.md) and [release policy](../examples/release-workload.md) galleries to compare every rule and policy in your browser.
+You need [Build a shop by hand](basic-manufacturing-system.md), whose last program is the starting point. Every
+block runs in your browser: press **Run**.
 
-## 1) Push vs pull systems
+## 1. A pool and a release rule
 
-In a **push** system, jobs enter the shopfloor immediately upon arrival. Simple, but can lead to high WIP (Work-in-Progress) and long queues.
+In the shop as you left it every job goes to the floor when it arrives, 18 % of the jobs are late, and a job
+spends ten time units on the floor. A `PreShopPool` holds arriving jobs until something releases them. The pool
+decides nothing: you register functions that it calls when a job arrives, and that the shop floor calls when a
+machine finishes an operation.
 
-In a **pull** system, jobs wait in a PSP (Pre-Shop Pool) and are released only when conditions are met (e.g., workload below threshold, server starving). This controls WIP and improves flow times.
+Write a rule that keeps at most six jobs on the floor. Replace `shop.py` with:
 
-```
-Push:  Arrivals ────────────────> ShopFloor
-
-Pull:  Arrivals ───> PSP ───> ShopFloor
-                      │
-              (release policy decides when)
-```
-
-## 2) The Pre-Shop Pool
-
-The `PreShopPool` is a pure container with no built-in release logic. It holds jobs and provides events that external processes can monitor.
-
-```python
-from simulatte.environment import Environment
+```python { .run }
+from simulatte import Environment
+from simulatte.distributions import Exponential, PureJobShopRouting, Uniform
 from simulatte.psp import PreShopPool
+from simulatte.router import Router
+from simulatte.server import Server
 from simulatte.shopfloor import ShopFloor
 
-env = Environment()
-shopfloor = ShopFloor(env=env)
-psp = PreShopPool(env=env, shopfloor=shopfloor)
+WIP_CAP = 6
+
+env = Environment(seed=42)
+shop_floor = ShopFloor(env=env)
+servers = [Server(env=env, capacity=1, shopfloor=shop_floor, name=name) for name in ("cutting", "welding", "painting")]
+psp = PreShopPool(env=env, shopfloor=shop_floor)  # new
+router = Router(
+    env=env,
+    shopfloor=shop_floor,
+    servers=servers,
+    psp=psp,  # new: arrivals go to the pool
+    inter_arrival_distribution=Exponential(1.35),
+    sku_distributions={"A": 0.7, "B": 0.3},
+    sku_routings={"A": PureJobShopRouting(servers), "B": PureJobShopRouting(servers)},
+    sku_service_times={
+        "A": {server: Uniform(0.5, 1.5) for server in servers},
+        "B": {server: Exponential(1.0) for server in servers},
+    },
+    due_date_offset_distribution={"A": Uniform(10.0, 20.0), "B": 25.0},
+)
+
+
+def release_under_cap(job, _):
+    """Release the oldest jobs of the pool while the floor holds fewer than WIP_CAP jobs."""
+    while not psp.empty and len(shop_floor.jobs) < WIP_CAP:
+        psp.release(next(iter(psp.jobs)))
+
+
+psp.on_arrival(release_under_cap)  # called with (job, psp) when a job enters the pool
+shop_floor.on_processing_end(release_under_cap)  # called with (job, server) when an operation ends
+env.run(until=5000)
+
+done = shop_floor.jobs_done
+print(f"jobs completed: {len(done)}, in the pool: {len(psp)}, on the floor: {len(shop_floor.jobs)}")
+print(f"mean time on the floor: {shop_floor.average_time_in_system:.2f}")
+print(f"mean makespan: {sum(job.makespan for job in done) / len(done):.2f}")
+print(f"late jobs: {sum(job.late for job in done) / len(done):.1%}")
+print(f"mean utilization: {sum(server.utilization_rate for server in servers) / len(servers):.1%}")
 ```
 
-Key properties:
-
-- `psp.empty`: True if no jobs waiting
-- `psp.jobs`: Iterate over waiting jobs (FIFO — First-In-First-Out — order)
-- `psp.new_job`: Event that fires when a job is added
-
-## 3) Composing release logic
-
-Release policies are wired to the simulation through callback registration methods on `ShopFloor` and `PreShopPool`:
-
-| Method | Fires when | Use case |
-|--------|-----------|----------|
-| `psp.on_arrival(callback)` | New job enters PSP | Immediate decisions |
-| `shopfloor.on_processing_end(callback)` | Job finishes at a server | Starvation avoidance |
-
-For periodic checks, a `periodic_trigger` process is also available (see below).
-
-Example: compose event-driven callbacks with a periodic trigger:
-
-```python
-from simulatte.policies.triggers import periodic_trigger
-
-
-def my_release_fn(psp):
-    """Release oldest job if shopfloor WIP is low."""
-    if not psp.empty and len(psp.shopfloor.jobs) < 10:
-        job = psp.remove()
-        psp.shopfloor.add(job)
-
-
-def my_starvation_fn(job, server):
-    """Release a PSP job when a server might starve.
-
-    Called after a job finishes processing at a server.
-    We check if the server is now empty.
-    """
-    if server.empty and not psp.empty:
-        # Find a job that starts at this server
-        for candidate in psp.jobs_starting_at(server):
-            psp.release(candidate)
-            break
-
-
-def my_arrival_fn(job, psp):
-    """Release a job immediately if its first server is idle."""
-    if job.servers[0].is_idle:
-        psp.release(job)
-
-
-# Register callbacks
-shopfloor.on_processing_end(my_starvation_fn)
-psp.on_arrival(my_arrival_fn)
-env.process(periodic_trigger(psp, 5.0, my_release_fn))
+```text
+jobs completed: 6158, in the pool: 576, on the floor: 6
+mean time on the floor: 4.57
+mean makespan: 234.13
+late jobs: 92.9%
+mean utilization: 81.8%
 ```
 
-The `psp.release(job)` method is a convenience for `psp.remove(job=job)` followed by `shopfloor.add(job)`.
+The floor is calm: a job spends 4.6 time units on it instead of 10.2. The shop is worse all the same. Hundreds of
+jobs wait in the pool, the makespan, which counts the wait in the pool, is over 200, and nearly every job is late.
 
-### Advanced: process-based triggers
+The utilization shows why: it fell from 90 % to 82 %. When the six jobs on the floor queue at one machine, the
+other two stand idle while jobs that start on them wait in the pool. A cap on the number of jobs cannot see that.
 
-For cases that require full SimPy process semantics (e.g., yielding timeouts or composing with other events), lower-level trigger functions are available in `simulatte.policies.triggers`:
+## 2. Keep the machines fed
 
-| Trigger | Fires when |
-|---------|-----------|
-| `periodic_trigger` | At regular intervals |
-| `on_arrival_trigger` | New job enters PSP |
-| `on_completion_trigger` | Job finishes at server |
+Add two rules that release a job when a machine would otherwise stand idle. The library has the first:
+`starvation_avoidance` releases an arriving job whose first machine is idle. Write the second: when a machine
+finishes an operation and has nothing else to do, release the oldest job of the pool that starts on it.
 
-These are started as SimPy processes and run in an infinite loop:
-
-```python
-from simulatte.policies.triggers import on_arrival_trigger, on_completion_trigger
-
-# Process-based equivalents of the callbacks above
-env.process(on_arrival_trigger(psp, my_arrival_fn))
-env.process(on_completion_trigger(shopfloor, psp, my_starvation_trigger_fn))
-```
-
-In most cases the callback APIs (`psp.on_arrival`, `shopfloor.on_processing_end`) are simpler and preferred. Use the process-based triggers when you need to yield SimPy events inside your release logic.
-
-## 4) Using builders
-
-Simulatte provides builder functions for common configurations.
-
-### Immediate release (baseline)
-
-Jobs bypass the PSP entirely. Useful as a baseline for comparison.
+Add the import, the function and the two registrations marked `# new`:
 
 ```python { .run }
-from simulatte.builders import build_immediate_release_system
-from simulatte.environment import Environment
+from simulatte import Environment
+from simulatte.distributions import Exponential, PureJobShopRouting, Uniform
+from simulatte.policies.starvation_avoidance import starvation_avoidance  # new
+from simulatte.psp import PreShopPool
+from simulatte.router import Router
+from simulatte.server import Server
+from simulatte.shopfloor import ShopFloor
 
-env = Environment()
-_, servers, shopfloor, router, _ = build_immediate_release_system(env=env)
-env.run(until=1000)
+WIP_CAP = 6
 
-print(f"Jobs completed: {len(shopfloor.jobs_done)}")
-print(f"Avg time in system: {shopfloor.average_time_in_system:.2f}")
+env = Environment(seed=42)
+shop_floor = ShopFloor(env=env)
+servers = [Server(env=env, capacity=1, shopfloor=shop_floor, name=name) for name in ("cutting", "welding", "painting")]
+psp = PreShopPool(env=env, shopfloor=shop_floor)
+router = Router(
+    env=env,
+    shopfloor=shop_floor,
+    servers=servers,
+    psp=psp,
+    inter_arrival_distribution=Exponential(1.35),
+    sku_distributions={"A": 0.7, "B": 0.3},
+    sku_routings={"A": PureJobShopRouting(servers), "B": PureJobShopRouting(servers)},
+    sku_service_times={
+        "A": {server: Uniform(0.5, 1.5) for server in servers},
+        "B": {server: Exponential(1.0) for server in servers},
+    },
+    due_date_offset_distribution={"A": Uniform(10.0, 20.0), "B": 25.0},
+)
+
+
+def release_under_cap(job, _):
+    """Release the oldest jobs of the pool while the floor holds fewer than WIP_CAP jobs."""
+    while not psp.empty and len(shop_floor.jobs) < WIP_CAP:
+        psp.release(next(iter(psp.jobs)))
+
+
+def feed(job, server):  # new
+    """Release a job that starts on a machine that has just become idle."""
+    waiting = psp.jobs_starting_at(server)
+    if server.is_idle and waiting:
+        psp.release(waiting[0])
+
+
+psp.on_arrival(starvation_avoidance)  # new
+psp.on_arrival(release_under_cap)
+shop_floor.on_processing_end(feed)  # new
+shop_floor.on_processing_end(release_under_cap)
+env.run(until=5000)
+
+done = shop_floor.jobs_done
+print(f"jobs completed: {len(done)}, in the pool: {len(psp)}, on the floor: {len(shop_floor.jobs)}")
+print(f"mean time on the floor: {shop_floor.average_time_in_system:.2f}")
+print(f"mean makespan: {sum(job.makespan for job in done) / len(done):.2f}")
+print(f"late jobs: {sum(job.late for job in done) / len(done):.1%}")
+print(f"mean utilization: {sum(server.utilization_rate for server in servers) / len(servers):.1%}")
 ```
 
-The default `Scenario` (a 6-machine pure job shop at ρ=0.90) reflects a standard benchmark workload — pass a custom `scenario=Scenario(...)` to model other regimes.
+```text
+jobs completed: 6708, in the pool: 26, on the floor: 6
+mean time on the floor: 4.43
+mean makespan: 10.50
+late jobs: 18.4%
+mean utilization: 89.3%
+```
 
-Optional parameters:
+The utilization is back at 89 % and the pool stays short. A job now spends 4.4 time units on the floor and the
+rest of its makespan in the pool. The share of late jobs is that of the shop without a pool: this release rule
+moved the waiting from the floor to the pool and did not shorten it. Which job waits is the next step.
 
-- `priority_policies`: A callable `(job, server) -> float` used to assign queue priorities (dispatching rules). Lower values are served first. Pass `None` (default) for FIFO ordering.
-- `collect_workload`: If `True`, attaches a `CurrentWorkloadCollector` that records total remaining processing work over time (see [ShopFloor extensibility](shopfloor-extensibility.md#currentworkloadcollector)).
+Several functions can be registered on the same pool and shop floor. They are called in the order of their
+registration.
 
-A ready-made immediate release with SPT (Shortest Processing Time) dispatching rule is available:
+## 3. A dispatching rule
 
-```python
-from simulatte.builders import build_immediate_release_system
+A dispatching rule orders the queue of a machine. It is a function of a job and a server that returns a number,
+and the job with the lowest number is served first. The router gives the rule to every job it creates, through
+`priority_policies`. Without a rule a queue is served in order of arrival.
+
+To compare rules on the same shop, move the model into a function that takes the rule. The library's
+`shortest_processing_time` is one rule; `slack_per_operation` below is one of your own. Replace the file with:
+
+```python { .run }
+from simulatte import Environment
 from simulatte.dispatching_rules import shortest_processing_time
+from simulatte.distributions import Exponential, PureJobShopRouting, Uniform
+from simulatte.policies.starvation_avoidance import starvation_avoidance
+from simulatte.psp import PreShopPool
+from simulatte.router import Router
+from simulatte.server import Server
+from simulatte.shopfloor import ShopFloor
 
-_, servers, shopfloor, router, _ = build_immediate_release_system(
-    env=env,
-    priority_policies=shortest_processing_time,
-)
+WIP_CAP = 6
+
+
+def slack_per_operation(job, server):
+    """The time left to the due date, shared among the operations still to do."""
+    return (job.due_date - server.env.now) / len(job.unfinished_routing)
+
+
+def run(rule):
+    env = Environment(seed=42)
+    shop_floor = ShopFloor(env=env)
+    servers = [Server(env=env, capacity=1, shopfloor=shop_floor, name=name) for name in ("cutting", "welding", "painting")]
+    psp = PreShopPool(env=env, shopfloor=shop_floor)
+    Router(
+        env=env,
+        shopfloor=shop_floor,
+        servers=servers,
+        psp=psp,
+        inter_arrival_distribution=Exponential(1.35),
+        sku_distributions={"A": 0.7, "B": 0.3},
+        sku_routings={"A": PureJobShopRouting(servers), "B": PureJobShopRouting(servers)},
+        sku_service_times={
+            "A": {server: Uniform(0.5, 1.5) for server in servers},
+            "B": {server: Exponential(1.0) for server in servers},
+        },
+        due_date_offset_distribution={"A": Uniform(10.0, 20.0), "B": 25.0},
+        priority_policies=rule,
+    )
+
+    def release_under_cap(job, _):
+        while not psp.empty and len(shop_floor.jobs) < WIP_CAP:
+            psp.release(next(iter(psp.jobs)))
+
+    def feed(job, server):
+        waiting = psp.jobs_starting_at(server)
+        if server.is_idle and waiting:
+            psp.release(waiting[0])
+
+    psp.on_arrival(starvation_avoidance)
+    psp.on_arrival(release_under_cap)
+    shop_floor.on_processing_end(feed)
+    shop_floor.on_processing_end(release_under_cap)
+    env.run(until=5000)
+
+    done = shop_floor.jobs_done
+    makespan = sum(job.makespan for job in done) / len(done)
+    late = sum(job.late for job in done) / len(done)
+    return shop_floor.average_time_in_system, makespan, late
+
+
+rules = {
+    "order of arrival": None,
+    "shortest processing time": shortest_processing_time,
+    "slack per operation": slack_per_operation,
+}
+for name, rule in rules.items():
+    floor, makespan, late = run(rule)
+    print(f"{name:<25} floor {floor:5.2f}   makespan {makespan:5.2f}   late {late:.1%}")
 ```
 
-### LUMS COR
+```text
+order of arrival          floor  4.43   makespan 10.50   late 18.4%
+shortest processing time  floor  4.16   makespan  8.78   late 12.6%
+slack per operation       floor  4.37   makespan  9.98   late 13.8%
+```
 
-**Lancaster University Management School corrected order release** (Thürer et al., 2012 — [DOI](https://doi.org/10.1111/j.1937-5956.2011.01307.x)).
+Both rules lower the share of late jobs on the same arrivals. Each run starts from `Environment(seed=42)`, and the
+rule draws no random number, so the three runs see the same jobs.
 
-Jobs are released only if adding them keeps corrected WIP at or below a workload norm. Combines periodic checks with starvation avoidance.
+A rule is called again for every queued job each time a machine chooses its next job, so a rule that reads the
+clock, like `slack_per_operation`, stays current. Keep a rule cheap, and make it depend only on the job, the
+server and the state of the simulation: it must not draw random numbers or change anything.
+[Dispatching rules](../production/reference.md#dispatching-rules) lists the library's rules and states the
+contract.
+
+## 4. A release policy of the library
+
+The library's release policies are classes that register their own functions on the pool and the shop floor when
+you construct them. Replace your release rule with SLAR, which releases a job when a machine runs out of work or
+when an urgent job waits in the pool. SLAR also sets its own dispatching rule on the router. Replace the file
+with:
 
 ```python { .run }
-from simulatte.builders import build_lumscor_system
-from simulatte.environment import Environment
+from simulatte import Environment
+from simulatte.distributions import Exponential, PureJobShopRouting, Uniform
+from simulatte.policies.slar import Slar
+from simulatte.psp import PreShopPool
+from simulatte.router import Router
+from simulatte.server import Server
+from simulatte.shopfloor import ShopFloor
 
-env = Environment()
-psp, servers, shopfloor, router, _ = build_lumscor_system(
+env = Environment(seed=42)
+shop_floor = ShopFloor(env=env)
+servers = [Server(env=env, capacity=1, shopfloor=shop_floor, name=name) for name in ("cutting", "welding", "painting")]
+psp = PreShopPool(env=env, shopfloor=shop_floor)
+router = Router(
     env=env,
-    check_timeout=10.0,  # Check every 10 time units
-    wl_norm_level=5.0,  # Workload threshold per server
-    allowance_factor=2,  # Buffer for due date calculation
+    shopfloor=shop_floor,
+    servers=servers,
+    psp=psp,
+    inter_arrival_distribution=Exponential(1.35),
+    sku_distributions={"A": 0.7, "B": 0.3},
+    sku_routings={"A": PureJobShopRouting(servers), "B": PureJobShopRouting(servers)},
+    sku_service_times={
+        "A": {server: Uniform(0.5, 1.5) for server in servers},
+        "B": {server: Exponential(1.0) for server in servers},
+    },
+    due_date_offset_distribution={"A": Uniform(10.0, 20.0), "B": 25.0},
 )
-env.run(until=1000)
+Slar(shopfloor=shop_floor, psp=psp, router=router, allowance_factor=3.0)  # the whole release control
+env.run(until=5000)
 
-print(f"Jobs completed: {len(shopfloor.jobs_done)}")
-print(f"Avg time in PSP: {sum(j.time_in_psp for j in shopfloor.jobs_done) / len(shopfloor.jobs_done):.2f}")
+done = shop_floor.jobs_done
+print(f"jobs completed: {len(done)}, in the pool: {len(psp)}, on the floor: {len(shop_floor.jobs)}")
+print(f"mean time on the floor: {shop_floor.average_time_in_system:.2f}")
+print(f"mean makespan: {sum(job.makespan for job in done) / len(done):.2f}")
+print(f"late jobs: {sum(job.late for job in done) / len(done):.1%}")
 ```
 
-Key parameters:
-
-- `check_timeout`: Time between periodic release checks
-- `wl_norm_level`: Maximum corrected WIP allowed per server
-- `allowance_factor`: Multiplier for due date slack (higher = more conservative)
-- `collect_workload`: If `True`, attaches a `CurrentWorkloadCollector` (see [ShopFloor extensibility](shopfloor-extensibility.md#currentworkloadcollector))
-
-Release triggers wired by the builder:
-
-1. **Periodic release** (`periodic_trigger`): every `check_timeout` time units, release PSP jobs (sorted by planned release date) whose corrected WIP fits within the workload norm.
-2. **Starvation release** (`shopfloor.on_processing_end`): when a server finishes a job:
-    - If the server queue is **empty**, immediately release the PSP candidate with the earliest planned release date.
-    - If exactly **one job** remains in the queue, schedule a **postponed release** — the candidate is removed from PSP immediately, but enters the shopfloor after a tiny delay so the queued job acquires the server first.
-3. **Starvation avoidance** (`psp.on_arrival`): when a new job enters the PSP and its first server is completely idle (empty queue *and* no job processing), the job is released immediately.
-
-Queue ordering uses a PST (planned slack time) priority policy: jobs with lower PST are served first.
-
-### SLAR
-
-**Superfluous Load Avoidance Release** (Land & Gaalman, 1998 — [DOI](https://doi.org/10.1016/S0925-5273(98)00052-8)).
-
-Event-driven release based on planned slack time (PST). No periodic checks — releases are triggered by job completions at servers.
-
-```python { .run }
-from simulatte.builders import build_slar_system
-from simulatte.environment import Environment
-
-env = Environment()
-psp, servers, shopfloor, router, _ = build_slar_system(
-    env=env,
-    allowance_factor=3.0,  # Slack per operation
-)
-env.run(until=1000)
-
-print(f"Jobs completed: {len(shopfloor.jobs_done)}")
+```text
+jobs completed: 6708, in the pool: 23, on the floor: 9
+mean time on the floor: 4.92
+mean makespan: 10.12
+late jobs: 6.6%
 ```
 
-Key parameters:
-
-- `allowance_factor`: Slack allowance per operation (higher = more buffer time)
-- `collect_workload`: If `True`, attaches a `CurrentWorkloadCollector` (see [ShopFloor extensibility](shopfloor-extensibility.md#currentworkloadcollector))
-
-On every job completion at a server, SLAR evaluates three branches in order:
-
-1. **Empty-queue release**: if the server queue is empty, immediately release the most urgent PSP candidate (lowest PST) to prevent idling.
-2. **Urgent-job insertion**: if all queued jobs are non-urgent (positive PST), release from PSP the urgent job (negative PST) with the shortest processing time, minimising disruption to the existing queue.
-3. **Postponed starvation avoidance**: if exactly one job remains in the queue, schedule a **delayed release** — the candidate is removed from PSP immediately (to avoid double-selection) but enters the shopfloor after a tiny delay so the queued job acquires the server first.
-
-Additionally, a **starvation avoidance** callback is registered via `psp.on_arrival`: when a new job arrives whose first server is completely idle (empty queue *and* no job processing), it is released immediately.
-
-Queue ordering uses a PST-based priority policy: jobs with lower PST are served first.
-
-### SLAR-Limit
-
-**SLAR with a workload-norm limit on urgent insertion** (Thürer & Stevenson, 2021 — [DOI](https://doi.org/10.1016/j.ijpe.2020.107881)).
-
-Extends classic SLAR by gating the urgent-insertion branch with a workload-norm check: an urgent PSP candidate is released only if its corrected workload contribution ``PT / (i + 1)`` keeps every server in its routing at or below its configured norm. The idle-prevention and drain-safety-net branches are inherited unchanged from SLAR.
-
-```python { .run }
-from simulatte.builders import build_slar_limit_system
-from simulatte.environment import Environment
-
-env = Environment()
-psp, servers, shopfloor, router, _ = build_slar_limit_system(
-    env=env,
-    allowance_factor=3.0,  # Slack per operation
-    wl_norm_level=5.0,  # Workload norm per server
-)
-env.run(until=1000)
-
-print(f"Jobs completed: {len(shopfloor.jobs_done)}")
-```
-
-Key parameters:
-
-- `allowance_factor`: Slack allowance per operation (higher = more buffer time)
-- `wl_norm_level`: Workload norm applied uniformly to every server. An urgent PSP candidate is released only if adding its corrected contribution keeps every server in its routing at or below this level.
-- `collect_workload`: If `True`, attaches a `CurrentWorkloadCollector` (see [ShopFloor extensibility](shopfloor-extensibility.md#currentworkloadcollector))
-
-**How it differs from SLAR:** when the urgent-insertion branch fires, SLAR releases the urgent PSP candidate with the shortest processing time unconditionally. SLAR-Limit iterates urgent candidates in ascending SPT order and releases the *first* that fits within all server workload norms. If no urgent candidate fits, the branch returns without releasing — the drain-safety-net may still fire on the same event.
-
-**Requirements:** SLAR-Limit requires `CorrectedWIPStrategy` on the shopfloor (set automatically by the builder).
-
-### DRACO
-
-**Dispatching, Release, and Authorization for Controlled Order flow** (Kasper, Land & Teunter, 2023 — [DOI](https://doi.org/10.1016/j.ijpe.2022.108768)).
-
-DRACO is *non-hierarchical*: it merges release, authorization, and dispatching into a single per-server decision taken on every job completion. At each completion at server `k`, DRACO scores every candidate in `Q_k ∪ P_k` (jobs queued at `k`, plus PSP jobs whose first server is `k`) by a weighted total impact `w^R·R + w^A·A + w^D·D` and selects the maximum. The dispatching component `D` is the FOCUS rule (below).
-
-```python { .run }
-from simulatte.builders import build_draco_system
-from simulatte.environment import Environment
-
-env = Environment()
-psp, servers, shopfloor, router, _ = build_draco_system(
-    env=env,
-    wip_target=8,  # target shop WIP (job count), tau
-    loop_target=4,  # target overlapping loop per server pair, epsilon
-)
-env.run(until=1000)
-
-print(f"Jobs completed: {len(shopfloor.jobs_done)}")
-```
-
-Key parameters:
-
-- `wip_target` (`τ`): target shop WIP as a **job count** (sum of queued + in-process jobs across servers). This is independent of any `WIPStrategy` workload metric.
-- `loop_target` (`ε`): target overlapping loop per `(k, u)` server pair. Pass a scalar for a uniform target; instantiate `Draco` directly (passing the `router` — it self-wires the priority policy and hooks) with a `dict[(Server, Server), int]` for per-pair targets.
-- `focus_weights`: the five FOCUS mechanism weights used for `D` (default `(0.25, 0.25, 0.25, 0.25, 0.0)` — beta dormant; see the FOCUS section for the weight ordering).
-- `total_impact_weights`: `(w^R, w^A, w^D)`, must sum to 1. Defaults to `(0.25, 0.25, 0.5)` — the paper's full DRACO (Table 2: `W^R = W^A = 1/4`, `W^D = 1/2`).
-
-**How it differs:** classic workload control separates release (PSP → shop) from dispatching (queue ordering). DRACO makes one combined choice per completion, so a PSP job can be released *and* placed first at the freed server in a single decision. A `_forced_at_server` flag guarantees a PSP winner is dispatched before any queued job, even when the queued job has a higher queue-side priority.
-
-**Cold start:** the decision fires only on completions, so `build_draco_system` also wires `psp.on_arrival(starvation_avoidance)` to release a job when an arrival's first server is idle — a liveness provision that prevents a cold-start deadlock. It bypasses the `R/A/D` scoring (it is not itself a DRACO decision).
-
-**Caveats:** DRACO assumes `capacity == 1` per server (one freed slot per completion; the force-pin/dispatch ordering relies on it — the builder enforces it). A released job routing into an *idle downstream* server is granted immediately by SimPy with no `decide_next_job` call, so that decision moment passes without `R/A/D` scoring — rare at the ~90% utilization studied in the paper.
-
-### Dispatching rules
-
-Dispatching rules (priority policies) are ``(job, server) -> float`` callables that determine queue ordering (lower = more urgent). Simulatte ships a catalog of literature-standard rules in the `simulatte.dispatching_rules` package, split into three tiers.
-
-**Tier 1 — stateless rules** are plain functions you pass directly:
-
-| Rule | Function |
-|------|----------|
-| Shortest Processing Time | `shortest_processing_time` |
-| Earliest Due Date | `earliest_due_date` |
-| Operational Due Date | `operational_due_date` |
-| Modified Operational Due Date | `modified_operational_due_date` |
-| Critical Ratio | `critical_ratio` |
-| First Come First Served | `first_come_first_served` |
-| Work In Next Queue | `work_in_next_queue` |
-
-```python
-from simulatte.dispatching_rules import earliest_due_date
-
-router = Router(..., priority_policies=earliest_due_date)
-```
-
-**Tier 2 — parameterized rules** are factory functions: call them with their parameter(s) — an allowance, a look-ahead, or a utilization — to build the callable.
-
-| Rule | Factory |
-|------|---------|
-| Planned Slack Time | `planned_slack_time(allowance=k)` |
-| Slack per Remaining Operation | `slack_per_remaining_operation(allowance=k)` |
-| Apparent Tardiness Cost | `apparent_tardiness_cost(lookahead=k)` |
-| Cost Over Time | `cost_over_time(lookahead=k)` |
-| Raghu & Rajendran | `raghu_rajendran(utilization=u)` |
-
-```python
-from simulatte.dispatching_rules import planned_slack_time
-
-# Create a PST rule with per-operation queue-time allowance k=2.0
-pst = planned_slack_time(allowance=2.0)
-
-# Use it with a Router, builders, or individual ProductionJob
-router = Router(..., priority_policies=pst)
-```
-
-The routing-aware rules return ``inf`` for servers outside the job's routing or already exited — making them safe for priority comparisons and ``min()`` calls.
-
-The newer Tier 1/2 rules add work-content and tardiness-cost signals. **Work In Next Queue** (`work_in_next_queue`; Blackstone, Phillips & Hogg, 1982 — [DOI](https://doi.org/10.1080/00207548208947745)) orders by the work waiting at a job's next machine, feeding soon-to-starve downstream stations. **Apparent Tardiness Cost** (`apparent_tardiness_cost`; Vepsäläinen & Morton, 1987 — [DOI](https://doi.org/10.1287/mnsc.33.8.1035)) and **Cost Over Time** (`cost_over_time`; Carroll, 1965) weigh a job's marginal tardiness cost against its imminent processing time. **Raghu & Rajendran** (`raghu_rajendran`; 1993 — [DOI](https://doi.org/10.1016/0925-5273(93)90044-L)) is a composite that blends processing time, due-date slack, and the next-queue load, weighted by the current machine's utilization. ATC and COVERT take a look-ahead parameter (and an optional `weight`); their `avg_processing`/`utilization` shop-state inputs default to live computation with an optional fixed override.
-
-**Tier 3 — system-state rules.** `Focus` (Kasper, Land & Teunter, 2023 — [DOI](https://doi.org/10.1016/j.omega.2022.102726)) is a *self-establishing* rule: a weighted combination of five mechanisms — SPT (`pi`), starvation response (`omega`), slack timing (`psi`), pacing (`gamma`), and WIP balancing (`beta`), each in `[0, 1]`. Unlike Tier 1/2 it is a class (it exposes per-mechanism methods and a shared `build_context`), adapted to the `priority_policy` contract by `FocusPriorityRule`. A ready-made push system that dispatches with FOCUS is available:
-
-```python
-from simulatte.builders import build_focus_system
-
-_, servers, shopfloor, router, _ = build_focus_system(
-    env=env,
-    focus_weights=(0.25, 0.25, 0.25, 0.25, 0.0),  # beta dormant (default)
-)
-```
-
-The weight tuple is ordered `(π, ξ, τ, δ, β)` — `pi, omega, psi, gamma, beta` — following the DRACO paper's Eq-9 order with beta appended 5th, **not** the FOCUS paper's Eq-12 order `(π, β, ξ, τ, δ)`. `beta` is off by default because the Omega paper found WIP balancing counter-productive in their experiments. The mechanisms are scored over the **order book `O`** — every arrived, not-yet-completed order (queued **and** in-process, plus PSP candidates when FOCUS is used inside DRACO) — so the shop-wide normalizers (max processing time, slack, pacing) reflect the full pending workload.
-
-To reproduce the Omega paper's per-mechanism ablations (each drops one mechanism; the rest stay at `1/4`):
-
-| Ablation | `focus_weights` |
-|----------|-----------------|
-| FOCUS-π  | `(0.0, 0.25, 0.25, 0.25, 0.25)` |
-| FOCUS-ξ  | `(0.25, 0.0, 0.25, 0.25, 0.25)` |
-| FOCUS-τ  | `(0.25, 0.25, 0.0, 0.25, 0.25)` |
-| FOCUS-δ  | `(0.25, 0.25, 0.25, 0.0, 0.25)` |
-| FOCUS-β  | `(0.25, 0.25, 0.25, 0.25, 0.0)` — the default |
-
-(`Focus.__init__` carries the same table plus the index→mechanism→paper-symbol map.)
-
-FOCUS is also the dispatching component of DRACO (above).
-
-## 5) Comparing builder-based systems
-
-Run the builder-based systems and compare:
-
-```python
-from simulatte.builders import (
-    build_draco_system,
-    build_immediate_release_system,
-    build_lumscor_system,
-    build_slar_system,
-    build_slar_limit_system,
-)
-from simulatte.environment import Environment
-from simulatte.runner import Runner
-
-
-def run_system(builder_fn, builder_kwargs, until=1000):
-    def builder(*, env):
-        return builder_fn(env, **builder_kwargs)
-
-    def extract(system):
-        psp, servers, shopfloor, router, _policy = system
-        return {
-            "jobs_done": len(shopfloor.jobs_done),
-            "avg_time_in_system": shopfloor.average_time_in_system,
-            "avg_utilization": sum(s.utilization_rate for s in servers) / len(servers),
-        }
-
-    # progress=None (default) auto-enables tqdm on TTY; set False to disable
-    runner = Runner(builder=builder, seeds=range(5), parallel=False, extract_fn=extract)
-    return runner.run(until=until)
-
-
-# Compare
-immediate = run_system(build_immediate_release_system, {})
-lumscor = run_system(build_lumscor_system, {"check_timeout": 10, "wl_norm_level": 5, "allowance_factor": 2})
-slar = run_system(build_slar_system, {"allowance_factor": 3})
-slar_limit = run_system(build_slar_limit_system, {"allowance_factor": 3, "wl_norm_level": 5})
-draco = run_system(build_draco_system, {"wip_target": 8, "loop_target": 4})
-
-policies = [
-    ("Immediate", immediate),
-    ("LumsCor", lumscor),
-    ("SLAR", slar),
-    ("SLAR-Limit", slar_limit),
-    ("DRACO", draco),
-]
-for name, results in policies:
-    avg_tis = sum(r["avg_time_in_system"] for r in results) / len(results)
-    print(f"{name}: avg time in system = {avg_tis:.2f}")
-```
-
-## Notes
-
-- Multiple callbacks and triggers can coexist on the same PSP and shopfloor.
-- `psp.on_arrival` callbacks run synchronously during `psp.add()`, before the SimPy `new_job` event fires. Process-based listeners via `on_arrival_trigger` resume after.
-- `shopfloor.on_processing_end` callbacks run after the server is released (`servers_exit_at` is stamped and `job.previous_server` is available).
-- LUMS COR and SLAR-Limit require `CorrectedWIPStrategy` on the shopfloor (set automatically by the builder).
-- SLAR is purely event-driven (no periodic trigger).
-
-## 6) Additional policies
-
-Simulatte also provides two additional release policies:
-
-### ConWIP (Constant Work-In-Process)
-
-ConWIP maintains a shop-wide WIP cap based on job count. Jobs are released from the PSP whenever the shopfloor job count drops below the cap, with selection by earliest due date (EDD).
-
-```python
-from simulatte.builders import build_conwip_system
-from simulatte.environment import Environment
-
-env = Environment()
-psp, servers, shopfloor, router, _ = build_conwip_system(env=env, wip_cap=12)
-env.run(until=1000)
-```
-
-`build_conwip_system` constructs the `ConWIP` policy, which self-wires its release triggers (`psp.on_arrival` and an on-completion trigger) in `__init__` — no manual wiring needed.
-
-Reference: Spearman, M. L., Woodruff, D. L. & Hopp, W. J. (1990). *CONWIP: a pull alternative to kanban*. International Journal of Production Research, 28(5), 879-894 — [DOI](https://doi.org/10.1080/00207549008942761).
-
-### Inspecting and retuning the policy
-
-Every `build_*_system` returns a `BuiltSystem` — the same 5-target tuple you have been unpacking, but also a `NamedTuple` whose `policy` field is the wired policy instance itself. Keeping the result intact (instead of discarding `policy` as `_`) lets you read a policy's configuration and, where the policy supports it, retune it mid-run.
-
-ConWIP is the clearest example: it reads `self.wip_cap` live on every release decision (on each completion and each PSP arrival), so assigning a new value to `system.policy.wip_cap` takes effect on the very next trigger.
-
-```python { .run }
-from simulatte.builders import build_conwip_system
-from simulatte.environment import Environment
-
-env = Environment()
-system = build_conwip_system(env=env, wip_cap=8)
-
-# `system.policy` is the same ConWIP instance the builder wired into the shop.
-print(f"Configured WIP cap: {system.policy.wip_cap}")
-
-# Phase 1 runs under the original cap.
-env.run(until=500)
-print(f"After phase 1 (cap={system.policy.wip_cap}): WIP={len(system.shop_floor.jobs)}")
-
-# Retune mid-run: ConWIP reads `wip_cap` live, so raising it lets more jobs
-# onto the floor from the next completion / arrival onward.
-system.policy.wip_cap = 16
-env.run(until=1000)
-print(f"After phase 2 (cap={system.policy.wip_cap}): WIP={len(system.shop_floor.jobs)}")
-```
-
-Named-field access (`system.policy`, `system.shop_floor`) reads off the same `BuiltSystem`, so there is no second lookup or re-wiring: the object you mutate is exactly the one driving releases. The push builders (`build_immediate_release_system`, `build_focus_system`) and the plain-callback `build_starvation_avoidance_system` carry `policy=None`, since they wire no policy object to inspect. Other policies expose their own knobs — for example `LumsCor`, `SlarLimit`, and `ContinuousRelease` carry a `wl_norm` attribute you can read the same way.
-
-### Continuous Release
-
-Continuous Release is a workload-controlled policy where jobs may be released at any moment when a server's corrected workload drops below its norm. It uses corrected aggregate load: the contribution at routing position *i* is PT / (*i* + 1). Requires `CorrectedWIPStrategy` on the shopfloor.
-
-```python
-from simulatte.builders import build_continuous_release_system
-from simulatte.environment import Environment
-
-env = Environment()
-psp, servers, shopfloor, router, _ = build_continuous_release_system(
-    env=env,
-    wl_norm_level=5.0,  # Corrected workload norm per server
-    allowance_factor=2,  # Buffer for due-date planning
-)
-env.run(until=1000)
-```
-
-`build_continuous_release_system` constructs the `ContinuousRelease` policy, which sets `CorrectedWIPStrategy` on the shopfloor and self-wires its release triggers in `__init__`. A scalar `wl_norm_level` is applied uniformly to every server (pass a `dict[Server, float]` to `ContinuousRelease` directly for per-server norms).
-
-Reference: Fernandes, N. O. & Carmo-Silva, S. (2011). *Workload control under continuous order release*. International Journal of Production Economics, 131(1), 257-262 — [DOI](https://doi.org/10.1016/j.ijpe.2010.09.026).
-
-## 7) Dynamic priorities
-
-A job's priority comes from `job.priority_policy`, which simulatte calls
-as `policy(job, server)` and which returns a float (lower = more urgent).
-This policy is re-evaluated on every dispatch decision: every time a new
-job enters a server's queue and every time a job releases a server. Three
-patterns are supported first-class:
-
-- **Time-dependent policies** — the value depends on `env.now` (e.g. planned
-  slack time, which decreases as the simulation progresses).
-- **Policy reassignment** — `job.priority_policy = new_fn` at any time
-  reorders the job's position in any queue it is currently waiting in.
-- **Mutable external state** — the policy reads from shared state owned by
-  user code (e.g. a dispatcher's score table); updates to that state become
-  visible at the next dispatch decision.
-
-### Contract
-
-`priority_policy(job, server)` must be a **deterministic function of
-`(job, server, current simulation state)`**: repeated calls at the same
-`env.now` with the same external state must return the same value. Do not
-consume RNG inside the policy and do not mutate state from inside the
-policy. If a policy violates this contract, the simulation still runs but
-queue ordering becomes unspecified.
-
-### Cost
-
-simulatte calls `priority_policy` once per queued request per dispatch
-decision, so the per-event cost scales linearly with the queue length.
-Keep policies cheap.
-
-### Example
-
-```python
-state = {"A": 10.0, "B": 20.0}
-
-job_a = ProductionJob(
-    env=env,
-    sku="A",
-    servers=[server],
-    processing_times=[3.0],
-    due_date=1000.0,
-    priority_policy=lambda j, s: state["A"],
-)
-job_b = ProductionJob(
-    env=env,
-    sku="B",
-    servers=[server],
-    processing_times=[3.0],
-    due_date=1000.0,
-    priority_policy=lambda j, s: state["B"],
-)
-
-# Both queue with A ahead of B.
-shopfloor.add(job_a)
-shopfloor.add(job_b)
-
-# Mutate the shared state; at the next dispatch decision the queue
-# is re-sorted and B will be served before A.
-state["A"] = 30.0
-state["B"] = 5.0
-```
-
-`Server.sort_queue()` can also be called explicitly if you want the new
-order to be observable immediately (between events).
-
-Runnable end-to-end examples live in
-`tests/core/test_server.py::TestDynamicPriorityRefresh`.
-
-## Next
-
-- [ShopFloor extensibility](shopfloor-extensibility.md)
+One line replaces the rules of steps 1 to 3, and the share of late jobs falls again.
+
+## What you built
+
+A shop with a pool, a release rule and a dispatching rule that you wrote, and then the same shop under a release
+policy of the library. You saw that a release rule can starve the machines, and that the time on the floor says
+little about lateness when jobs wait in a pool.
+
+- [Release policies](../production/reference.md#release-policies) lists the library's policies with their
+  parameters, and the builder that makes a whole shop with each.
+- [Extend the shop floor](shopfloor-extensibility.md), the next tutorial, adds setup times and a KPI of your own
+  to the shop.
+- [Comparing release policies](comparing-release-policies.md) measures several policies on one shop.
