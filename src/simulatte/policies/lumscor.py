@@ -34,6 +34,7 @@ class LumsCor:
     """Workload-based release policy using corrected WIP and planned release dates.
 
     LUMS-COR controls job releases by:
+
     1. Sorting PSP jobs by planned release date (earliest first)
     2. Releasing a job only if adding it keeps each server's corrected WIP
        at or below its workload norm

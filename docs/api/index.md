@@ -6,7 +6,7 @@ from its section of the site: each page below links to it.
 
 Each entry shows the public members that have a description. The rules of a subsystem (when a decision is
 invalid, how a KPI is computed, what an event carries) are stated in the reference pages of its section, and
-the entries here link to them.
+each page here links to them.
 
 !!! warning "The API is not stable yet"
     Simulatte is under active development. A release may change any name on these pages; the
@@ -37,9 +37,10 @@ The names you need most often are exported from the top-level package:
 from simulatte import Environment, Runner, TraceRecorder, Trace, KPI, Collector, RunFailure, fail, model
 ```
 
-Component classes are imported from their modules (`simulatte.shopfloor.ShopFloor`, `simulatte.server.Server`).
-Every intralogistics name is exported from `simulatte.intralogistics`, every layout name from `simulatte.layout`
-and every name of the plant warehouse from `simulatte.intralogistics.plant`.
+Every other name is imported from the module its entry shows: the heading of `simulatte.shopfloor.ShopFloor`
+reads as `from simulatte.shopfloor import ShopFloor`. The intralogistics names are exported from
+`simulatte.intralogistics`, the layout names from `simulatte.layout` and the names of the plant warehouse from
+`simulatte.intralogistics.plant`.
 
 The command line has [its own reference](../reference/cli.md), and so have the
 [events](../reference/events.md).

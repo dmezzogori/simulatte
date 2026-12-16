@@ -1,11 +1,12 @@
 """Griffe extension: render the Sphinx roles of Simulatte's docstrings as cross-references of the API pages.
 
-The docstrings name other objects with roles (``:class:`~simulatte.x.Y```, ``:meth:`assign```), which
+The docstrings are written with two forms of reStructuredText that Markdown does not have. They name other objects
+with roles (``:class:`~simulatte.x.Y```, ``:meth:`assign```), which
 mkdocstrings would print as they are written. Once the package is loaded, this extension rewrites each role:
 a target that has an entry on an API page becomes a link to it (``[`Y`][simulatte.x.Y]``), any other target its
 name in code style. A target has an entry when it is a public name with a docstring under one of the ``:::``
-directives of the pages in ``docs/``. The extension is named in ``zensical.toml`` and changes nothing outside the
-built site.
+directives of the pages in ``docs/``. They also announce an indented code block with ``::``, which is rendered as one
+colon. The extension is named in ``zensical.toml`` and changes nothing outside the built site.
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ from typing import Any
 import griffe
 
 _DIRECTIVE = re.compile(r"^::: +(\S+)", re.MULTILINE)
+# A reStructuredText literal block is announced by "::" at the end of a paragraph; Markdown needs only the indent.
+_LITERAL = re.compile(r"::(?=\n\s*\n[ \t]+\S)")
 _ROLE = re.compile(r":(?:py:)?(?:class|meth|func|attr|mod|data|exc|obj|const):`(~?)([^`<>]+?)(?:\s*<([^`<>]+)>)?`")
 
 
@@ -92,7 +95,8 @@ class RolesExtension(griffe.Extension):
                 return
             seen.add(id(obj))
             if obj.docstring and ":" in obj.docstring.value:
-                obj.docstring.value = _ROLE.sub(lambda match: replace(match, obj), obj.docstring.value)
+                value = _ROLE.sub(lambda match: replace(match, obj), obj.docstring.value)
+                obj.docstring.value = _LITERAL.sub(":", value)
             for member in obj.members.values():
                 if not member.is_alias:
                     visit(member)  # type: ignore[arg-type]

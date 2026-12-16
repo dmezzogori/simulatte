@@ -3,8 +3,8 @@
 This page is the index of the intralogistics API: pallets moved between holders by fleets of AGVs. Use it to
 find the page that lists a name.
 
-Every name on these pages is imported from `simulatte.intralogistics`, except those of the plant warehouse,
-which are imported from `simulatte.intralogistics.plant`. To learn the subsystem, start from the
+Each entry's heading shows where the name is imported from: `simulatte.intralogistics` for nearly all, and
+`simulatte.intralogistics.plant` for the plant warehouse. To learn the subsystem, start from the
 [intralogistics overview](../guides/intralogistics.md).
 
 ## Pages

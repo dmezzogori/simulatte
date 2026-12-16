@@ -377,6 +377,7 @@ class FleetKPIs(Collector):
       report precedes the warm-up, the fall read at the window's end is clipped to the idle power of the window
       (``idle_power`` times its length); a charge still running at the window's end adds nothing to ``energy_charged``,
       since the level rises when the charge ends;
+
     - ``charges``: the ``charging.started`` events of the fleet's vehicles.
 
     The counts ``missions`` and ``charges`` are reported for a window that was observed, 0 without an event: a

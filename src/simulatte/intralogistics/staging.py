@@ -85,8 +85,8 @@ class StagingArea(Holder, Entity, kind="staging_area"):
         pitch: The distance between positions along the rows and across them, in metres. With `margin` and `heading` it
             draws the area's outline in the layout only.
         margin: The margin around the positions along the rows and across them, in metres.
-        heading: The direction of the rows in degrees; None for the heading from position (0, 0) to position (0, columns
-            - 1).
+        heading: The direction of the rows in degrees; None for the heading from the first position of row
+            0 to its last.
         label: Optional display label; defaults to the id.
 
     Raises:

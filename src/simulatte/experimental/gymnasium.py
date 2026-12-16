@@ -20,6 +20,7 @@ class SimulatteEnv(gymnasium.Env, ABC):
     orchestration, state tracking, and resource cleanup.
 
     Two optional hooks are available:
+
     - ``teardown()``: clean up simulation resources between episodes.
     - ``get_info()``: return step metadata after all computations.
 

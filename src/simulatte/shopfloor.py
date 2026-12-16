@@ -7,12 +7,14 @@ average (EMA) metrics for performance monitoring, and provides event signaling
 for job lifecycle events.
 
 The ShopFloor integrates with:
+
 - Server: Processing resources that handle jobs
 - ProductionJob: Jobs flowing through the shop floor
 - MaterialCoordinator: Optional material delivery coordination (protocol)
 - Environment: The SimPy-based simulation environment
 
 Extensibility is provided through:
+
 - OperationHook: Sync or generator-based hooks for before/after each operation
 - WIPStrategy: Pluggable WIP calculation strategies
 
@@ -98,6 +100,7 @@ class WIPStrategy(Protocol):
     enter the shop floor and how they are decremented as operations complete.
 
     Two built-in strategies are provided:
+
     - StandardWIPStrategy: Full processing time per server
     - CorrectedWIPStrategy: Position-discounted WIP (1/1, 1/2, 1/3, ...)
     """
@@ -229,6 +232,7 @@ class CorrectedWIPStrategy:
     """Position-discounted WIP strategy.
 
     Processing times are discounted by operation position:
+
     - 1st operation: full time (1/1)
     - 2nd operation: half time (1/2)
     - 3rd operation: third time (1/3)
@@ -345,6 +349,7 @@ class ShopFloor(Entity, kind="shopfloor"):
     complete processing steps or finish entirely.
 
     Extensibility is provided through composition:
+
     - on_before_operation / on_after_operation: Hooks for custom logic at each operation
     - wip_strategy: Pluggable WIP calculation
     - on_job_finished: Callbacks when jobs complete
@@ -622,6 +627,7 @@ class ShopFloor(Entity, kind="shopfloor"):
         """Release a job from the Pre-Shop Pool onto the shop floor.
 
         This method performs the following actions:
+
         1. Adds the job to the active jobs
         2. Updates WIP values via the configured WIP strategy
         3. Emits ``shopfloor.entered``
@@ -740,6 +746,7 @@ class ShopFloor(Entity, kind="shopfloor"):
         7. Signals processing completion (job_processing_end event + on_processing_end callbacks)
 
         After all operations complete, it:
+
         - Records the finish timestamp on the job
         - Moves the job from active (jobs) to completed (jobs_done)
         - Emits ``job.finished`` (the default EMACollector and other collectors update on it)

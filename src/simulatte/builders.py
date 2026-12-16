@@ -226,6 +226,7 @@ def build_slar_system(
     starvation or when urgent jobs need insertion.
 
     Release triggers:
+
         - Starvation avoidance: When queue is empty or has one job, release
           the job with earliest planned start time.
         - Urgent job insertion: When all queued jobs are non-urgent, insert
@@ -364,6 +365,7 @@ def build_draco_system(
     and selects the maximum. The winner is dispatched to ``k`` next.
 
     Wiring (performed by ``Draco.__init__``):
+
         - ``priority_policy``: ``Draco.priority_policy`` (queue-side
           DRACO score; returns ``-inf`` one-shot for forced PSP winners
           to preserve strict paper semantics).

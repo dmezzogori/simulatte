@@ -69,8 +69,9 @@ def _real(value: object) -> bool:
 class Rack(Holder, Entity, kind="rack"):
     """Slots arranged by span, side and level along an aisle; the slots of one vertical are served from its aisle node.
 
-    The slot ``(span, place, side, level)`` is the position of index ``((vertical * len(sides)) + sides.index(side))
-    * len(levels) + level``, with ``vertical = span * places_per_span + place``.
+    The slot ``(span, place, side, level)`` is the position of index
+    ``((vertical * len(sides)) + sides.index(side)) * len(levels) + level``, with
+    ``vertical = span * places_per_span + place``.
 
     A drop-off at height ``h`` lifts loaded and descends unloaded, a pick-up lifts unloaded and descends loaded, each
     at its speed of ``AGVType.lift``; at height 0 there is neither phase. The services of one vertical are exclusive.

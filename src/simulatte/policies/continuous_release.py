@@ -111,6 +111,7 @@ class ContinuousRelease:
         """On PSP arrival, release to idle first server if norms permit.
 
         Guards:
+
         - If job not in psp: return (idempotence, another callback may have released it).
         - If first server is not idle: return.
         - If norms would be violated: return.

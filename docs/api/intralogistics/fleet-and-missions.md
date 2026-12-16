@@ -8,7 +8,7 @@ A fleet takes no decision: its commands are called by the slots of a controller.
 model, and [Fleet commands and mission states](../../intralogistics/reference/fleet-and-missions.md) states
 the rules each command checks.
 
-## Fleet and missions
+## The fleet and its missions
 
 ::: simulatte.intralogistics.Fleet
 

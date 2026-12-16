@@ -38,6 +38,7 @@ class Router(Entity, kind="router"):
     configured distributions.
 
     Jobs are routed based on system configuration:
+
     - **Push system** (psp=None): Jobs go directly to the ShopFloor
     - **Pull system** (psp set): Jobs queue in the PreShopPool until released
 
