@@ -29,8 +29,8 @@ cart = AGVType(
 - Without a `length` the vehicle is drawn 1 m by 1 m. With a `length` and no `width`, the width is half the
   length.
 - `width` only describes the vehicle. `length` is also read by the simulation when traffic is controlled by
-  `ReservationController`, which keeps vehicles apart by their length; see the
-  [intralogistics guide](../intralogistics/index.md).
+  `ReservationController`, which keeps vehicles apart by their length; see
+  [Enable traffic control](../intralogistics/how-to/enable-traffic-control.md).
 
 With `build_simple_system`, pass `agv_length` and `agv_width`.
 

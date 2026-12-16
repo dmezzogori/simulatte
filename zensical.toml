@@ -175,14 +175,14 @@ nav = [
     { "Command line" = "reference/cli.md" },
   ]},
   { "Project" = [
-    { "Contributing" = "development/contributing.md" },
-    { "Studio development" = "development/studio.md" },
-    { "Agent skills" = "development/agent-skill.md" },
-    { "Changelog" = "development/changelog.md" },
     { "Upgrading" = "development/upgrading.md" },
+    { "Changelog" = "development/changelog.md" },
     { "Running on Windows" = "running-on-windows.md" },
     { "Running on PyPy" = "running-on-pypy.md" },
+    { "Agent skills" = "development/agent-skill.md" },
     { "Reinforcement learning (experimental)" = "guides/reinforcement-learning.md" },
+    { "Contributing" = "development/contributing.md" },
+    { "Studio development" = "development/studio.md" },
   ]},
 ]
 

@@ -65,7 +65,7 @@ Ask what the reader would be doing when they need the sentence, and put it on th
 | An event's name, fields and when it is emitted | Reference, event catalogue |
 | What a name of the API does, its arguments and return | its docstring |
 | Platform notes (Windows, PyPy) | Project or the installation page's links, not the main flow |
-| What changed in a version | `CHANGELOG.md` (shown as the changelog page) |
+| What changed in a version | `CHANGELOG.md` (the changelog page links to it) |
 | What a user must change when upgrading | the upgrading note |
 
 ## Content that does not go on the site

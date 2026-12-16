@@ -211,7 +211,7 @@ The stopping rule decides what the replication means say:
 | a finite population | a fixed batch of work, run until it is done |
 
 For long-run averages the warm-up must be long enough that the empty start no longer shows. Simulatte does not
-choose it. Studio's Compare panel draws a [Welch plot](../studio/experiments.md) to help: one KPI series
+choose it. Studio's Compare panel draws a [Welch plot](../studio/experiments.md#4-look-at-single-replications) to help: one KPI series
 averaged over the replications of a configuration and smoothed. The warm-up is where the curve flattens.
 `simulatte.statistics.welch` computes the same curve in Python.
 

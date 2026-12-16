@@ -71,7 +71,7 @@ simulatte run --reproduce REQUEST_ID [--project DIR] [--timeout SECONDS] [--outp
 | `--warmup T` | Observe the KPIs from time `T`. Only with a horizon. | the model's, or 0 with `--horizon` |
 | `--arrivals N` | Stop when `N` units of work have arrived and all are completed. | the model's rule |
 | `--cutoff T` | Stop when the work that arrived before time `T` is completed. | the model's rule |
-| `--safety-limit T` | The time at which a finite run that has not finished is stopped as failed. Only with `--arrivals`, `--cutoff` or a model that stops on a finite population. | the model's |
+| `--safety-limit T` | The time at which a finite run that has not finished is stopped as failed. Only with <span class="nowrap">`--arrivals`</span>, <span class="nowrap">`--cutoff`</span> or a model that stops on a finite population. | the model's |
 | `--level full` or `kpi` | Record every event, or the KPIs only. | `full` |
 | `--kpi KEY` | Record this KPI only. Repeat it for each one. | all KPIs |
 | `--timeout SECONDS` | Stop the attempt after this wall-clock time, preparation included. | none |

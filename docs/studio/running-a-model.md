@@ -38,7 +38,7 @@ The build function receives three arguments and builds the model. It does not ru
 
 - `env` is the `Environment` of the run, already seeded.
 - `layout` is `env.layout`. Declare a transport network on it and place components with it, as in the
-  [layout guide](../intralogistics/explanation/layouts.md).
+  how-to [Declare a network and place facilities](../intralogistics/how-to/declare-a-network.md).
 - `params` is an instance of your `Params` class, with the values chosen for this run.
 
 Attach components and start processes with `env.process`. Do not call `env.run`: the command that runs the
