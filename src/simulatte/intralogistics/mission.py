@@ -84,14 +84,27 @@ def _next_id(env: Environment) -> str:
 
 
 class Mission:
-    """One pallet moved from its position (`origin`) to `destination` by `agv` of `fleet`.
+    """One pallet moved by one vehicle from its position to a destination position.
 
-    Made by :meth:`Fleet.assign <simulatte.intralogistics.fleet.Fleet.assign>`, which reserves the pallet's exit and
-    the destination for it. `origin` is the pallet's position at the confirmation or at the last replacement of the
-    pallet; `after` is the mission it follows in the vehicle's queue (None when it follows none); `request` is the
-    transport request it serves, set by the coordinator. The times are those of the confirmation, of the (last) start,
-    of the pick-up and of the drop-off (the physical events) and of the conclusion; `give_ups` counts the give-ups of
-    its unloaded travel.
+    :meth:`Fleet.assign <simulatte.intralogistics.fleet.Fleet.assign>` makes it and reserves the pallet's exit and the
+    destination for it; you do not build one. Read its fields; change it only through the fleet's commands.
+
+    Attributes:
+        id: ``mission-<n>``, counted from 0 in each environment.
+        fleet: The fleet whose vehicle carries it out.
+        agv: The vehicle.
+        pallet: The pallet it moves.
+        origin: The pallet's position at the confirmation, or at the last replacement of the pallet.
+        destination: The position it drops the pallet at.
+        after: The mission it follows in the vehicle's queue; None when it follows none.
+        request: The transport request it serves, set by the coordinator; None otherwise.
+        state: Its :class:`MissionState`.
+        confirmed_at: The time of the confirmation.
+        started_at: The time of the last start; None before it starts.
+        picked_up_at: The time the pallet came onto the vehicle; None before.
+        dropped_off_at: The time the pallet went into the destination; None before.
+        concluded_at: The time of the conclusion; None before.
+        give_ups: The number of give-ups of its unloaded travel.
     """
 
     __slots__ = (
@@ -138,8 +151,12 @@ class Mission:
         return self.state not in _OVER
 
     def wire(self) -> dict[str, Any]:
-        """The mission as the vehicle's ``mission`` state records it: its id, the ids of its pallet, origin and
-        destination, and its state."""
+        """The mission as the vehicle's recorded ``mission`` field holds it.
+
+        Returns:
+            A map with the keys ``id``, ``pallet``, ``origin`` and ``destination`` (ids) and ``state`` (the state's
+                value).
+        """
         return {
             "id": self.id,
             "pallet": self.pallet.id,
@@ -256,48 +273,27 @@ class _Vehicle:
 
 
 class MissionExecutor:
-    """Carries out the missions, moves and charges of the vehicles of `fleet`; the
-    :class:`~simulatte.intralogistics.travel.TravelHost` of its travels.
+    """Carries out the missions, moves without a pallet and charges of the vehicles of one fleet.
 
-    A mission (:meth:`start`): the unloaded travel to the origin's node, the pick-up service, the loaded travel to the
-    destination's node, the drop-off service and the conclusion. A vehicle already on a travel's goal does not change
-    state for it. A service is the holder's, in phases: the lock of ``service_lock`` is requested first, and until
-    it is granted the vehicle is ``OPERATIONAL_WAIT``; then the mission enters ``picking_up`` or ``dropping_off`` and
-    the vehicle ``SERVICE``; ``holder.service`` is called and the vehicle's base time drawn, in that order; the
-    ``before`` phase, one timeout of the holder's ``extra`` plus the base time, the physical event (the pallet onto the
-    vehicle or into the position, then the holder's ``picked_up`` or ``dropped_off``), the ``after`` phase and, for a
-    drop-off, the ``leave`` phase in the mission state ``leaving``; then the lock is released. A phase drains the
-    battery for its distance at its end; a phase of duration 0 takes no time and is not reported. A service with a
-    phase or a lock only is opened and closed through the holder's ``_begin_service`` and ``_end_service``, which emit
-    the service events with the holder's deltas (right after the base time is drawn, and before the lock is
-    released).
+    Each :class:`~simulatte.intralogistics.fleet.Fleet` makes one, as ``fleet.executor``; you do not build one, and you
+    do not call its commands. The fleet validates every command and then asks the executor to apply it
+    (:meth:`start`, :meth:`move`, :meth:`charge`, :meth:`revoked`); the executor takes no decision of its own. It runs
+    one activity at a time per vehicle and is the :class:`~simulatte.intralogistics.travel.TravelHost` of the fleet's
+    travels, so the travel executor calls :meth:`departed`, :meth:`may_give_up` and :meth:`give_ups` while it moves a
+    vehicle. Its queries are read by the fleet and the view: use :class:`~simulatte.intralogistics.fleet.Fleet`
+    and :class:`~simulatte.intralogistics.view.View` instead.
 
-    An unloaded travel may give up when the traffic policy says so: the mission goes back to ``confirmed`` at the
-    head of the vehicle's queue, counts the give-up, and the vehicle stands out the retry delay in ``TRAFFIC_WAIT``
-    where it stopped; then it is ``IDLE`` and the mission starts again, or the coordinator is told that the vehicle is
-    ready. Meanwhile it may be moved out of the way: the delay keeps running during the move. A revocation of the
-    mission meanwhile makes it ``IDLE`` at once (where the move ends, on a move), and a charge ends the delay. A loaded
-    travel never gives up. A charge's travel that gives up keeps its reserved place and counts the give-up on the
-    charge; the vehicle stands out the retry delay in ``CHARGING_WAIT`` where it stopped, where it may be moved as a
-    vehicle whose charge request is queued, and goes on with its charge when the delay ends or at the end of a move made
-    meanwhile. A rest or make-way move that gives up ends where the vehicle stopped, with no delay; the vehicle counts
-    the give-ups of its moves until one of its moves arrives or one of its missions concludes, and a move's ``give_ups``
-    hook answers that count, which the traffic policy bounds.
-
-    A move (:meth:`move`) and a charge (:meth:`charge`) run as described there. A mission or a charge given to a
-    vehicle on a rest or make-way move interrupts the move: its parking reservation is released at once and the
-    new work starts where the vehicle comes to rest, the node :meth:`TravelExecutor.stop_node
-    <simulatte.intralogistics.travel.TravelExecutor.stop_node>` predicts.
-
-    Lanes: a travel to a position whose holder has an approach ends with that approach (its tail),
-    and a travel of a vehicle inside a row starts with the way out by the side it entered (:meth:`head`). A leg whose
-    vehicle already stands on its goal is not travelled, tail or not: the vehicle stays in its row and leaves it later
-    by the side it entered.
-
-    Failures: the executor fails a run only through the battery's drains (``AGV._consume``) and the travel executor;
-    it catches neither ``RunFailure`` nor ``Exception``, and after a failure nothing of it runs again, so the state
-    stays as it was at the failure.
+    Args:
+        fleet: The fleet whose vehicles it runs.
     """
+
+    # Failures: the executor fails a run only through the battery's drains (AGV._consume) and the travel executor. It
+    # catches neither RunFailure nor Exception, and after a failure nothing of it runs again, so the state stays as it
+    # was at the failure.
+    #
+    # Lanes: a travel to a position whose holder has an approach ends with that approach (its tail), and a travel of a
+    # vehicle inside a row starts with the way out by the side it entered (head). A leg whose vehicle already stands on
+    # its goal is not travelled, tail or not: the vehicle stays in its row and leaves it later by the side it entered.
 
     def __init__(self, fleet: Fleet) -> None:
         self.fleet = fleet
@@ -370,11 +366,17 @@ class MissionExecutor:
         return self._lane_nodes
 
     def head(self, agv: AGV) -> tuple[Node, ...]:
-        """The in-row path out from `agv`'s node, which its travels start with: while it stands on the tail by which it
-        entered its row, that tail reversed from its node to the tail's access node; else ``()``.
+        """The way out of its staging row that the next travel of `agv` starts with.
 
-        A travel with a tail records the tail when the vehicle moves from the junction onto the tail's access node; the
-        record is cleared when the vehicle moves from that access node to its junction."""
+        Args:
+            agv: A vehicle of the fleet.
+
+        Returns:
+            While the vehicle stands on the tail by which it entered its row, that tail reversed from its node to the
+                tail's access node; otherwise ``()``.
+        """
+        # A travel with a tail records the tail when the vehicle moves from the junction onto the tail's access node;
+        # the record is cleared when the vehicle moves from that access node to its junction (departed).
         record = self._vehicles.get(agv)
         entry = None if record is None else record.entry
         if entry is None:
@@ -386,15 +388,21 @@ class MissionExecutor:
         return tail[tail.index(node) :: -1]
 
     def departed(self, agv: AGV, node: Node) -> None:
-        """`agv` leaves `node`: a parking place it holds there is freed (``parking.left``, ``PLACE_FREED``), and so is a
-        station place whose charge ended (``charging.left``, ``PLACE_FREED``), whose oldest request then gets the place
+        """Record that `agv` leaves `node`; the travel executor calls it.
+
+        A parking place the vehicle holds there is freed (``parking.left``, ``PLACE_FREED``), and so is a station place
+        whose charge ended (``charging.left``, ``PLACE_FREED``); the station's oldest queued request then gets the place
         and starts its charge travel at once. Then the fleet's ``rules.departed`` is called, whatever the node.
 
-        The record of :meth:`head` follows the vehicle (the direction is told by the travel in progress, not by the
-        protocol): a departure from the access node of the tail it entered by clears it unless the travel in progress
-        goes along that tail (into the row: a route that ends with a tail enters its access node from the junction and
-        leaves it for the row, and any other route leaves it for the junction); a departure from the junction of the
-        travel's tail records that tail (the next node of such a route is the access node)."""
+        Args:
+            agv: A vehicle of the fleet.
+            node: The node it leaves.
+        """
+        # The record of head() follows the vehicle; the direction is told by the travel in progress, not by the
+        # protocol. A departure from the access node of the tail it entered by clears it unless the travel in progress
+        # goes along that tail (into the row: a route that ends with a tail enters its access node from the junction
+        # and leaves it for the row, and any other route leaves it for the junction). A departure from the junction of
+        # the travel's tail records that tail (the next node of such a route is the access node).
         record = self._record(agv)
         entry, trip = record.entry, record.trip
         if entry is not None and node == entry.tail[0] and not (trip is not None and trip.tail[0] == node):
@@ -419,8 +427,18 @@ class MissionExecutor:
         self.fleet.rules.departed(agv, node)
 
     def may_give_up(self, agv: AGV, retry_after: float) -> bool:
-        """Whether the waiting travel of `agv` may give up now: never with a pallet on board; the delay of the give-up
-        of a mission's or a charge's travel is kept until the travel ends (a move that gives up ends, with no delay)."""
+        """Whether the waiting travel of `agv` may give up now; the travel executor asks it for the traffic policy.
+
+        Never with a pallet on board. For a mission's or a charge's travel, `retry_after` is kept as the retry delay
+        until the travel ends; a move that gives up ends with no delay.
+
+        Args:
+            agv: A vehicle of the fleet.
+            retry_after: The retry delay the traffic policy allows the give-up, in simulated time.
+
+        Returns:
+            True when the vehicle is on a mission, a move or a charge's travel and carries no pallet.
+        """
         record = self._vehicles.get(agv)
         if agv.loaded or record is None or record.activity not in ("mission", "move", "charge"):
             return False
@@ -429,9 +447,16 @@ class MissionExecutor:
         return True
 
     def give_ups(self, agv: AGV) -> int:
-        """The give-ups of the travel of `agv` so far: those of its mission in progress; on a rest or make-way
-        move, the vehicle's give-ups of moves since its last move that arrived or its last mission concluded; on
-        a charge's travel, those of the charge; 0 otherwise."""
+        """The number of give-ups of the travel of `agv` so far, which the traffic policy bounds.
+
+        Args:
+            agv: A vehicle of the fleet.
+
+        Returns:
+            Those of its mission in progress; on a rest or make-way move, the vehicle's give-ups of moves since its last
+                move that arrived or its last mission that concluded; on a charge's travel, those of the charge; 0
+                otherwise.
+        """
         mission = agv.mission
         if mission is not None:
             return mission.give_ups
@@ -446,25 +471,55 @@ class MissionExecutor:
     # Queries, for the fleet
 
     def busy(self, agv: AGV) -> bool:
-        """Whether `agv` has a mission in progress, a move, or a charge travelling or charging."""
+        """Whether `agv` has work in progress, which :meth:`Fleet.busy <simulatte.intralogistics.fleet.Fleet.busy>`
+        answers.
+
+        Args:
+            agv: A vehicle of the fleet.
+
+        Returns:
+            True for a mission in progress, a move, or a charge travelling or charging.
+        """
         record = self._vehicles.get(agv)
         return record is not None and record.activity in ("mission", "move", "charge")
 
     def moving(self, agv: AGV) -> bool:
-        """Whether `agv` is on a rest or make-way move, which a mission or a charge may interrupt."""
+        """Whether `agv` is on a rest or make-way move, which a mission or a charge may interrupt.
+
+        Args:
+            agv: A vehicle of the fleet.
+
+        Returns:
+            True while such a move is under way.
+        """
         record = self._vehicles.get(agv)
         return record is not None and record.activity == "move" and record.purpose in ("rest", "make_way")
 
     def charging(self, agv: AGV) -> bool:
-        """Whether `agv` has a charge, from the command until it leaves the station's node."""
+        """Whether `agv` has a charge.
+
+        Args:
+            agv: A vehicle of the fleet.
+
+        Returns:
+            True from the charge command until the vehicle leaves the station's node.
+        """
         record = self._vehicles.get(agv)
         return record is not None and record.charge is not None
 
     def delayed(self, agv: AGV) -> bool:
-        """Whether `agv` stands out the retry delay of a give-up: of a mission (its mission is back at the head of its
-        queue; it is ready when the delay ends), also during a make-way move made meanwhile, or of a charge's
-        travel (its place reserved; the travel starts again when the delay ends, or at the end of a move made
-        meanwhile)."""
+        """Whether `agv` stands out the retry delay of a give-up.
+
+        The give-up is of a mission, which is back at the head of the queue and ready when the delay ends, also during
+        a make-way move made meanwhile; or of a charge's travel, whose place stays reserved and which starts again
+        when the delay ends or at the end of a move made meanwhile.
+
+        Args:
+            agv: A vehicle of the fleet.
+
+        Returns:
+            True while the delay runs.
+        """
         record = self._vehicles.get(agv)
         if record is None:
             return False
@@ -472,16 +527,28 @@ class MissionExecutor:
         return record.delay is not None or (charge is not None and charge.delay is not None)
 
     def move_returned(self, agv: AGV) -> SendPurpose | None:
-        """The purpose of the last move of `agv` when that move ended at the current time without leaving its node
-        (for example a travel given up at its first claim), where the vehicle still stands; else None. A move cut short
-        by a mission or a charge answers None, and so does a vehicle sent another move since."""
+        """The purpose of the last move of `agv`, when that move ended at this instant on the node it started from.
+
+        Args:
+            agv: A vehicle of the fleet.
+
+        Returns:
+            The purpose while the vehicle still stands there; None otherwise, also for a move cut short by a mission
+                or a charge and for a vehicle sent another move since.
+        """
         ended = self._ended_now(agv)
         return None if ended is None or ended.node != ended.origin else ended.purpose
 
     def move_ended(self, agv: AGV) -> SendPurpose | None:
-        """The purpose of the last move of `agv` when that move ended at the current time, arrived or given up, where
-        the vehicle still stands; else None. A move cut short by a mission or a charge answers None, and so does a
-        vehicle sent another move since."""
+        """The purpose of the last move of `agv`, when that move ended at this instant, arrived or given up.
+
+        Args:
+            agv: A vehicle of the fleet.
+
+        Returns:
+            The purpose while the vehicle still stands where the move ended; None otherwise, also for a move cut short
+                by a mission or a charge and for a vehicle sent another move since.
+        """
         ended = self._ended_now(agv)
         return None if ended is None else ended.purpose
 
@@ -494,11 +561,20 @@ class MissionExecutor:
         return ended
 
     def reaches_next(self, agv: AGV, node: Node) -> bool:
-        """Whether the fleet's router finds a route from `node` to where `agv` must go next, its work already decided:
-        the station of a charge whose place is queued or reserved (purpose ``charging``), else the origin of the
-        mission whose retry delay it stands out (purpose ``travel``, composed with the origin's pick-up approach as its
-        tail, as the leg is travelled; :func:`~simulatte.intralogistics.lanes.lane_route`). True for a vehicle with no
-        such work, and on that goal. A move to a node it is false for would leave the next travel without a route."""
+        """Whether the fleet's router finds a route from `node` to where `agv` must go next.
+
+        Where it must go next is work already decided: the station of a charge whose place is queued or reserved
+        (purpose ``charging``), else the origin of the mission whose retry delay it stands out (purpose ``travel``,
+        ending with the origin's pick-up approach, as the leg is travelled). A move to a node for which the answer is
+        False would leave that travel without a route.
+
+        Args:
+            agv: A vehicle of the fleet.
+            node: The node the next travel would start from.
+
+        Returns:
+            Whether a route exists; True for a vehicle with no such work, and when `node` is the goal.
+        """
         record = self._vehicles.get(agv)
         if record is None:
             return True
@@ -518,17 +594,33 @@ class MissionExecutor:
         return lane_route(self.router, view, request, lane_nodes=self.lane_nodes, tail=tail) is not None
 
     def waiting_to_charge(self, agv: AGV) -> bool:
-        """Whether `agv` stands still in ``CHARGING_WAIT`` with a charge: its request queued at a full station, or its
-        travel given up, its place reserved, in the retry delay."""
+        """Whether `agv` stands still in ``CHARGING_WAIT`` with a charge.
+
+        Args:
+            agv: A vehicle of the fleet.
+
+        Returns:
+            True while its request is queued at a full station, or while its charge's travel, given up, stands out the
+                retry delay with its place reserved.
+        """
         record = self._vehicles.get(agv)
         return record is not None and record.activity == "queued"
 
     # Commands, applied for the fleet once it validated them
 
     def start(self, mission: Mission) -> None:
-        """Start `mission`, the next of its vehicle's queue: at once, or, for a vehicle on a rest or make-way move,
-        where the interrupted move comes to rest. A retry delay in progress ends. ``ValueError`` for a mission that is
-        not the next of its vehicle's queue or a vehicle that is busy otherwise."""
+        """Start `mission`, the next of its vehicle's queue; the fleet and the coordinator call it.
+
+        It starts at once or, for a vehicle on a rest or make-way move, where the interrupted move comes to rest. A
+        retry delay in progress ends.
+
+        Args:
+            mission: A confirmed mission, the first of its vehicle's queue.
+
+        Raises:
+            ValueError: The mission is not the next of its vehicle's queue, or the vehicle has another activity in
+                progress.
+        """
         agv = mission.agv
         if mission.state is not MissionState.CONFIRMED or not agv.queue or agv.queue[0] is not mission:
             raise ValueError(f"{mission.id} is not the next mission of {agv.id}")
@@ -541,16 +633,24 @@ class MissionExecutor:
         self._begin(mission, record)
 
     def move(self, agv: AGV, target: Node, purpose: SendPurpose) -> None:
-        """Move `agv` without a pallet to `target`: ``UNLOADED_TRAVEL`` at once, a travel with `purpose`, then ``IDLE``
-        and ``VEHICLE_IDLE`` (``CHARGING_WAIT`` for a vehicle whose charge request is queued; a charge whose place is
-        reserved, its travel given up before the move, starts its travel again at once). A parking place the
-        fleet reserved at `target` becomes the vehicle's when the move ends on `target`, whatever the travel's outcome;
-        a move that ends elsewhere (a give-up) releases it with ``stopped``. ``ValueError`` for a busy vehicle.
+        """Move `agv` without a pallet to `target`, as :meth:`Fleet.send <simulatte.intralogistics.fleet.Fleet.send>`
+        validated it.
 
-        The retry delay of a give-up keeps running during a make-way move: when the move ends before the delay,
-        the vehicle is back in ``TRAFFIC_WAIT`` until the delay ends; when the delay ended during the move, the vehicle
-        is ``IDLE`` and ready at the move's end. Either way it then goes on as after a delay that was not
-        interrupted."""
+        The vehicle is ``UNLOADED_TRAVEL`` at once, travels with `purpose`, then is ``IDLE`` with ``VEHICLE_IDLE``.
+        A vehicle whose charge request is queued is ``CHARGING_WAIT`` again instead, and a charge whose place is
+        reserved, its travel given up before the move, starts its travel again. A parking place the fleet reserved at
+        `target` becomes the vehicle's when the move ends on `target`; a move that ends elsewhere releases it
+        (``stopped``). During a make-way move the retry delay of a give-up keeps running, and the vehicle goes on
+        afterwards as after a delay that was not interrupted.
+
+        Args:
+            agv: A vehicle of the fleet.
+            target: The node to move to.
+            purpose: ``"rest"``, ``"make_way"`` or ``"charging"``.
+
+        Raises:
+            ValueError: The vehicle has a mission, a move or a charge in progress.
+        """
         record = self._record(agv)
         if record.activity in ("mission", "move", "charge"):
             raise ValueError(f"{agv.id} cannot move: its {record.activity} is in progress")
@@ -561,14 +661,23 @@ class MissionExecutor:
         record.process = self.env.process(self._move(agv, target, purpose, record))
 
     def charge(self, agv: AGV, station: ChargingStation, until: float) -> None:
-        """Charge `agv` at `station` to `until` of its capacity.
+        """Charge `agv` at `station`, as :meth:`Fleet.charge <simulatte.intralogistics.fleet.Fleet.charge>` validated
+        it.
 
         With a place available it is reserved and the vehicle travels to the station's node (purpose ``charging``),
         occupies the place on arrival, charges in ``CHARGING`` and is then ``IDLE`` there with ``VEHICLE_IDLE``, or
         ready with a queued mission. Without one the request joins the station's queue and the vehicle waits in
-        ``CHARGING_WAIT`` wherever it stands, with ``VEHICLE_IDLE``, until a place is reserved for it. A vehicle on a
-        rest or make-way move stops first; a retry delay in progress ends. ``ValueError`` for a vehicle with a
-        charge or busy otherwise."""
+        ``CHARGING_WAIT`` where it stands, with ``VEHICLE_IDLE``, until a place is reserved for it. A vehicle on a rest
+        or make-way move stops first; a retry delay in progress ends.
+
+        Args:
+            agv: A vehicle of the fleet.
+            station: A charging station of the fleet.
+            until: The level to charge to, as a share of the capacity.
+
+        Raises:
+            ValueError: The vehicle has a charge, or a mission in progress.
+        """
         record = self._record(agv)
         if record.charge is not None or record.activity in ("mission", "charge", "queued"):
             raise ValueError(f"{agv.id} cannot charge now")
@@ -585,8 +694,14 @@ class MissionExecutor:
         self._charge_from_rest(agv, record)
 
     def granted(self, agv: AGV) -> None:
-        """A place of the station whose queue held the request of `agv` was reserved for it: its charge travel starts
-        now, where it stands, or where its move comes to rest."""
+        """Start the charge travel of `agv`, for which a place of the station whose queue held its request was reserved.
+
+        The executor of the fleet whose vehicle freed the place calls it. The travel starts now where the vehicle
+        stands, or where its move comes to rest.
+
+        Args:
+            agv: A vehicle of the fleet whose charge request was queued.
+        """
         record = self._record(agv)
         charge = record.charge
         assert charge is not None and charge.phase == "queued"
@@ -597,11 +712,18 @@ class MissionExecutor:
             self._charge_from_rest(agv, record)
 
     def revoked(self, mission: Mission, *, head: bool = False) -> None:
-        """The fleet revoked `mission`, the next of its vehicle's queue when `head`: a vehicle standing out the retry
-        delay of that mission is ``IDLE`` at once, and a move it interrupted no longer starts it where the vehicle comes
-        to rest. A vehicle whose next mission it was and that has nothing in progress (a ready vehicle) is told as when
-        it becomes idle or ready: ``VEHICLE_IDLE`` with an empty queue, ``VEHICLE_READY`` with a follower, so that the
-        round's end and the slots see it."""
+        """Update the vehicle of `mission` after :meth:`Fleet.revoke <simulatte.intralogistics.fleet.Fleet.revoke>`
+        revoked it.
+
+        A vehicle standing out the retry delay of that mission is ``IDLE`` at once, and a move it interrupted no longer
+        starts the mission where the vehicle comes to rest. A ready vehicle whose next mission it was is raised
+        ``VEHICLE_IDLE`` with an empty queue, ``VEHICLE_READY`` with a follower, so that the round's end and the slots
+        see it.
+
+        Args:
+            mission: The revoked mission.
+            head: Whether it was the first of its vehicle's queue.
+        """
         agv = mission.agv
         record = self._vehicles.get(agv)
         if record is not None and record.pending is mission:
@@ -643,12 +765,23 @@ class MissionExecutor:
             coordinator.raise_trigger(Trigger.VEHICLE_IDLE, agv)
 
     def passing(self, origin: Position) -> frozenset[Node]:
-        """The nodes on which a move interrupted for a mission that picks up at `origin` does not come to rest while its
-        route has a later node: the junctions of the row that the mission's first travel enters by its
-        tail, none for an origin outside a row. Its travel would claim the row from there and wait for it on the row's
-        way out."""
+        """The nodes on which a move interrupted for a mission that picks up at `origin` does not come to rest.
+
+        This holds while the move's route has a later node: the mission's travel would claim the row from such a node
+        and wait for it on the row's way out.
+
+        Args:
+            origin: The position the mission picks up from.
+
+        Returns:
+            The junctions of the staging row that the mission's first travel enters by its approach; empty for an
+                origin outside a row.
+        """
         return self.travels.tail_junctions(origin.holder.approach(origin, "pick_up"))
 
+    # A mission or a charge given to a vehicle on a rest or make-way move interrupts the move: its parking reservation
+    # is released at once and the new work starts where the vehicle comes to rest, the node TravelExecutor.stop_node
+    # predicts.
     def _preempt(self, agv: AGV, record: _Vehicle, mission: Mission | None) -> None:
         """Interrupt the rest or make-way move of `agv` for a mission (`mission`) or a charge (its record): the parking
         reservation of the move is released at once (``preempted``); the work starts where the vehicle comes to rest,
@@ -864,6 +997,8 @@ class MissionExecutor:
                 )
             )
 
+    # A mission: the unloaded travel to the origin's node, the pick-up service, the loaded travel to the destination's
+    # node, the drop-off service and the conclusion. A vehicle already on a travel's goal does not change state for it.
     def _mission(self, mission: Mission, record: _Vehicle) -> ProcessGenerator:
         agv, origin, destination = mission.agv, mission.origin, mission.destination
         tail = origin.holder.approach(origin, "pick_up")
@@ -902,6 +1037,15 @@ class MissionExecutor:
         agv.transition_to(AGVState.IDLE)
         self._idle_or_ready(agv)
 
+    # Give-ups. An unloaded travel may give up when the traffic policy says so: the mission goes back to confirmed at
+    # the head of the vehicle's queue, counts the give-up, and the vehicle stands out the retry delay in TRAFFIC_WAIT
+    # where it stopped; then it is IDLE and the mission starts again, or the coordinator is told that the vehicle is
+    # ready. Meanwhile it may be moved out of the way: the delay keeps running during the move. A revocation of the
+    # mission meanwhile makes it IDLE at once (where the move ends, on a move), and a charge ends the delay. A loaded
+    # travel never gives up. A charge's travel that gives up keeps its reserved place and counts the give-up on the
+    # charge (_charge_returned). A rest or make-way move that gives up ends where the vehicle stopped, with no delay;
+    # the vehicle counts the give-ups of its moves until one of its moves arrives or one of its missions concludes,
+    # and a move's give_ups hook answers that count, which the traffic policy bounds.
     def _returned(self, mission: Mission, record: _Vehicle) -> None:
         """The unloaded travel of `mission` gave up: the mission goes back to ``confirmed`` at the head of the
         queue and counts the give-up; the vehicle stands out the retry delay in ``TRAFFIC_WAIT`` where it stopped
@@ -946,6 +1090,15 @@ class MissionExecutor:
 
     # Services
 
+    # A service is the holder's, in phases. The lock of service_lock is requested first, and until it is granted the
+    # vehicle is OPERATIONAL_WAIT; then the mission enters picking_up or dropping_off and the vehicle SERVICE;
+    # holder.service is called and the vehicle's base time drawn, in that order. Then come the before phase, one
+    # timeout of the holder's extra plus the base time, the physical event (the pallet onto the vehicle or into the
+    # position, then the holder's picked_up or dropped_off), the after phase and, for a drop-off, the leave phase in
+    # the mission state leaving; then the lock is released. A phase drains the battery for its distance at its end; a
+    # phase of duration 0 takes no time and is not reported. A service with a phase or a lock is opened and closed
+    # through the holder's _begin_service and _end_service, which emit the service events with the holder's deltas
+    # (right after the base time is drawn, and before the lock is released).
     def _service(self, mission: Mission, operation: Operation) -> ProcessGenerator:
         agv, env = mission.agv, self.env
         pick = operation == "pick_up"

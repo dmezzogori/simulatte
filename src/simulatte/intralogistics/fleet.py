@@ -57,64 +57,124 @@ class _Coordinator(Protocol):
 
 
 class MissionRules:
-    """The hook of a layer above in the commands of a :class:`Fleet`; every method does nothing here.
+    """Checks and notifications that a layer above adds to the commands of a :class:`Fleet`.
 
-    The ``check_*`` methods are called inside the command's validation, after the fleet's own checks and before its
-    route checks, and return the name of the rule a decision breaks (a name of
-    :data:`~simulatte.intralogistics.control.RULES`, see ``register_rules``) or None. The notifications are called once
-    the command is applied: ``confirmed``, ``revoked`` and ``replaced`` at the end of ``assign``, ``revoke`` and
-    ``replace_pallet``; ``charging`` at the start of applying ``charge``, before the charge's reservation or request;
-    ``concluded`` after ``mission.concluded``; ``departed`` for every node a vehicle of the fleet leaves, after the
-    fleet's own handling of it (a parking or station place).
+    Subclass it, override the methods you need and pass an instance as ``Fleet(rules=...)``; every method here does
+    nothing. The ``check_*`` methods are called inside the command's validation, after the fleet's own checks and
+    before its route checks, and return the name of the rule a decision breaks, or None. A name must be registered in
+    :data:`~simulatte.intralogistics.control.RULES` (``register_rules``). The notifications are called once the command
+    is applied.
     """
 
     def check_assign(
         self, fleet: Fleet, pallet: Pallet, destination: Position, agv: AGV, after: Mission | None
     ) -> str | None:
+        """Check a mission that :meth:`Fleet.assign` is about to confirm.
+
+        Args:
+            fleet: The fleet.
+            pallet: The pallet to move.
+            destination: The position to drop it at.
+            agv: The vehicle.
+            after: The mission it follows, or None.
+
+        Returns:
+            The name of the rule it breaks, or None to accept it.
+        """
         return None
 
     def check_revoke(self, mission: Mission) -> str | None:
+        """Check a revocation that :meth:`Fleet.revoke` is about to apply.
+
+        Args:
+            mission: The mission to revoke.
+
+        Returns:
+            The name of the rule it breaks, or None to accept it.
+        """
         return None
 
     def check_replace(self, mission: Mission, pallet: Pallet) -> str | None:
+        """Check a replacement that :meth:`Fleet.replace_pallet` is about to apply.
+
+        Args:
+            mission: The mission.
+            pallet: The pallet it would move instead.
+
+        Returns:
+            The name of the rule it breaks, or None to accept it.
+        """
         return None
 
     def check_charge(self, agv: AGV, station: ChargingStation) -> str | None:
+        """Check a charge that :meth:`Fleet.charge` is about to apply.
+
+        Args:
+            agv: The vehicle.
+            station: The charging station.
+
+        Returns:
+            The name of the rule it breaks, or None to accept it.
+        """
         return None
 
     def confirmed(self, mission: Mission) -> None:
-        pass
+        """Called at the end of :meth:`Fleet.assign`, after ``mission.confirmed``.
+
+        Args:
+            mission: The confirmed mission.
+        """
 
     def revoked(self, mission: Mission) -> None:
-        pass
+        """Called at the end of :meth:`Fleet.revoke`, after ``mission.revoked``.
+
+        Args:
+            mission: The revoked mission.
+        """
 
     def replaced(self, mission: Mission, previous: Pallet) -> None:
-        pass
+        """Called at the end of :meth:`Fleet.replace_pallet`.
+
+        Args:
+            mission: The mission, which now moves its new pallet.
+            previous: The pallet it moved before.
+        """
 
     def charging(self, agv: AGV) -> None:
-        pass
+        """Called at the start of applying :meth:`Fleet.charge`, before the place is reserved or the request queued.
+
+        Args:
+            agv: The vehicle that goes to charge.
+        """
 
     def concluded(self, mission: Mission) -> None:
-        pass
+        """Called when a mission concludes, after ``mission.concluded``.
+
+        Args:
+            mission: The concluded mission.
+        """
 
     def departed(self, agv: AGV, node: Node) -> None:
-        pass
+        """Called for every node a vehicle of the fleet leaves, after the fleet freed a parking or station place there.
+
+        Args:
+            agv: The vehicle.
+            node: The node it leaves.
+        """
 
 
 class Fleet(Entity, kind="fleet"):
-    """Vehicles of one type, their missions and the commands that change them.
+    """Vehicles of one type, their missions, and the commands that give them work.
 
     The fleet takes no decision: it never chooses a vehicle, a charger, a parking area, a position or a moment. Its
     commands, :meth:`assign`, :meth:`revoke`, :meth:`replace_pallet`, :meth:`send` and :meth:`charge`, may be called by
-    any code at any time. Each validates completely before it changes anything, and either applies completely or raises
-    :class:`~simulatte.intralogistics.control.InvalidDecision` with the rule it breaks, changing nothing.
+    any code at any time. Each one either applies completely or raises
+    :class:`~simulatte.intralogistics.control.InvalidDecision` with the rule it breaks, having changed nothing.
 
-    The fleet takes each vehicle (``agv.fleet``, ``fleet.agv_added``) and places it with the traffic controller at
-    activation. Its :attr:`executor` carries out the missions, moves and charges.
-
-    Without a coordinator, a mission given to an idle vehicle starts at once, a vehicle that becomes idle is passed to
-    the traffic controller's ``idle``, and :meth:`make_way` refuses. Its recorded state (:data:`FLEET_STATE`) is the
-    traffic counters of its vehicles.
+    The fleet sets ``agv.fleet`` of each vehicle (``fleet.agv_added``) and places it with the traffic controller at
+    activation. Without a coordinator, a mission given to an idle vehicle starts at once and a vehicle that becomes
+    idle is passed to the traffic controller's ``idle``. Its recorded state (:data:`FLEET_STATE`) is the traffic
+    counters of its vehicles.
 
     Args:
         env: The environment.
@@ -133,6 +193,7 @@ class Fleet(Entity, kind="fleet"):
 
     Raises:
         ValueError: The vehicles are not all of one type, or `lookahead_margin` is negative or not finite.
+        LayoutError: A vehicle already belongs to a fleet, or is given twice.
     """
 
     state_schema: ClassVar[StateSchema] = FLEET_STATE
@@ -382,14 +443,14 @@ class Fleet(Entity, kind="fleet"):
     def assign(self, pallet: Pallet, destination: Position, agv: AGV, after: Mission | None = None) -> Mission:
         """Confirm a mission of `agv` that moves `pallet` from its position to `destination`.
 
-        The pallet's exit and the destination are reserved, the mission joins the vehicle's queue
-        (``mission.confirmed``) and ``rules.confirmed`` is called. A mission given to an idle vehicle starts at once
-        without a coordinator; with one the vehicle is ready (``VEHICLE_READY``) and the coordinator starts it. A
-        mission given to a moving vehicle interrupts the move and starts where the vehicle comes to rest.
+        The pallet's exit and the destination are reserved and the mission joins the vehicle's queue
+        (``mission.confirmed``). For an idle vehicle it starts at once without a coordinator; with one the vehicle is
+        ready (``VEHICLE_READY``) and the coordinator starts it. For a vehicle on a rest or make-way move it interrupts
+        the move and starts where the vehicle comes to rest.
 
-        The fleet does not look at transport requests: a pallet with an open request is assigned here all the same, and
-        a sink that removes it at the drop-off then raises ``ValueError``. Cancel the request first, or assign through
-        the coordinator's round, which refuses the pallet unless the ``Assign`` names that request.
+        The fleet does not look at transport requests: it assigns a pallet with an open request all the same, and a
+        sink that removes the pallet at the drop-off then raises ``ValueError``. Cancel the request first, or assign
+        through the coordinator's round, which refuses the pallet unless the ``Assign`` names that request.
 
         Args:
             pallet: The pallet to move, at a position.
@@ -409,6 +470,7 @@ class Fleet(Entity, kind="fleet"):
                 mission of the queue, or is concluded or revoked); a rule of the holders' ``check_reachable``; a rule of
                 ``rules.check_assign``; ``unreachable`` (no route from the start node to the pallet's node, or from
                 there to the destination's).
+            ValueError: A holder's ``check_reachable`` or ``rules`` answered a rule name that is not registered.
         """
         self._check_vehicle(agv)
         origin = self._check_pallet(pallet, destination)
@@ -483,6 +545,7 @@ class Fleet(Entity, kind="fleet"):
             InvalidDecision: With nothing changed, for the first rule broken, checked in this order:
                 ``unknown_mission``; ``mission_started``; a rule of ``rules.check_revoke``; ``unreachable`` (a mission
                 that follows it would have no route from the start it would get; the rule names the follower).
+            ValueError: ``rules.check_revoke`` answered a rule name that is not registered.
         """
         self._check_mission(mission)
         self._check_rule(self.rules.check_revoke(mission), f"the fleet's rules refuse to revoke {mission.id}")
@@ -528,6 +591,7 @@ class Fleet(Entity, kind="fleet"):
                 ``unknown_mission``; ``mission_started``; the pallet's rules of :meth:`assign` (its position, its exit,
                 the destination, ``incompatible``, its holder's ``check_reachable``); a rule of ``rules.check_replace``;
                 ``unreachable`` (no route from the mission's start node).
+            ValueError: A holder's ``check_reachable`` or ``rules`` answered a rule name that is not registered.
         """
         self._check_mission(mission)
         agv, destination = mission.agv, mission.destination
@@ -545,13 +609,11 @@ class Fleet(Entity, kind="fleet"):
         self.rules.replaced(mission, previous)
 
     def send(self, agv: AGV, target: Node | ParkingArea | ChargingStation, purpose: SendPurpose) -> None:
-        """Move `agv` without a pallet to `target`.
+        """Move `agv` without a pallet to `target`; the move starts at once.
 
-        A place of a parking area is reserved (``parking.reserved``) and the move starts at once. The vehicle takes the
-        place on arrival and frees it when it leaves; a move that ends elsewhere gives the reservation back.
-
-        A node that is the node of a parking area of the fleet is that area: the first of the fleet's areas there with a
-        place available, else the first there, which is refused with ``parking_full``.
+        For a parking area a place is reserved (``parking.reserved``); the vehicle takes it on arrival and frees it when
+        it leaves, and a move that ends elsewhere gives the reservation back. A node of a parking area of the fleet
+        stands for that area: the first of the fleet's areas there with a place available, else the first there.
 
         Args:
             agv: An idle vehicle of the fleet.
@@ -565,6 +627,7 @@ class Fleet(Entity, kind="fleet"):
                 retry delay of a mission's give-up may be sent out of the way); ``unknown_station``; ``same_node``;
                 ``parking_full``; ``unreachable``; ``target_is_service_node`` (for purpose ``rest``, a service node that
                 is not a parking area's node).
+            ValueError: `purpose` is not one of the three.
         """
         self._check_vehicle(agv)
         if purpose not in _SEND_PURPOSES:
@@ -626,6 +689,7 @@ class Fleet(Entity, kind="fleet"):
                 ``unknown_vehicle``; ``no_battery``; ``vehicle_busy`` (busy and not moving); ``vehicle_charging``;
                 ``unknown_station``; ``invalid_level``; ``level_reached`` (the level is not below ``until * capacity``);
                 a rule of ``rules.check_charge``; ``unreachable``.
+            ValueError: ``rules.check_charge`` answered a rule name that is not registered.
         """
         self._check_vehicle(agv)
         battery = agv.battery
