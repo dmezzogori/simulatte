@@ -1,4 +1,4 @@
-"""Multi-slot scheduling of experiment replications through the local coordinator (design 4.3, D96, D97)."""
+"""Multi-slot scheduling of experiment replications through the local coordinator."""
 
 import json
 import threading
@@ -307,7 +307,7 @@ def test_unreachable_remote_waits_with_exponential_backoff(tmp_path, monkeypatch
     with m.Coordinator(spec, slots=SlotConfig(local=0, workers=(DEAD,))) as coordinator:
         run_id = coordinator.start_experiment(load_experiment(path), workers=["dead"])
         report = coordinator.wait_experiment(run_id, timeout=30)
-        # Without another slot the replication spends its D97 bound and the run fails, not hangs.
+        # Without another slot the replication spends its two re-dispatches and the run fails, not hangs.
         assert report["status"] == "failed" and report["counts"]["lost"] == 1
         (replication,) = coordinator.store.replications(run_id)
         assert replication["dispatches"] == 3 and len(hellos) == 3
@@ -452,7 +452,7 @@ def test_restart_pauses_run_and_resume_finishes_it(tmp_path):
         report = coordinator.wait_experiment(run_id, timeout=60)
         assert report["status"] == "completed" and report["counts"]["succeeded"] == 3
         # The replication interrupted by the shutdown ran again; its first attempt is lost, not failed,
-        # and the orderly close did not spend a dispatch of the D97 worker-loss budget.
+        # and the orderly close did not spend one of the re-dispatches allowed for a lost worker.
         assert max(item["dispatches"] for item in coordinator.store.replications(run_id)) == 1
         assert "lost" in {row["status"] for row in attempts(coordinator.store)}
 

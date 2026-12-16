@@ -1,4 +1,4 @@
-"""Generate SP3 Python/TypeScript parity data without changing released fixtures."""
+"""Generate the viewer's Python/TypeScript parity data without changing released fixtures."""
 
 from __future__ import annotations
 

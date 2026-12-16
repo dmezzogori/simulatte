@@ -21,7 +21,7 @@ from simulatte.execution.workers import WorkerSpec
 from tests.execution.test_schema import request
 from tests.execution.test_workers_cli import calls, fake_ssh  # noqa: F401  (fixture)
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="SSH from Windows is not supported in 0.17")
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="SSH from Windows is not supported")
 
 PACKAGE = Path(__file__).resolve().parents[2] / "src" / "simulatte"
 PYTHON = "3.14.1"
@@ -428,7 +428,7 @@ def test_ssh_factory_uses_the_coordinator_runtime_and_python(coordinator, monkey
     spec = worker("w")
     assert functools.partial(coordinator._transports["uv"], spec)() == "t"
     assert seen["spec"] is spec and seen["runtime"] is coordinator.runtime
-    assert seen["python"] == ".".join(coordinator.python.split(".")[:2])  # A portable X.Y request (D105).
+    assert seen["python"] == ".".join(coordinator.python.split(".")[:2])  # A portable X.Y request.
     assert coordinator._transports["uv"](spec, python="3.12.4") == "t" and seen["python"] == "3.12.4"
 
 

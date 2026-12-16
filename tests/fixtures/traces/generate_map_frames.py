@@ -13,7 +13,7 @@ trace's ``state_at`` and the layout is the trace's bundle, cut down to what the 
 dependencies, auto, aliases, algorithms, stages, topology, diagnostics, required_paths, the other ``network`` keys) is
 dropped.
 
-Everything the map reads (spec §6: the vehicle size, the facilities' ``node_ids`` and positions, ``wait``, ``route``,
+Everything the map reads (the vehicle size, the facilities' ``node_ids`` and positions, ``wait``, ``route``,
 the capacities, the fleet counters, a buffer's ``pallets`` and a vehicle's ``pallet`` and ``mission``) is recorded;
 nothing is added by hand except in ``two-fleets`` (a second fleet), ``sprites`` and ``warehouse-sprites``, which are
 built by hand. The generator fails when an example no longer gives the measured facts the tests rely on
@@ -21,13 +21,15 @@ built by hand. The generator fails when an example no longer gives the measured 
 :func:`check_yard`).
 ``plant`` is the plant at the first whole second at which its line is not free, a truck at its dock holds at least two
 pallets with a vehicle inside it, the rack at least four and both staging areas hold pallets (:func:`plant_frame`).
-``plant-yard`` is SR-01's plant with the test controller and three fixed orders, the scenario of
-``tests/intralogistics/plant/test_recorded_state.py`` (seed 9950200) with order 1 larger and later and order 3 later
+``plant-yard`` is the small reference plant (``sr01_config()``) with the test controller and three fixed orders,
+the scenario of ``tests/intralogistics/plant/test_recorded_state.py`` (seed 9950200) with order 1 larger and later
+and order 3 later
 (:func:`record_yard`), at the first whole second at which two trucks wait in the yard, a truck is at the dock, an open
 order is past its deadline, one order's area is freed and each staging area holds an order (:func:`yard_frame`,
 2480 s).
-``bare-layout`` stands for a trace recorded before Stage 2: the corridor example is recorded for it once more with the
-facilities' ``node_ids`` withheld (:func:`without_node_ids`, which leaves them in the grid), and the vehicle size,
+``bare-layout`` stands for a trace of an older version, which records none of these: the corridor example is
+recorded for it once more with the facilities' ``node_ids`` withheld (:func:`without_node_ids`, which leaves them
+in the grid), and the vehicle size,
 ``wait``, ``route``, capacities and counters it records are deleted from it (:func:`unsized`, :func:`unrouted`,
 :func:`uncounted`).
 
@@ -139,9 +141,9 @@ class Recording:
 
 
 def unsized(layout: Plain) -> Plain:
-    """`layout` as a trace recorded before the vehicle size: no ``size`` in the targets, vehicles 1 x 1 m (§6.1).
+    """`layout` as a trace recorded before the vehicle size: no ``size`` in the targets, vehicles 1 x 1 m.
 
-    ``bare-layout`` stands for such a trace; the corridor example records its vehicles' size since Task 11."""
+    ``bare-layout`` stands for such a trace; the corridor example records its vehicles' size."""
     layout = json.loads(json.dumps(layout))
     for name, target in layout["targets"].items():
         if target.pop("size", None) is not None:
@@ -150,7 +152,7 @@ def unsized(layout: Plain) -> Plain:
 
 
 def unrouted(frame: Plain) -> Plain:
-    """`frame` as a trace recorded before Task 13: no vehicle has a ``wait`` or a ``route`` field (spec §6.2)."""
+    """`frame` as a trace of an older version: no vehicle has a ``wait`` or a ``route`` field."""
     for state in (frame["state"], frame["initialState"]):
         for fields in state.values():
             if fields["$kind"] == "agv":
@@ -164,11 +166,11 @@ RECORDED_SINCE_TASK_14 = {
     "charging_station": ("slots",),
     "fleet": ("waits", "stuck_waits", "deadlocks"),
 }
-"""The capacities and the fleet counters (spec §6.4, §6.6), by entity kind."""
+"""The capacities and the fleet counters, by entity kind."""
 
 
 def uncounted(frame: Plain) -> Plain:
-    """`frame` as a trace recorded before Task 14: no capacity and no fleet counter (spec §6.4, §6.6)."""
+    """`frame` as a trace of an older version: no capacity and no fleet counter."""
     for state in (frame["state"], frame["initialState"]):
         for fields in state.values():
             for name in RECORDED_SINCE_TASK_14.get(fields["$kind"], ()):
@@ -178,7 +180,8 @@ def uncounted(frame: Plain) -> Plain:
 
 @contextmanager
 def without_node_ids() -> Iterator[None]:
-    """Record as before Task 12: no facility target carries ``node_ids``, so the placement packs them in the grid."""
+    """Record as an older version did: no facility target carries ``node_ids``, so the placement packs them in the
+    grid."""
     bound_nodes = Layout._bound_nodes
     Layout._bound_nodes = lambda self, refs: None
     try:
@@ -202,7 +205,7 @@ def frame_of(recording: Recording, t: float) -> Plain:
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Measured facts (globals.md): the generator fails when the examples no longer give them
+# Measured facts: the generator fails when the examples no longer give them
 # ---------------------------------------------------------------------------------------------------------
 
 
@@ -241,7 +244,7 @@ def check_corridor(frame: Plain) -> None:
     assert (a3["node"], a3["state"], a3["motion"], a3["pallet"]) == ("W", "SERVICE", None, None)
     assert (a3["mission"]["origin"], a3["mission"]["state"]) == ("West/1", "picking_up"), a3["mission"]
     assert math.isclose(a3["heading"], -2.356, abs_tol=1e-3)
-    # held (§5.5): reserved by a vehicle itself, or a member of a zone that is
+    # held: reserved by a vehicle itself, or a member of a zone that is
     members = {m for v in state.values() if v["$kind"] == "zone" and v["reserved_by"] for m in v["members"]}
     held = {k for k, v in state.items() if v["$kind"] == "segment" and (v["forward"] or v["backward"])} | {
         k for k, v in state.items() if v["$kind"] == "node" and v["reserved_by"]
@@ -268,7 +271,7 @@ def check_corridor(frame: Plain) -> None:
     fleet = state["tuggers"]
     assert (fleet["waits"], fleet["deadlocks"], fleet["stuck_waits"]) == (2, 0, 0), fleet
     assert state["Siding"]["capacity"] == 3
-    # the type has length 1.2 and no width: size [1.2, 0.6] and the footprint 1.2 x 0.6 (spec §6.1)
+    # the type has length 1.2 and no width: size [1.2, 0.6] and the footprint 1.2 x 0.6
     for name in ("AGV-1", "AGV-2", "AGV-3"):
         footprint = layout["resolved"]["placements"][name]["footprint"]
         assert layout["targets"][name]["size"] == [1.2, 0.6], name
@@ -345,7 +348,7 @@ def plant_frame(recording: Recording) -> Plain:
 
 def check_plant(frame: Plain) -> None:
     """At 1912 s the line awaits pick-up, the first truck holds 2 pallets with C-1 inside it, the rack 4 of 24 and the
-    staging areas 3 and 6 of 33; every kind of the plant is in the state; the plant's coordinator (W100) records three
+    staging areas 3 and 6 of 33; every kind of the plant is in the state; the plant's coordinator records three
     open orders, order 1 at its dock with 6 staged and 2 loaded, and an empty yard."""
     state = frame["state"]
     assert frame["time"] == 1912.0, frame["time"]
@@ -381,7 +384,7 @@ YARD_HORIZON = 2700.0
 
 
 def record_yard(path: Path) -> None:
-    """SR-01's plant with the test controller (``ReleaseFirstFree``) and three fixed orders of SR-01's times,
+    """The small reference plant with the test controller (``ReleaseFirstFree``) and three fixed orders of its times,
     recorded to `path` until :data:`YARD_HORIZON`: order 1 (5 pallets of S1, appointment 1800, deadline 2400) whose
     truck arrives at 2300; order 2 (1 pallet of S1, deadline 2401) whose truck arrives at 1401 and waits in the yard
     until order 1's truck has left; order 3 (2 pallets of S2, appointment 2400, deadline 3000) whose truck arrives at
@@ -452,7 +455,8 @@ def check_yard(frame: Plain) -> None:
 
 
 def sprites_frame() -> Plain:
-    """Every sprite and every unusual case of spec §5.4 in one frame (time 50), on a row of 12 nodes 7 m apart."""
+    """Every sprite and every unusual case of the map's shown states in one frame (time 50), on a row of 12 nodes
+    7 m apart."""
     step, ids = 7.0, [f"n{i}" for i in range(12)]
     nodes = {n: (i * step, 0.0) for i, n in enumerate(ids)}
 
@@ -507,7 +511,7 @@ def sprites_frame() -> Plain:
         }
 
     vehicles: dict[str, Plain] = {
-        # one vehicle for each row of the §5.4 table, then the unusual cases; A1 keeps the 0.18.0 state that the map
+        # one vehicle for each shown state of the map, then the unusual cases; A1 keeps the 0.18.0 state that the map
         # still draws for older recordings
         "A1": vehicle(
             "A1", "n1", "STRANDED", wait={"blockers": ["A2"], "node": "n2", "resources": ["n1~n2"], "since": 40.0}
@@ -716,7 +720,7 @@ def sprites_frame() -> Plain:
 
 def warehouse_sprites_frame() -> Plain:
     """The racks, staging area, docks with a truck, stands, buffer and production lines of the warehouse kinds in one
-    frame (time 50), on a row of nodes along y = 0 joined by two-way strips (plan 5, "Facts the tests rely on").
+    frame (time 50), on a row of nodes along y = 0 joined by two-way strips.
 
     The placements are written by hand: the layout's rule would place a facility above a node inside a straight row
     (+y), and these sit where the drawings are easiest to read (the docks and the small kinds below the row, the racks
@@ -1072,7 +1076,7 @@ def warehouse_sprites_frame() -> Plain:
 
 
 def waiting_moving_idle(state: Plain) -> bool:
-    """One vehicle waiting, one moving and one idle (the first row of the §5.4 table that applies decides)."""
+    """One vehicle waiting, one moving and one idle (the first shown state of the map that applies decides)."""
     shown: list[str] = []
     for fields in state.values():
         if fields["$kind"] != "agv":
@@ -1145,7 +1149,7 @@ def main(argv: list[str] | None = None) -> int:
         check_advanced(advanced_frame)
         frames["advanced-charging"] = advanced_frame
 
-        # the two other examples, at an instant with every vehicle loaded and moving (acceptance 1 of the spec)
+        # the two other examples, at an instant with every vehicle loaded and moving
         simple_frame = frame_of(Recording(simple), 12.0)
         check_moving(simple_frame, {v: ("LOADED_TRAVEL", "N1", "N2") for v in ("vehicle-0", "vehicle-1")})
         frames["simple-moving"] = simple_frame
@@ -1172,16 +1176,16 @@ def main(argv: list[str] | None = None) -> int:
         frames["production"] = frame_of(p, 60.0)
         frames["sprites"] = sprites_frame()
         frames["warehouse-sprites"] = warehouse_sprites_frame()
-        # the second truck loading, its fourth pallet in, with every fleet at work (stage 4, Task 31)
+        # the second truck loading, its fourth pallet in, with every fleet at work
         components_frame = frame_of(Recording(components), 1340.0)
         check_components(components_frame)
         frames["components"] = components_frame
-        # the reference plant with every holder filled (plan 5, Task 69)
+        # the reference plant with every holder filled
         plant_warehouse = plant_frame(Recording(plant))
         print(f"plant: t = {plant_warehouse['time']}")
         check_plant(plant_warehouse)
         frames["plant"] = plant_warehouse
-        # trucks waiting in the yard and an open order past its deadline (W100); recorded last, as it imports the tests'
+        # trucks waiting in the yard and an open order past its deadline; recorded last, as it imports the tests'
         # plant support
         record_yard(yard)
         plant_yard = yard_frame(Recording(yard))

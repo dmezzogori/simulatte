@@ -1,4 +1,4 @@
-"""Every environment owns a layout (spec §5.1, §5.5, §5.8 of ``specs/2026-11-23-layout-only-models-design.md``).
+"""Every environment owns a layout.
 
 ``env.layout`` creates the layout on first access, activation creates it when nothing else did, and the trace of a
 production-only model carries it.
@@ -102,12 +102,13 @@ def _reference_values() -> dict:
 
 
 def test_a_production_model_keeps_its_ids_events_and_fingerprint() -> None:
-    """The G1 reference shop as at 8957ddb, before activation created a layout (spec §5.5)."""
+    """The reference shop of ``tests/core/test_g1_acceptance.py``: the layout that activation creates changes no id,
+    no event and no fingerprint of a production model."""
     values = _reference_values()
     assert values["initial"] == ["lathe", "psp", "router", "shopfloor", "wc-0", "wc-1", "wc-2", "wc-3"]
     assert values == _reference_values()
     if not _GOLDEN_PLATFORM:
-        pytest.skip("pinned on macOS arm64 (libm-dependent samples), as the G1 golden values")
+        pytest.skip("pinned on macOS arm64 (libm-dependent samples), as the reference shop's golden values")
     assert values == {
         "initial": ["lathe", "psp", "router", "shopfloor", "wc-0", "wc-1", "wc-2", "wc-3"],
         "ids": "90ddf964735256d22538e13f20fc97b6dcc13bd74adbcc8eb4a894d315973adc",
@@ -171,7 +172,7 @@ def test_an_initializer_cannot_step() -> None:
 
 def test_checks_for_a_layout_create_none() -> None:
     """Library code that asks whether a layout exists reads ``env._layout``: building and manifests leave a fresh
-    environment without a layout until activation. The transport builder uses ``env.layout`` (spec §5.7)."""
+    environment without a layout until activation. The transport builder uses ``env.layout``."""
     env = Environment(seed=1)
     build_immediate_release_system(env=env)
     env.manifest()
@@ -193,7 +194,7 @@ def test_a_production_model_and_a_transport_system_share_the_environments_layout
 
 @pytest.mark.timeout(240)  # measured: 0.1 s with its fresh process, which is bounded by 60 s
 def test_a_layout_created_at_activation_imports_no_fleet_traffic_or_agv_module() -> None:
-    """Spec §9 and L9: ``import simulatte`` and building a production model import no layout module; activating it
+    """``import simulatte`` and building a production model import no layout module; activating it
     imports the layout package and none of the fleet, traffic, reservation or AGV modules."""
     absent = (
         "simulatte.intralogistics.fleet",

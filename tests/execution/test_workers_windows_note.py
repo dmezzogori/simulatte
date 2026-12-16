@@ -1,4 +1,4 @@
-"""A Windows coordinator says that SSH workers are untested (design 8); other platforms stay silent."""
+"""A Windows coordinator says that SSH workers are untested; other platforms stay silent."""
 
 import json
 

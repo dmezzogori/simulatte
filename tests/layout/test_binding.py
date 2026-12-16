@@ -346,14 +346,10 @@ def test_custom_resource_owner_requires_named_binder_and_can_share_identity():
 
 
 @pytest.mark.parametrize("mode", ["off", "full", "debug"])
-def test_speed_limited_transport_reproduces_the_fingerprint_both_modes_agreed_on(mode, tmp_path):
-    """The run reproduces the fingerprint pinned at the last commit with explicit mode (e4afae4), where the same model
-    built with concrete objects gave the same initial and final states and fingerprint; and it is deterministic. The
-    fingerprint is pinned again for the vehicle's ``wait`` and ``route`` (studio map spec §6.2), then for the capacities
-    and the traffic counters (§6.4, §6.6), then for the eight vehicle states (design W19: the same events with the new
-    state names), each time the only change to the run's projection. It is pinned once more for the model on buffers:
-    two buffers and a transport request in place of two warehouses and an order (design §5.8), whose entities and
-    events differ, and once more without the vehicle's ``load`` and ``order`` and the fleet's ``pending`` (Task 18)."""
+def test_speed_limited_transport_reproduces_its_pinned_fingerprint(mode, tmp_path):
+    """The run reproduces its pinned fingerprint whatever the observers, and it is deterministic. The fingerprint
+    covers the whole projection of the run: two buffers and a transport request, the vehicle's eight states with
+    its ``wait`` and ``route``, the capacities and the traffic counters. A change to any of them moves the pin."""
     outcomes = []
     for run in range(2):
         env = Environment(seed=17, debug=mode == "debug")
@@ -413,7 +409,7 @@ def test_a_reservation_controller_must_be_the_registered_owner_of_its_environmen
 
 
 def test_the_registered_resource_owner_is_accepted_whatever_its_class():
-    """spec §12: ``validate_fleet`` checks the layout's record of resource owners, not the controller's class."""
+    """``validate_fleet`` checks the layout's record of resource owners, not the controller's class."""
 
     class Owner(FreeFlowController):
         controls_occupancy = True
@@ -599,8 +595,8 @@ def test_node_validation_of_an_agv_whose_node_is_not_resolved_yet():
 
 
 def test_assigning_none_needs_no_layout():
-    """`AGV._validate_node(None)` accepts without asking for the environment's layout, which it used to create: a model
-    that only clears an AGV's node can still make its layout afterwards."""
+    """`AGV._validate_node(None)` accepts without asking for the environment's layout, which the ask would create: a
+    model that only clears an AGV's node can still make its layout afterwards."""
     env = Environment()
     cart = vehicle(env, None)
     cart.current_node = None
@@ -771,7 +767,7 @@ def test_assigning_the_node_of_an_agv_whose_node_is_pending_names_the_assignment
         assert "before assigning it" in message and "reading" not in message, message
 
 
-# --- binding by registration (spec §5.9) ---------------------------------------------------------------------------
+# --- binding by registration ----------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(

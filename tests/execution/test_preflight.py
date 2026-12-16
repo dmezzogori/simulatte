@@ -1,4 +1,4 @@
-"""Remote preflight: data-only checks of pyproject.toml, uv.lock and .python-version (design 9, D101, D105)."""
+"""Remote preflight: data-only checks of pyproject.toml, uv.lock and .python-version."""
 
 import hashlib
 from typing import Any

@@ -359,9 +359,7 @@ def remote(fake_ssh, tmp_path, monkeypatch):  # noqa: F811
         b'[tool.simulatte.bundle]\ninclude = ["plant.py", "uv.lock", "packages/**"]\n'
     )
     (root / "uv.lock").write_bytes(SHOP_LOCK)
-    (root / "plant.py").write_text(
-        "import shopkit  # A local path dependency, loaded from the snapshot (D47).\n" + MODEL
-    )
+    (root / "plant.py").write_text("import shopkit  # A local path dependency, loaded from the snapshot.\n" + MODEL)
     (root / "input.txt").write_text("5")
     return discover_project(root / "plant.py", root), home / "cache", fake_ssh, configure
 
@@ -382,7 +380,7 @@ def test_remote_kind_replications_publish_through_the_unchanged_path(remote, mon
         report = coordinator.wait_experiment(run_id, timeout=50)
         assert report["status"] == "completed" and report["counts"]["succeeded"] == 2
         runtime = coordinator.store.experiment_run(run_id)["preparation"]["runtimes"]
-        # No .python-version: the coordinator's X.Y, so each host's uv picks an available patch (D105).
+        # No .python-version: the coordinator's X.Y, so each host's uv picks an available patch.
         assert set(runtime) == {"uv"} and runtime["uv"]["python"] == ".".join(coordinator.python.split(".")[:2])
         assert runtime["uv"]["local_packages"] == ["plant", "shopkit"]
         identity = provisioning_spec_hash(runtime["uv"])
@@ -419,7 +417,7 @@ def test_remote_kind_replications_publish_through_the_unchanged_path(remote, mon
     ]
     # The second replication ships only its own request document.
     assert [cached for attempt, _, cached in staged if attempt == second] == [True, True, True, True, False]
-    # A fresh coordinator (no remote slots yet) replays a uv result on its original worker (D100).
+    # A fresh coordinator (no remote slots yet) replays a uv result on its original worker.
     with m.Coordinator(project, slots=SlotConfig(local=0)) as coordinator:
         replayed = coordinator.replay(replications[0]["request_id"], timeout=40)
         assert replayed.verification.verified is True, replayed.verification.reason

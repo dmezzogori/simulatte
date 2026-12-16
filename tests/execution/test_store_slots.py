@@ -350,7 +350,7 @@ def test_experiment_rows_round_trip(tmp_path):
         assert run == m.experiment_run_id(experiment, [item["content_ids"][0] for item in replications()])
         assert store.create_experiment_run(experiment, {"revision": 2}, configurations(), replications()) == run
         assert store.experiment_run(run)["status"] == "running"
-    with m.RunStore.open(root) as store:  # reopening pauses the run (D97)
+    with m.RunStore.open(root) as store:  # reopening pauses the run
         assert store.experiment(experiment)["definition"] == DEFINITION
         assert store.experiment(experiment)["name"] == "sweep"
         stored = store.experiment_run(run)

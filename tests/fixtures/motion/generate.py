@@ -1,4 +1,4 @@
-"""Shared fixture for the ``piecewise`` motion curve (spec §11.3, §13).
+"""Shared fixture for the ``piecewise`` motion curve.
 
 ``python tests/fixtures/motion/generate.py [--out FILE]`` writes ``piecewise.json``: a list of cases
 ``{"name", "t_start", "t_end", "description", "samples"}`` where ``samples`` is a list of ``[time, fraction]``
