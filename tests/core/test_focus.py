@@ -222,11 +222,11 @@ def test_focus_context_includes_psp_jobs_when_passed() -> None:
 
 
 def test_focus_context_includes_in_process_orders() -> None:
-    """In-process orders belong to the order book O (H_j ⊆ O, Omega 2023, §3).
+    """In-process orders belong to the order book O (H_j ⊆ O, Omega 2023, section 3).
 
     Their remaining operations — including the one currently in progress —
-    must range over the normalizers alongside queued candidates. Guard
-    against regressing to the old behaviour that excluded ``current_jobs``.
+    must range over the normalizers alongside queued candidates: leaving
+    ``current_jobs`` out would be wrong.
     """
     env = Environment()
     sf = ShopFloor(env=env)
@@ -558,7 +558,7 @@ def test_focus_score_beta_off_matches_four_mechanism_sum() -> None:
     assert focus.score(j, s1, ctx, now=0.0) == pytest.approx(expected)
 
 
-# ----- Weight ordering / documented ablations (review finding G) -----
+# ----- Weight ordering / documented ablations -----
 
 
 @pytest.mark.parametrize(
@@ -577,7 +577,7 @@ def test_focus_score_reproduces_documented_ablations(
 ) -> None:
     """Each documented ablation tuple zeroes exactly the named mechanism.
 
-    Pins the weight->mechanism map (review finding G): the tuple follows the
+    Pins the weight->mechanism map: the tuple follows the
     DRACO paper's Eq-9 order ``(pi, omega=ξ, psi=τ, gamma=δ)`` with ``beta``
     appended 5th, NOT the FOCUS paper's Eq-12 order ``(π, β, ξ, τ, δ)``.
     Re-ordering ``Focus.score`` (e.g. "fixing" it to Eq-12) would drop the wrong

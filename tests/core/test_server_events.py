@@ -119,9 +119,9 @@ def test_direct_server_use_without_shopfloor() -> None:
 
 
 def test_direct_process_job_replays_worked_time(tmp_path: Any) -> None:
-    """Every change of replayed server state carries a delta at the server level (ruling R29, spec §17): a server
-    used without a ShopFloor, through ``process_job``, replays its ``worked_time`` (Codex probe: live 5.0, replay
-    0.0, with verify() and check() passing)."""
+    """Every change of replayed server state carries a delta at the server level: a server
+    used without a ShopFloor, through ``process_job``, replays its ``worked_time`` (5.0 live and in the replay; a
+    replay of 0.0 would still pass verify() and check())."""
     from simulatte.trace import ChunkLimits, Trace, TraceRecorder
 
     env = Environment(seed=1, debug=True)
@@ -394,7 +394,7 @@ def _priority_run(policy: Any, observe: str, tmp_path: Any) -> tuple[list[tuple[
     ids=["tuple", "str", "opaque"],
 )
 def test_any_priority_simpy_accepts_is_recorded_without_raising(policy: Any, expected: Any, tmp_path: Any) -> None:
-    """Observer invariance (spec §6.1): building job.queued never raises for a priority SimPy can sort, and never
+    """Observer invariance: building job.queued never raises for a priority SimPy can sort, and never
     calls user code (no repr); priorities that are not wire values are recorded as None."""
     plain, _ = _priority_run(policy, "none", tmp_path)
     observed, live = _priority_run(policy, "subscriber", tmp_path)
@@ -432,7 +432,7 @@ def test_numeric_priorities_stay_float() -> None:
 
 
 def _float_subclass_priority_run(observe: bool) -> tuple[int, float, list[Any]]:
-    """Codex probe: a priority whose own ``__float__`` draws from the model's RNG stream."""
+    """A priority whose own ``__float__`` draws from the model's RNG stream."""
     env = Environment(seed=42)
     rng = env.rng("model")
     calls: list[float] = []
@@ -472,7 +472,7 @@ def _float_subclass_priority_run(observe: bool) -> tuple[int, float, list[Any]]:
 
 def test_numeric_subclass_priorities_are_read_without_user_code() -> None:
     """A no-op observer changes nothing: job.queued reads int and float subclasses through the built-in
-    conversions, never through their own ``__float__`` (spec §6.1, §13)."""
+    conversions, never through their own ``__float__``."""
     plain_calls, plain_end, _ = _float_subclass_priority_run(observe=False)
     observed_calls, observed_end, priorities = _float_subclass_priority_run(observe=True)
 
@@ -483,7 +483,7 @@ def test_numeric_subclass_priorities_are_read_without_user_code() -> None:
 
 
 def _mapping_priority_run(observe: bool) -> tuple[int, float, list[Any]]:
-    """Codex probe_mapping_proxy: a read-only proxy over a mapping whose ``items`` draws from the RNG."""
+    """A read-only proxy over a mapping whose ``items`` draws from the RNG."""
     from collections.abc import Mapping
     from types import MappingProxyType
 
@@ -521,7 +521,7 @@ def _mapping_priority_run(observe: bool) -> tuple[int, float, list[Any]]:
 
 
 def test_mapping_proxy_priority_is_recorded_as_none_without_reading_it() -> None:
-    """Ruling R34: a MappingProxyType may wrap a user mapping, so it is not a wire value; job.queued records None
+    """A MappingProxyType may wrap a user mapping, so it is not a wire value; job.queued records None
     and never reads it."""
     plain = _mapping_priority_run(observe=False)
     observed = _mapping_priority_run(observe=True)

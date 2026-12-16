@@ -1,4 +1,4 @@
-"""Lint for the emission guard pattern (spec §7.1, §18).
+"""Lint for the emission guard pattern.
 
 Every ``env.emit(...)`` of a domain event in the package must be guarded by ``env.wants(...)``, so that event
 arguments are evaluated only when someone listens. Accepted guards, from the enclosing statements of the call:

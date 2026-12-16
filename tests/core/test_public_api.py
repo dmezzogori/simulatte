@@ -1,4 +1,4 @@
-"""The stable entry points exported by the top-level package (spec section 3, D48)."""
+"""The stable entry points exported by the top-level package."""
 
 from __future__ import annotations
 
@@ -118,7 +118,7 @@ def test_layout_is_lazy_but_discoverable() -> None:
 
 
 def test_a_layout_without_a_network_imports_no_fleet_traffic_or_agv_module() -> None:
-    """Spec §9: preparing, running and reading the layout of a production model leaves these modules unloaded."""
+    """Preparing, running and reading the layout of a production model leaves these modules unloaded."""
     absent = (
         "simulatte.intralogistics.fleet",
         "simulatte.intralogistics.traffic",
@@ -219,8 +219,9 @@ FLEET_LAYER = {
     "StayInPlace": "policies",
     "SimpleSystem": "builders",
 }
-"""Every name ``simulatte.intralogistics`` exports that 0.18.0 did not (the base of plan 1, 07fbc29a: parts A and B, the
-vehicle states and the retry delay), each with the module that defines it; dropping one from ``__all__`` fails here."""
+"""The names of the fleet layer that ``simulatte.intralogistics`` exports (pallets and holders, missions, the
+coordinator and its decisions, the stock slots, the vehicle states and the retry delay), each with the module that
+defines it; dropping one from ``__all__`` fails here."""
 
 
 def test_the_names_of_the_fleet_layer_are_exported_and_imported_on_first_use() -> None:
@@ -361,7 +362,7 @@ EXPORTS = frozenset(
         "SimpleSystem",
     }
 )
-"""The names ``simulatte.intralogistics`` exports in 0.19.0."""
+"""The names ``simulatte.intralogistics`` exports."""
 
 
 def test_the_exports_of_0_19_0() -> None:
@@ -391,7 +392,7 @@ PLANT_CONFIGURATION = {
     "CalibrationRecord",
     "ConstructionRecord",
 }
-"""The parts of a plant configuration (companion section 2): what the example and the guide build it from."""
+"""The parts of a plant configuration: what the example and the guide build it from."""
 
 
 def test_the_plant_package_exports_its_configuration_and_its_entry_points() -> None:

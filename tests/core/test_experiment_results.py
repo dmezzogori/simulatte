@@ -390,7 +390,7 @@ def test_an_old_store_without_failure_details_reads_none(store):
 
 
 def test_each_replication_lists_the_sha256_of_its_published_artifacts(store):
-    """W91: a replication with a result lists its artifacts with their ``sha256:`` hashes, the form of
+    """A replication with a result lists its artifacts with their ``sha256:`` hashes, the form of
     ``DemandTrace.sha256``; one without a result lists none."""
     trace, other = "a" * 64, "b" * 64
     outcomes = {(0, 0): {"shop/wip": 1.0}, (1, 0): {"shop/wip": 2.0}, (0, 1): {"shop/wip": 3.0}, (1, 1): "failed"}

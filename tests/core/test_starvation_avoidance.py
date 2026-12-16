@@ -132,7 +132,7 @@ def test_starvation_avoidance_releases_arrival_not_a_scored_winner() -> None:
     releases the *just-arrived* job and bypasses the R/A/D scoring that would
     otherwise pick among the P_k candidates — even when the arrival is the worst
     choice by those criteria (here: long process time, far due date). The
-    pre-existing candidates are left untouched (review §6.E).
+    pre-existing candidates are left untouched.
     """
     env = Environment()
     sf = ShopFloor(env=env)

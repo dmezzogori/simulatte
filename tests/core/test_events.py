@@ -510,7 +510,7 @@ class _LampSwitched(DomainEvent):
 
 
 def test_debug_accepts_the_touches_of_a_base_kind_for_a_kind_of_its_own() -> None:
-    """W109: an entity class with a kind of its own, derived from a class with another kind, takes the touches
+    """An entity class with a kind of its own, derived from a class with another kind, takes the touches
     declared for the kinds of its bases; a field no kind of its line declares is still outside them."""
     from simulatte.entities import base_kinds
 
@@ -547,7 +547,7 @@ class _ShapeChange(DomainEvent):
 
 
 def test_debug_checks_delta_shapes_at_emit_and_names_the_event() -> None:
-    """Fix wave 3: debug mode checks the operation shapes the writer's replay checks (arity, strings, integral
+    """Debug mode checks the operation shapes the writer's replay checks (arity, strings, integral
     indices, list operations on list fields and map operations on map fields), so a malformed operation fails at
     emit with the event name instead of later in the writer thread."""
     from simulatte.job import ProductionJob
@@ -570,7 +570,7 @@ def test_debug_checks_delta_shapes_at_emit_and_names_the_event() -> None:
             env.emit(Ping(deltas=Deltas((op,))))
     with pytest.raises(TypeError, match="test.rich"):  # list operation on a scalar field
         env.emit(Rich(job=job.id, deltas=Deltas((("insert", job.id, "location", 0, "x"),))))
-    with pytest.raises(ValueError, match="test.ping"):  # an empty operation (Codex wave 3b: a bare IndexError)
+    with pytest.raises(ValueError, match="test.ping"):  # an empty operation, not a bare IndexError
         env.emit(Ping(deltas=Deltas(((),))))
     _ShapeCell(env)
     for op in (("put", "shape", "array", "k", 1), ("insert", "shape", "map", 0, 1)):  # untyped array and map fields
@@ -639,7 +639,7 @@ class MutablePayload(DomainEvent):
 def test_debug_rejects_mutable_payloads_and_delta_values(
     env_debug: Environment, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Event contents are deep-immutable (global C1.2, ruling R30): debug mode rejects lists, dicts and other mutable
+    """Event contents are deep-immutable: debug mode rejects lists, dicts and other mutable
     containers anywhere in a payload or a delta operation, not only values that cannot be encoded."""
     monkeypatch.setattr(env_debug, "_entity_kind", {"s1": "server", "j1": "job"}.get)
     seen = _record(env_debug)
@@ -679,7 +679,7 @@ def test_debug_rejects_mutable_payloads_and_delta_values(
 
 
 def test_debug_mutable_payload_cannot_be_changed_by_an_observer(env_debug: Environment) -> None:
-    """Codex probe: an observer appended to a list payload and changed the digest under debug=True."""
+    """An observer that appends to a list payload would change the digest; debug mode refuses the payload."""
     env_debug.bus.subscribe(lambda event: event.values.append(2), (MutablePayload,))
     env_debug.enable_digest()
     env_debug.activate()
@@ -722,7 +722,7 @@ def test_standalone_bus_has_no_probe() -> None:
 
 
 def test_apply_deltas_set_creates_absent_fields_and_keeps_signed_zero() -> None:
-    """Ruling R12 (spec §6.2, §9.1): ``set`` creates a field the state does not hold; -0.0 stays distinct."""
+    """``set`` creates a field the state does not hold; -0.0 stays distinct."""
     state: dict[str, dict[str, Any]] = {"e": {"$kind": "k"}}
     apply_deltas(state, Deltas.build().set("e", "fresh", -0.0).done())
     assert state == {"e": {"$kind": "k", "fresh": 0.0}}
@@ -751,8 +751,8 @@ _NAN = float("nan")
     ],
 )
 def test_remove_and_move_find_values_by_canonical_encoding(items: Any, value: Any, expected: Any) -> None:
-    """Ruling R31 (spec §6.2, §9.1): ``remove``/``move`` find the first item whose canonical encoding equals the
-    value's: bool is not int, 1 is not 1.0, -0.0 is not 0.0, NaN is NaN (Codex: [True, 1] minus 1 and NaN)."""
+    """``remove``/``move`` find the first item whose canonical encoding equals the
+    value's: bool is not int, 1 is not 1.0, -0.0 is not 0.0, NaN is NaN."""
     state: dict[str, dict[str, Any]] = {"e": {"$kind": "k", "list": items}}
     apply_deltas(state, Deltas((("remove", "e", "list", value),)))
     assert canonical_pack(state["e"]["list"]) == canonical_pack(expected)
@@ -794,7 +794,7 @@ _MALFORMED_OPS: dict[str, Op] = {
 
 @pytest.mark.parametrize("name", sorted(_MALFORMED_OPS))
 def test_apply_deltas_rejects_malformed_operations_like_the_ts_reader(name: str) -> None:
-    """Replay checks operation shapes exactly as the TypeScript reader does (Codex probe_records): list operations
+    """Replay checks operation shapes exactly as the TypeScript reader does: list operations
     need a list field, map operations a map field, ``create`` a map state and a string kind, every operation its
     arity, string entities, fields and keys, and integral indices."""
     state: dict[str, dict[str, Any]] = {"e": {"$kind": "k", "text": "ab", "list": (1, 2), "map": FrozenMap({"k": 1})}}

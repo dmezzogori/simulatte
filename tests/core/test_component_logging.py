@@ -89,7 +89,7 @@ class TestShopFloorEvents:
         event = entries[0]
         assert (event.job, event.shopfloor) == (job.id, sf.id)
         state = env.entities.snapshot()[sf.id]
-        assert (state["wip"], state["jobs_in_system"]) == ({server.id: 5.0}, 1)  # the old wip_total, jobs_count
+        assert (state["wip"], state["jobs_in_system"]) == ({server.id: 5.0}, 1)  # the totals a log line would carry
 
     def test_shopfloor_emits_job_finished(self) -> None:
         env, sf, seen = self._env()
@@ -176,8 +176,8 @@ class TestRouterAndPoolEvents:
         exited = seen[1]
         assert isinstance(exited, PspExited)
         assert (exited.job, exited.psp, exited.reason, exited.t) == (job.id, psp.id, "released", 2.0)
-        assert job.time_in_psp == 1.0  # the old time_in_psp extra
-        assert len(psp) == 0  # the old psp_size_after extra
+        assert job.time_in_psp == 1.0  # read from the job, not from the event
+        assert len(psp) == 0  # read from the pool, not from the event
 
 
 class TestLoggingFiltering:
@@ -240,7 +240,7 @@ class TestIntegrationEvents:
             timestamps = [e.t for e in seen]
             assert timestamps == sorted(timestamps)
             assert [e.seq for e in seen] == sorted(e.seq for e in seen)
-            assert list(env.log_history) == []  # ShopFloor, Server, PreShopPool and Router no longer log
+            assert list(env.log_history) == []  # ShopFloor, Server, PreShopPool and Router emit events, not logs
         finally:
             env.close()
 

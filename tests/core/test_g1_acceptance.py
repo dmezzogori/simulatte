@@ -1,4 +1,4 @@
-"""Gate G1 acceptance (spec §2): the vertical slice records, seeks, replays and digests a reference job shop.
+"""A reference job shop is recorded, sought, replayed and digested from end to end.
 
 The reference shop is a LumsCor job shop plus a ``lathe`` server used directly by a process, without a
 ``ShopFloor``: the first request of each round finds the lathe idle and is granted inside its constructor, the
@@ -41,7 +41,7 @@ CHUNK_EVENTS = 200
 
 
 def build_reference_shop(env: Environment) -> None:
-    """The G1 reference shop: a 4-machine LumsCor job shop and a directly used ``lathe``."""
+    """The reference shop: a 4-machine LumsCor job shop and a directly used ``lathe``."""
     build_lumscor_system(
         env=env, scenario=Scenario(n_servers=4), check_timeout=5.0, wl_norm_level=6.0, allowance_factor=2
     )
@@ -98,7 +98,7 @@ def _digest_with(observe: Callable[[Environment, Path], None], path: Path) -> st
     return env.fingerprint().digest
 
 
-def test_g1_acceptance(tmp_path: Path) -> None:
+def test_reference_shop_records_seeks_replays_and_digests(tmp_path: Path) -> None:
     # 1. The reference shop records a full trace (small chunks, so there are many boundaries).
     path = tmp_path / "reference.simtrace"
     env = Environment(seed=SEED)
@@ -206,14 +206,12 @@ def test_g1_acceptance(tmp_path: Path) -> None:
     assert trace.verify() is True
 
 
-# The G1 reference digest (specs/research/sp1-g1-report.md) and the canonical content of its full trace with
-# CHUNK_EVENTS-event chunks. CPython and PyPy used to differ here only because the builtin sum() of floats is
-# compensated on CPython 3.12+ and plain elsewhere; with math.fsum in every observable float sum (D58) both pin
-# the same values. They stay keyed per interpreter: the derived methods of random.Random are not part of Python's
-# cross-implementation guarantee (spec §8.1). Pinned on macOS arm64; RNG samples go through the platform's libm
-# (log, exp), whose last-bit results may differ elsewhere, so other platforms only check that the values are
-# stable in-process. Re-pinned for ruling R29 (server.work_credited): the decoded records differ from the previous pin
-# only by that event before each operation.completed, which lost the same delta.
+# The reference shop's digest and the canonical content of its full trace with CHUNK_EVENTS-event chunks. CPython
+# and PyPy pin the same values, since every observable float sum goes through math.fsum (the builtin sum() of
+# floats is compensated on CPython 3.12+ and plain elsewhere). They stay keyed per interpreter: the derived
+# methods of random.Random are not part of Python's cross-implementation guarantee. Pinned on macOS arm64; RNG
+# samples go through the platform's libm (log, exp), whose last-bit results may differ elsewhere, so other
+# platforms only check that the values are stable in-process.
 _GOLDEN_REFERENCE_VALUES = (
     "e8a442d2268b3b64fb6f590bb635e89c165ffb61d16621c0b778041bba9e2aa5",
     "11ceebd389c369f7000004af71a71e3bd3f2f2dfc999722db1e69fdd3c7147c6",

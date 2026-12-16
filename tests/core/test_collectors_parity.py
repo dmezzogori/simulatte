@@ -1,19 +1,18 @@
-"""Parity of the bus collectors with the collectors they replace (spec §12.3, §17).
+"""The bus collectors reproduce the reference outputs of ``tests/fixtures/collector_parity.json``.
 
-``tests/fixtures/collector_parity.json`` holds the outputs of the old ``EMAMetricsCollector``,
-``DefaultTimeSeriesCollector``, ``CurrentWorkLoadCollector`` and ``Server(collect_time_series=True)`` series,
-recorded at commit 85f0d8f by ``tests/fixtures/make_collector_parity.py`` (removed with the old collectors). The
-same systems are rebuilt here with the new collectors.
+The fixture holds the EMA metrics, the shop-floor time series, the workload series and the per-server series of
+five systems, recorded from collectors that were driven by direct calls instead of events. The same systems are
+rebuilt here with the bus collectors.
 
-Comparison policy (T12): times exactly, values with ``math.isclose(rel_tol=1e-12, abs_tol=1e-12)``. Two series
-are compared in another way, by design:
+Times are compared exactly, values with ``math.isclose(rel_tol=1e-12, abs_tol=1e-12)``. Two series are compared
+in another way:
 
-- The workload series of the yielding after-operation hook system is the corrected one of spec §12.3, checked
-  against the independently specified ``[(0, 5), (5, 0), (6, 3)]``: the old collector counted the finished
-  operation as remaining work while the hook held the server.
-- The queue length series ``qt`` records the length after the changes at each time; the old one sampled the
-  queue at each request and again when the request was processed, so it may hold several points per time. The
-  new series equals the last old point at each time.
+- The workload series of the system whose after-operation hook yields is not compared with the fixture, which
+  counts the finished operation as remaining work while the hook holds the server. It is checked against
+  ``[(0, 5), (5, 0), (6, 3)]``, derived by hand.
+- The queue length series ``qt`` records the length after the changes at each time; the fixture samples the
+  queue at each request and again when the request is processed, so it may hold several points per time. The
+  series equals the fixture's last point at each time.
 """
 
 from __future__ import annotations
@@ -124,7 +123,7 @@ def test_parity_with_old_collectors(name: str) -> None:
 
 
 def test_yielding_hook_workload_is_corrected() -> None:
-    """Five units finish at 5 and a hook holds the server until 15; a 3-unit job arrives at 6 (spec §12.3, T12)."""
+    """Five units finish at 5 and a hook holds the server until 15; a 3-unit job arrives at 6."""
     env = Environment(seed=0)
 
     def hold(job: ProductionJob, server: Server, op_index: int, processing_time: float) -> ProcessGenerator:
@@ -146,7 +145,7 @@ def test_yielding_hook_workload_is_corrected() -> None:
     env.run()
 
     workload = collected["workload"].wip_ts
-    assert workload[:3] == [(0, 5), (5, 0), (6, 3)]  # spec §12.3; the old collector gave (6, 8)
+    assert workload[:3] == [(0, 5), (5, 0), (6, 3)]  # work done is not remaining work: (6, 8) would count it
     assert workload == [(0, 5), (5, 0), (6, 3), (18, 0)]  # the 3-unit job runs 15-18
     assert DOCUMENT["systems"]["yielding_hook"]["workload_ts"] == [[0, 5], [5, 0], [6, 8], [18, 0]]
     _assert_parity("yielding_hook", shop_floor, collected, workload=False)

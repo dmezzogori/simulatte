@@ -184,7 +184,7 @@ class TestJobProperties:
     def test_total_queue_time_is_exactly_rounded(
         self, monkeypatch: pytest.MonkeyPatch, queue_times: list[float], expected: float
     ) -> None:
-        """total_queue_time is the exactly rounded sum, identical on every runtime (D58)."""
+        """total_queue_time is the exactly rounded sum, identical on every runtime."""
         env = Environment()
         sf = ShopFloor(env=env)
         servers = [Server(env=env, capacity=1, shopfloor=sf) for _ in queue_times]

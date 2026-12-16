@@ -1,4 +1,4 @@
-"""Provenance and the run manifest (spec §9.3)."""
+"""Provenance and the run manifest."""
 
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ def test_manifest_requested_is_fixed_by_activation_and_deterministic() -> None:
     before = env.manifest()
     env.activate()
     after = env.manifest()
-    # Every environment has a layout (spec §5.1), unresolved before activation; after it the manifest has the layout's.
+    # Every environment has a layout, unresolved before activation; after it the manifest has the layout's.
     assert before.requested["layout"] == {"schema_version": "1.0", "status": "unresolved"}
     assert after.requested["layout"] == env.layout.prepare().bundle.manifest()
     assert {**before.requested, "layout": None} == {**after.requested, "layout": None}
@@ -99,7 +99,7 @@ def test_manifest_complete_rules() -> None:
 
 
 def test_run_stopped_by_event_is_incomplete() -> None:
-    # The stop cannot be reproduced from the manifest, which records only {"type": "event"} (R11).
+    # The stop cannot be reproduced from the manifest, which records only {"type": "event"}.
     env = Environment(seed=1, provenance=FULL)
     env.run(until=env.timeout(3))
     manifest = env.manifest()
@@ -154,7 +154,7 @@ def test_volatile_metadata_is_separate() -> None:
     assert volatile.run_seconds >= 0.0
     assert volatile.host
     activated = Environment(seed=1)
-    activated.activate()  # creates the layout, as the run did (spec §5.5)
+    activated.activate()  # creates the layout, as the run did
     assert activated.manifest().requested == env.manifest().requested  # unaffected by the execution
 
 
