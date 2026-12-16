@@ -1,8 +1,7 @@
 {
   "docs": {
     "api/intralogistics.md": 15,
-    "examples/intralogistics.md": 49,
-    "guides/plant.md": 537
+    "examples/intralogistics.md": 49
   },
   "docstrings": {
     "simulatte": 63,

@@ -83,7 +83,7 @@ seeds, and opens a recorded run in Studio.
 | move pallets with a fleet of AGVs | [Intralogistics](intralogistics/index.md) |
 | write my own dispatching, rest or charging decisions | [Decision slots and the coordinator](intralogistics/explanation/decision-round.md) |
 | draw a transport network and place facilities on it | [Layouts and networks](intralogistics/explanation/layouts.md) |
-| benchmark warehouse policies on a complete plant | [The plant warehouse](guides/plant.md) |
+| benchmark warehouse policies on a complete plant | [The plant warehouse](plant/index.md) |
 | record a run, replay it and read its KPIs | [Record and replay a trace](observe/traces.md) |
 | read the map that Studio draws | [The Studio map](guides/studio-map.md) |
 | run replications and compare configurations | [Experiments and comparisons](observe/experiments.md) |

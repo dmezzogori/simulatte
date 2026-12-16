@@ -311,4 +311,4 @@ The blocks of this page have no **Run** button, because an experiment starts pro
   fields of the report, the reasons of an unverified replay.
 - [Remote workers](remote-workers.md): run the replications on other machines.
 - [Experiments in Studio](../studio/experiments.md): the form, the results table and the comparison panels.
-- [Plant warehouse](../guides/plant.md): experiments with a plant and its configuration file.
+- [Plant warehouse](../plant/how-to/run-an-experiment.md): experiments with a plant and its configuration file.

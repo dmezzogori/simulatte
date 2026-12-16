@@ -5,7 +5,7 @@ can move. This page explains why that happens in the plant, shows the three shap
 the traffic policy that decides what happens next.
 
 After it you can tell from a plant's fleets and layout which deadlocks to expect, and which traffic policy to
-run. It assumes you have run a plant; the [overview](../../guides/plant.md) does that. The rules it refers to are
+run. It assumes you have run a plant; the [overview](../index.md) does that. The rules it refers to are
 stated in [fixed rules](../reference/fixed-rules.md#traffic), and the conditions and remedies, one by one, in
 [known limits](../reference/known-limits.md).
 

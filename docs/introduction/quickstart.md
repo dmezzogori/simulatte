@@ -226,7 +226,7 @@ timeline.
   rules and your own extensions.
 - **Moving pallets with vehicles.** The [intralogistics overview](../intralogistics/index.md) models buffers,
   AGV fleets, charging and traffic.
-- **A whole warehouse.** The [plant warehouse overview](../guides/plant.md) runs a complete plant, from
+- **A whole warehouse.** The [plant warehouse overview](../plant/index.md) runs a complete plant, from
   production lines to trucks, and compares the policies that control it.
 - **How the parts fit together.** [Concepts](concepts.md) explains the environment, events, traces, Studio and
   experiments.

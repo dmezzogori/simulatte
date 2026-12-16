@@ -4,7 +4,7 @@ A `PlantConfig` describes one plant completely: its demand, production lines, do
 batteries and run. This page is the reference for every field, with its unit, range and default, for the origin
 that each value carries, for validation and for the JSON file form.
 
-Read the [plant warehouse overview](../../guides/plant.md) first if you have not run a plant yet. The
+Read the [plant warehouse overview](../index.md) first if you have not run a plant yet. The
 [reference plants](reference-plants.md) are complete configurations to start from.
 
 ## The tree

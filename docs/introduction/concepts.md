@@ -93,7 +93,7 @@ A vehicle travels the route that a router finds on the layout's network. By defa
 another; a `ReservationController` makes them wait for the nodes and segments they need. Start at
 [Intralogistics](../intralogistics/index.md).
 
-The [plant warehouse](../guides/plant.md) is a complete model built from these parts, with a decision slot for
+The [plant warehouse](../plant/index.md) is a complete model built from these parts, with a decision slot for
 every choice in the plant.
 
 ## The layout

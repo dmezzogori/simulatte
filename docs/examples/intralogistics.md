@@ -1747,13 +1747,13 @@ if __name__ == "__main__":
 
 **File:** [`examples/plant_mini.py`](https://github.com/dmezzogori/simulatte/blob/main/examples/plant_mini.py)
 
-A mini warehouse in one short script: SR-01 of the plant model (one production line, a rack block of 24 slots, a dock with two staging areas, one vehicle in each of the three fleets) with its own orders (4 pallets of S1 and 2 of S2) one every 900 s, every slot filled by a named reference policy, run for three simulated hours. It is also the [plant guide's](../guides/plant.md) first plant.
+A mini warehouse in one short script: SR-01 of the plant model (one production line, a rack block of 24 slots, a dock with two staging areas, one vehicle in each of the three fleets) with its own orders (4 pallets of S1 and 2 of S2) one every 900 s, every slot filled by a named reference policy, run for three simulated hours. It is also the [plant guide's](../plant/index.md) first plant.
 
 **What it demonstrates:**
 
 - **A public reference configuration** --- `sr01_config()` with two overrides (`with_overrides`: the interarrival time and the length of the run) and its orders from `builtin_demand(composer=FixedComposer())`
 - **Policies by name** --- `plant_controller` with the reference set of the registry, the area assignment being `AssignAtRetrievalStart`
-- **The plant's KPIs** --- `attach_kpis()` before the run, then the orders completed as `plant.orders()` lists them beside the KPIs `orders_due_completed` (of the orders whose deadline is in the window) and `orders_completed` (completed in it), which count other orders ([why](../guides/plant.md)), the late share and the utilisation of each fleet
+- **The plant's KPIs** --- `attach_kpis()` before the run, then the orders completed as `plant.orders()` lists them beside the KPIs `orders_due_completed` (of the orders whose deadline is in the window) and `orders_completed` (completed in it), which count other orders ([why](../plant/index.md)), the late share and the utilisation of each fleet
 - **A recording for Studio** --- a `TraceRecorder` on the environment before `build_plant` and `env.close()` after the run write `plant_mini.simtrace` to the current directory; open it with `simulatte view plant_mini.simtrace` (the `studio` extra)
 
 **Output:**
@@ -1833,7 +1833,7 @@ for key, fleet in collectors.fleets.items():
 
 **File:** [`examples/plant_warehouse.py`](https://github.com/dmezzogori/simulatte/blob/main/examples/plant_warehouse.py)
 
-The plant model of `simulatte.intralogistics.plant`, in its first reference scenario (SR-01): one production line, a longitudinal rack block of 24 slots, a dock with two staging areas, one vehicle in each of the three fleets, and five orders of six pallets, one every 600 s, in a run of one hour. The library builds the network and fixes the physical rules; the script writes the policy of every slot that is left to the user. See the [plant guide](../guides/plant.md).
+The plant model of `simulatte.intralogistics.plant`, in its first reference scenario (SR-01): one production line, a longitudinal rack block of 24 slots, a dock with two staging areas, one vehicle in each of the three fleets, and five orders of six pallets, one every 600 s, in a run of one hour. The library builds the network and fixes the physical rules; the script writes the policy of every slot that is left to the user. See the [plant guide](../plant/index.md).
 
 **What it demonstrates:**
 

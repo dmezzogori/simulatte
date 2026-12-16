@@ -3,7 +3,7 @@
 `plant.attach_kpis()` attaches the plant's KPI collectors. This page is the reference for every KPI they report:
 its name, unit, definition and window, and for the KPIs that show a plant that stood still.
 
-You need a plant that you can run; the [overview](../../guides/plant.md) builds one.
+You need a plant that you can run; the [overview](../index.md) builds one.
 
 ## Attaching and reading
 

@@ -547,7 +547,7 @@ Built-in fleet collectors on the event bus. Each is bound to its fleet and attac
 
 ## Plant warehouse
 
-The plant model of the [plant guide](../guides/plant.md): the finished-goods warehouse of a production plant, built from one configuration. Everything here is imported from `simulatte.intralogistics.plant`, which neither `import simulatte` nor `import simulatte.intralogistics` loads. The rules are cited by the ids of the companion specification (`specs/2026-12-02-plant-warehouse-model.md`).
+The plant model of the [plant guide](../plant/index.md): the finished-goods warehouse of a production plant, built from one configuration. Everything here is imported from `simulatte.intralogistics.plant`, which neither `import simulatte` nor `import simulatte.intralogistics` loads. The rules are cited by the ids of the companion specification (`specs/2026-12-02-plant-warehouse-model.md`).
 
 ### Configuration and validation
 

@@ -4,7 +4,7 @@ The plant applies a set of physical rules itself, whatever your policies decide:
 staged and loaded, what a vehicle and a mission may do, and how traffic is constrained. This page is the reference
 for those rules. Every decision they leave open is taken by a [slot](slots.md) that you fill.
 
-Read the [plant warehouse overview](../../guides/plant.md) first. [Geometry and node ids](geometry.md) names the
+Read the [plant warehouse overview](../index.md) first. [Geometry and node ids](geometry.md) names the
 places these rules refer to.
 
 ## Terms
