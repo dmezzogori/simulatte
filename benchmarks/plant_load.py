@@ -9,7 +9,7 @@ Run from the repository root, one run at a time for the timings:
   uv run --all-extras python benchmarks/plant_load.py --seeds 20261129 --trace --profile --out load.jsonl
   uv run --all-extras python benchmarks/plant_load.py --seeds 20261129 20261130 20261131 --traffic standard \
       --out load.jsonl
-  uv run --all-extras python benchmarks/plant_load.py --seeds 20261129 20261130 20261131 --policy as-first-worded \
+  uv run --all-extras python benchmarks/plant_load.py --seeds 20261129 20261130 20261131 --policy no-aisle-reservation \
       --jobs 3 --out load.jsonl
   uv run --all-extras python benchmarks/plant_load.py --summary load.jsonl
 
@@ -18,7 +18,7 @@ built-in demand and ``FixedComposer`` (every order [(S1, 22), (S2, 11)]) and the
 (``named_controller(config)``, the reference set). ``--area-assignment`` names the area assignment policy: the reference
 set's ``AssignAtRetrievalStart`` by default, ``AssignAtRetrievalStart:F`` for that ``margin_factor``, or
 ``AssignAtRelease``. The traffic policy is ``WaitOnly`` or, with ``--traffic standard``, ``StandardTrafficPolicy``.
-``--policy as-first-worded`` puts ``AsFirstWorded`` in the missions A and B slot: the named policy without its
+``--policy no-aisle-reservation`` puts ``AsFirstWorded`` in the missions A and B slot: the named policy without its
 reservation of a rack aisle for the oldest request that was passed over. Each run goes to ``t_1 = warm_up +
 observation_duration = 3,196,800 s``; ``--horizon H`` sets ``run.warm_up`` 0 and ``run.observation_duration`` H instead.
 ``PlantInvariants`` are off, since they cost about eighteen times the run; ``--invariants on`` checks them after every
@@ -462,7 +462,7 @@ def _plant_run(spec: LoadSpec, directory: Path, row: dict[str, Any]) -> None:
         "traffic": "StandardTrafficPolicy" if spec.traffic == "standard" else "WaitOnly",
         "area_assignment": area_assignment(spec.area_assignment),
     }
-    if spec.policy == "as-first-worded":
+    if spec.policy == "no-aisle-reservation":
         slots["missions_ab"] = AsFirstWorded()
     env = plant_environment(config, log_level=spec.log_level, artifacts_dir=directory)
     plant = build_plant(
@@ -781,7 +781,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--policy",
-        choices=("named", "as-first-worded"),
+        choices=("named", "no-aisle-reservation"),
         default="named",
         help="the missions A and B policy: the named one (default), or it without its reservation of a rack aisle",
     )

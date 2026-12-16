@@ -6,8 +6,8 @@ against that table, or to see what a change of a policy does to every reference 
 Run from the repository root; the table goes to standard output and the progress to standard error:
   uv run --all-extras python benchmarks/plant_reference_table.py
   uv run --all-extras python benchmarks/plant_reference_table.py --out table.md --json runs.jsonl
-  uv run --all-extras python benchmarks/plant_reference_table.py --sr04-observation 2592000 --jobs 3
-  uv run --all-extras python benchmarks/plant_reference_table.py --scenarios SR-01 SR-02 --seeds 20261129
+  uv run --all-extras python benchmarks/plant_reference_table.py --load-observation 2592000 --jobs 3
+  uv run --all-extras python benchmarks/plant_reference_table.py --scenarios sr01 sr02 --seeds 20261129
   uv run --all-extras python benchmarks/plant_reference_table.py --area-assignments AssignAtRelease
 
 What runs. Each scenario (``--scenarios``) on each seed (``--seeds``, by default 20261129 to 20261131) under each area
@@ -18,14 +18,14 @@ assignment policy (``--area-assignments``, both by default: ``AssignAtRelease`` 
 ``builtin_demand(composer=FixedComposer())``. ``PlantInvariants`` are off. The two policies run on the same
 configuration and seed, so a pair of rows differs by the area assignment alone.
 
-- ``SR-01``, the small reference plant (``sr01_config()``), and ``SR-02``, the small plant with batteries
+- ``sr01``, the small reference plant (``sr01_config()``), and ``sr02``, the small plant with batteries
   (``sr02_config()``): 3,600 s from a warm-up of 0, with their interarrival time of 600 s. Five orders are issued,
   the same on every seed.
-- ``SR-03A-D``, the transverse plant (``sr03a_config()``) with a constant interarrival of 300 s, so that eleven orders
-  are issued: 3,600 s. The transverse plant with nine docks, ``sr03b_config()``, is not run.
-- ``SR-04``, the load plant (``sr04_config()``): its warm-up of 604,800 s and an observation window of
-  ``--sr04-observation`` seconds, 604,800 s (seven days) by default, so that the script takes a few minutes. The
-  configuration's own window is 2,592,000 s (``--sr04-observation 2592000``, about six minutes a run on a
+- ``sr03a-constant``, the transverse plant (``sr03a_config()``) with a constant interarrival of 300 s, so that
+  eleven orders are issued: 3,600 s. The transverse plant with nine docks, ``sr03b_config()``, is not run.
+- ``sr04``, the load plant (``sr04_config()``): its warm-up of 604,800 s and an observation window of
+  ``--load-observation`` seconds, 604,800 s (seven days) by default, so that the script takes a few minutes. The
+  configuration's own window is 2,592,000 s (``--load-observation 2592000``, about six minutes a run on a
   workstation). The demand is drawn (exponential interarrival with a mean of 3,600 s, uniform lead time), so its
   orders depend on the seed and, across platforms, on the maths library.
 
@@ -91,7 +91,7 @@ SEEDS = (20261129, 20261130, 20261131)
 AREA_ASSIGNMENTS = ("AssignAtRelease", "AssignAtRetrievalStart")
 """The area assignment policies of the table, in its order; the second is the reference set's."""
 
-SR04_OBSERVATION = 604800.0
+LOAD_OBSERVATION = 604800.0
 """The default observation window of the load plant, seven days (the configuration's own is 2,592,000 s)."""
 
 LIMIT = 900.0
@@ -143,10 +143,10 @@ class Scenario:
 
 
 SCENARIOS: tuple[Scenario, ...] = (
-    Scenario("SR-01", _sr01),
-    Scenario("SR-02", lambda observation: sr02_config()),
-    Scenario("SR-03A-D", _sr03a),
-    Scenario("SR-04", _sr04),
+    Scenario("sr01", _sr01),
+    Scenario("sr02", lambda observation: sr02_config()),
+    Scenario("sr03a-constant", _sr03a),
+    Scenario("sr04", _sr04),
 )
 """The scenarios of the table, in its order."""
 
@@ -161,7 +161,7 @@ class RunSpec:
     scenario: str
     seed: int
     area_assignment: str = AREA_ASSIGNMENTS[0]
-    observation: float = SR04_OBSERVATION
+    observation: float = LOAD_OBSERVATION
     limit: float = LIMIT
     step_cap: int = STEPS
     log_level: str = "ERROR"
@@ -496,8 +496,8 @@ def parser() -> argparse.ArgumentParser:
         nargs="+",
         choices=NAMES,
         default=list(NAMES),
-        help="the scenarios to run: the small reference plant (SR-01), the small plant with batteries (SR-02), the "
-        "transverse plant with an order every 300 s (SR-03A-D), the load plant (SR-04); default all",
+        help="the scenarios to run: the small reference plant (sr01), the small plant with batteries (sr02), the "
+        "transverse plant with an order every 300 s (sr03a-constant), the load plant (sr04); default all",
     )
     found.add_argument("--seeds", nargs="+", type=int, default=list(SEEDS), help="the seeds of every scenario")
     found.add_argument(
@@ -509,10 +509,10 @@ def parser() -> argparse.ArgumentParser:
         "AssignAtRetrievalStart:F for its margin_factor F",
     )
     found.add_argument(
-        "--sr04-observation",
+        "--load-observation",
         type=_positive,
-        default=SR04_OBSERVATION,
-        help=f"the load plant's observation window in seconds (default {SR04_OBSERVATION:.0f}; the configuration's own "
+        default=LOAD_OBSERVATION,
+        help=f"the load plant's observation window in seconds (default {LOAD_OBSERVATION:.0f}; the configuration's own "
         "is 2592000)",
     )
     found.add_argument("--jobs", type=_jobs, default=MAX_JOBS, help=f"worker processes, 1 to {MAX_JOBS} (default 3)")
@@ -528,7 +528,7 @@ def specs_of(args: argparse.Namespace) -> list[RunSpec]:
     """The runs the arguments ask for, the longest first (the load plant), so that the pool ends together."""
     names = [name for name in reversed(NAMES) if name in args.scenarios]
     return [
-        RunSpec(name, seed, policy, args.sr04_observation, args.limit, args.steps, args.log_level)
+        RunSpec(name, seed, policy, args.load_observation, args.limit, args.steps, args.log_level)
         for name in names
         for seed in args.seeds
         for policy in args.area_assignments

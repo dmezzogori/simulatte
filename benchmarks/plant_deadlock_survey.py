@@ -9,7 +9,7 @@ Run from the repository root, one batch at a time:
   uv run --all-extras python benchmarks/plant_deadlock_survey.py --random 9960400:9960600 --out random.jsonl
   uv run --all-extras python benchmarks/plant_deadlock_survey.py --family sr01-fixed --out sr01-fixed.jsonl
   uv run --all-extras python benchmarks/plant_deadlock_survey.py --family sr04-battery --traffic standard --out b.jsonl
-  uv run --all-extras python benchmarks/plant_deadlock_survey.py --family sr01-fixed --policy as-first-worded \
+  uv run --all-extras python benchmarks/plant_deadlock_survey.py --family sr01-fixed --policy no-aisle-reservation \
       --out f.jsonl
   uv run --all-extras python benchmarks/plant_deadlock_survey.py --summary const.jsonl random.jsonl
 
@@ -33,7 +33,7 @@ battery is active) with the area assignment policy of ``--area-assignment``: the
 ``AssignAtRetrievalStart`` by default, ``AssignAtRetrievalStart:F`` for that ``margin_factor``, or
 ``AssignAtRelease``. ``PlantInvariants`` run after every event (``--invariants off`` leaves them out; the families of
 the load plant, ``sr04_config()``, run without them by default, since their runs are long). The traffic policy is
-``WaitOnly`` or, with ``--traffic standard``, ``StandardTrafficPolicy``. ``--policy as-first-worded`` replaces the
+``WaitOnly`` or, with ``--traffic standard``, ``StandardTrafficPolicy``. ``--policy no-aisle-reservation`` replaces the
 missions A and B slot by ``AsFirstWorded`` of ``tests/intralogistics/plant/named.py``: the named policy without its
 reservation of a rack aisle for the oldest request that was passed over, to measure what that reservation costs.
 
@@ -612,7 +612,7 @@ def _plant_run(spec: RunSpec, family: Family) -> dict[str, Any]:
         "traffic": "StandardTrafficPolicy" if spec.traffic == "standard" else "WaitOnly",
         "area_assignment": area_assignment(spec.area_assignment),
     }
-    if spec.policy == "as-first-worded":
+    if spec.policy == "no-aisle-reservation":
         slots["missions_ab"] = AsFirstWorded()
     env = plant_environment(config, log_level=spec.log_level)
     plant = build_plant(env, config, controller=named_controller(config, **slots), demand=demand)
@@ -782,8 +782,8 @@ def summarize(rows: Sequence[Mapping[str, Any]]) -> int:
         print(f"  failures by kind and shape: {listed or '-'}")
         residual = sum(1 for row in failed if row["failure"].get("shape") == "residual")
         print(
-            f"  failure rate {len(failed)}/{len(found)} ({100 * len(failed) / len(found):.1f} %); W71's first "
-            f"residual {residual}, other {len(failed) - residual}"
+            f"  failure rate {len(failed)}/{len(found)} ({100 * len(failed) / len(found):.1f} %); residual deadlocks "
+            f"{residual}, other {len(failed) - residual}"
         )
         for row in failed:
             failure = row["failure"]
@@ -793,7 +793,7 @@ def summarize(rows: Sequence[Mapping[str, Any]]) -> int:
                 f"{failure['held']}; requested {failure['requested']}"
             )
         still = [row for row in found if row["outcome"] == "stood_still"]
-        print(f"  stood still (W82, limit {LIMIT:g} s): {len(still)}")
+        print(f"  stood still (limit {LIMIT:g} s): {len(still)}")
         for row in still:
             kpis = row["kpis"]
             print(
@@ -974,7 +974,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--policy",
-        choices=("named", "as-first-worded"),
+        choices=("named", "no-aisle-reservation"),
         default="named",
         help="the missions A and B policy: the named one (default), or it without its reservation of a rack aisle",
     )

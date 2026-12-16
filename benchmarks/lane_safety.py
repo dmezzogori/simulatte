@@ -16,8 +16,8 @@ that from its own reference.
 A part of the worlds draws, each from the seed alone, a parking area per drop-off and pick-up fleet with
 ``NearestParking`` as the rest slot, a dispatch that pre-empts (a mission given to a vehicle on a rest or make-way
 move), a trapezoidal profile with a minimum gap, and vehicles longer than the pitch (``lane_worlds.FEATURES``). A
-make-way move may end on the parking node of another fleet (a known limit of the make-way search, labelled ``M5`` in
-the output); the monitor counts those trips apart and does not check them as trips to park.
+make-way move may end on the parking node of another fleet (a known limit of the make-way search); the monitor counts
+those trips apart and does not check them as trips to park.
 
 The script prints the counts of worlds, runs, domain events and SimPy steps; the worlds that drew each feature; the runs
 that raised, did not return within the wall-clock limit, or did not end within the bound of SimPy steps
@@ -30,7 +30,7 @@ with no mission in progress for longer than ``lane_worlds.HELD_BOUND`` seconds, 
 only: a row held so does not fail a run); and, per feature of ``lane_worlds.LANE_FEATURES``, the worlds and runs that
 exercised it. The seeds of each outcome come last, then the seeds of the runs with a row held over the bound (with the
 longest episode) and of the runs with moves that ended where they started (with their number). After the outcomes it
-prints, per policy, the missions given to a vehicle on a move and the trips to another fleet's parking node (M5), with
+prints, per policy, the missions given to a vehicle on a move and the trips to another fleet's parking node, with
 the runs and the seeds of the latter.
 
 The exit status is 1 exactly when a run raised, did not return within the limit, did not end within the bound of
@@ -259,7 +259,7 @@ def main(argv: list[str] | None = None) -> int:
             f"(runs {sum(bool(r.preempted) for r in chosen)}; "
             f"missions whose start node was moved past a junction of the row they enter "
             f"{sum(r.moved_stops for r in chosen)}, runs {sum(bool(r.moved_stops) for r in chosen)}), "
-            f"trips to another fleet's parking node (M5, counted, not checked) "
+            f"trips to another fleet's parking node (counted, not checked) "
             f"{sum(r.foreign_parking_trips for r in chosen)} "
             f"(runs {sum(bool(r.foreign_parking_trips) for r in chosen)})"
         )
