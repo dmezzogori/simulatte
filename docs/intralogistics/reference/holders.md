@@ -47,6 +47,7 @@ ends, either one when it is revoked or its pallet replaced. The events are `posi
 | `free_positions()`, `pallets(sku=None)` | the free positions and the pallets held, in index order |
 | `service_nodes()` | the nodes its positions are served from; no vehicle may rest on one |
 | `check_reachable(position, agv, operation)` | the name of the rule that forbids the service now, or `None` |
+| `approach(position, operation)`, `lanes()` | the fixed path inside the holder to a position, and the holder's lanes; both empty unless the holder has rows |
 | `service(position, pallet, agv, operation)` | a `Service`, drawn once when the service starts |
 | `service_time(agv_type, position, operation, *, load_weight=0.0)` | the holder's own time, without drawing anything |
 | `service_lock(position)` | a `simpy.Resource` of capacity 1 for an exclusive service, or `None` |

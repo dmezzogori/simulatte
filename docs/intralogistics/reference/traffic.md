@@ -226,6 +226,18 @@ class EagerReroute(StandardTrafficPolicy):
 
 This is an excerpt: pass it as `ReservationController(policy=EagerReroute())`.
 
+## A controller of your own
+
+A traffic controller implements the `TrafficController` protocol. One that enforces occupancy also:
+
+- sets `controls_occupancy` to true, which turns on the [service-node rule](decisions-and-rules.md#the-service-node-rule);
+- registers with the layout, `layout.register_resource_owner(controller, owner=..., graph=layout.graph(),
+  binder=name)`, so that the layout knows which component holds the network's resources;
+- calls `Coordinator.of(env).released(agv, resources)` whenever it frees floor that `agv` held; see
+  [Rest](decisions-and-rules.md#rest).
+
+The coordinator calls `controller.idle(agv)` for a vehicle that has come to rest with nothing to do.
+
 ## Make-way moves
 
 An idle vehicle that blocks a waiting one is asked to move. The controller takes the policy's

@@ -68,11 +68,6 @@ nav = [
     { "Examples" = [
       { "Examples" = "examples/intralogistics.md" },
     ]},
-    { "Earlier guides (being replaced)" = [
-      { "Pallets, Positions & Missions" = "guides/pallets-and-missions.md" },
-      { "Decision Slots & the Coordinator" = "guides/decisions.md" },
-      { "Layouts & Networks" = "guides/layout.md" },
-    ]},
   ]},
   { "Plant warehouse" = [
     { "The Plant Warehouse Model" = "guides/plant.md" },

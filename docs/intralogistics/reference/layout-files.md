@@ -159,6 +159,9 @@ fixed order. Equivalent files therefore give the same model.
 
 They are separate from the digest of the run. Two runs with one `physical_hash` ran on the same floor.
 
+If you give a run a `Provenance.source` hash of your model's files, leave the layout file out of it, so that a
+presentation edit does not change the identity of the source.
+
 ### Changing presentation after a run
 
 `reresolve_presentation(bundle, file_layer)` applies an edited layout file to the bundle of a run that
