@@ -278,6 +278,8 @@ These are the fleet layer's policies and routers, and take its parameters; the
 - **It reads only what a policy may read**: the view's listed queries and the documented fields of what they
   return. See [what a policy may read](view.md#what-a-policy-may-read).
 - **Its answers are valid.** No reference policy ends a run with an invalid decision.
+  `benchmarks/plant_policy_safety.py` runs random plants with a name drawn for each slot, and exits with a status
+  other than 0 on an invalid decision.
 - **A policy that draws** (`RandomFreeSlot`, `RandomNearestSlot`, `RandomPallet`) draws only from the stream that
   `attach` gave it, one `random()` for each question whatever the number of candidates: candidate
   `floor(u × n)`. The draw is made, and left unused, when there is no candidate. The draws of a run therefore

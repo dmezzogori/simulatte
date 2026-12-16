@@ -344,6 +344,49 @@ problem is an error; `error.problems` holds them. Besides the ranges of the tabl
 [deadlock at the end aisles](known-limits.md#a-transverse-warehouse-needs-two-lane-cross-aisles). The
 configuration is accepted. The sizer adds [warnings of its own](sizing.md#warnings) to its report.
 
+## From a configuration to a plant
+
+```python
+env = plant_environment(config)  # the seed run.seed, the KPI warm-up run.warm_up
+plant = build_plant(env, config, controller=controller, demand=demand)
+collectors = plant.attach_kpis()
+plant.run()  # to plant.horizon = warm_up + observation_duration
+```
+
+The excerpt assumes a `controller` ([slots](slots.md#the-controller)) and a `demand`
+([demand](demand.md#passing-a-demand)). `plant_environment(config, **kwargs)` passes its keyword arguments to
+`Environment`.
+
+`build_plant` checks everything before it declares or creates anything:
+
+| Raises | When |
+|---|---|
+| `ConfigError` | the configuration has an error |
+| `TypeError`, `PreflightError` | a slot of the wrong kind, or a required slot left empty; see [preflight](slots.md#the-controller) |
+| `ValueError` | the environment already has a coordinator; its KPI warm-up differs from `run.warm_up`; an entity of it has a name that the plant gives to a component, a node or a zone; a demand trace has other SKUs than the configuration |
+| `RuntimeError` | the environment is already activated |
+| `LayoutError` | the environment's layout already declares a network |
+
+It then declares the network on `env.layout`, builds every component and returns a `Plant`:
+
+| Member of `Plant` | Holds |
+|---|---|
+| `env`, `config`, `geometry`, `network` | the environment, the configuration and what [geometry](geometry.md) describes |
+| `coordinator` | the plant's coordinator |
+| `lines`, `stands`, `racks`, `areas`, `docks` | the components, in index order |
+| `fleets` | the fleets by key: `A`, `B`, `C`, or `AB` and `C` |
+| `parking`, `stations` | the parking areas and charging stations, by interface |
+| `traffic_controller`, `router` | what the traffic and routing slots were built into |
+| `horizon` | `warm_up + observation_duration` |
+| `orders()` | the orders issued so far, by sequence |
+| `fleet_of(role)` | the fleet that serves `"A"`, `"B"` or `"C"` |
+| `demand_trace` | the [demand trace](demand.md#the-demand-trace) of the orders issued so far |
+| `attach_kpis()` | attaches the [KPI collectors](kpis.md) |
+| `run()` | runs the environment to the horizon |
+
+To record the run for Studio, add a `TraceRecorder` to the environment before `build_plant` and close the
+environment after `plant.run()`.
+
 ## The JSON form
 
 `config.write(path)` and `PlantConfig.read(path)` use the file form: keys sorted, two-space indent, each number
