@@ -5,11 +5,31 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
 
 jobs:
+  # specs/ and plans/ are files of a feature branch: a branch removes its own before the merge. A draft pull request
+  # may still carry them; one that is ready for review, and main itself, may not.
+  development-files:
+    if: github.event_name == 'push' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: No development files are tracked
+        run: |
+          tracked="$(git ls-files specs plans)"
+          if [ -n "$tracked" ]; then
+            echo "::error::specs/ and plans/ must be removed before the merge to main"
+            echo "$tracked" | head -20
+            exit 1
+          fi
+
   test:
     runs-on: ubuntu-latest
     # The slowest lane is test (3.14), which runs under coverage: up to 93 minutes in CI, set-up included, of which

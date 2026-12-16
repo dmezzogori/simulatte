@@ -244,7 +244,8 @@ all checks pass, and the maintainer squash-merges. Update `docs/` when you add o
 
 `specs/` and `plans/` hold design notes and plans of work. They are files of a feature branch: commit them there, so
 that reviewers and workers can read them, and remove them in a commit before the merge to `main`. They are not
-archived, and `main` tracks neither directory.
+archived, and `main` tracks neither directory: the CI job `development-files` fails a pull request that is ready
+for review, and `main`, while either is tracked (a draft may still carry them).
 
 Since those files do not stay, nothing that stays may point at them. In code, comments, docstrings, test names,
 messages, benchmarks, CI files and the site:
