@@ -60,6 +60,8 @@ nav = [
       { "Routers" = "intralogistics/reference/routing.md" },
       { "Fleet and traffic KPIs" = "intralogistics/reference/kpis.md" },
       { "Recorded state" = "intralogistics/reference/recorded-state.md" },
+      { "Network declarations" = "intralogistics/reference/network-declarations.md" },
+      { "Layout files, stages and diagnostics" = "intralogistics/reference/layout-files.md" },
       { "Placement rules" = "intralogistics/reference/placement.md" },
       { "Known limits" = "intralogistics/reference/known-limits.md" },
     ]},

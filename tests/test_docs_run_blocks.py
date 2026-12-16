@@ -71,7 +71,7 @@ def test_intralogistics_run_blocks_match_example_files() -> None:
 
 # The guides of the fleet layer and of the plant: every { .run } block executes, as the layout guide's do
 # (tests/layout/test_acceptance.py). The counts are the escape guard.
-FLEET_LAYER_GUIDES = {"pallets-and-missions.md": 4, "decisions.md": 2, "plant.md": 6}
+FLEET_LAYER_GUIDES = {"plant.md": 6}
 
 
 def test_the_run_blocks_of_the_fleet_layer_guides_execute() -> None:
@@ -357,6 +357,38 @@ def test_the_entry_pages_run_blocks_print_the_output_they_show(page: Path, capsy
     for index, (code, output) in enumerate(blocks):
         exec(compile(code, f"{page.name}:block-{index + 1}", "exec"), {"__name__": "__main__"})
         assert capsys.readouterr().out == output, f"{page.name}: block {index + 1} no longer prints what the page shows"
+
+
+# The intralogistics explanation, how-to and reference pages: every block that shows its output prints it, with a Run
+# button or without one, and every run block shows its output. The counts are the escape guard.
+INTRALOGISTICS = ROOT / "docs" / "intralogistics"
+INTRALOGISTICS_RUN_BLOCKS = {
+    "explanation/decision-round.md": 1,
+    "explanation/layouts.md": 1,
+    "explanation/pallets-holders-missions.md": 1,
+    "explanation/traffic.md": 1,
+    "how-to/declare-a-network.md": 3,
+    "reference/decisions-and-rules.md": 1,
+    "reference/fleet-and-missions.md": 2,
+    "reference/holders.md": 1,
+    "reference/layout-files.md": 3,
+    "reference/network-declarations.md": 1,
+}
+
+
+@pytest.mark.parametrize("name", INTRALOGISTICS_RUN_BLOCKS)
+def test_the_intralogistics_pages_blocks_print_the_output_they_show(
+    name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    page = INTRALOGISTICS / name
+    count = INTRALOGISTICS_RUN_BLOCKS[name]
+    assert len(RUN_BLOCK.findall(page.read_text(encoding="utf-8"))) == count, f"{name}: expected {count} run blocks"
+    blocks = shown_blocks(page)
+    assert sum(run for run, _, _ in blocks) == count, f"{name}: every run block shows its output"
+    for index, (_, code, output) in enumerate(blocks):
+        exec(compile(code, f"{name}:block-{index + 1}", "exec"), {"__name__": "__main__"})
+        assert capsys.readouterr().out == output, f"{name}: block {index + 1} no longer prints what the page shows"
 
 
 def test_the_quickstarts_recording_step_runs_and_writes_its_trace(tmp_path: Path) -> None:
