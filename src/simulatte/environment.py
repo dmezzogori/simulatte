@@ -434,7 +434,7 @@ class Environment(simpy.Environment):
 
     def _guard_layout_advance(self) -> None:
         # Activation finalized the layout for good (prepare() succeeded before it, and a finalized layout stays
-        # finalized), so an activated environment reads this one field and nothing of the layout (spec §9).
+        # finalized), so an activated environment reads this one field and nothing of the layout.
         if not self._activated and self._layout is not None:
             from simulatte.layout.lifecycle import PreparationState
             from simulatte.layout.errors import LayoutError
@@ -468,7 +468,7 @@ class Environment(simpy.Environment):
         if layout is None:
             from simulatte.layout.layout import Layout
 
-            layout = Layout(self)  # no layout was asked for: activation creates it (spec §5.5)
+            layout = Layout(self)  # no layout was asked for: activation creates it
         self._activation_started = True
         layout.prepare()
         initializers = self._initializers
@@ -964,7 +964,7 @@ class Environment(simpy.Environment):
 
     def _log(self, level: str, message: str, component: str | None, extra: dict[str, Any]) -> None:
         if not self._closed and self.bus.wants_log(LEVELS[level]):
-            # Debug mode records an immutable copy (R30), which also rejects values that are not wire values.
+            # Debug mode records an immutable copy, which also rejects values that are not wire values.
             frozen = cast("FrozenMap", freeze(extra)) if self._debug else FrozenMap(extra)
             self.emit(LogEvent(level=level, message=message, component=component, extra=frozen))
 

@@ -249,7 +249,7 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
         self._jobs: list[BaseJob] | None = [] if retain_job_history else None
 
         env.entities.attach(self, name=name, label=label)
-        # Job locations written by the queue and grant hooks (spec §5.2), built once.
+        # Job locations written by the queue and grant hooks, built once.
         self._queue_location = f"queue:{self.id}"
         self._server_location = f"server:{self.id}"
 

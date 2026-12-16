@@ -346,7 +346,7 @@ class Focus:
         pre_entropy = _entropy(workloads)
 
         # O is the order book: every arrived, not-yet-completed order. Per
-        # Kasper et al. (2023, Omega §3) H_j ⊆ O, so in-process orders
+        # Kasper et al. (2023, Omega, Section 3) H_j ⊆ O, so in-process orders
         # (server.users) belong to it alongside queued orders (server.queue)
         # and — when scoring release decisions — PSP candidates. All four
         # normalizers (max_pij, slack, pacing, beta's max_positive_c) and the

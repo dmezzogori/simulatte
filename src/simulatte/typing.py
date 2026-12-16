@@ -11,8 +11,8 @@ from simulatte.psp import PreShopPool
 from simulatte.server import Server
 from simulatte.shopfloor import ShopFloor
 
-# NOTE: `TypeAlias` aliases rather than PEP 695's `type X[T] = ...`, kept from before the 3.12 floor: a PEP 695
-# alias is a `TypeAliasType` at run time (pyproject.toml ignores UP040).
+# NOTE: `TypeAlias` aliases rather than PEP 695's `type X[T] = ...`: a PEP 695 alias is a `TypeAliasType`
+# at run time (pyproject.toml ignores UP040).
 T = TypeVar("T")
 K = TypeVar("K")
 S = TypeVar("S")
@@ -29,8 +29,8 @@ DiscreteDistribution: TypeAlias = dict[K, T]
 Builder: TypeAlias = Callable[..., S]
 
 
-# NOTE: `Generic[PolicyT]` rather than the PEP 695 `class BuiltSystem[PolicyT]` form, kept from before the 3.12
-# floor (pyproject.toml ignores UP046); NamedTuple + Generic multiple inheritance works on every supported interpreter.
+# NOTE: `Generic[PolicyT]` rather than the PEP 695 `class BuiltSystem[PolicyT]` form (pyproject.toml ignores
+# UP046); NamedTuple + Generic multiple inheritance works on every supported interpreter.
 class BuiltSystem(NamedTuple, Generic[PolicyT]):
     """Structured result returned by every ``build_*_system`` factory.
 

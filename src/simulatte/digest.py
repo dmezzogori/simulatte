@@ -312,7 +312,7 @@ class SemanticDigest:
         ops: list[Any] = []
         event_ops = event.deltas.ops
         # Shared only when the recorder can keep the operations themselves: a tuple of tuples that are already
-        # immutable wire values (prepared_op returns those unchanged), which nobody can change after emit (R30).
+        # immutable wire values (prepared_op returns those unchanged), which nobody can change after emit.
         unchanged = type(event_ops) is tuple
         for op in event_ops:
             if not op:

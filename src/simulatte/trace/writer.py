@@ -391,7 +391,7 @@ class TraceRecorder:
                 p is not op or type(op) is not tuple for p, op in zip(prepared_ops, ops, strict=True)
             ):
                 # Not all immutable already: replay an immutable copy of what was just encoded, never the caller's
-                # objects, which may change before the writer thread applies them (R30).
+                # objects, which may change before the writer thread applies them.
                 deltas = Deltas(tuple(map(_frozen_op, ops)))
         entry = _ENTRY_HEADER + pack_event((seq, event.ordinal, name, t))[1:] + tail
         size = len(entry)
@@ -706,7 +706,7 @@ class TraceRecorder:
                 outcome = "failed" if env._run_failed else "cancelled" if env._interrupted else "completed"
             try:
                 end = wire_time(env.now)
-            except (TypeError, ValueError):  # the run failed on its time (R35): end at the last recorded event
+            except (TypeError, ValueError):  # the run failed on a time that is no number: end at the last recorded one
                 end = self._last_t
             footer: Any = {
                 "outcome": outcome,

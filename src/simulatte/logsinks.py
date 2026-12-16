@@ -362,7 +362,7 @@ class SQLiteSink(LogSink):
         return self._path
 
     def _open(self) -> None:
-        # Autocommit: every insert is its own transaction, as with the per-insert commits of the old store.
+        # Autocommit: every insert is its own transaction.
         conn = sqlite3.connect(str(self._path), check_same_thread=False, isolation_level=None)
         conn.row_factory = sqlite3.Row
         # PRAGMA statements return a row; consume it so the statement is finalized (PyPy's sqlite3 requires it).

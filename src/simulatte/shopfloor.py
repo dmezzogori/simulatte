@@ -846,7 +846,7 @@ class ShopFloor(Entity, kind="shopfloor"):
                 )
             )
             # The derived values are computed here from converted floats, as the job's properties compute them, never
-            # through those properties: their arithmetic on user number types would run only when observed (R34).
+            # through those properties: their arithmetic on user number types would run only when observed.
             env.emit(
                 JobFinished(
                     job=job_id,
