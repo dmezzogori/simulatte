@@ -1,0 +1,31 @@
+{
+  "docs": {
+    "api/intralogistics.md": 15,
+    "development/studio.md": 12,
+    "examples/intralogistics.md": 49,
+    "guides/decisions.md": 1,
+    "guides/events-and-traces.md": 3,
+    "guides/experiments.md": 1,
+    "guides/intralogistics.md": 5,
+    "guides/layout.md": 1,
+    "guides/pallets-and-missions.md": 1,
+    "guides/plant.md": 537,
+    "guides/remote-workers.md": 1,
+    "guides/studio-map.md": 1,
+    "tutorials/plant-warehouse.md": 48
+  },
+  "docstrings": {
+    "simulatte": 63,
+    "simulatte/dispatching_rules": 1,
+    "simulatte/execution": 44,
+    "simulatte/experiments": 9,
+    "simulatte/intralogistics": 403,
+    "simulatte/intralogistics/plant": 1595,
+    "simulatte/layout": 26,
+    "simulatte/layout/schema": 1,
+    "simulatte/policies": 9,
+    "simulatte/studio": 2,
+    "simulatte/trace": 13
+  },
+  "migrated": []
+}
