@@ -11,21 +11,34 @@ name used here is defined in [Rule names](decisions-and-rules.md#rule-names).
 
 ```python
 Fleet(
-    env=env,
-    graph=env.layout.graph(),
-    vehicles=agvs,  # of one AGVType
+    *,
+    env,
+    graph,
+    vehicles,
     parking_areas=(),
     charging_stations=(),
-    traffic_controller=None,  # FreeFlowController()
-    router=None,  # ShortestDistanceRouter()
+    traffic_controller=None,
+    router=None,
     lookahead_margin=0.0,
-    rules=None,  # a MissionRules of a layer above
+    rules=None,
     name=None,
+    label=None,
 )
 ```
 
+| Argument | Default | Meaning |
+|---|---|---|
+| `graph` | required | `env.layout.graph()` |
+| `vehicles` | required | the fleet's vehicles, of one `AGVType` |
+| `parking_areas`, `charging_stations` | `()` | the fleet's facilities |
+| `traffic_controller` | `None` | `None` is a `FreeFlowController`; see [Traffic control](traffic.md) |
+| `router` | `None` | `None` is a `ShortestDistanceRouter`; see [Routers](routing.md) |
+| `lookahead_margin` | `0.0` | added to the distance a vehicle claims ahead, for a speed profile with `limits`; see [Claims](traffic.md#claims) |
+| `rules` | `None` | the `MissionRules` of a layer built on the fleet |
+| `name` | `None` | the fleet's id; `fleet-<n>` without it |
+
 - All the vehicles of a fleet share one `AGVType`; otherwise `ValueError`.
-- A command called before activation raises `LayoutNotReady`: call `env.activate()` first.
+- A command called before the layout is prepared raises `LayoutNotReady`. `env.activate()` prepares it.
 - Without a coordinator, a mission given to an idle vehicle starts at once. With one, the vehicle is ready and
   the mission starts at the end of the instant's round.
 - `fleet.service_nodes` is the set of nodes where no vehicle may rest, known after activation.
@@ -96,8 +109,9 @@ the move's `agv.routed`. The checks, in order:
 
 Two vehicles may be sent although they are not idle:
 
-- a vehicle whose charge is queued at a full station and that stands still: to rest or out of the way;
-- a vehicle in the delay after a give-up: out of the way only.
+- a vehicle that stands still with a charge queued at a full station, or in the delay after a charge's
+  give-up: to rest or out of the way;
+- a vehicle in the delay after a mission's give-up: out of the way only.
 
 A bare node that is the node of a parking area of the fleet stands for that area, and a place is reserved. A
 `ChargingStation` named as a target stands for its node and reserves nothing.
@@ -219,11 +233,13 @@ A travel without a pallet may give up when the traffic policy offers it. A trave
 |---|---|
 | a mission, unloaded | the mission returns to `confirmed` at the head of the queue and counts the give-up; the vehicle stands in `TRAFFIC_WAIT` for the policy's retry delay, then the mission starts again |
 | a charge | the charge keeps its reserved place and counts the give-up; the vehicle stands in `CHARGING_WAIT` for the delay, then travels again |
-| a rest or make-way move | the move ends where the vehicle stopped, with no delay and no event; the vehicle counts it |
+| a move that `send` started | the move ends where the vehicle stopped, with no delay; a parking place reserved for it is released (`parking.released`, reason `stopped`); the vehicle counts it |
 
 - During a mission's delay, the mission can be revoked or its pallet replaced, and a charge decided for the
   vehicle ends the delay.
-- A vehicle in either delay may be moved out of the way. The delay keeps running during the move.
+- A vehicle in a mission's delay may be moved out of the way, and the delay keeps running during the move.
+- A vehicle in a charge's delay may be moved to rest or out of the way, and its charge travel starts again
+  when the move ends.
 - A vehicle counts the give-ups of its moves until one of its moves arrives or one of its missions concludes.
 - The traffic policy bounds each count: `StandardTrafficPolicy(max_give_ups=3)` offers no give-up past it.
   See [Traffic control](traffic.md#standardtrafficpolicy).
@@ -250,7 +266,8 @@ checks start from it.
 
 ## Vehicles
 
-`AGV(env=env, agv_type=cart, agv_id=None, initial_node=None)`. Its id is `agv_id`, or `agv-<n>`.
+`AGV(*, env, agv_type, agv_id=None, initial_node=None, label=None)`. Its id is `agv_id`, or `agv-<n>`.
+`initial_node` is a handle of the node the vehicle starts on.
 
 | Member | Holds |
 |---|---|
@@ -260,7 +277,7 @@ checks start from it.
 | `state` | its `AGVState` |
 | `battery` | its battery, or `None`; `battery.level` is the level as last accounted |
 | `battery_level_now()` | the level now, idle power included |
-| `utilization()` | the share of time in a busy state |
+| `utilization()` | the share of time in the utilised states, those of `BUSY_STATES` |
 
 ### AGVType
 
@@ -271,7 +288,7 @@ checks start from it.
 | `depletion_fn` | one unit of energy per metre | `(length, load_weight, average speed) -> energy` of an arc |
 | `recharge_fn` | one unit of time per unit of energy | `(level, target level) -> time` of a charge, used when the station sets no `recharge_time` |
 | `load_time`, `unload_time` | `0.0` | the base time of a pick-up and of a drop-off: a number, a distribution or a callable |
-| `length`, `min_gap` | `None`, `0.0` | the vehicle's length and the gap it keeps; required by `ReservationController` |
+| `length`, `min_gap` | `None`, `0.0` | the vehicle's length and the gap it keeps; `ReservationController` requires the length |
 | `width` | `None` | descriptive: only the layout and Studio read it |
 | `corner_speed`, `turn_time` | no effect | functions of the heading change at a node, in radians in `[0, pi]` |
 | `idle_power` | `0.0` | energy drained per unit time in every state except `CHARGING` |
@@ -283,7 +300,7 @@ is declared. The layout uses it as the vehicle's footprint.
 
 ### States
 
-| `AGVState` | The vehicle | Busy |
+| `AGVState` | The vehicle | Utilised |
 |---|---|---|
 | `IDLE` | has nothing in progress | no |
 | `UNLOADED_TRAVEL`, `LOADED_TRAVEL` | travels, whatever the purpose | yes |
@@ -293,7 +310,9 @@ is declared. The layout uses it as the vehicle's footprint.
 | `CHARGING_WAIT` | waits for a place at a station, or stands out the delay after a charge's give-up | no |
 | `CHARGING` | charges | no |
 
-The states are exclusive and their durations sum to the observed time. `BUSY_STATES` holds the busy ones.
+The states are exclusive and their durations sum to the observed time. `BUSY_STATES` holds the utilised ones: `utilization` is the
+share of time in them. They are not what `view.busy(agv)` answers, which is whether the vehicle has work in
+progress; see [The view's queries](view.md#vehicles).
 
 ## Motion
 
@@ -351,15 +370,17 @@ Lazy accounting alone would let a vehicle with an emptied battery stand idle for
 looks at a vehicle's route checks its battery first, whatever the router:
 
 - the view's `route_cost`, `energy` and `standard_target`;
-- the route checks of `assign`, `replace_pallet`, `send` and `charge`;
+- the route checks of `assign`, `revoke`, `replace_pallet`, `send` and `charge`;
+- the start of a drop-off into a truck;
 - a make-way request, and a travel that finds no route.
 
 The run fails with the cause `idle` when idle power has overdrawn the battery, and with the cause `empty`
 when the level is exactly 0.
 
 One exception: a vehicle at exactly 0 that stands on the node of a charging station of its fleet can charge
-there. `route_cost` and `energy` do not fail for it; they answer that no route leads elsewhere. A request to
-move it still fails.
+there. `route_cost`, `energy` and the route checks of the commands do not fail for it: the queries answer that
+no route leads elsewhere, and the commands refuse with `unreachable`. A make-way request, `standard_target`
+and a travel still fail.
 
 A vehicle that no decision looks at keeps the lazy rule: its idle drain is accounted at its next event.
 
@@ -370,7 +391,7 @@ when the vehicle leaves the facility's node.
 
 ### ParkingArea
 
-`ParkingArea(env=env, name="Park", node=env.layout.node("P"), capacity=2)`
+`ParkingArea(*, env, name, node, capacity, label=None)`
 
 | Member | Meaning | Event |
 |---|---|---|
@@ -385,7 +406,7 @@ activation. `build_simple_system` does so for its vehicles.
 
 ### ChargingStation
 
-`ChargingStation(env=env, name="Charger", node=env.layout.node("C"), n_slots=1, recharge_time=None)`
+`ChargingStation(*, env, name, node, n_slots, recharge_time=None, label=None)`
 
 `n_slots` is the number of places. `recharge_time` is the time of a charge: a number, a distribution, or a
 function `(level, target level) -> time`, which makes the run manifest incomplete. Without it the time is the

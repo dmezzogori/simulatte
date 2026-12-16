@@ -21,7 +21,8 @@ print(fleet_kpis.scalars()[f"{fleet.id}/mission_time"])
 
 This is an excerpt: it needs a model with a `fleet`.
 
-- A collector is bound to one fleet and takes only the events of that fleet's vehicles and missions.
+- A collector is bound to one fleet and takes only the events of that fleet's vehicles and missions. Two
+  series of `FleetTimeSeries` are wider; see [FleetTimeSeries](#fleettimeseries).
 - Every KPI is keyed `"<fleet id>/<name>"`.
 - The **window** starts at the end of the warm-up and ends with the run. After a `RunFailure` it ends at the
   failure, and the KPIs are those up to it.
@@ -32,7 +33,7 @@ This is an excerpt: it needs a model with a `fleet`.
 | KPI | Meaning |
 |---|---|
 | `time_idle`, `time_unloaded_travel`, `time_loaded_travel`, `time_service`, `time_traffic_wait`, `time_operational_wait`, `time_charging_wait`, `time_charging` | the share, 0 to 1, of the fleet's vehicle-time in each of the eight states. Over a window with a length they sum to 1 |
-| `utilization` | the mean share, 0 to 1, of the vehicles in a busy state |
+| `utilization` | the share, 0 to 1, of the fleet's vehicle-time in the utilised states, those of `BUSY_STATES` |
 | `missions` | the missions concluded in the window |
 | `throughput` | `missions` divided by the length of the window |
 | `mission_time` | the mean time from a mission's confirmation to its conclusion |
@@ -71,12 +72,13 @@ A fleet under `FreeFlowController` reports 0 for each.
 
 | KPI | Reported as 0 | Left out |
 |---|---|---|
-| the counts: `missions`, `charges`, and every KPI of `TrafficKPIs` | in a window that was observed, when nothing happened | when the run stopped before the warm-up ended |
+| the counts: `missions`, `charges`, and every KPI of `TrafficKPIs` | in a window that was observed, when nothing happened | when the run stopped before the warm-up ended, or at a horizon equal to it |
 | the means: `mission_time`, `empty_leg_time`, `loaded_leg_time`, `mission_distance`, `request_wait` | never | when nothing was observed: no mission concluded, no request closed |
 | `throughput`, the time shares, `utilization` | when their signal is 0 | over a window of length 0 |
 | `energy_consumed`, `energy_charged` | over a window with a length and no change | over a window of length 0, and for a fleet without batteries |
 
-A window was observed when it has a length, or when the run ended exactly at the end of the warm-up. So an
+A window was observed when it has a length, or when the run ended exactly at the end of the warm-up by a
+failure or for lack of events. A run stopped there by `env.run(until=)` has not observed it. So an
 experiment's mean of `waits` counts a replication without a wait as 0.
 
 ## Counters in the fleet's state
@@ -91,10 +93,10 @@ which count from the end of the warm-up, and a deadlock counts once for each fle
 
 | Method | Plots |
 |---|---|
-| `plot_fleet_utilization()` | the share of vehicles in a busy state |
-| `plot_open_requests()` | the open transport requests |
+| `plot_fleet_utilization()` | the fleet's utilisation so far: at each change of a vehicle's state, the mean over the vehicles of the share of their time, from the start of the run, spent in the utilised states |
+| `plot_open_requests()` | the open transport requests of the fleet's coordinator, of all its fleets; empty without a coordinator |
 | `plot_throughput()` | the cumulative missions concluded |
-| `plot_buffer_fill()` | the fill of every buffer |
+| `plot_buffer_fill()` | the fill of every buffer of the environment |
 
 The series are the attributes `fleet_utilization_ts`, `open_requests_ts`, `throughput_ts` and
 `buffer_fill_ts`.

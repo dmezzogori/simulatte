@@ -1,7 +1,7 @@
 # Recorded state
 
 This page lists the state that each entity of a transport model records: the fields you find in a trace, in
-Studio's Inspector under "Recorded fields", and in `Trace.state_at(t)`. Use it when you read a recorded run or
+Studio's Inspector under "Recorded fields", and in `Trace.state_at((t, seq))`. Use it when you read a recorded run or
 write a tool that does.
 
 Recording and reading a trace are described in [Record and replay a trace](../../observe/traces.md),
@@ -75,15 +75,19 @@ A constant is written once, in the initial state, and no event changes it.
 
 ## Traffic resources
 
-These entities exist only under `ReservationController`.
+Every node of the network is an entity, under any traffic controller. `segment` and `zone` entities exist
+only under `ReservationController`, and under free flow a node's `reserved_by` stays empty.
 
 | Entity | Field | Value |
 |---|---|---|
+| `node` | `x`, `y` | its coordinates |
+| `node` | `agvs` | the vehicles located at the node, in arrival order |
 | `node` | `reserved_by` | the vehicles that hold the node |
 | `segment` | `source`, `target`, `length` | its two nodes and its length |
 | `segment` | `forward`, `backward` | the vehicles that hold it in each direction |
 | `zone` | `rule` | `exclusive` for a declared zone, `same_direction` for a corridor |
-| `zone` | `capacity`, `members` | its capacity, and its members: nodes in id order, then segments |
+| `zone` | `capacity` | its capacity; null for a corridor |
+| `zone` | `members` | for a declared zone, its nodes in id order, then its segments; for a corridor, its segments and the nodes between them, along the chain |
 | `zone` | `reserved_by`, `orientation` | its holders and, for a corridor, the direction of travel |
 
 A corridor is recorded as a `zone` entity. A model with staging areas has no corridor through their rows.

@@ -11,7 +11,15 @@ Use it to look up when a slot is asked, what an answer does and why a decision w
 ## The coordinator
 
 ```python
-Coordinator(env=env, fleets=[fleet], controller=None, max_round_decisions=10_000, name=None)
+Coordinator(
+    *,
+    env,
+    fleets,
+    controller=None,
+    max_round_decisions=10_000,
+    name=None,
+    label=None,
+)
 ```
 
 | Member | Meaning |
@@ -60,7 +68,7 @@ the raised triggers.
 | `PALLET_CREATED` | a pallet is created; those created before activation, at time 0 | the pallet |
 | `POSITION_FREED` | a position becomes free: a pick-up, a released reservation, a removed pallet | the position |
 | `POSITION_FILLED` | a drop-off occupies a position | the position |
-| `VEHICLE_IDLE` | a vehicle has nothing in progress and no queued mission | the vehicle |
+| `VEHICLE_IDLE` | a vehicle has nothing in progress and no queued mission; also a vehicle that starts to wait for a place at a full station, or to stand out the delay after a charge's give-up | the vehicle |
 | `VEHICLE_READY` | a vehicle has nothing in progress and a queued mission | the vehicle |
 | `MISSION_RETURNED` | a mission gave up its unloaded travel and is confirmed again | the mission |
 | `PLACE_FREED` | a place of a parking area or a charging station is freed | the area or the station |
@@ -100,7 +108,7 @@ A run stopped with `env.run(until=t)` ends before the round at `t`. The round ru
 
 ## The controller and its slots
 
-`Controller(charging=None, dispatch=None, rest=None)` asks its slots in this order: charging, dispatch, rest.
+`Controller(*, charging=None, dispatch=None, rest=None)` asks its slots in this order: charging, dispatch, rest.
 
 | Slot | Answers |
 |---|---|
@@ -182,7 +190,7 @@ holder would refuse. A request whose destination is full stays open.
 | Slot | Takes |
 |---|---|
 | `NearestIdle` | the candidate of least route cost to the pallet; ties by vehicle id |
-| `RoundRobin` | the candidates in turn, by vehicle id. Turns are not strict when the set of candidates changes |
+| `RoundRobin` | the candidates in turn, in the order of the fleets and by vehicle id within a fleet. Turns are not strict when the set of candidates changes |
 
 ### Rest
 
@@ -191,11 +199,14 @@ holder would refuse. A request whose destination is full stays open.
 | Slot | Does |
 |---|---|
 | `StayInPlace` | leaves a vehicle where it stands, unless it must move |
-| `NearestParking` | sends an idle vehicle to the parking area with a place available of least route cost; ties by the order of the fleet's areas |
+| `NearestParking` | sends an idle vehicle to the parking area with a place available of least route cost; ties by the order of the fleet's areas. A vehicle that already stands on the node of one of its fleet's areas stays, unless it must move |
 
 A vehicle **must move** when it has charged and still stands on its station's node, under any traffic
-controller, or when it stands on a service node under a controller that enforces occupancy. Both slots then
-answer `Send(agv, target, "rest")` with the node of the [standard search](traffic.md#the-standard-search).
+controller, or when it stands on a service node under a controller that enforces occupancy. `StayInPlace`
+then answers `Send(agv, target, "rest")` with the node of the
+[standard search](traffic.md#the-standard-search), or with the parking area when that node is the node of an
+area with a place. `NearestParking` sends the vehicle to the nearest area as above, and answers as
+`StayInPlace` when no area qualifies.
 
 Rules common to both:
 
@@ -267,7 +278,8 @@ the stock slots do; listening to `PLACE_FREED` is one way.
 ## Rule names
 
 A decision that breaks a rule raises `InvalidDecision(rule, message, *, slot=None)` and changes nothing.
-`control.RULES` holds every name.
+`control.RULES` holds the names of the fleet and of the round, and the names of a holder once its class is
+imported.
 
 ### Fleet commands
 
@@ -284,7 +296,7 @@ A decision that breaks a rule raises `InvalidDecision(rule, message, *, slot=Non
 | `incompatible` | the vehicle type's `compatible` refuses the pallet or the destination |
 | `vehicle_charging` | the vehicle has a charge |
 | `vehicle_busy` | the vehicle has work in progress or a queue that the command does not allow |
-| `queue_order` | `after` is not the last mission of the vehicle's queue |
+| `queue_order` | `after` is not the vehicle's last mission, which is the last of its queue or, with an empty queue, the one in progress; or `after` is concluded or revoked |
 | `unreachable` | the router finds no route for a leg of the work |
 | `mission_started` | the mission is no longer `confirmed` |
 | `same_node` | the target of a move is the vehicle's own node |

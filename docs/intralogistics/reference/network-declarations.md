@@ -233,6 +233,7 @@ An override whose target no longer exists stays saved and has no effect.
 | `max_file_bytes` | 16 MiB |
 | `max_nesting` | 64 |
 
-Every entity created before activation is placed and counts towards `max_placements`, jobs included.
+Every entity created before activation counts towards `max_placements`, also one that is never placed,
+such as a job.
 Entities created during the run are not placed. `max_nodes` and `max_directed_arcs` apply after
 `block_length` has cut the edges.

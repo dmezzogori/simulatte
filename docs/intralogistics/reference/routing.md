@@ -24,8 +24,10 @@ A router has one method, `route(request, view)`, which returns a `Route` or `Non
 | `RouteRequest` | `agv`, `origin`, `destination`, `load_weight=0.0`, `avoid=frozenset()`, `purpose="travel"` |
 | `Route` | `nodes`, a simple path from the origin to the destination, and its `cost` |
 
-- `purpose` is `travel`, or the purpose of a move without a pallet: `rest`, `make_way` or `charging`.
-- `avoid` holds the traffic resources that a reroute must go around.
+- `purpose` is `travel` for the travel of a mission, or the purpose of a move without a pallet: `rest`,
+  `make_way`, `charging` or `step_aside`, the move by which a traffic policy takes a vehicle out of a deadlock.
+- `avoid` holds what the route must go around: the traffic resources of a reroute, and nodes, such as those
+  of the staging rows the travel does not enter.
 - A cost is in the router's own unit and is comparable only with costs of the same router.
 - A router that finds no route for a travel that a fleet command validated raises `ValueError`: that is a
   defect of the router or the model, not a failure of the run.
@@ -77,18 +79,20 @@ lists them.
 
 ## max_states
 
-`ShortestDistanceRouter` and `FastestRouter` keep the searches they have made, one per origin, and continue a
-kept search when the next request starts from the same origin; the answers are the same as without it.
+`ShortestDistanceRouter` and `FastestRouter` keep the searches they have made and continue a kept search when
+the next request can use it; the answers are the same as without it. `ShortestDistanceRouter` keeps one
+search per origin, and `FastestRouter` one per origin and per value of what its times depend on, such as the
+vehicle's maximum speed. A request that avoids something is searched afresh and not kept.
 `max_states` is the most searches a router keeps, 1,024 by default, the least recently used discarded first;
 `0` keeps none. Lower it when memory matters on a large network.
 
 ## The cost of a decision
 
-The stock slots rank candidates by route cost and ask the router once per candidate.
+The stock slots rank candidates by route cost and ask the router for each candidate.
 
 | Slot | Asks for |
 |---|---|
-| `NearestIdle` | each idle vehicle's route to the pallet and from there to the destination |
+| `NearestIdle`, `RoundRobin` | each idle vehicle's route to the pallet and from there to the destination: two requests per candidate |
 | `NearestParking` | the vehicle's route to each parking area with a place available |
 | `ThresholdThenFull`, `EnergyAware` | the vehicle's route to each station |
 | a rest or make-way move through the [standard search](traffic.md#the-standard-search) | a route to every candidate node of the network |
@@ -108,11 +112,12 @@ Any object with `route(request, view)` is a router.
   other route raises `ValueError` where it is checked.
 - Return a cost that is a `float` or an `int` and not NaN. The stock slots raise `ValueError` for a negative
   or NaN cost.
-- Honour `request.avoid`: a reroute depends on it.
+- Honour `request.avoid`, resources and nodes: reroutes and the routes around staging rows depend on it.
 - Read the graph from `view.graph`. `LayoutGraph.outgoing(node)` gives the arcs leaving a node with their
   targets, and `graph.length(u, v)` the travelled length.
 - If the router keeps results between requests, key them by everything the answer depends on, keep nothing
   read from traffic, and bound what is kept.
 
-Routers know nothing of the rows of a staging area: the fleet joins the router's route outside the rows to
-the row's own path. See [Rows of a staging area](traffic.md#rows-of-a-staging-area).
+A router need know nothing of the rows of a staging area. The fleet asks it for the whole route, the way into
+the row included, and takes the answer when it crosses rows only by the ends the travel uses. Otherwise it
+asks once more, with the other nodes of the rows in `avoid`. See [Rows of a staging area](traffic.md#rows-of-a-staging-area).

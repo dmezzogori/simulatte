@@ -21,10 +21,14 @@ A position is presentation: it changes what Studio draws and no result of a run.
 | `parking_area` | `ParkingArea` | centred on its node, 3 m by 3 m |
 | `charging_station` | `ChargingStation` | centred on its node, 3 m by 3 m |
 | `agv` | `AGV` | on its node, with the footprint of its type's size |
-| `fleet`, `coordinator` | `Fleet`, `Coordinator` | nowhere: they have no place on the floor |
-| any other | servers, shop floors, jobs | on an automatic grid that avoids the footprints above |
+| `production_line` | the plant's `ProductionLine` | beside its node, as a buffer |
+| `server`, `psp` | `Server`, `PreShopPool` | on an automatic grid that avoids the footprints above |
+| `shopfloor`, `router`, `job`, `fleet`, `coordinator` | `ShopFloor`, `Router`, a job, `Fleet`, `Coordinator` | nowhere: they have no place on the floor |
+| any other | a kind of your own | nowhere, until you place it with `env.layout.place` |
 
-A facility with no node, and every production entity, keeps the grid placement.
+A facility with no node keeps the grid placement, and so does a component of another kind that you place without
+a position. A placement given to a kind that has no place on the floor is reported by the diagnostic
+`non-placeable-target`.
 
 Without a footprint of its own an entity is 1 m by 1 m, with no rotation, no ports and `obstacle=False`; a
 node of the network is 0.1 m by 0.1 m. Lengths are in metres, and a position's `z` must be 0.
@@ -94,15 +98,21 @@ network: graph coordinates stay authoritative.
 
 ## A kind of your own
 
-A component kind added by a layer of your own registers how the layout binds and places it:
-`simulatte.layout.binding.register_kind(ComponentKind(...))`, in the module that defines the component.
+A component kind added by a layer of your own registers how the layout binds it to the network:
+`simulatte.layout.binding.register_kind(ComponentKind(kind, ...))`, in the module that defines the component.
 
-| Argument | Meaning |
-|---|---|
-| `nodes` | the names of the fields bound from node handles, such as `("node",)` |
-| `graph` | true for a component that holds the network's graph |
-| `placement` | `"beside"`, `"centred"` or `"outlined"` |
-| `outline` | for `"outlined"`: a function of the component, the node ids bound to each of its fields and the network's geometry, which returns four corners; `simulatte.layout.auto.outline_box(origin, heading, along, across)` builds them |
-| `relocate` | true for a vehicle, whose node changes |
+| Argument | Default | Meaning |
+|---|---|---|
+| `kind` | required | the kind of the entity class, as in `class Shuttle(Entity, kind="shuttle")` |
+| `nodes` | `()` | the names of the fields bound from node handles, such as `("node",)` |
+| `graph` | `False` | true for a component that holds the network's graph |
+| `relocate` | `False` | true for a component whose node changes during the run, as a vehicle's does; it requires `nodes=("node",)` |
+| `placement` | `None` | leave it out: see below |
+| `outline` | `None` | leave it out: see below |
+
+The three automatic rules of this page, `"beside"`, `"centred"` and `"outlined"`, belong to the kinds of the
+table at the top. `placement` and `outline` exist for those kinds, and `register_kind` raises `ValueError` for
+a kind of your own that names one. Give a component of your own kind its position with
+[`env.layout.place`](#overriding).
 
 Registering the same kind again with equal arguments does nothing; with different ones it raises `ValueError`.

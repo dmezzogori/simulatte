@@ -30,7 +30,7 @@ system could know. [The decision round](../explanation/decision-round.md) explai
 | `idle_vehicles(fleet=None)` | the vehicles with nothing in progress, no queued mission and no charge |
 | `ready_vehicles(fleet=None)` | the vehicles with nothing in progress and a queued mission that starts when the round's decisions end |
 | `moving_vehicles(fleet=None)` | the vehicles on a rest or make-way move |
-| `busy(agv)` | whether it has a mission in progress, is on a rest or make-way move, or travels to a charge or charges |
+| `busy(agv)` | whether it has a mission in progress, is on a move that a `Send` started, or travels to a charge or charges |
 | `charging(agv)` | whether it has a charge, from the decision until it leaves the station's node |
 | `delayed(agv)` | whether it stands out the delay after a give-up; it goes on by itself |
 | `queue(agv)` | its confirmed missions not yet started |
@@ -39,6 +39,8 @@ system could know. [The decision round](../explanation/decision-round.md) explai
 
 Notes:
 
+- `busy` is about work in progress. It is not the set of states that `utilization` counts, `BUSY_STATES`: a
+  vehicle that charges is busy and is not utilised. See [States](fleet-and-missions.md#states).
 - `idle_vehicles` and `ready_vehicles` leave out a vehicle that has no node.
 - `idle_vehicles` also leaves out, until the round's decisions end, a vehicle for which a `Stay` was applied
   in this round.
@@ -60,7 +62,8 @@ Notes:
 | `move_returned(agv)` | the purpose of its last move, when that move ended at this instant on the node it started from; else `None` |
 | `move_ended(agv)` | the purpose of its last move, when that move ended at this instant, arrived or given up; else `None` |
 
-`standard_target` leaves out the nodes of the vehicle's make-way chain and any node from which the vehicle
+`standard_target` leaves out the nodes of the vehicle's make-way chain, the node of a parking area that is a
+service node under a controller that enforces occupancy, and any node from which the vehicle
 could not reach work already decided for it: the station of its queued or reserved charge, or the origin of
 the mission whose retry delay it stands out. [The standard search](traffic.md#the-standard-search) says how
 the node is chosen.
@@ -88,7 +91,7 @@ the node is chosen.
 - A position inside a staging row costs what the travel into the row costs. A node of a row that the vehicle
   is not in costs `inf`, and so does another position of the row the vehicle stands in; see
   [Rows of a staging area](traffic.md#rows-of-a-staging-area).
-- The router is asked once per call. See [Routers](routing.md#the-cost-of-a-decision).
+- The router is asked once per call in a model without staging areas, and up to twice in one with them. See [Routers](routing.md#the-cost-of-a-decision).
 
 !!! warning "A route query fails the run for a vehicle with an empty battery"
     `route_cost`, `energy` and `standard_target` look at the vehicle's battery first. A vehicle whose battery
