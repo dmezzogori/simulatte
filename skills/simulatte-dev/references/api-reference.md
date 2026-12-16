@@ -493,7 +493,7 @@ class MyCollector(Collector):
 MyCollector(shopfloor).attach(env)
 ```
 
-Collectors replace the 0.12 `MetricsCollector` / `TimeSeriesCollector` protocols. Built-in
+Built-in
 (`simulatte.collectors`): `EMACollector(shopfloor, alpha=0.01)` (the default `shopfloor.metrics`),
 `ShopFloorTimeSeries(shopfloor)` (`wip_ts`, `job_count_ts`, `throughput_ts`, `lateness_ts`, `plot_*`),
 `CurrentWorkloadCollector(shopfloor)` (true remaining work), `ServerTimeSeries(server)` (`qt`, `ut`,
@@ -724,7 +724,7 @@ its first server is idle. Useful as a liveness-only baseline.
 
 ### Benchmark shop environments (PJS / GFS / PFS)
 
-The benchmark shops are now **`Scenario` presets**, not dedicated builders. Use
+The benchmark shops are **`Scenario` presets**, not dedicated builders. Use
 any `build_*_system` with `scenario=`:
 
 ```python

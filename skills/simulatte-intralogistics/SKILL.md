@@ -343,10 +343,11 @@ board; a vehicle carries one pallet or none.
 
 ## Warehouse holders
 
-All are holders on plan 1's interface; entity names are never `<kind>-<n>` (the
+All have the holder interface of a `Buffer`; entity names are never `<kind>-<n>` (the
 registry refuses them), and a name is never the id of a node. Details and times
-are in `references/api-reference.md`; the guide is
-`docs/guides/pallets-and-missions.md`. A `Stand`, `Rack`, `StagingArea` or `Dock`
+are in `references/api-reference.md`; the site has a how-to
+(<https://simulatte.dev/intralogistics/how-to/use-the-holders/>) and a reference
+(<https://simulatte.dev/intralogistics/reference/holders/>). A `Stand`, `Rack`, `StagingArea` or `Dock`
 is built before activation and raises `RuntimeError` after it; a `Truck` is the
 exception, since trucks arrive during a run.
 
@@ -520,12 +521,15 @@ rest or make-way move away from the station).
 lines, a rack block, staging areas of three lane rows, docks with trucks, three fleets (A from the lines into the racks,
 B from the racks into staging, C from staging into the trucks), parking areas and stations below. `import simulatte` and
 `import simulatte.intralogistics` do not load it. The library fixes the physical rules and the network; every decision they
-leave open is a slot you fill. Guide: `docs/guides/plant.md`; reference: `specs/2026-12-02-plant-warehouse-model.md`; example:
-`examples/plant_mini.py` (a short first plant: SR-01's plant and orders, named policies, recorded for Studio),
-`examples/plant_warehouse.py` (SR-01 with a policy of your own for every slot), `examples/plant_reference.py` (the built-in
-demand generator and the named reference policies), `examples/plant_user_policy.py` (one slot of your own among
-named ones, a demand trace replayed) and `examples/plant_realistic.py` (a plant sized from target utilisations with headroom, with an active battery);
-tutorial: `docs/tutorials/plant-warehouse.md`.
+leave open is a slot you fill. The site has an overview (<https://simulatte.dev/plant/>), a tutorial
+(<https://simulatte.dev/plant/tutorial/>) and reference pages that state every rule, formula and default
+(under <https://simulatte.dev/plant/reference/>: `configuration`, `geometry`, `fixed-rules`, `slots`, `view`, `policies`,
+`kpis`, `failures`, `sizing`, `demand`, `reference-plants`, `known-limits`). Examples: `examples/plant_mini.py` (a short
+first plant: the small reference plant and its orders, named policies, recorded for Studio), `examples/plant_warehouse.py`
+(the same plant with a policy of your own for every slot), `examples/plant_reference.py` (the built-in demand generator and
+the named reference policies), `examples/plant_user_policy.py` (one slot of your own among named ones, a demand trace
+replayed) and `examples/plant_realistic.py` (a plant sized from target utilisations with headroom, with an active
+battery).
 
 ```python
 from simulatte.intralogistics.plant import (
@@ -569,22 +573,24 @@ plant.run()  # to plant.horizon = warm_up + observation_duration
 kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<name>"
 ```
 
-- **Configuration.** Fields carry the companion's parameter names (`N_docks`, `v_loaded`, `d_1`); a count is an `int`, every
+- **Configuration.** Fields have short parameter names (`N_docks`, `v_loaded`, `d_1`); a count is an `int`, every
   other number a `Decimal` (a float through its `repr`). `config.get("fleets.A.v_loaded")`, `replace`, `with_overrides`
   (a key may write `__` for `.`), `with_defaults`, `origin(path)`. A dependent default (`skus`, `parking_capacity`,
   `aspect_ratio`, `mono_sku_percentage`) with origin `default` is recomputed: a hand edit of it needs its entry removed from `origins`.
-  The companion's reference scenarios are public (W98): `sr01_config()`, `sr02_config()`, `sr03a_config()`, `sr03b_config()` and
-  `sr04_config()` each return a new `PlantConfig` (test data, not a recommended plant; none names a policy), and their orders
+  The reference plants are functions: `sr01_config()` (the small reference plant), `sr02_config()`, `sr03a_config()`,
+  `sr03b_config()` and `sr04_config()` (the large one) each return a new `PlantConfig` (test data, not a recommended plant;
+  none names a policy), and their orders
   come from `builtin_demand(composer=FixedComposer())`. A first plant is a few dozen lines: one of them, `with_overrides` for
   what you change, every slot named through `plant_controller`, `plant.run()` (`examples/plant_mini.py`).
 - **Sizer.** `size(DemandSummary.from_config(base), Targets.from_config(base), base)` computes the counts the base leaves out
   and `k` in exact fractions; a count given is left alone. `report.ok`, `report.config`, `report.values`, `report.candidates`.
-  The report warns (S-42, `report.warnings`, never an error) for each nominal utilisation at or above 0.85
+  The report warns (`report.warnings`, never an error) for each nominal utilisation at or above 0.85
   (`sizing.UTILIZATION_WARNING_THRESHOLD`): the formulas guarantee neither punctuality nor the absence of queues, so
-  simulate such a plant, or lower the targets. `utilizations["staging"]` (areas held from the release, the
-  `AssignAtRelease` assumption; SR-01 1.246 by design) is reported and not warned; `staging_from_retrieval` (from the
-  retrieval start) and `aisles` (the rack aisles, one active mission per aisle) are warned and say what they assume. A
-  rack sized for a small `k` has few aisles: the realistic plant (as first written, seven aisles) with `k` left to the sizer has two, `aisles` 2.471; as now written, two, 2.06.
+  simulate such a plant, or lower the targets. `utilizations["staging"]` (areas held from the release, as
+  `AssignAtRelease` holds them; above 1 in the small reference plant) is reported and not warned;
+  `staging_from_retrieval` (from the retrieval start) and `aisles` (the rack aisles, one active mission per aisle) are
+  warned and say what they assume. A rack sized for a small `k` has few aisles, and its `aisles` utilisation can be
+  above 1: give `k`, or more aisles through `aspect_ratio`.
 - **Network ids** use `:`: `L<i>`, backbones `A:<j>`, `B:<j>`, `C:<j>`, `P<f>`, `S<f>`, aisles `W<k>:<v>`, `W<k>:in`, rows
   `SA<g>.<a>:<r>.<c>` with `.in` and `.out`, docks `D<g>`. Backbone nodes hold 2 vehicles (two lanes); each row is the zone
   `lane:SA<g>.<a>:<r>` and each rack aisle the zone `aisle:W<k>`, capacity 1 with hold-back; every aisle node is a service node.
@@ -593,12 +599,12 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   (`AREA_ASSIGNMENT_TRIGGERS`, `MISSIONS_AB_TRIGGERS`, `MISSIONS_C_TRIGGERS`, `REST_TRIGGERS`, `CHARGING_TRIGGERS`) and
   `decide(view: PlantView)`; storage and retrieval are helpers with `choose`. A missions slot answers its own types only.
   A slot may read the demand's laws from `view.config`, never a realisation before its event. A policy may read only the
-  view's listed queries and the documented fields of what they return (W80): the environment (`env`, its entities and
+  view's listed queries and the documented fields of what they return: the environment (`env`, its entities and
   random streams), other attributes reached through those objects and state-changing calls outside an answer are outside
   the benchmark; rebuilding a random stream of the run from the seed the configuration shows (`view.config.run.seed`)
   is reading a realisation before its event, and the seed cannot be hidden from the configuration; the demand trace
   records each deviation at the order's issue and is not a slot's to read. Under congestion a `Stay` on a service node
-  (where every plant mission ends) fails the run (`stay_on_service_node`); under free flow F-13 is not checked and a
+  (where every plant mission ends) fails the run (`stay_on_service_node`); under free flow that rule is not checked and a
   `Stay` there leaves the vehicle holding that aisle or row for good. The stock `StayInPlace` does not answer `Stay` on
   a service node (it sends the vehicle to the standard search's node) and is not among the plant's named rest policies.
 - **Demand.** The built-in generator, `builtin_demand(composer=None)`, a factory that draws each order from the
@@ -608,20 +614,21 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   shares of `plant_reference.py`, `profile_seed` 9960710, each a keyword you may change; a keyword that is no field of
   `Profiles`, or `profile_mode`, raises `TypeError`), written into the configuration with origin given; `Profiles(profile_mode="automatic")` alone is refused. `concentration_mode` defaults to
   `simplified` (calibrated to `mono_sku_percentage`, 45 by default); `advanced` must be named, and manual profiles that
-  give an `alpha` with no mode named are refused (X-04). `prepare_demand(config)` constructs automatic profiles from the shares of three SKU
+  give an `alpha` with no mode named are refused. `prepare_demand(config)` constructs automatic profiles from the shares of three SKU
   classes (`profile_mode="automatic"`), calibrates the share of mono-SKU orders (`mono_sku_percentage`, simplified mode, or
   an `alpha` per profile in advanced mode) **once** and returns `PreparedDemand(config, report)`; a run uses the saved
   profiles, and `build_plant` refuses unsaved profiles, a stale calibration (profiles, `Q`, target or a parameter of the
-  bases or the search edited, D-48) or a stale construction (`profile_seed`, the shares, `class_share_ratio`, the SKUs,
-  `profile_count`, a bound a degree breaks, D-49; `prepare_demand` refuses it too: replace `profiles`, `construction`
+  bases or the search edited) or a stale construction (`profile_seed`, the shares, `class_share_ratio`, the SKUs,
+  `profile_count`, a bound a degree breaks; `prepare_demand` refuses it too: replace `profiles`, `construction`
   and `calibration` with None and prepare again). `report` is a `DemandReport`
   (`expected`, `ranking`, `notices`, `warnings`, `deviations`, `construction`, `calibration`; `report.versus(observed)`,
   `observed_summary(orders, skus, classes)`); `demand_shares(config)` gives the sizer the pallet shares. A custom composer
   (`identity`, `version`, `compose(*, skus, Q, sequence, issue, parameters, rng)`) goes to `builtin_demand(composer=)`
   with a `CustomComposer` record in the configuration, and the arrival and truck-time draws do not change with it. The
-  generator draws with the methods of `random.Random`: a seed's orders were measured equal across CPython 3.12 to 3.15
-  and PyPy 3.12 on one platform, and are not guaranteed equal across platforms (`math.log` differs in the last place, W91),
-  so to compare runs across machines record the demand trace and replay it; the trace's hash is the identity of a demand. An order that breaks D-02
+  generator draws with the methods of `random.Random`: a seed's orders are equal across CPython 3.12 to 3.15
+  and PyPy 3.12 on one platform, and are not guaranteed equal across platforms (`math.log` can differ in the last place),
+  so to compare runs across machines record the demand trace and replay it; the trace's hash is the identity of a demand.
+  An order that breaks a constraint every order must satisfy (`check_order` lists them)
   raises `DemandError`, which is not a `RunFailure`. The trace is canonical (`sha256`, `until(horizon)`, `TRACE_FILE` under
   `env.artifacts_dir`); a trace replayed gives the same orders and calls no generator.
 - **Reference policies, by name.** `REFERENCE_POLICIES` (18 policies in 9 slots, each under its class name:
@@ -630,38 +637,39 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   `WaitOnly`, `StandardTrafficPolicy`; `ShortestDistanceRouter`, `FastestRouter`, `CongestionAwareRouter`),
   `policy(slot, name, **params)` and `plant_controller(area_assignment=, ...)` taking a name or an object per slot, so a
   policy of your own replaces one slot and the others stay names (`plant_controller(**(names | {"retrieval": MyPolicy()}))`; a keyword given twice is a `TypeError`).
-  The reference set is SR-01's names with `AssignAtRetrievalStart(margin_factor=1)` for area assignment (W96, W103,
-  W111: an order gets its area at `max(release, appointment - (T_B(q) + margin_factor x T_B(q) + margin))`, evaluated
-  left to right, `T_B(q)` a nominal estimate of fleet B's retrieval of its `q` pallets and the margin one more
-  `T_B(q)`, so its pallets wait in the rack; the area is a free one of the dock with the fewest orders assigned and not
-  departed (factor 1 was chosen with the first free area; the dock rule then cut SR-04's yard wait below
-  `AssignAtRelease`'s, whose first-free use of SR-04's two docks is uneven); not a bound, so an order can be staged after its appointment; `margin` in seconds adds to it);
-  `AssignAtRelease` takes the first free area by (dock, area); SR-01 as listed (§16.1), its hand-derived chronology and
-  the tests that pin run values name `AssignAtRelease`.
+  The reference set is one name per slot, with `AssignAtRetrievalStart(margin_factor=1)` for area assignment: an order
+  gets its area at `max(release, appointment - (T_B(q) + margin_factor x T_B(q) + margin))`, evaluated left to right,
+  where `T_B(q)` is a nominal estimate of fleet B's retrieval of its `q` pallets, so its pallets wait in the rack until
+  then. The estimate is not a bound: an order can be staged after its appointment, and `margin` in seconds adds to it.
+  The area is a free one of the dock with the fewest orders assigned and not departed. `AssignAtRelease` assigns at the
+  release and takes the first free area by (dock, area), which loads the docks unevenly.
   **No slot has a default**: one not given stays empty and `build_plant` raises `PreflightError`. `StayInPlace` is not in
   the registry. `EnergyAware` by its name (no `reserve`) takes the reserve `build_plant` derives from the network, the
-  energy of `4 x (D + 2 x W) + 13.6` m over `E_max` (D the longest shortest route outside the rows, W the longest way from a row's junction to its farthest position) (W97; a reserve not below `until` raises `ValueError`, whose message gives the bound's terms and the least `E_max` that passes, or the `until` to raise; a reserve above half of `until` warns before the build, `BatteryWarning`: the battery is too small to run at, W105); with
+  energy of `4 x (D + 2 x W)` m plus the length of a truck's bed, over `E_max` (D the longest shortest route outside the
+  rows, W the longest way from a row's junction to its farthest position). A reserve not below `until` raises
+  `ValueError`, whose message gives the bound's terms and the least `E_max` that passes; a reserve above half of `until`
+  warns before the build (`BatteryWarning`: the battery is too small to work with). With
   `reserve=` it is the plain class. The missions policies keep one active mission per row and per aisle and serve the oldest open request
-  (W88 reserves the aisle of a request passed over). The stock rest and charging slots break ties by the text of the
-  vehicle's id. `WaitOnly` is the reference traffic policy; use `StandardTrafficPolicy` for larger fleets and fleets that
-  charge (0 of 943 measured runs failed, `WaitOnly` 38, under `AssignAtRelease`).
+  (the aisle of a request that is passed over is reserved for it). The stock rest and charging slots break ties by the text of the
+  vehicle's id. `WaitOnly` is the traffic policy of the reference plants as given; use `StandardTrafficPolicy` for fleets
+  of more than two vehicles, fleets that charge and shared management of A and B
+  (<https://simulatte.dev/plant/reference/known-limits/>).
 - **Failures.** `RunFailure` with the kinds above, diagnosis `inputs` with `rule_id`, `type`, `order`, `area`, `dedication` and
   the order's `residual`, columns, `drop_position`, `truck`, `dock`. KPIs of a failed run cover the window up to the failure
   (`observed_duration` absent before the warm-up); experiments keep it out of means (`failures()`, `missing()`,
   `removed_by_failure`). An exception in a slot has no kind.
 
-Pitfalls: three or four vehicles on one backbone can deadlock under `WaitOnly` (none expected in SR-01, SR-02 and SR-04
-as given; none in 401 runs of SR-03A with the named policies, under either area assignment policy, against about 1 run in 50 of one hour under random demand
-with the older test policies; more with more vehicles through one gate; a failed replication is reported apart, never
+Pitfalls: three or four vehicles on one backbone can deadlock under `WaitOnly` (none is expected in the reference
+plants as given; more with more vehicles through one gate; a failed replication is reported apart, never
 averaged), and a policy that sends several vehicles to one rack aisle or
 staging row meets it (the reference policies keep one active mission per aisle and per row, for fleet C too:
 `view.held_aisles(agv)` with `aisle_of(slot)`, `view.held_rows(agv)` with `row_of(position)` and `vehicle_row(agv)`;
 without the row rule two C vehicles deadlock on the dock node of a dock with one staging area, the node before row 2's
 junction); two vehicles of one fleet with an active battery can deadlock under `WaitOnly` where one leaves its station
-to park while the other leaves the parking area to charge (the swap, W84; resolved under `StandardTrafficPolicy` in the
-minimal case, pinned in `tests/intralogistics/plant/test_swap.py`); a route that crosses a rack aisle can deadlock
-under `WaitOnly` with a vehicle waiting for that aisle (`aisle_crossing`, G-38: 2 of 266 congested legality worlds, 3 of
-30 runs of SR-04 with four shared AB vehicles; no rule added); positive `vehicle_length` is not checked against the
+to park while the other leaves the parking area to charge (resolved under `StandardTrafficPolicy`); a route that crosses a rack aisle can deadlock
+under `WaitOnly` with a vehicle waiting for that aisle (the diagnosis' shape is `aisle_crossing`; about 1 run in 10 of
+the large reference plant with four shared AB vehicles, none under `StandardTrafficPolicy`,
+`benchmarks/plant_deadlock_survey.py`); positive `vehicle_length` is not checked against the
 rows' junctions and last legs; `cross_aisle_capacity` 1 in a transverse warehouse reopens a deadlock; `build_plant`
 refuses an environment whose warm-up is not `run.warm_up`; the plant uses the environment's seed, not `run.seed`; a
 model for experiments declares the warm-up on `@simulatte.model(warmup=...)` and calls no `configure_kpis`.
@@ -767,10 +775,10 @@ without passing places, opposite traffic takes turns and head-on meetings become
 deadlocks resolved by a step aside, or fail the run when no vehicle can move
 aside. Add sidings, capacity and parking.
 
-**0.18.0 models and recordings.** The 0.18.0 API (aggregate warehouses, quantity
-orders, the old fleet coordinator) is gone; see the migration table in the changelog. The Python reader
-refuses a 0.18.0 trace or layout bundle that has a warehouse; Studio still opens
-it.
+**Recordings of an older version.** The Python reader refuses a trace or a layout
+bundle of an older version that has a `warehouse`; Studio opens it and skips the
+warehouses and orders. For a model written for an older version, see the upgrading
+note (<https://simulatte.dev/development/upgrading/>).
 
 ## Examples
 
@@ -781,8 +789,8 @@ Ten progressive examples in `examples/`:
 - `intralogistics_advanced.py`: 16-node hub, 5 AGVs, 5 SKUs, four buffers, battery, charging slot, replenishment process, `FleetKPIs`
 - `intralogistics_traffic.py`: two-way corridor with a siding, 3 AGVs, `ReservationController`, `FastestRouter`, `TrafficKPIs`
 - `intralogistics_components.py`: a stand, a rack, a staging area whose rows are lanes and a dock with trucks, three fleets, one dispatch slot for each, `WaitOnly`
-- `plant_mini.py`: a short first plant: `sr01_config()` with two overrides, `plant_controller` with registry names (the reference set), `FixedComposer`, `TraceRecorder` for `simulatte view`, `orders_due_completed` against `orders_completed`
-- `plant_warehouse.py`: the plant model, SR-01: `PlantConfig` through a JSON file, `size`, a policy of your own for every plant slot, five orders as a `DemandTrace`, `attach_kpis()`, `WaitOnly`
-- `plant_reference.py`: SR-01 with twelve SKUs, automatic profiles, `prepare_demand` and its report, `plant_controller` with registry names, `builtin_demand()`, expected against observed demand
+- `plant_mini.py`: a short first plant: the small reference plant, `sr01_config()`, with two overrides, `plant_controller` with registry names (the reference set), `FixedComposer`, `TraceRecorder` for `simulatte view`, `orders_due_completed` against `orders_completed`
+- `plant_warehouse.py`: the small reference plant: `PlantConfig` through a JSON file, `size`, a policy of your own for every plant slot, five orders as a `DemandTrace`, `attach_kpis()`, `WaitOnly`
+- `plant_reference.py`: the small reference plant with twelve SKUs, automatic profiles, `prepare_demand` and its report, `plant_controller` with registry names, `builtin_demand()`, expected against observed demand
 - `plant_user_policy.py`: the same plant with a retrieval policy of your own among named ones; the demand trace of the first run replayed in the second
-- `plant_realistic.py`: a plant sized from target utilisations, one step of 0.05 below those that give its earlier hand counts (an order every 720 s, 1,080 rack slots in nine aisles by `aspect_ratio=4`, 6, 8 and 8 vehicles, six docks, `k` of 5 hours given, trucks of 33 pallets, an active battery with `EnergyAware` by name, the reference set's area assignment by name, `AssignAtRetrievalStart`, with `StandardTrafficPolicy` and `EnergyAware`), for which the sizer warns of nothing (aisles 0.657) and which prints its warnings in full; `benchmarks/plant_realistic_seeds.py` runs it on seeds 3001 to 3010 by default: a day each, no late order under the script or with `AssignAtRelease` in its place, at the demand given (1,169 due) and with 10 % more orders (1,275), the script holding 179 more pallets in the rack on average and its trucks waiting 23.7 s less in the yard [-44.5, -3.0] (`benchmarks/plant_realistic_compare.py` prints that comparison, paired by seed, from two `--json` files)
+- `plant_realistic.py`: a plant sized from target utilisations with headroom: an order every 720 s, 1,080 rack slots in nine aisles (`aspect_ratio=4`), six docks, 6, 8 and 8 vehicles, `k` of 5 hours given, an active battery, `AssignAtRetrievalStart`, `StandardTrafficPolicy` and `EnergyAware` by name. The sizer warns of nothing for it and the script prints the report's warnings in full. `benchmarks/plant_realistic_seeds.py` runs it over several seeds, and `benchmarks/plant_realistic_compare.py` compares two such runs paired by seed

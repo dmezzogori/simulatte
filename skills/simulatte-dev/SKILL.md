@@ -584,7 +584,7 @@ capture the loop variable by reference; use a default argument,
 `lambda s=server: env.rng("svc").expovariate(rates[s])`).
 
 **Do not seed or draw from the global `random` module.**
-`Runner` no longer calls `random.seed`; model code that uses the global
+`Runner` does not call `random.seed`; model code that uses the global
 generator is not reproducible. Use `env.rng(name)`.
 
 **Two systems in one environment need distinct prefixes.**
