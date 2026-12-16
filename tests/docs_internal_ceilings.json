@@ -2,9 +2,7 @@
   "docs": {
     "examples/intralogistics.md": 49
   },
-  "docstrings": {
-    "simulatte/intralogistics/plant": 87
-  },
+  "docstrings": {},
   "migrated": [
     "api/core.md",
     "api/dispatching-rules.md",
