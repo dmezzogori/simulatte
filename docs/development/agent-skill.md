@@ -30,7 +30,7 @@ class of the library, or a question about a job shop or an AGV fleet. You can al
 | Skill | Covers |
 |---|---|
 | `simulatte:dev` | choosing a release policy and its parameters; builders and shops built by hand; dispatching rules of your own; operation hooks; `Runner` and seeds; reading the results of jobs, servers and the shop floor; KPIs, events and traces; the Gymnasium wrapper; common mistakes |
-| `simulatte-intralogistics` | networks and layout rules; pallets, buffers and missions; the fleet, the coordinator and the decision slots; traffic control and routing; vehicle types, speed and battery; the plant warehouse model; fleet KPIs; run failures and how to diagnose them; common mistakes |
+| <span class="nowrap">`simulatte-intralogistics`</span> | networks and layout rules; pallets, buffers and missions; the fleet, the coordinator and the decision slots; traffic control and routing; vehicle types, speed and battery; the plant warehouse model; fleet KPIs; run failures and how to diagnose them; common mistakes |
 
 Each skill is a directory under
 [`skills/`](https://github.com/dmezzogori/simulatte/tree/main/skills) with two files:
