@@ -245,7 +245,7 @@ def test_the_bases_rank_the_profiles_by_popularity() -> None:
 
 
 def test_ties_of_the_bases_are_ties_of_the_exact_popularity() -> None:
-    """P1 = (S2, S3) with weights (1, 3) and probability 0.08 and P2 = (S1) with 0.05 both have popularity 1/20
+    """P1 of S2 and S3 with weights (1, 3) and probability 0.08 and P2 of S1 alone with 0.05 both have popularity 1/20
     exactly (0.049999999999999996 and 0.05 in floats), so the tie goes to the lower index: P3 (0.87) rank 1, P1 rank
     2, P2 rank 3. Given the specs and exact shares, ``bases`` ranks by exact popularity, and so does ``calibrate``."""
     specs = (
