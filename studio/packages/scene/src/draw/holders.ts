@@ -163,7 +163,7 @@ interface Band {
   outward: 1 | -1;
 }
 interface RackLocal {
-  /** The constants of P1 are recorded: the bands are narrow, the cells are those of a vertical's bay. */
+  /** The rack's dimensions (`bay_width`, `depth`, `aisle_width`) are recorded: the bands are narrow, the cells are those of a vertical's bay. */
   known: boolean;
   half: number;
   bands: Band[];
@@ -172,7 +172,7 @@ interface RackLocal {
 /**
  * The bands of a rack in its placement's frame. The aisle line is the placement's centre line for a rack with both
  * sides and `depth / 2` from it toward the side without slots for a rack with one; a band spans `aisle_width / 2`
- * to `aisle_width / 2 + depth` from it. Without the constants of P1, one band that is the whole outline.
+ * to `aisle_width / 2 + depth` from it. Without the rack's recorded dimensions, one band that is the whole outline.
  */
 function rackLocal(item: FacilityItem, shape: RackShape): RackLocal {
   const { bayWidth, depth, aisleWidth, sides } = shape;

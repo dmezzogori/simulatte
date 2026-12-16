@@ -267,7 +267,7 @@ const TRAIL: LegendEntry = {
 };
 
 /**
- * The sections of the legend: for a recording with a map, the warehouse first (the rack's rule, D1), then its
+ * The sections of the legend: for a recording with a map, the warehouse first (the rack's rule), then its
  * vehicles, pallets and traffic, then the trail; without a map, the trail alone.
  */
 export function legendSections(map: boolean): LegendSection[] {
