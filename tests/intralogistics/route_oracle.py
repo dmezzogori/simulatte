@@ -405,7 +405,7 @@ def _is(router: Any, name: str) -> bool:
 
 
 def oracle_route(router: Any, request: RouteRequest, view: TrafficView) -> Route | None:
-    """The route today's search gives for `request` under the built-in `router` (or a subclass of one, whose own
+    """The route the oracle's search gives for `request` under the built-in `router` (or a subclass of one, whose own
     ``route`` is not called), computed with the code of this file only. The router's public settings (``algorithm``,
     ``base``, ``wait_weight``, ``horizon``) are read as the baseline reads them, at each request. A router of another
     type is a ``TypeError``."""

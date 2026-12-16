@@ -63,7 +63,7 @@ def policy_of(name: str) -> Any:
     return WaitOnly() if name == "wait_only" else StandardTrafficPolicy()
 
 
-# --- Step 1: the claim, on a row of buffers -----------------------------------------------------------------------
+# --- the claim, on a row of buffers -------------------------------------------------------------------------------
 #
 #   W(0,5) - K(1,5) - V(2,5)        the row A, P0, P1, B joins the bottom road at the junction J and the top road at K;
 #     |        |        |           X-W and Y-V close the loop, so no node is a dead end. A buffer stands on P0 and on
@@ -281,9 +281,9 @@ def test_a_travel_that_starts_on_the_junction_waits_on_it() -> None:
 
 @dataclass(frozen=True)
 class Record:
-    """What Step 3 compares: every arrival ``(vehicle, node, time)`` in order, every wait ``(vehicle, node it stands
-    on, node it means to enter, since, until)``, every conclusion ``(vehicle, time)``, and the outcome (the failure's
-    kind, time and vehicles, or None)."""
+    """What the corridor tests compare: every arrival ``(vehicle, node, time)`` in order, every wait ``(vehicle, node it
+    stands on, node it means to enter, since, until)``, every conclusion ``(vehicle, time)``, and the outcome (the
+    failure's kind, time and vehicles, or None)."""
 
     arrivals: tuple[tuple[str, str, float], ...]
     waits: tuple[tuple[str, str, str, float, float | None], ...]

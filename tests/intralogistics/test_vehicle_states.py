@@ -276,7 +276,7 @@ def minimal_world() -> tuple[Environment, MinimalHost, AGV, dict[str, Node], Ful
     return env, host, agv, {node.id: node for node in graph.nodes}, replay
 
 
-def test_a_minimal_host_drives_a_travel_with_todays_arrival_times() -> None:
+def test_a_minimal_host_drives_a_travel_with_the_expected_arrival_times() -> None:
     env, host, agv, nodes, replay = minimal_world()
     executor = TravelExecutor(host)
     checked: TravelHost = host  # a minimal class is a TravelHost

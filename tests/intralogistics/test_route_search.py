@@ -1,8 +1,8 @@
 """Searches by length that are continued from one origin (``route_search.py``) and the routers that keep them.
 
-Every answer is compared with the oracle of ``route_oracle.py``, today's search: the same nodes by identity, the same
-cost to the last bit, None in the same cases. Where the routes cannot show whether a kept search was used, the tests
-count the router's states.
+Every answer is compared with the oracle of ``route_oracle.py``, the oracle's search: the same nodes by identity, the
+same cost to the last bit, None in the same cases. Where the routes cannot show whether a kept search was used, the
+tests count the router's states.
 """
 
 from __future__ import annotations
@@ -98,7 +98,7 @@ def path_to(search: LengthSearch, graph: LayoutGraph, destination: Node) -> tupl
     return None if found is None else found[0]
 
 
-# --- Step 1: a continued search gives the path today's search gives ---------------------------------------------
+# --- a continued search gives the path the oracle's search gives ---------------------------------------------
 
 
 # A sweep over many worlds' graphs whose lines the other tests of this file cover: without coverage tracing
@@ -190,7 +190,7 @@ def test_a_destination_outside_the_graph_or_without_a_route_is_none_before_and_a
     )
 
 
-def test_a_search_from_an_equal_copy_starts_its_paths_with_the_copy_as_todays_search_does() -> None:
+def test_a_search_from_an_equal_copy_starts_its_paths_with_the_copy_as_the_oracles_search_does() -> None:
     graph, n = built_mesh()
     origin = copy(n["N00"])
     search = LengthSearch(graph, origin)
@@ -207,8 +207,8 @@ def test_a_search_from_a_node_outside_the_graph_is_refused() -> None:
 
 
 def test_a_search_is_continued_only_as_far_as_the_farthest_destination_asked() -> None:
-    """Two destinations asked one after the other pop as many entries as today's search for each pops, in total that
-    of the farther one."""
+    """Two destinations asked one after the other pop as many entries as the oracle's search for each pops, in total
+    that of the farther one."""
     graph, n = built_mesh()
     origin, near, far = n["N00"], n["N11"], n["N44"]
     popped: list[str] = []
@@ -233,7 +233,7 @@ def test_a_search_is_continued_only_as_far_as_the_farthest_destination_asked() -
     assert 0 < first < popped.count("continued") == popped.count("oracle") - first
 
 
-# --- Step 2: the store of states --------------------------------------------------------------------------------
+# --- the store of states --------------------------------------------------------------------------------
 
 
 def line_graph(name: str = "G") -> LayoutGraph:
@@ -354,7 +354,7 @@ class TestSearchStates:
             SearchStates(bound)
 
 
-# --- Step 3: which requests are answered from a kept state --------------------------------------------------------
+# --- which requests are answered from a kept state --------------------------------------------------------
 
 
 def views() -> list[tuple[str, TrafficView, dict[str, Node]]]:
@@ -383,14 +383,14 @@ class TestEligibility:
         ask(router, view, n["N44"], n["N00"], agv=None)
         assert states_of(router) == 2
 
-    def test_a_request_with_something_to_avoid_is_searched_as_today(
+    def test_a_request_with_something_to_avoid_is_searched_as_in_the_oracle(
         self, kind: str, view: TrafficView, n: dict[str, Node]
     ) -> None:
         router = ShortestDistanceRouter()
         route = ask(router, view, n["N00"], n["N44"], agv=None, avoid=frozenset({n["N11"]}))
         assert route is not None and n["N11"] not in route.nodes and states_of(router) == 0
 
-    def test_a_graph_written_by_hand_is_searched_as_today(
+    def test_a_graph_written_by_hand_is_searched_as_in_the_oracle(
         self, kind: str, view: TrafficView, n: dict[str, Node]
     ) -> None:
         graph, nodes = mesh()
@@ -399,7 +399,7 @@ class TestEligibility:
         assert ask(router, hand, nodes[0], nodes[-1], agv=None) is not None
         assert states_of(router) == 0
 
-    def test_a_view_that_is_not_built_in_is_searched_as_today(
+    def test_a_view_that_is_not_built_in_is_searched_as_in_the_oracle(
         self, kind: str, view: TrafficView, n: dict[str, Node]
     ) -> None:
         """A route by length reads only ``view.graph``, so the routes are equal whether a state is used or not: the
@@ -423,11 +423,11 @@ class TestEligibility:
         ask(router, view, n["N00"], n["N44"], agv=None)
         assert states_of(router) == 1
 
-    def test_an_origin_that_is_an_equal_copy_is_searched_as_today(
+    def test_an_origin_that_is_an_equal_copy_is_searched_as_in_the_oracle(
         self, kind: str, view: TrafficView, n: dict[str, Node]
     ) -> None:
-        """A copy's route starts with the copy, as today; it is never answered from the state of the graph's own node,
-        before or after that state exists."""
+        """A copy's route starts with the copy, as in the oracle; it is never answered from the state of the graph's own
+        node, before or after that state exists."""
         router = ShortestDistanceRouter()
         twin = copy(n["N00"])
         route = ask(router, view, twin, n["N44"], agv=None)
@@ -452,7 +452,7 @@ class TestEligibility:
         route = ask(router, view, n["N00"], twin, agv=None)
         assert route is not None and route.nodes[-1] is n["N34"] and states_of(router) == 1
 
-    def test_astar_is_searched_as_today(self, kind: str, view: TrafficView, n: dict[str, Node]) -> None:
+    def test_astar_is_searched_as_in_the_oracle(self, kind: str, view: TrafficView, n: dict[str, Node]) -> None:
         router = ShortestDistanceRouter("astar")
         for destination in n.values():
             ask(router, view, n["N00"], destination, agv=None)
@@ -526,7 +526,7 @@ def test_a_bound_that_is_not_a_non_negative_integer_is_refused(router: Any) -> N
         router(max_states=-1)
 
 
-def test_a_subclass_that_does_not_call_the_constructor_searches_as_today() -> None:
+def test_a_subclass_that_does_not_call_the_constructor_searches_as_in_the_oracle() -> None:
     """A user's subclass with its own constructor still routes; it keeps no state."""
 
     class Own(ShortestDistanceRouter):
@@ -557,7 +557,7 @@ class TestFastestRouterByLength:
         assert states_of(router) == 1
 
     def test_the_same_node_with_something_to_avoid(self) -> None:
-        """Routed by length with `avoid` ignored, as today; not from a state."""
+        """Routed by length with `avoid` ignored, as in the oracle; not from a state."""
         graph, n = built_mesh()
         view = free_view(graph)
         router = FastestRouter()
@@ -686,7 +686,7 @@ def test_reusable_holds_the_four_conditions() -> None:
     assert reusable(resolved, RouteRequest(None, origin, origin), reservation)
 
 
-# --- (e): what can be raised inside a continued search -------------------------------------------------------------
+# --- what can be raised inside a continued search -------------------------------------------------------------
 
 
 class Interrupt(BaseException):
@@ -711,7 +711,7 @@ def interrupting(after: int) -> Any:
 @pytest.mark.parametrize("after", [1, 2, 7])
 def test_a_state_whose_continuation_raised_is_discarded(after: int) -> None:
     """A state interrupted part-way through a continuation is half relaxed; it is discarded before the exception leaves
-    the router, and the next request searches from the start and answers as today."""
+    the router, and the next request searches from the start and answers as in the oracle."""
     graph, n = built_mesh()
     view = free_view(graph)
     router = ShortestDistanceRouter()
@@ -862,7 +862,7 @@ def test_the_bound_of_a_store_is_fixed_at_construction() -> None:
     assert states.max_states == 2
 
 
-# --- the cost of a route kept from a search is that of the whole path, as today -------------------------------------
+# --- the cost of a route kept from a search is that of the whole path, as in the oracle -------------------------------
 
 
 def test_the_cost_is_the_fsum_of_the_path_not_the_cost_the_search_accumulated() -> None:
@@ -1046,7 +1046,7 @@ def by_cost(expected: dict[Node, Route | None], nodes: list[Node]) -> tuple[list
     return reached, [node for node in nodes if expected[node] is None]
 
 
-# --- Step 1: a continued search by time gives the route today's search gives ---------------------------------------
+# --- a continued search by time gives the route the oracle's search gives ---------------------------------------
 
 
 # A sweep over many worlds' graphs whose lines the other tests of this file cover: without coverage tracing
@@ -1132,7 +1132,7 @@ def built_octagon() -> tuple[LayoutGraph, dict[str, Node]]:
 )
 @pytest.mark.parametrize("kind", ["plain_turning", "both"])
 @pytest.mark.parametrize("heading", [0.0, math.pi / 2], ids=["east", "north"])
-def test_a_walk_cut_to_a_simple_path_is_answered_as_today_before_and_after_other_destinations(
+def test_a_walk_cut_to_a_simple_path_is_answered_as_in_the_oracle_before_and_after_other_destinations(
     heading: float, kind: str, order: tuple[str, ...], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """From ``X`` the search walks round the octagon to reach ``Y``, since the sharp turn at ``A`` costs more than the
@@ -1174,14 +1174,14 @@ def test_a_search_from_a_node_outside_the_graph_or_to_its_origin(kind: str) -> N
         TurningSearch(graph, Node("nowhere", 0.0, 0.0), None)
 
 
-# --- the user's callables are called only with the arguments today's search uses ----------------------------------
+# --- the user's callables are called only with the arguments the oracle's search uses ---------------------------------
 
 
 # A sweep over many worlds' graphs whose lines the other tests of this file cover: without coverage tracing
 # (`pause_coverage`, see `tests/conftest.py`), which costs five times its time on the interpreters before 3.14.
 @pytest.mark.pause_coverage
 @pytest.mark.parametrize("seed", TIMED_WORLD_SEEDS[:40])
-def test_a_continued_search_calls_the_users_callables_only_as_todays_search_would(seed: int) -> None:
+def test_a_continued_search_calls_the_users_callables_only_as_the_oracles_search_would(seed: int) -> None:
     """For each kind of vehicle, from one origin, every node asked of one router in the three orders (the random one
     with each node twice). After each request, the arguments the router's callables have been called with are among
     those of the oracle's searches for the requests made so far: no leg or turn beyond the farthest destination asked
@@ -1220,7 +1220,7 @@ def test_a_continued_search_calls_the_users_callables_only_as_todays_search_woul
             assert made <= oracle_made
 
 
-# --- Step 2: the keys ---------------------------------------------------------------------------------------------
+# --- the keys ---------------------------------------------------------------------------------------------
 
 
 def states_after(view: TrafficView, n: dict[str, Node], vehicles: list[tuple[Any, float]]) -> int:
@@ -1343,7 +1343,7 @@ def numbers_of(router: Any) -> list[tuple[type, ...]]:
 def test_the_numbers_of_a_key_are_floats_or_ints_each_in_its_own_state() -> None:
     """``1`` and ``1.0`` are equal and hash alike, so they would share a state: the type of each number is in the key,
     and an ``int`` makes a state of its own. A ``bool``, a ``Decimal``, a numpy scalar and a subclass of ``float`` make
-    none (the ``Decimal`` raises as today, a float divided by it)."""
+    none (the ``Decimal`` raises as in the oracle, a float divided by it)."""
     graph, n = built_mesh()
     view = free_view(graph)
     router = FastestRouter()
@@ -1362,7 +1362,7 @@ def test_the_numbers_of_a_key_are_floats_or_ints_each_in_its_own_state() -> None
         for destination in n.values():
             try:
                 ask(router, view, n["N00"], destination, agv=driver(agv_type))
-            except TypeError:  # float / Decimal, as today
+            except TypeError:  # float / Decimal, as in the oracle
                 assert type(value) is Decimal and destination is not n["N00"]
     for kind, fields, heading in (
         ("plain", {"load_weight": Signed(4.0)}, None),
@@ -1643,7 +1643,7 @@ class Scaled:
 @pytest.mark.parametrize("kind", KINDS)
 def test_a_view_that_is_not_built_in_or_something_to_avoid_makes_no_search_by_time(kind: str) -> None:
     """A view written by the user, a subclass of the free-flow view (both answer differently from the graph) and a
-    request with something to avoid are searched as today: each answer is the oracle's and no state is made."""
+    request with something to avoid are searched as in the oracle: each answer is the oracle's and no state is made."""
     graph, n = built_mesh()
     view = free_view(graph)
     subclass = type("Sub", (_FreeFlowView,), {"length": lambda self, u, v: 2.0 * super(subclass, self).length(u, v)})
@@ -1673,7 +1673,7 @@ def test_each_direction_of_a_pair_of_one_way_arcs_has_its_own_speed_limit(kind: 
     assert states_of(router) == len(nodes)
 
 
-# --- Step 3: a callable that raises --------------------------------------------------------------------------------
+# --- a callable that raises --------------------------------------------------------------------------------
 
 
 def sharpest(graph: LayoutGraph) -> float:
@@ -1698,7 +1698,9 @@ def refusing(angle: float, at: float) -> float:
 @pytest.mark.parametrize(
     "case", ["turn_time raises", "corner_speed raises", "travel_time NaN", "travel_time NaN turning"]
 )
-def test_a_callable_that_fails_for_one_leg_or_turn_raises_where_todays_search_raises(case: str, order: str) -> None:
+def test_a_callable_that_fails_for_one_leg_or_turn_raises_where_the_oracles_search_raises(
+    case: str, order: str
+) -> None:
     """A ``turn_time`` or a ``corner_speed`` that raises for the sharpest turn of the mesh, a ``travel_time`` that
     returns NaN for one length: every node asked twice from one router, in three orders. The first request whose search
     reaches the failing leg or turn raises the oracle's exception, the same request repeated raises it again, and a
@@ -1747,11 +1749,13 @@ def test_a_callable_that_fails_for_one_leg_or_turn_raises_where_todays_search_ra
 
 @pytest.mark.parametrize("order", ["increasing", "random"])
 @pytest.mark.parametrize("kind", ["plain", "plain_turning"])
-def test_when_several_legs_and_turns_of_one_expansion_fail_the_first_to_fail_is_todays(kind: str, order: str) -> None:
+def test_when_several_legs_and_turns_of_one_expansion_fail_the_first_to_fail_is_the_oracles(
+    kind: str, order: str
+) -> None:
     """Every leg of 2 m or more has a NaN travel time (they are of three lengths) and, with the turning model, every
     turn of more than 2 radians raises, so that many expansions meet several failures: the one that raises is the first
-    of them in the order of ``graph.outgoing``, the leg's time before the turn's, as today. Every node is asked from
-    every origin of one router, each twice."""
+    of them in the order of ``graph.outgoing``, the leg's time before the turn's, as in the oracle. Every node is asked
+    from every origin of one router, each twice."""
     graph, n = built_mesh()
     view = free_view(graph)
     lengths = frozenset(arc.length for node in graph.nodes for _, arc in graph.outgoing(node) if arc.length >= 2.0)  # type: ignore[operator]
@@ -1804,7 +1808,7 @@ def test_limits_that_raise_are_sampled_before_any_state_is_looked_up() -> None:
     assert states_of(router) == 1
 
 
-# --- (c) ties between states of the turning search --------------------------------------------------------------
+# --- ties between states of the turning search --------------------------------------------------------------
 
 
 def fork() -> tuple[LayoutGraph, dict[str, Node]]:
@@ -1851,7 +1855,7 @@ def crossed() -> tuple[LayoutGraph, dict[str, Node]]:
 @pytest.mark.parametrize("order", [("D", "C", "D"), ("C", "D"), ("E", "D")])
 def test_a_tie_between_states_of_two_nodes_is_broken_by_the_node_id_first(order: tuple[str, ...]) -> None:
     """The turn at ``C`` raises: (``C``, ``B``) pops before (``D``, ``A``) and is expanded before ``D`` is reached, so a
-    request for ``D`` raises, as today; were the node before compared first, ``D`` would be answered."""
+    request for ``D`` raises, as in the oracle; were the node before compared first, ``D`` would be answered."""
     graph, n = crossed()
     view = free_view(graph)
     right = routing.heading_change(routing.arc_direction(n["B"], n["C"]), routing.arc_direction(n["C"], n["E"]))
@@ -1868,7 +1872,8 @@ def test_a_tie_between_states_of_two_nodes_is_broken_by_the_node_id_first(order:
 @pytest.mark.parametrize("order", [("D", "E", "D", "E"), ("E", "D", "E", "D"), ("B", "E", "A", "D")])
 def test_a_callable_that_raises_for_one_of_two_tied_states(order: tuple[str, ...]) -> None:
     """The turn at ``D`` towards ``E`` raises when ``D`` was entered from ``B``: (``D``, ``A``) is popped first and
-    answers ``D``; ``E`` is reached only after (``D``, ``B``) is expanded, so a request for ``E`` raises, as today."""
+    answers ``D``; ``E`` is reached only after (``D``, ``B``) is expanded, so a request for ``E`` raises, as in the
+    oracle."""
     graph, n = fork()
     view = free_view(graph)
     from_b = routing.heading_change(routing.arc_direction(n["B"], n["D"]), routing.arc_direction(n["D"], n["E"]))
@@ -1908,7 +1913,7 @@ def test_a_search_by_time_interrupted_inside_an_expansion_is_discarded(kind: str
     assert left == 0
 
 
-# --- Step 5 and (d): the congestion-aware router ------------------------------------------------------------------
+# --- the congestion-aware router ------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("base", [FastestRouter, ShortestDistanceRouter])
@@ -1944,7 +1949,7 @@ def test_a_request_with_a_penalty_on_a_fresh_base_makes_no_state(kind: str) -> N
     assert states_of(router.base) == 0
 
 
-# --- (f) pickling and copying a used fastest router -----------------------------------------------------------------
+# --- pickling and copying a used fastest router -----------------------------------------------------------------
 
 
 @pytest.mark.parametrize("how", ["pickle", "deepcopy"])
