@@ -349,7 +349,7 @@ class GeneralFlowShopRouting(_Routing):
         servers: The pool of servers to sample from. Their order defines the
             canonical machine index along which routings are directed.
 
-    Example:
+    Examples:
         >>> from simulatte import Environment
         >>> from simulatte.distributions import GeneralFlowShopRouting
         >>> from simulatte.scenario import Scenario
