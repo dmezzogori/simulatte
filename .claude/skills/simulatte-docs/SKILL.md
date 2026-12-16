@@ -46,6 +46,9 @@ Three kinds of page sit beside the five types:
 - **Platform pages** (Windows, PyPy) are how-tos and may end with a table of what works there.
 - **Project pages** (contributing, Studio development) are for contributors and may assume the repository.
 
+A section's overview is its `index.md`. Troubleshooting pages are reference: a lookup table of symptom, cause
+and remedy.
+
 A how-to may carry a short table of a command's options until the command-line reference page exists; after that
 the table lives there and the how-to links to it.
 
@@ -105,6 +108,14 @@ rule with at most one figure and name the script under `benchmarks/` that reprod
   sentence that says it has no Run button and why. That sentence is the only caveat of its kind the page needs.
 - A page shows a few examples, not a script library. A long script goes in `examples/` and gets a page of its own.
 - An excerpt is marked as one and names the file it is cut from.
+- When a tutorial step adds lines to the program of the step before, show the added lines in a plain block after
+  the run block and say where they go; the page's test runs the two together.
+- A script under `examples/` that a page shows whole is part of the site: its comments, docstrings and prints
+  follow these rules.
+- Some messages of the library still carry internal ids (in brackets, in validation and preflight errors). Do not
+  show such a message: print the fields you need, or the exception's type.
+- Code blocks in pages are formatted by `ruff format`, which reads Markdown: run it before you compare a block
+  with its output.
 
 ## Figures
 
@@ -123,6 +134,12 @@ read than to see.
 - **Annotations**: numbered marks drawn by the capture script, and a numbered list under the image that says what
   each mark is.
 - **Mermaid** for flows and state machines (the fence is configured in `zensical.toml`).
+- **Schematic drawings** (a network of more than a few nodes, a plant with its parts named, a deadlock shape):
+  SVG drawn by a script under `scripts/docs/` (`intralogistics_figures.py` and the plant's are the models), so
+  that the figure can be made again.
+
+The harness and the capture script need the Studio workspace installed (`pnpm install` in `studio/`), and under
+pnpm they need `CI=true` when there is no terminal.
 
 Images go in `docs/assets/` (Studio's in `docs/assets/studio/`), with alt text that says what the figure shows.
 A caption, when the reader must look at a particular thing, is a paragraph in italics under the image. Look at
@@ -133,7 +150,10 @@ unused, remove it from the repository.
 
 Docstrings of public names are rendered into the API reference, so they are part of the site and follow the same
 rules: nothing internal, the present only. The first line says what the name does. A public function or method that
-is documented has `Args:` and `Returns:` (and `Raises:` when the caller must handle it), in Google style. The reason
+is documented has `Args:` and `Returns:` (and `Raises:` when the caller must handle it), in Google style;
+`Attributes:` for the fields of a record, `Yields:` and `Warns:` where they apply. Refer to another name with a
+Sphinx role (``:class:`Fleet` ``, ``:meth:`Fleet.assign` ``): `scripts/docs/griffe_roles.py` turns it into a link
+on the API pages. A list in a docstring needs a blank line before it. The reason
 for a design goes in a comment beside the code, in plain words, not in the docstring.
 
 ## When a feature changes
@@ -145,6 +165,15 @@ for a design goes in a comment beside the code, in plain words, not in the docst
 4. Add the changelog entry; if a user must change code, add it to the upgrading note. Nowhere else does the site
    say that something changed.
 5. A new page takes one type, opens as described above, and is added to the navigation in `zensical.toml`.
+
+## Tests of the pages
+
+Each section's pages are held by tests: `tests/test_docs_run_blocks.py` (entry pages, intralogistics, plant),
+`tests/test_docs_production.py`, `tests/test_docs_observe.py`, `tests/layout/test_acceptance.py` (the layout
+examples), `tests/intralogistics/plant/test_guide.py` (the plant how-tos' projects). They run every `{ .run }`
+block and compare it with the output shown, run the plain programs as scripts, and compare embedded scripts with
+their files. A new page with a program is added to its section's table there; a page that moves takes its tests
+with it. The event catalogue and the command-line page are compared with the code by `tests/test_docs_observe.py`.
 
 ## Moving and splitting pages
 
@@ -184,6 +213,7 @@ uv run python scripts/check_docs_internal.py --update
 Before you report:
 
 ```bash
+uv run --all-extras ruff format --check
 uv run --all-extras zensical build
 uv run --all-extras python scripts/check_docs_links.py
 uv run --all-extras pytest tests/test_docs_links.py tests/test_docs_internal.py tests/test_docs_run_blocks.py --no-cov
