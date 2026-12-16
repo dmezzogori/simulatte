@@ -291,8 +291,7 @@ def plant_network(geometry: PlantGeometry, config: PlantConfig, *, backbone_lane
                 on_cross.add(build.node(name, (aisle.axis, y), "cross"))
                 along[aisle.index].append((y, name))
             # The end aisles are two-lane like the internal cross aisles, accesses included, so that a vehicle held out
-            # of
-            # a rack aisle can wait on one without blocking it.
+            # of a rack aisle can wait on one without blocking it.
             on_cross.update(ends)
             build.connect(*ends, passing=True)
         for aisle in geometry.aisles:
