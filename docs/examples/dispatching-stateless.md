@@ -1,20 +1,31 @@
-# Stateless Dispatching Rules
+# Dispatching: stateless rules
 
-This gallery compares the **stateless** dispatching rules on a single seeded, multi-stage push shop. Each rule decides only the order in which a server processes the jobs already waiting in its queue — it needs no shop-wide state, just attributes of the candidate job (and, for WINQ, the next queue). Because the shop has variable multi-operation routings and due dates, every rule produces a distinct ordering, so their flow-time and tardiness trade-offs are directly comparable.
+This gallery runs the seven dispatching rules that need no parameter on one shop and one seed. After it you can
+pick a rule for a shop by what it does to the time on the floor and to tardiness.
 
-The seven rules:
+You need the [Production control](../guides/production-planning.md) overview. The program runs in your browser:
+press **Run**.
 
-- **SPT** — shortest processing time first; picks the job with the smallest imminent operation time.
-- **EDD** — earliest due date; orders by the job's global due date.
-- **ODD** — operational due date; orders by the per-operation due date derived from the global one.
-- **MODD** — modified operational due date; falls back to processing time once a job is no longer at risk of tardiness.
-- **CR** — critical ratio (slack ÷ remaining work); smaller ratios are more urgent.
-- **FCFS** — first come first served; the neutral arrival-order baseline.
-- **WINQ** — work in next queue; favours jobs heading to the least-loaded downstream server.
+## The rules
 
-See also: [Dispatching Rules API](../api/dispatching-rules.md)
+A dispatching rule orders the queue of a machine. These seven read only the job, and for the last one the queue
+of the job's next machine.
 
-## Comparison
+| Rule | Name | Serves first |
+|---|---|---|
+| SPT | `shortest_processing_time` | the shortest operation at the machine |
+| EDD | `earliest_due_date` | the earliest due date |
+| ODD | `operational_due_date` | the earliest due date of the operation |
+| MODD | `modified_operational_due_date` | as ODD, and as SPT once the operation is past its due date |
+| CR | `critical_ratio` | the least time to the due date for the work left |
+| FCFS | `first_come_first_served` | the job that joined the queue first |
+| WINQ | `work_in_next_queue` | the job whose next machine has the least work queued |
+
+The shop has no pool, and its due dates are tight: a job is due 10 to 18 time units after it arrives, close to
+the time a job needs. With loose due dates no job would be late under any rule.
+[Dispatching rules](../production/reference.md#dispatching-rules) is the reference.
+
+## The program
 
 ```python { .run }
 """Stateless dispatching rules compared on one seeded multi-stage shop.
@@ -84,7 +95,7 @@ if __name__ == "__main__":
     main()
 ```
 
-**Run it:**
+On your machine, from a checkout of the repository:
 
 ```bash
 uv run python examples/gallery_dispatching_stateless.py
@@ -104,6 +115,18 @@ FCFS    1162    18.69      7.45   59.6%
 WINQ    1164    14.29      4.89   41.2%
 ```
 
-## Interpretation
+## Reading the output
 
-SPT minimises average time in system (10.38 vs FCFS's 18.69) by always clearing the shortest job first; the due-date-blind FCFS baseline runs more than half its jobs late (59.6% tardy, mean tardiness 7.45) and posts the highest AvgTIS of all the rules here. The shop's due dates are deliberately set to **bind** — the uniform offset is tightened to `(10.0, 18.0)`, close to the achievable flow times — so the due-date family is genuinely exercised rather than collapsing to zero tardiness. With binding due dates the rules separate clearly: **MODD** is the standout of the due-date family, cutting mean tardiness to 1.98 (32.0% tardy) while keeping AvgTIS at 13.02, because it falls back to shortest-processing-time once a job is no longer at risk of lateness. The pure due-date rules trade differently: **ODD** (16.51) and **EDD** (16.54) both lower flow time versus FCFS and cut *mean* tardiness below it (4.53 and 4.87 vs 7.45), but leave *more* jobs marginally late (67.7% and 61.9% tardy) as they chase the now-binding due dates. **CR** is the most conservative on tardiness (the most jobs late, 72.4% tardy), its slack ratio repeatedly deferring short jobs. SPT itself, despite reading no due date, still posts the fewest tardy jobs (20.8%): in this loaded shop its flow-time dominance clears queues fast enough to suppress lateness. Note that none of these rules controls work-in-process — they only reorder what is already on the floor. To cap WIP and shape release, combine a dispatching rule with a release policy (see the [workload-control release gallery](release-workload.md)).
+`AvgTIS` is the mean time on the shop floor, `MeanTard` the mean tardiness and `%Tardy` the share of jobs
+completed after their due date.
+
+- **SPT has the shortest time on the floor**, 10.38 against 18.69 for FCFS, and the fewest tardy jobs, though it
+  reads no due date: it empties the queues fast enough.
+- **FCFS has the longest time on the floor and the highest mean tardiness**, 7.45.
+- **MODD is the best of the due-date rules.** It lowers the mean tardiness to 1.98 with 32.0 % of jobs tardy,
+  because it turns to short operations once a job is behind.
+- **EDD, ODD and CR lower the mean tardiness and raise the share of tardy jobs.** They spread the delay: more
+  jobs are a little late and fewer are very late.
+
+No rule here controls how many jobs are on the floor. For that, add a release policy: see
+[Release: workload control](release-workload.md).

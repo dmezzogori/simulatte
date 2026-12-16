@@ -1,19 +1,24 @@
-# Examples
+# Galleries
 
-Runnable reference galleries. Every release policy and dispatching rule appears
-in a gallery you can run in the browser — click **▶ Run** on any code block
-(the first run installs `simulatte` via Pyodide; later runs are instant). Plots
-render inline beneath the text output.
+The galleries are runnable comparisons: each page runs every release policy or dispatching rule of one family on
+the same shop and the same seed, and shows the table it prints. Use them to see a mechanism at work before you
+choose it, and as programs to start from.
 
-| Gallery | Domain | Mechanisms covered |
-|---------|--------|--------------------|
-| [Benchmark shop environments](benchmark-shops.md) | Production | Pure Job Shop, General Flow Shop, Pure Flow Shop |
-| [Dispatching — stateless](dispatching-stateless.md) | Production | SPT, EDD, ODD, MODD, CR, FCFS, WINQ |
-| [Dispatching — parameterized](dispatching-parameterized.md) | Production | PST, S/RO, ATC, COVERT, Raghu-Rajendran |
-| [Dispatching — system-state](dispatching-focus.md) | Production | FOCUS |
-| [Release — workload control](release-workload.md) | Production | Immediate, LumsCor, SLAR, SLAR-Limit, Continuous Release |
-| [Release — WIP cap](release-wip.md) | Production | ConWIP, DRACO |
-| [Release — triggers & starvation](release-triggers.md) | Production | periodic / on-arrival / on-completion triggers, starvation avoidance |
-| [Intralogistics](intralogistics.md) | Intralogistics | AGV fleet, buffers, transport requests, charging, plots, traffic control, the plant warehouse model |
+Every program runs in your browser. Press **Run** on the code block: the first run downloads Python and
+Simulatte, later ones start at once. The same scripts are in
+[`examples/`](https://github.com/dmezzogori/simulatte/tree/main/examples) in the repository.
 
-All source scripts live in [`examples/`](https://github.com/dmezzogori/simulatte/tree/main/examples).
+| Gallery | Compares |
+|---|---|
+| [Benchmark shops](benchmark-shops.md) | the pure job shop, the general flow shop and the pure flow shop |
+| [Dispatching: stateless rules](dispatching-stateless.md) | SPT, EDD, ODD, MODD, CR, FCFS and WINQ |
+| [Dispatching: parameterized rules](dispatching-parameterized.md) | PST, S/RO, ATC, COVERT and Raghu and Rajendran |
+| [Dispatching: FOCUS](dispatching-focus.md) | three sets of FOCUS weights against first come first served |
+| [Release: workload control](release-workload.md) | immediate release, LUMS COR, SLAR, SLAR-Limit and continuous release |
+| [Release: WIP cap](release-wip.md) | ConWIP and DRACO |
+| [Release: triggers and starvation avoidance](release-triggers.md) | a periodic rule and a starvation rule against immediate release |
+
+Each run is one seed, so a table shows how the mechanisms differ on one sequence of arrivals, not which is best.
+[Many seeds with Runner](../tutorials/multi-run-experiments.md) shows how to compare over replications.
+
+The examples with vehicles are on the [intralogistics examples](intralogistics.md) page.

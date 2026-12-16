@@ -1,20 +1,29 @@
-# FOCUS System-State Dispatching
+# Dispatching: FOCUS
 
-**FOCUS** (Kasper, Land, Teunter 2023) is *the* system-state dispatching rule in Simulatte. Where the stateless and parameterized rules look only at the candidate job (and at most its next queue), FOCUS is a self-established rule that blends five shop-wide impact mechanisms into a single priority. Its behaviour is steered by a five-element weight vector `(w1, w2, w3, w4, w5)`, where each weight is in `[0, 1]` and the five sum to 1. In Simulatte's tuple order the mechanisms are:
+This gallery runs FOCUS, the dispatching rule that reads the state of the whole shop, with three sets of weights
+against first come first served. After it you can build a shop with FOCUS and choose its weights.
 
-- **w1 — pi (SPT):** favour short operations at the server.
-- **w2 — omega (starvation response):** favour jobs whose next server has an empty queue, to relieve idle downstream servers.
-- **w3 — psi (slack timing):** favour due-date-urgent jobs (small or negative slack).
-- **w4 — gamma (pacing):** favour orders that have fallen behind their per-operation pace.
-- **w5 — beta (WIP balancing):** favour dispatches that improve shop-wide workload balance; dormant by default.
+You need the [Production control](../guides/production-planning.md) overview. The program runs in your browser:
+press **Run**.
 
-Because FOCUS reads shop-wide state, it cannot be a plain `(job, server) -> float` callable; it is wired into the shop by `build_focus_system`, which constructs its support classes for you. `FocusContext` (the snapshot of shop state) and `FocusPriorityRule` (the adapter that exposes FOCUS as a server priority policy) are *internals* of FOCUS, not separate dispatching rules. This page is the featured home for FOCUS.
+## The rule
 
-This gallery compares three FOCUS weight vectors against an FCFS baseline on one seeded shop.
+FOCUS scores each queued job by five mechanisms and serves the highest weighted sum first. The weights are a
+tuple of five numbers between 0 and 1 that sum to 1, in this order:
 
-See also: [Dispatching Rules API](../api/dispatching-rules.md)
+| Position | Mechanism | Favours |
+|---|---|---|
+| 1 | shortest processing time | short operations at the machine |
+| 2 | starvation response | jobs whose next machine has an empty queue |
+| 3 | slack timing | jobs with little or negative slack |
+| 4 | pacing | jobs behind the pace their due date asks of each operation |
+| 5 | WIP balancing | choices that even the load among the machines |
 
-## Comparison
+FOCUS needs the shop floor, so it is not a plain function of a job and a server.
+`build_focus_system(focus_weights=...)` builds a shop with it. [FOCUS](../production/reference.md#focus) in the
+reference says how to use the class directly.
+
+## The program
 
 ```python { .run }
 """FOCUS system-state dispatching rule across weight configurations.
@@ -81,7 +90,7 @@ if __name__ == "__main__":
     main()
 ```
 
-**Run it:**
+On your machine, from a checkout of the repository:
 
 ```bash
 uv run python examples/gallery_dispatching_focus.py
@@ -98,6 +107,16 @@ FOCUS SPT-heavy       1164    10.69      2.09   21.5%
 FOCUS balanced        1164    13.58      2.88   41.4%
 ```
 
-## Interpretation
+## Reading the output
 
-The shop's due dates are set to **bind** here — the uniform offset is tightened to `(10.0, 18.0)`, the same range used across the dispatching galleries — so the due-date-blind FCFS baseline runs more than half its jobs late (59.6% tardy, mean tardiness 7.45). Every FOCUS configuration beats that baseline on **both** average time in system **and** tardiness, because FOCUS folds shop state into each priority decision rather than serving in arrival order. The weight vector shifts the balance between the five mechanisms: the **SPT-heavy** vector `(0.6, 0.1, 0.1, 0.1, 0.1)` puts most weight on the `pi` (SPT) term, so it clears short jobs fastest (lowest AvgTIS, 10.69, and fewest tardy, 21.5%). The **beta-dormant** vector `(0.25, 0.25, 0.25, 0.25, 0.0)` switches off the WIP-balancing `beta` mechanism (its default state) and spreads weight evenly across the SPT, starvation, slack-timing, and pacing terms, landing at 12.28 AvgTIS and 33.9% tardy. The **balanced** vector `(0.2, 0.2, 0.2, 0.2, 0.2)` activates all five mechanisms and is the weakest of the three FOCUS configs on both flow time (13.58) and tardiness (41.4%) — spreading weight onto the WIP-balancing `beta` term dilutes the SPT pull that the other two exploit — yet it still comfortably beats the FCFS baseline. Tuning these five weights lets you trade flow time against tardiness without changing the shop itself. The FCFS baseline row is identical to the FCFS row in the [stateless gallery](dispatching-stateless.md): both use the same seeded shop and the same binding due dates.
+`AvgTIS` is the mean time on the shop floor, `MeanTard` the mean tardiness and `%Tardy` the share of jobs
+completed after their due date. The due dates are those of the other dispatching galleries, and the first row is
+the FCFS row of the [stateless gallery](dispatching-stateless.md).
+
+- **Every set of weights beats first come first served** on the time on the floor and on tardiness.
+- **`(0.6, 0.1, 0.1, 0.1, 0.1)`, mostly shortest processing time**, has the shortest time on the floor, 10.69,
+  and the fewest tardy jobs, 21.5 %.
+- **`(0.25, 0.25, 0.25, 0.25, 0.0)`, the default**, leaves WIP balancing off and has the lowest mean tardiness,
+  1.64.
+- **`(0.2, 0.2, 0.2, 0.2, 0.2)`, all five**, is the weakest of the three: the weight given to WIP balancing is
+  taken from the mechanisms that shorten the queues.

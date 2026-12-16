@@ -1,18 +1,28 @@
-# Parameterized Dispatching Rules
+# Dispatching: parameterized rules
 
-This gallery compares the **parameterized** dispatching rules on the same seeded, multi-stage push shop used by the stateless gallery. Unlike the stateless rules, each of these is a *factory*: you call it with one or more tuning parameters to obtain the queue-ordering callable. The knob lets you slide each rule between a flow-time-greedy and a tardiness-averse regime without changing the underlying shop.
+This gallery runs the five dispatching rules that take a parameter, on the shop of the
+[stateless gallery](dispatching-stateless.md) and the same seed. After it you can construct each rule and know
+what its parameter trades.
 
-The five rules:
+You need the [Production control](../guides/production-planning.md) overview. The program runs in your browser:
+press **Run**.
 
-- **PST** — planned slack time; ranks by slack against an `allowance` buffer.
-- **S/RO** — slack per remaining operation; normalises slack by the number of operations still to do.
-- **ATC** — apparent tardiness cost; exponential urgency weighting tuned by a `lookahead`.
-- **COVERT** — cost over time; expected tardiness cost per unit of processing time, also tuned by a `lookahead`.
-- **Raghu-Rajendran** — a composite rule blending slack and processing-time terms.
+## The rules
 
-See also: [Dispatching Rules API](../api/dispatching-rules.md)
+Each of these is a factory: call it with its parameter and pass what it returns as the dispatching rule.
 
-## Comparison
+| Rule | Factory | Parameter |
+|---|---|---|
+| PST, planned slack time | `planned_slack_time(allowance=)` | queueing time allowed for each operation left |
+| S/RO, slack per remaining operation | `slack_per_remaining_operation(allowance=)` | the same allowance |
+| ATC, apparent tardiness cost | `apparent_tardiness_cost(lookahead=)` | how far ahead a job's slack is discounted |
+| COVERT, cost over time | `cost_over_time(lookahead=)` | the same, on the work left |
+| Raghu and Rajendran | `raghu_rajendran()` | none required; `utilization=` fixes the machine's utilization |
+
+The due dates are those of the stateless gallery: 10 to 18 time units after arrival.
+[Dispatching rules](../production/reference.md#dispatching-rules) is the reference.
+
+## The program
 
 ```python { .run }
 """Parameterized dispatching rules compared on one seeded multi-stage shop.
@@ -76,7 +86,7 @@ if __name__ == "__main__":
     main()
 ```
 
-**Run it:**
+On your machine, from a checkout of the repository:
 
 ```bash
 uv run python examples/gallery_dispatching_parameterized.py
@@ -94,6 +104,17 @@ COVERT    1164    13.76      2.13   49.8%
 Raghu     1164    12.24      2.67   34.5%
 ```
 
-## Interpretation
+## Reading the output
 
-ATC and COVERT take a `lookahead` parameter that sets how far ahead the rule discounts a job's expected tardiness cost; PST and S/RO take an `allowance` that sizes the slack buffer. These knobs are the whole point: they trade average flow time against tardiness. The shop's due dates are set to **bind** (the uniform offset is tightened to `(10.0, 18.0)`, the same range used across the dispatching galleries), so the slack/cost rules are genuinely exercised rather than reading zero tardiness everywhere. The cost-based rules now separate clearly from the pure-slack rules: **COVERT** and **ATC**, which weight expected tardiness cost per unit of processing time, fold in a short-job preference and so cut both AvgTIS (13.76 and 14.09) and tardiness (49.8% and 50.3%) below the slack-buffer rules **PST** and **S/RO** (~16.8–17.5 AvgTIS, ~69–73% tardy). The composite Raghu-Rajendran rule, which mixes a processing-time term, achieves the lowest AvgTIS (12.24) and the fewest tardy jobs (34.5%) here. Tune the parameters to push each rule toward whichever objective matters for your shop.
+`AvgTIS` is the mean time on the shop floor, `MeanTard` the mean tardiness and `%Tardy` the share of jobs
+completed after their due date.
+
+- **The slack rules, PST and S/RO, have the longest times on the floor**, about 17, and about 70 % of jobs tardy.
+  They look only at the due date.
+- **ATC and COVERT also prefer short operations**, since they divide by the processing time. Both lower the
+  time on the floor to about 14 and the share of tardy jobs to about 50 %.
+- **Raghu and Rajendran has the shortest time on the floor**, 12.24, and the fewest tardy jobs, 34.5 %. It adds
+  a processing-time term and the load of the next machine.
+
+A larger `allowance` or `lookahead` makes a rule act earlier on a job's due date. Change the values in the
+program and run it again.

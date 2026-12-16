@@ -1,18 +1,24 @@
-# Workload-Control Release Policies
+# Release: workload control
 
-This gallery contrasts a **push** baseline against four **workload-control pull** policies on a single seeded, multi-stage shop. The push baseline (immediate release) lets every job onto the floor the instant it arrives. The pull policies instead hold jobs in a Pre-Shop Pool (PSP) and release them only when the shop's aggregate load stays within configured norms — trading PSP waiting time for a calmer, less congested floor.
+This gallery runs a shop with no pool and four release policies that control the load of the machines, on one
+seed. After it you can build a shop under each policy and read what release control changes.
 
-The five systems:
+You need the [Production control](../guides/production-planning.md) overview. The program runs in your browser:
+press **Run**.
 
-- **Immediate** — push baseline; no release control, every arrival enters the shop at once.
-- **LumsCor** — LUMS-COR load-based release; releases against corrected workload norms checked periodically, with starvation avoidance.
-- **SLAR** — Superfluous Load Avoidance Release; releases on planned-slack starvation risk and urgent-job insertion, avoiding load that does not help.
-- **SLAR-Limit** — load-bounded SLAR; adds a workload-norm limit to SLAR's urgent-insertion branch.
-- **Continuous** — Continuous Release; releases continuously (on each completion and arrival) whenever a job's corrected load contribution fits every server norm.
+## The policies
 
-See also: [Release Policies API](../api/release-policies.md)
+| Row | Builder | Releases a job |
+|---|---|---|
+| Immediate | `build_immediate_release_system` | on arrival; there is no pool |
+| LumsCor | `build_lumscor_system` | at a periodic check, while the load of its machines stays under a norm |
+| SLAR | `build_slar_system` | when a machine runs out of work, or the job is urgent |
+| SLAR-Limit | `build_slar_limit_system` | as SLAR, with a load norm on urgent jobs |
+| Continuous | `build_continuous_release_system` | at any completion, while the load stays under a norm |
 
-## Comparison
+[Release policies](../production/reference.md#release-policies) states the rules and parameters of each.
+
+## The program
 
 ```python { .run }
 """Workload-control release policies compared on one seeded shop.
@@ -73,7 +79,7 @@ if __name__ == "__main__":
     main()
 ```
 
-**Run it:**
+On your machine, from a checkout of the repository:
 
 ```bash
 uv run python examples/gallery_release_workload.py
@@ -91,6 +97,17 @@ SLAR-Limit    1161     9.39      0.37    2.8%
 Continuous    1158     9.94      0.75    4.7%
 ```
 
-## Interpretation
+## Reading the output
 
-All four pull policies cut average time in system by roughly 45–50% versus the push baseline (≈9.4–10.3 vs 18.69), because they keep the floor lightly loaded and queues short. But `average_time_in_system` measures only first-server-entry to completion — it excludes the time a job waits in the PSP. `MeanTard` and `%Tardy` are derived from `job.lateness`, which is measured against the due date and so includes the *full* sojourn, PSP wait included. That is why the pull policies can show much lower AvgTIS yet comparable or even higher tardiness: the waiting they remove from the floor is partly pushed back into the pool. SLAR is the standout here, holding tardiness near zero while still cutting flow time by about 45%. For a deeper, step-by-step walkthrough of these trade-offs, see [comparing release policies](../tutorials/comparing-release-policies.md).
+`AvgTIS` is the mean time on the shop floor, `MeanTard` the mean tardiness and `%Tardy` the share of jobs
+completed after their due date.
+
+- **Every policy halves the time on the floor**, from 18.69 to between 9.4 and 10.3: the floor holds fewer jobs
+  and the queues are short.
+- **The time on the floor leaves out the wait in the pool.** Tardiness is measured against the due date, so it
+  counts that wait. This is why a policy can halve `AvgTIS` and leave tardiness where it was: part of the
+  waiting has moved from the floor to the pool.
+- **SLAR has almost no tardy job**, 0.3 %, while it shortens the time on the floor by about 45 %.
+
+[Comparing release policies](../tutorials/comparing-release-policies.md) builds a comparison like this one step
+by step, with KPIs measured after a warm-up.

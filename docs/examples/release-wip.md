@@ -1,15 +1,22 @@
-# WIP-Cap Release Policies
+# Release: WIP cap
 
-This gallery compares two **WIP-cap pull** policies on a single seeded, multi-stage shop. Both hold arriving jobs in a Pre-Shop Pool (PSP) and meter them onto the floor to keep work-in-process near a target — but they enforce that cap very differently. This page is the featured home for **DRACO**.
+This gallery runs the two release policies that limit the number of jobs on the floor, ConWIP and DRACO, on one
+seed. After it you can build a shop under either and know why a cap on the number of jobs must be sized.
 
-The two policies:
+You need the [Production control](../guides/production-planning.md) overview. The program runs in your browser:
+press **Run**.
 
-- **ConWIP** — Constant Work-In-Process; a single shop-wide job-count cap. A job is released (earliest due date first) only while the floor holds fewer than `wip_cap` jobs; release is re-checked on every completion and arrival.
-- **DRACO** — non-hierarchical WIP control (Kasper, Land & Teunter 2023); merges release, authorisation, and dispatching into one per-server decision. On every completion at a server it scores all candidates in that server's queue and PSP by a weighted total impact and dispatches the winner, governing dispatching with FOCUS internally.
+## The policies
 
-See also: [Release Policies API](../api/release-policies.md)
+- **ConWIP**, `build_conwip_system(wip_cap=)`, keeps at most `wip_cap` jobs on the floor. It releases the job
+  with the earliest due date whenever the floor holds fewer.
+- **DRACO**, `build_draco_system(wip_target=, loop_target=)`, takes release and dispatching as one decision. When
+  a machine finishes an operation, it scores the jobs of its queue and the jobs of the pool that start on it,
+  and processes the best next. Its dispatching part is [FOCUS](dispatching-focus.md).
 
-## Comparison
+[Release policies](../production/reference.md#release-policies) states the rules and parameters of each.
+
+## The program
 
 ```python { .run }
 """WIP-cap release policies compared on one seeded shop.
@@ -60,7 +67,7 @@ if __name__ == "__main__":
     main()
 ```
 
-**Run it:**
+On your machine, from a checkout of the repository:
 
 ```bash
 uv run python examples/gallery_release_wip.py
@@ -75,6 +82,16 @@ ConWIP    1105    12.60      6.71   62.0%
 DRACO     1164     7.84      0.21    1.3%
 ```
 
-## Interpretation
+## Reading the output
 
-With `wip_cap=18`, ConWIP holds the floor at its cap for most of this run and a backlog of about 50 jobs builds in the pool: it completes 1105 jobs, 62.0% of them tardy, with a floor time of 12.60. DRACO completes 1164 jobs at 1.3% tardy with a shorter floor time (7.84) while keeping fewer jobs on the floor: by merging release, authorisation, and dispatching into one per-server score rather than enforcing a single global count, it keeps the right jobs moving and finishes essentially every arrival with near-zero tardiness. A ConWIP cap must be sized to the load: too tight a cap throttles throughput below the arrival rate, so the PSP backs up and most jobs turn tardy. In this run 18 is already on the tight side, and `wip_cap=8` is far worse. The contrast shows that *how* WIP is allocated and dispatched matters as much as the cap itself.
+`AvgTIS` is the mean time on the shop floor, `MeanTard` the mean tardiness and `%Tardy` the share of jobs
+completed after their due date.
+
+- **ConWIP with a cap of 18 is too tight for this shop.** The floor stays at the cap, about 50 jobs wait in the
+  pool at the end, and 62.0 % of the jobs are tardy.
+- **DRACO completes 1,164 jobs with 1.3 % tardy** and a shorter time on the floor, 7.84. It chooses which job to
+  release for each machine, where ConWIP counts jobs on the whole floor.
+
+A cap under what the load needs releases jobs more slowly than they arrive, so the pool grows and most jobs are
+late. Change `wip_cap` in the program to see both sides: a lower cap is far worse, a higher one approaches a
+shop with no pool.

@@ -1,17 +1,31 @@
-# Release Triggers & Starvation Avoidance
+# Release: triggers and starvation avoidance
 
-Release policies in Simulatte are composed from **triggers** — small SimPy processes that decide *when* to consult the Pre-Shop Pool — and **release functions** that decide *what* to release. Separating the two lets the same release logic run on a clock, on shop events, or on arrivals. The runnable example below exercises `periodic_trigger` directly to build a periodic-release pull system; the other primitives and the callback API are described here as building blocks. It compares two minimal pull systems against the immediate-release (push) baseline.
+This gallery runs two minimal release rules against a shop with no pool: one releases a job when its first
+machine is idle, the other empties the pool on a clock. After it you know the parts a release rule is made of
+and what the moment of release does.
 
-The building blocks:
+You need the [Production control](../guides/production-planning.md) overview. The program runs in your browser:
+press **Run**.
 
-- **`periodic_trigger(psp, interval, release_fn)`** — fires `release_fn(psp)` every `interval` time units while the pool is non-empty (time-driven release).
-- **`on_arrival_trigger(psp, release_fn)`** — fires `release_fn(job, psp)` the moment a job enters the pool (react to new demand).
-- **`on_completion_trigger(shopfloor, psp, release_fn)`** — fires `release_fn(job, psp)` whenever any job finishes an operation (event-driven, load-aware release).
-- **`starvation_avoidance`** — an `on_arrival` callback that releases a newly arrived job immediately when its first routing server is idle, keeping the entrance fed.
+## The parts
 
-See also: [Release Policies API](../api/release-policies.md)
+A release rule is a function that releases jobs, and something that calls it:
 
-## Comparison
+| Called by | When |
+|---|---|
+| `psp.on_arrival(f)` | a job enters the pool |
+| `shop_floor.on_processing_end(f)` | a machine finishes an operation |
+| `periodic_trigger(psp, interval, f)` | every `interval` time units |
+
+The two rules of the program:
+
+- **Starvation-only**, `build_starvation_avoidance_system`: an arriving job is released if its first machine is
+  idle, and a machine that becomes idle takes a job from the pool.
+- **Periodic-release**: `periodic_trigger` calls a function that releases the whole pool every ten time units.
+
+[Writing a release rule](../production/reference.md#writing-a-release-rule) lists what a rule can call.
+
+## The program
 
 ```python { .run }
 """Release triggers and starvation avoidance.
@@ -116,7 +130,7 @@ if __name__ == "__main__":
     main()
 ```
 
-**Run it:**
+On your machine, from a checkout of the repository:
 
 ```bash
 uv run python examples/gallery_release_triggers.py
@@ -132,6 +146,16 @@ Starvation-only     1161    10.72      0.59    6.8%
 Periodic-release    1154    19.19      1.18   15.7%
 ```
 
-## Interpretation
+## Reading the output
 
-All three systems run on the **same scenario** — the same `Scenario`-derived arrival rate for all three systems, identical service times, due dates, seed, and horizon — so every difference below is attributable to *release timing alone*. The starvation-only system is wired via the on-arrival and on-completion **callbacks** (`psp.on_arrival` / `shop_floor.on_processing_end`) — not the trigger-process primitives — to release a job the instant its first server goes idle. This keeps the shop entrance fed and trims average time in system (10.72 vs the push baseline's 18.69), while its tardiness stays close to the baseline (6.8% tardy vs 8.1%, mean tardiness 0.59 vs 0.52): average time in system excludes the wait in the pool, but lateness includes it. The periodic system releases the entire pool every ten time units: arrivals are batched into bursts that briefly flood the floor, so it shows the worst flow time (19.19), the largest share of tardy jobs (15.7%, against 8.1% for the push baseline and 6.8% for starvation-only) and the highest mean tardiness (1.18). A clear illustration that *when* you release matters as much as *what* you release. Both pull systems are deliberately minimal; production policies (LumsCor, ConWIP, Continuous Release) layer load- or count-based release functions onto these same trigger primitives.
+`AvgTIS` is the mean time on the shop floor, `MeanTard` the mean tardiness and `%Tardy` the share of jobs
+completed after their due date. The three runs have the same arrivals, processing times and due dates, so the
+differences come from the moment of release.
+
+- **Starvation-only shortens the time on the floor**, from 18.69 to 10.72, and leaves tardiness close to that of
+  the shop with no pool. The time on the floor leaves out the wait in the pool; tardiness counts it.
+- **Periodic-release is the worst of the three**: 15.7 % of jobs tardy. Jobs that arrive between two checks
+  wait, and then enter the floor together.
+
+Both rules are minimal on purpose. The library's policies call rules that look at the load or at the number of
+jobs from the same three places.

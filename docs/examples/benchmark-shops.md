@@ -1,18 +1,28 @@
-# Benchmark Shop Environments
+# Benchmark shops
 
-This gallery compares the three standard **stylized shop environments** of the production-planning-and-control literature on a single seeded run. The "shop type" is governed entirely by the job **routing** — its length and its direction — while every other parameter (machines, processing times, target utilization, due dates) is held fixed. Each shop sits at the same load: the arrival rate is *derived* from a common target utilization, even though their mean routing lengths differ.
+This gallery runs the three shop types of the workload-control literature on one seed: the pure job shop, the
+general flow shop and the pure flow shop. After it you can choose a shop type for a `Scenario` and know what the
+choice changes.
 
-Each shop is a `Scenario` **preset** — `Scenario.pure_job_shop()`, `.general_flow_shop()`, `.pure_flow_shop()` — passed to any builder via its `scenario=` parameter. Here we use the immediate-release (push) baseline, so each shop is built with `build_immediate_release_system(env=env, scenario=Scenario.<preset>())`; the same presets compose with the workload-control builders (LumsCor, SLAR, DRACO, …) to vary the *environment* independently of the *control method*.
+You need the [Production control](../guides/production-planning.md) overview. The program runs in your browser:
+press **Run**.
 
-The three shops, from least to most directed:
+## The three shops
 
-- **Pure Job Shop (PJS)** — random routing length `U[1, M]`, **undirected** (random order); a *randomly routed job shop*. Each machine is visited at most once (no re-entry).
-- **General Flow Shop (GFS)** — same random length `U[1, M]`, but the selected machines are **sorted** into ascending index order, giving a directed flow with typical upstream and downstream stations.
-- **Pure Flow Shop (PFS)** — fixed length `M`: every job visits **all** machines in the same fixed sequence (fully directed). Because each job carries `M` operations, the shop must receive arrivals more slowly to hold the same utilization — reusing the job-shop arrival rate here would drive the shop unstable.
+A shop type fixes the routing of the jobs. Machines, processing times, target utilization and due dates are the
+same in the three runs.
 
-See also: [Utilities API](../api/utilities.md)
+| Shop | Preset | Routing of a job |
+|---|---|---|
+| Pure job shop | `Scenario.pure_job_shop()` | between one and six machines, each at most once, in random order |
+| General flow shop | `Scenario.general_flow_shop()` | the same random choice, visited in the order of the machines |
+| Pure flow shop | `Scenario.pure_flow_shop()` | all six machines, in order |
 
-## Comparison
+Each preset is a `Scenario`, so it goes to any builder as `scenario=`. The program uses
+`build_immediate_release_system`, a shop with no pool, to show the shops without a release policy.
+[Scenario](../production/reference.md#scenario) lists the fields of a scenario.
+
+## The program
 
 ```python { .run }
 """Preconfigured PPC benchmark shops compared on one seeded run.
@@ -70,7 +80,7 @@ if __name__ == "__main__":
     main()
 ```
 
-**Run it:**
+On your machine, from a checkout of the repository:
 
 ```bash
 uv run python examples/gallery_benchmark_shops.py
@@ -86,8 +96,18 @@ GeneralFlowShop   2972    17.99      0.70    7.6%
 PureFlowShop      1710    24.26      0.27    7.2%
 ```
 
-## Interpretation
+## Reading the output
 
-The Pure Job Shop and General Flow Shop complete a near-identical number of orders (≈2965): they share the same mean routing length `E[L] = (M + 1) / 2 = 3.5`, so they receive the same derived arrival rate (mean inter-arrival ≈ 0.6412) and carry the same throughput. Their only difference is routing *direction* — the GFS sorts each routing into a forward flow, so orders no longer double back upstream — which in this run shortens the average time in system (17.99 vs 19.40) and lowers mean tardiness (0.70 vs 1.10).
+`AvgTIS` is the mean time on the shop floor, `MeanTard` the mean tardiness and `%Tardy` the share of jobs
+completed after their due date.
 
-The Pure Flow Shop stands apart: every order visits all six machines, so `E[L] = M = 6`. To hold the same 90% utilization the shop must receive orders far more slowly (mean inter-arrival ≈ 1.0991), which is why it completes far fewer orders (1710) and shows a longer average time in system (each order carries six operations). The arrival rate is **derived per shop type** — by the `Scenario` preset, from its `target_utilization` and mean routing length — precisely so this comparison stays at a common utilization; reusing the job shop's faster arrival rate for the flow shop would push utilization past 1 and the queue would grow without bound.
+- **The two job shops complete the same number of jobs.** A job visits 3.5 machines on average in both, so the
+  scenario derives the same arrival rate for both, one job every 0.64 time units.
+- **Direction helps.** In the general flow shop a job never goes back to an earlier machine. In this run that
+  shortens the time on the floor from 19.40 to 17.99 and the mean tardiness from 1.10 to 0.70.
+- **The pure flow shop receives fewer jobs.** Every job visits all six machines, so the same 90 % utilization
+  needs one arrival every 1.10 time units. It completes 1,710 jobs, each with six operations.
+
+The arrival rate is derived for each shop type from `target_utilization` and the mean length of a routing. If
+you give the flow shop the arrival rate of the job shop, its utilization passes 1 and its queues grow without
+limit.
