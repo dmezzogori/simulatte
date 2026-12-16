@@ -398,8 +398,8 @@ def _available(pallet: Pallet) -> bool:
 
 def _check_estimated(fleet: Fleet, path: Sequence[Node], start: Node, goal: Node) -> None:
     """Raise `ValueError`, naming the fleet's router, unless `path` is a simple path of the graph's arcs from `start`
-    to `goal`: the shape the energy estimate walks. Nodes are compared by equality, so a caller's node equal to the graph's is accepted; a travel checks
-    their identity when it follows a route (``travel._check_route``)."""
+    to `goal`: the shape the energy estimate walks. Nodes are compared by equality, so a caller's node equal to the
+    graph's is accepted; a travel checks their identity when it follows a route (``travel._check_route``)."""
     problem = None
     if not path or path[0] != start:
         problem = f"it does not start at {start.id}"

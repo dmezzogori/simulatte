@@ -187,8 +187,8 @@ class NetworkGeometry:
 
 
 def auto_algorithm(targets: Iterable[TargetMetadata]) -> str:
-    """``layered-v3`` exactly when a target is of a warehouse kind (``KINDS_1_2``), else ``layered-v2`` exactly when a target carries
-    ``size`` or ``node_ids``, else ``layered-v1``."""
+    """``layered-v3`` exactly when a target is of a warehouse kind (``KINDS_1_2``), else ``layered-v2`` exactly when
+    a target carries ``size`` or ``node_ids``, else ``layered-v1``."""
     level = 0
     for target in targets:
         if target.kind in KINDS_1_2:
