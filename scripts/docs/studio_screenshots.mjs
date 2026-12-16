@@ -12,6 +12,8 @@
 // What each image is made from (the pages repeat it in an HTML comment beside the image):
 //   quickstart-viewer.png            the program of docs/studio/index.md (seed 17), t = 15 s
 //   map-sized.png                    the complete program of docs/studio/map-sizes-and-positions.md (seed 17), t = 15 s
+//   tutorial-agv.png                 the program of docs/intralogistics/tutorial/kpis-and-recording.md (seed 42),
+//                                    t = 280 s
 //   viewer-plant.png, map-*.png,
 //   overview-panel.png, click-detail.png,
 //   legend.png, export-dialog.png    examples/plant_mini.py (the environment's seed, 0), t = 2,240 s
@@ -153,6 +155,16 @@ try {
     await button(page, "Fit").click();
     await settle(page);
     await shot(page, "map-sized.png", {clip: await box(page.locator("canvas").first())});
+  });
+
+  // The last step of the intralogistics tutorial: the program of the page itself, at a traffic wait.
+  await writeFile(join(work, "agv.py"), await block("../intralogistics/tutorial/kpis-and-recording.md", "python", "agv.simtrace"));
+  uv(["python", "agv.py"], work);
+  await viewer("agv.simtrace", WINDOW, async (page) => {
+    await seek(page, 280);
+    await button(page, "Fit").click();
+    await settle(page);
+    await shot(page, "tutorial-agv.png");
   });
 
   // The plant: examples/plant_mini.py writes plant_mini.simtrace into the current directory.

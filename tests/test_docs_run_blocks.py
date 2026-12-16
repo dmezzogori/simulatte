@@ -462,3 +462,66 @@ def test_no_other_plant_reference_page_has_a_run_block() -> None:
     for page in sorted(PLANT_REFERENCE.glob("*.md")):
         if page.name not in PLANT_REFERENCE_BLOCKS:
             assert not RUN_BLOCK.findall(page.read_text(encoding="utf-8")), f"{page.name}: add it to the table"
+
+
+# The intralogistics overview, tutorial and how-tos. A block that prints is followed by a `text` block with its output,
+# and the two are compared. The count of each page is its blocks with a Run button; a page's blocks without one write
+# a file, so they run as scripts in a directory of their own.
+INTRALOGISTICS = ROOT / "docs" / "intralogistics"
+INTRALOGISTICS_RUN_BLOCKS = {
+    "index.md": 1,
+    "tutorial/network-and-buffers.md": 1,
+    "tutorial/fleet-and-dispatch.md": 1,
+    "tutorial/parking-and-rest.md": 1,
+    "tutorial/your-own-dispatch-slot.md": 1,
+    "tutorial/charging.md": 1,
+    "tutorial/traffic-control.md": 1,
+    "tutorial/kpis-and-recording.md": 0,
+}
+
+
+@pytest.mark.parametrize("name", INTRALOGISTICS_RUN_BLOCKS)
+def test_the_intralogistics_pages_blocks_print_the_output_they_show(
+    name: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    page = INTRALOGISTICS / name
+    count = INTRALOGISTICS_RUN_BLOCKS[name]
+    assert len(RUN_BLOCK.findall(page.read_text(encoding="utf-8"))) == count, f"{name}: expected {count} run blocks"
+    shown = shown_blocks(page)
+    assert len([code for run, code, _ in shown if run]) == count, f"{name}: every run block shows its output"
+    assert shown, f"{name}: no block shows its output"
+    for index, (run, code, output) in enumerate(shown):
+        if run:
+            exec(compile(code, f"{name}:block-{index + 1}", "exec"), {"__name__": "__main__"})
+            printed = capsys.readouterr().out
+        else:
+            (tmp_path / "program.py").write_text(code + "\n", encoding="utf-8")
+            done = subprocess.run(
+                [sys.executable, "program.py"], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=300
+            )
+            printed = done.stdout
+        assert printed == output, f"{name}: block {index + 1} no longer prints what the page shows"
+
+
+def test_the_tutorials_run_without_a_charging_slot_fails_as_the_page_shows(capsys: pytest.CaptureFixture[str]) -> None:
+    """Step 5 has its reader delete the charging slot's line and run again: the battery empties and the run fails."""
+    text = (INTRALOGISTICS / "tutorial" / "charging.md").read_text(encoding="utf-8")
+    ((_, code, _),) = shown_blocks(INTRALOGISTICS / "tutorial" / "charging.md")
+    (line,) = [line for line in code.splitlines() if line.strip().startswith("charging=ThresholdThenFull(")]
+    assert f"`{line.strip().split('  #')[0]}`" in text, "the page names the line to delete"
+    exec(compile(code.replace(line + "\n", ""), "charging.md:without-the-slot", "exec"), {"__name__": "__main__"})
+    printed = capsys.readouterr().out
+    assert printed.startswith("the run failed at t = ") and "battery_depleted" in printed
+    assert f"```text\n{printed}```" in text, "the page shows the output of the failed run"
+
+
+def test_the_tutorials_last_step_records_a_trace_that_verifies(tmp_path: Path) -> None:
+    from simulatte.trace import Trace
+
+    ((run, code, _),) = shown_blocks(INTRALOGISTICS / "tutorial" / "kpis-and-recording.md")
+    assert not run and 'TraceRecorder(env, "agv.simtrace")' in code
+    (tmp_path / "agv.py").write_text(code + "\n", encoding="utf-8")
+    subprocess.run([sys.executable, "agv.py"], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=300)
+    recorded = Trace.open(tmp_path / "agv.simtrace")
+    recorded.check()
+    assert recorded.verify()

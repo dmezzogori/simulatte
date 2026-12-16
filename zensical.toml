@@ -39,9 +39,15 @@ nav = [
     { "Troubleshooting" = "guides/troubleshooting.md" },
   ]},
   { "Intralogistics" = [
-    { "Overview" = "guides/intralogistics.md" },
-    { "Tutorials" = [
-      { "Building an AGV system" = "tutorials/building-an-agv-system.md" },
+    { "Overview" = "intralogistics/index.md" },
+    { "Tutorial" = [
+      { "1. A network and two buffers" = "intralogistics/tutorial/network-and-buffers.md" },
+      { "2. A fleet and dispatch" = "intralogistics/tutorial/fleet-and-dispatch.md" },
+      { "3. Parking and a rest slot" = "intralogistics/tutorial/parking-and-rest.md" },
+      { "4. Your own dispatch slot" = "intralogistics/tutorial/your-own-dispatch-slot.md" },
+      { "5. Charging" = "intralogistics/tutorial/charging.md" },
+      { "6. Traffic control" = "intralogistics/tutorial/traffic-control.md" },
+      { "7. KPIs and a recording" = "intralogistics/tutorial/kpis-and-recording.md" },
     ]},
     { "How-to" = [
       { "Declare a network and place facilities" = "intralogistics/how-to/declare-a-network.md" },

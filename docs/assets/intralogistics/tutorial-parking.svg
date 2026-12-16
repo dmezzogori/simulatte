@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 404" width="560" height="404" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker></defs>
+<rect width="560" height="404" rx="8" fill="#f8fafc"/>
+<line x1="81.0" y1="320.0" x2="269.0" y2="320.0" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<line x1="291.0" y1="320.0" x2="479.0" y2="320.0" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<line x1="490.0" y1="309.0" x2="490.0" y2="191.0" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<line x1="479.0" y1="180.0" x2="291.0" y2="180.0" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<line x1="269.0" y1="180.0" x2="81.0" y2="180.0" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<line x1="70.0" y1="191.0" x2="70.0" y2="309.0" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<line x1="280.0" y1="169.0" x2="280.0" y2="107.0" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<circle cx="70" cy="320" r="7" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+<text x="70" y="346" text-anchor="middle" fill="#0f172a">STORE</text>
+<circle cx="280" cy="320" r="7" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+<text x="280" y="346" text-anchor="middle" fill="#0f172a">N1</text>
+<circle cx="490" cy="320" r="7" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+<text x="490" y="346" text-anchor="middle" fill="#0f172a">LINE</text>
+<circle cx="490" cy="180" r="7" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+<text x="490" y="164" text-anchor="middle" fill="#0f172a">N2</text>
+<circle cx="280" cy="180" r="7" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+<text x="294" y="202" fill="#0f172a">N3</text>
+<circle cx="70" cy="180" r="7" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+<text x="70" y="164" text-anchor="middle" fill="#0f172a">N4</text>
+<circle cx="280" cy="96" r="7" fill="#fff" stroke="#0f172a" stroke-width="2"/>
+<text x="280" y="80" text-anchor="middle" fill="#0f172a">PARK</text>
+<rect x="33.0" y="356" width="74" height="22" rx="4" fill="#92400e"/>
+<text x="70" y="371" text-anchor="middle" fill="#fff" font-weight="600">Storage</text>
+<rect x="449.0" y="356" width="82" height="22" rx="4" fill="#92400e"/>
+<text x="490" y="371" text-anchor="middle" fill="#fff" font-weight="600">Assembly</text>
+<rect x="243.0" y="34" width="74" height="22" rx="4" fill="#475569"/>
+<text x="280" y="49" text-anchor="middle" fill="#fff" font-weight="600">Parking</text>
+<text x="175.0" y="310" text-anchor="middle" fill="#64748b" font-size="12">15 m</text>
+<text x="502" y="254" fill="#64748b" font-size="12">10 m</text>
+</svg>
