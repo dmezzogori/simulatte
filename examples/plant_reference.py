@@ -215,8 +215,8 @@ def main() -> None:
     # No slot has a default: a controller that leaves one empty is refused before anything is built.
     try:
         build_plant(plant_environment(config), config, controller=controller(rest=None), demand=builtin_demand())
-    except PreflightError as error:
-        print(f"Without a rest policy: {type(error).__name__}, nothing was built")
+    except PreflightError:
+        print("Without a rest policy: PreflightError, nothing was built")
 
     env = plant_environment(config)
     plant = build_plant(env, config, controller=controller(), demand=builtin_demand())
