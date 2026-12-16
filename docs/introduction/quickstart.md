@@ -215,9 +215,9 @@ simulatte view shop.simtrace      # with uv: uv run simulatte view shop.simtrace
 
 The command serves the viewer on your own machine and opens your browser. Ctrl-C stops it.
 
-<!-- Figure: the trace of step 4 (seed 42, until 5000), recorded and opened with simulatte 0.19.0;
-     `simulatte view shop.simtrace`, window 1440 x 860, timeline at t = 2,500. -->
-![Studio showing the recorded shop at t = 2,500: the pool and the six machines as boxes with their queues, the events of the run below, the list of entities on the right and the timeline at the bottom](../assets/studio-quickstart-shop.png)
+<!-- Made by scripts/docs/studio_screenshots.mjs from the recording program of this page (seed 42), at t = 2,500:
+     the Scene alone. -->
+![The Scene of Studio showing the recorded shop at t = 2,500: the pool and the six machines as boxes, each with the number of jobs queued at it and its state](../assets/studio-quickstart-shop.png)
 
 Drag the timeline or press **Play** to move through the run. The scene shows the pool and the six machines with
 the jobs queued at each, and **Events** lists what happened. **Recorded KPIs** has the final KPIs of the run under

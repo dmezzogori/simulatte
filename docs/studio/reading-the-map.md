@@ -140,8 +140,9 @@ label says what it is doing.*
 The map switches to real sizes at the zoom where the longest vehicle is as long as its symbol, so a vehicle
 never changes size at the switch.
 
-Names, counts and node ids never overprint one another: a text with no free place is hidden. Zoom in to bring
-it back, or read it in the Overview panel. A vehicle's label is never hidden; in a crowd it can lie over a
+Names, counts and node ids never overprint one another: a text with no free place among the other texts is
+hidden. Zoom in to bring it back, or read it in the Overview panel. A text can lie over the floor, the nodes and
+the cells of a facility, as in the picture above. A vehicle's label is never hidden; in a crowd it can lie over a
 facility or another vehicle.
 
 ## Selecting

@@ -27,14 +27,12 @@ This page shows what a model looks like and where each task is documented. To wr
 
 ## A recorded run in Studio
 
-<!-- Figure: examples/plant_mini.py as it is (seed 0, the configuration's own); `simulatte view plant_mini.simtrace`,
-     window 1280 x 800, timeline at t = 2,240 s, Overview tab and vehicle B-1 selected. It is the map and the top
-     of the panel cut from assets/studio/viewer-plant.png, which scripts/docs/studio_screenshots.mjs captures. -->
-![Studio showing a small plant warehouse: a production line, a rack, two staging areas and a dock on the map, two vehicles carrying pallets, the route of the selected one, and the Overview panel listing vehicles and orders](assets/studio-plant-mini.png)
+<!-- Made by scripts/docs/studio_screenshots.mjs from examples/plant_mini.py (the environment's seed, 0), at
+     t = 2,240 s: the Scene and the top of the Overview panel. -->
+![Studio showing a small plant warehouse: a production line, a rack, two staging areas and a dock with its truck on the map, with parking areas and charging stations below, and the Overview panel listing the vehicles of three fleets](assets/studio-plant-mini.png)
 
-A small plant warehouse, replayed in Studio. The map shows the rack, the staging areas and the truck at the dock,
-with the route of the selected vehicle; the panel on the right lists what every vehicle is doing and the state
-of each order.
+A small plant warehouse, replayed in Studio. The map shows the production line, the rack, the staging areas and
+the truck at the dock; the panel on the right lists what every vehicle is doing.
 
 ## A first model
 
