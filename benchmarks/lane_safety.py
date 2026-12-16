@@ -1,23 +1,23 @@
-"""Randomized safety check of staging rows as lanes (plan 2, Task 27; design §5.6, §9).
+"""Randomized safety check of staging areas whose rows are lanes: random worlds run under an independent monitor.
 
 Run from the repository root:
   uv run --all-extras python benchmarks/lane_safety.py --worlds 2000 --first 9940000
 
 Each world of ``tests/intralogistics/lane_worlds.py`` (seeds ``--first`` to ``--first + --worlds - 1``) is run under
 ``ReservationController`` twice, with ``WaitOnly`` and with ``StandardTrafficPolicy``, to its horizon of 900 s, under
-the ``LaneMonitor``: plan 1's traffic monitor (the replay of the deltas, the pallet invariants, the body model and the
-admission, holding, ledger and wait checks) and the lane checks (at most one vehicle on a row's nodes; a position
-holding a pallet entered only to pick it up; no wait for a row on its access nodes or junctions; a row left by the
-access node it was entered by). A run that fails with a ``RunFailure`` is an outcome of the model, not an error: the
+the ``LaneMonitor``: the traffic monitor of the random worlds (the replay of the deltas, the pallet invariants, the body
+model and the admission, holding, ledger and wait checks) and the lane checks (at most one vehicle on a row's nodes; a
+position holding a pallet entered only to pick it up; no wait for a row on its access nodes or junctions; a row left by
+the access node it was entered by). A run that fails with a ``RunFailure`` is an outcome of the model, not an error: the
 monitor checked it up to the failure. ``WaitOnly`` resolves no deadlock, so a ``deadlock`` failure is a lane-rule
-violation only when the monitor reports one. The controller derives no corridor through a row (ruling R1), and the
-monitor checks that from its own reference.
+violation only when the monitor reports one. The controller derives no corridor through a row, and the monitor checks
+that from its own reference.
 
 A part of the worlds draws, each from the seed alone, a parking area per drop-off and pick-up fleet with
 ``NearestParking`` as the rest slot, a dispatch that pre-empts (a mission given to a vehicle on a rest or make-way
 move), a trapezoidal profile with a minimum gap, and vehicles longer than the pitch (``lane_worlds.FEATURES``). A
-make-way move may end on the parking node of another fleet (M5 of the review of stage 4, a limit of plan 1's make-way
-search); the monitor counts those trips apart and does not check them as trips to park.
+make-way move may end on the parking node of another fleet (a known limit of the make-way search, labelled ``M5`` in
+the output); the monitor counts those trips apart and does not check them as trips to park.
 
 The script prints the counts of worlds, runs, domain events and SimPy steps; the worlds that drew each feature; the runs
 that raised, did not return within the wall-clock limit, or did not end within the bound of SimPy steps
@@ -26,16 +26,17 @@ mission concluded in their last 300 s (the time run less the time of the last co
 seeds; the monitor's violations by kind with their runs; the waits for a row (whose zone another vehicle holds,
 `LaneMonitor`); the deadlock reports and the runs failed ``deadlock``, by aisle style, with a row involved and without;
 the rest and make-way moves that ended where they started; the rest slot's ``Wait`` answers; the rows held by a vehicle
-with no mission in progress for longer than ``lane_worlds.HELD_BOUND`` seconds, apart and in a retry delay (ruling R4);
-and, per feature of ``lane_worlds.LANE_FEATURES``, the worlds and runs that exercised it. The seeds of each outcome come
-last, then the seeds of the runs with a row held over the bound (with the longest episode) and of the runs with moves
-that ended where they started (with their number). After the outcomes it prints, per policy, the missions given to a
-vehicle on a move and the trips to another fleet's parking node (M5), with the runs and the seeds of the latter.
+with no mission in progress for longer than ``lane_worlds.HELD_BOUND`` seconds, apart and in a retry delay (counted
+only: a row held so does not fail a run); and, per feature of ``lane_worlds.LANE_FEATURES``, the worlds and runs that
+exercised it. The seeds of each outcome come last, then the seeds of the runs with a row held over the bound (with the
+longest episode) and of the runs with moves that ended where they started (with their number). After the outcomes it
+prints, per policy, the missions given to a vehicle on a move and the trips to another fleet's parking node (M5), with
+the runs and the seeds of the latter.
 
 The exit status is 1 exactly when a run raised, did not return within the limit, did not end within the bound of
 steps, shows a violation, or failed with a kind other than ``deadlock`` (these worlds have no battery, so a
 ``battery_depleted``, like a ``stalled`` or an ``invalid_decision``, is a defect of the world or its controller).
-``--no-features`` runs every world with the four features off, as the stress ran before they were drawn. The wall-clock
+``--no-features`` runs every world with the four features off. The wall-clock
 limit uses ``SIGALRM``, so the script runs on POSIX only.
 """
 
@@ -255,7 +256,8 @@ def main(argv: list[str] | None = None) -> int:
         chosen = [row["record"] for row in done if row["policy"] == policy]
         print(
             f"{policy}: missions given to a vehicle on a rest or make-way move {sum(r.preempted for r in chosen)} "
-            f"(runs {sum(bool(r.preempted) for r in chosen)}; W69 moved the start node past a junction of the row "
+            f"(runs {sum(bool(r.preempted) for r in chosen)}; "
+            f"missions whose start node was moved past a junction of the row they enter "
             f"{sum(r.moved_stops for r in chosen)}, runs {sum(bool(r.moved_stops) for r in chosen)}), "
             f"trips to another fleet's parking node (M5, counted, not checked) "
             f"{sum(r.foreign_parking_trips for r in chosen)} "

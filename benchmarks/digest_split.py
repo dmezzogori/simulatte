@@ -11,12 +11,11 @@ pooled, and prints the median wall time of each and what it adds to the one befo
 - ``digest``: the digest as it ships (the mode of ``run.py``).
 
 The difference between ``digest`` and ``pack`` is the time spent in ``hashlib.blake2b``: the interpreter's part.
-``pack`` over ``none`` is the digest without hashing, the part of the ratio that Simulatte controls; it has a
-budget on PyPy (decision D107) and is reported by the CI bench job (``--json``, ``--summary``).
-``--hash-probe`` measures that part alone: the throughput of ``hashlib.blake2b`` and, for comparison,
-``hashlib.sha256`` on 32 MB, in one call and in items of 164 bytes with their 8-byte length prefix (the mean
-item of the CI workload). It imports nothing of simulatte and is the minimal reproducer of a slow BLAKE2 build.
-
+``pack`` over ``none`` is the digest without hashing, the part of the ratio that Simulatte controls; it is the figure to
+watch on PyPy, whose BLAKE2 build is slow, and is reported by the CI bench job (``--json``, ``--summary``).
+``--hash-probe`` measures that part alone: the throughput of ``hashlib.blake2b`` and, for comparison, ``hashlib.sha256``
+on 32 MB, in one call and in items of 164 bytes with their 8-byte length prefix (the mean item of the CI workload). It
+imports nothing of simulatte and is the minimal reproducer of a slow BLAKE2 build.
 Usage::
 
     python benchmarks/digest_split.py --workload benchmarks/workloads/jobshop10-u90-5k.json --warmup 8 --repeat 5

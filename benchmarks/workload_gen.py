@@ -1,4 +1,4 @@
-"""Generate a pre-generated job-shop workload for the overhead benchmarks (spec §14).
+"""Generate a pre-generated job-shop workload for the overhead benchmarks.
 
 The workload is a list of jobs (arrival time, SKU, routing as server indices, processing times, due date) drawn
 once from a seeded ``random.Random`` and written as JSON, so that every simulatte version replays exactly the same

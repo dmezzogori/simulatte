@@ -1,4 +1,4 @@
-"""The cost of a closed row (plan 2, Task 27; design §12): throughput of one staging area whose rows are lanes.
+"""The cost of a closed row: throughput of one staging area whose rows are lanes.
 
 Run from the repository root:
   uv run --all-extras python benchmarks/lane_throughput.py --hours 8
@@ -16,7 +16,7 @@ column; a column is released to the pick-up fleet once all its three positions h
 pallet of greatest column among the released columns that the area lets it reach, ties by row, so the area empties
 from the column nearest the pick-up side; a column is no longer released once it is empty. A vehicle gets its next
 mission as soon as one can be given: when it is idle, or while it is on a rest move with nothing queued (the mission
-pre-empts the move where the vehicle comes to rest, D5, W47), so a trip to park does not keep a vehicle from work. The
+pre-empts the move where the vehicle comes to rest), so a trip to park does not keep a vehicle from work. The
 rest slot is ``NearestParking``, so a vehicle with nothing to do parks on its fleet's spur and leaves the aisles free
 (with ``StayInPlace`` a vehicle left on the top of an aisle closes the other fleet's way round, and the miniature world
 has no other node to make way to).
@@ -167,7 +167,7 @@ class Sequence:
     @staticmethod
     def _available(view: Any, fleet: Any) -> list[Any]:
         """The fleet's vehicles that may take a mission now: idle, or on a rest move with nothing queued, which the
-        mission pre-empts where the vehicle comes to rest (D5, W47); by id."""
+        mission pre-empts where the vehicle comes to rest; by id."""
         moving = [agv for agv in view.moving_vehicles(fleet) if not view.queue(agv)]
         return sorted((*view.idle_vehicles(fleet), *moving), key=lambda agv: agv.id)
 

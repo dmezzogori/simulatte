@@ -1,4 +1,4 @@
-"""Time one recording mode on a pre-generated workload and write the results as JSON (spec §14).
+"""Time one recording mode on a pre-generated workload and write the results as JSON.
 
 Runs the workload ``--warmup`` times without recording the time (on PyPy this is the JIT warm-up), then
 ``--repeat`` times, each in a fresh environment, and reports the median and interquartile range of the wall time
@@ -85,7 +85,8 @@ def _log_level() -> str:
 
 
 def provenance() -> dict[str, Any]:
-    """What C1.9 asks to record with the results besides the workload: commit, logging level, hardware class."""
+    """What is recorded with the results besides the workload, so that two results can be told apart: commit,
+    logging level, hardware class."""
     return {
         "commit": _commit(),
         "log_level": _log_level(),

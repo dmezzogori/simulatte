@@ -265,7 +265,7 @@ def run(args: argparse.Namespace, *, mode: str, trace_path: Path | None) -> dict
         FleetKPIs(fleet).attach(env)
     orders: list[_Order] = []
     interval = (args.interval_min, args.interval_max)
-    # an order's quantity is bounded by the weight and volume a vehicle of 0.18.0 carried (150 kg, 1.5 m3)
+    # an order's quantity is bounded by a weight of 150 kg and a volume of 1.5 m3
     env.process(_outbound(env, coordinator, bulk, dispatch, skus, (150.0, 1.5), interval, orders))
     quantities = dict(zip(skus, (1, 1, 5, 1, 10), strict=True))
     env.process(_replenishment(env, coordinator, receiving, bulk, quantities, orders))
