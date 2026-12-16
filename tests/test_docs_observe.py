@@ -153,9 +153,13 @@ def test_the_experiments_page_project_runs_as_the_page_says(tmp_path: Path) -> N
     )
 
 
-# The event catalogue: one table row for each registered event type, with its class and its fields in order.
+# The event catalogue: one table row for each registered event type, with its anchor, its class and its fields in
+# order. A field that is not a string has its type first in the brackets after its name, and one that can be None
+# has "null" there.
 CATALOGUE = DOCS / "reference" / "events.md"
-ROW = re.compile(r"^\| `([a-z_.]+)`<br>`(\w+)` \| .*? \| (.*) \|$", re.MULTILINE)
+ROW = re.compile(r'^\| <a id="([a-z_.]+)"></a>`([a-z_.]+)`<br>`(\w+)` \| .*? \| (.*) \|$', re.MULTILINE)
+FIELD = re.compile(r"(?:^|, )`(\w+)`(?: \(((?:[^()]|\([^()]*\))*)\))?")
+TYPE_WORDS = {"int": "int", "float": "float", "bool": "bool", "array": "list", "map": "map", "any": "any value"}
 
 
 def event_classes() -> dict[str, type]:
@@ -178,12 +182,20 @@ def test_the_event_catalogue_lists_every_built_in_event_type_with_its_fields() -
     classes = {
         name: cls for name, cls in event_classes().items() if cls.__module__.startswith("simulatte.")
     }  # tests register event types of their own
-    rows = {name: (cls, fields) for name, cls, fields in ROW.findall(CATALOGUE.read_text(encoding="utf-8"))}
+    found = ROW.findall(CATALOGUE.read_text(encoding="utf-8"))
+    assert all(anchor == name for anchor, name, _, _ in found), "the anchor of a row is its event type"
+    rows = {name: (cls, fields) for _, name, cls, fields in found}
     assert sorted(rows) == sorted(classes), "the page has one row for each built-in event type, and no other"
     for name, (cls, fields) in rows.items():
         assert cls == classes[name].__name__, f"{name}: the page names the class {classes[name].__name__}"
-        listed = re.findall(r"(?:^|, )`(\w+)`", re.sub(r"\([^()]*\)", "", fields))  # values in brackets left out
-        assert listed == [field.name for field in CATALOG.get(name).fields], f"{name}: the fields, in order"
+        listed = FIELD.findall(fields)
+        declared = CATALOG.get(name).fields
+        assert [field for field, _ in listed] == [field.name for field in declared], f"{name}: the fields, in order"
+        for (field, note), info in zip(listed, declared):
+            if info.wire_type != "str":
+                assert note.startswith(TYPE_WORDS[info.wire_type]), f"{name}.{field} is {TYPE_WORDS[info.wire_type]}"
+            if info.nullable:
+                assert "null" in note, f"{name}.{field} can be null"
 
 
 # The command-line reference: every command, subcommand and option of the parser is on the page, in its section.
