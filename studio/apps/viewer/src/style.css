@@ -398,7 +398,7 @@ input[type="range"] {
   flex-wrap: wrap;
 }
 
-/* the map's legend (D1): a dock panel of its own beside the scene, so that it covers nothing of the map */
+/* the map's legend: a dock panel of its own beside the scene, so that it covers nothing of the map */
 .map-legend {
   box-sizing: border-box;
   height: 100%;
@@ -514,7 +514,7 @@ input[type="range"] {
 .badge.replay-verified {background: #d5ead9;}
 .badge.replay-unverified {background: #f1d6d0; font-size: .8rem;}
 
-/* The Overview panel (spec section 5.6). */
+/* The Overview panel. */
 .overview {
   display: flex;
   flex-direction: column;
@@ -617,7 +617,7 @@ input[type="range"] {
 .ov-line[data-shown="stranded"] .ov-mark {
   background: #dc2626;
 }
-/* The click detail of the Inspector (spec section 5.7): a line of text, then a button for each id it names. */
+/* The click detail of the Inspector: a line of text, then a button for each id it names. */
 .detail {
   margin: 4px 0 8px;
   font-size: 12px;

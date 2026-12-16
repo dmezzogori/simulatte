@@ -1,5 +1,5 @@
 /**
- * Replay value equality (ruling R31, spec §6.2, §9.1): `remove` and `move` find the first item whose canonical
+ * Replay value equality: `remove` and `move` find the first item whose canonical
  * encoding equals the value's, as in the Python reader (`tests/core/test_events.py`, `test_trace_reader.py`):
  * `true` is not `1`, `1` is not `1.0`, `-0.0` is not `0.0`, NaN equals NaN.
  */

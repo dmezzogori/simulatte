@@ -16,7 +16,7 @@ if (shotAt >= 0 && !shot) throw new Error("--shot needs a png path");
 const [engine = "chromium", base, output = "/tmp/sp3-bench.json"] = args;
 const url = shot ? `${base}${base.includes("?") ? "&" : "?"}shot=1` : base;
 // Without a GPU, WebGL runs on SwiftShader and each frame is read back on the main thread at the next commit, which
-// the next seek's prepare then pays (.superpowers/sdd/2026-11-25-studio-map/task-10b-seeks-report.md).
+// the next seek's prepare then pays, so the seeks look far slower than in a user's browser (studio/bench/README.md).
 const gpu = engine === "chromium" && !headed && process.platform === "darwin" ? ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] : [];
 const browser = await { chromium, firefox, webkit }[engine].launch({
   headless: !headed,

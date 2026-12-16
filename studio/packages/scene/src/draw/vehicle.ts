@@ -47,7 +47,7 @@ export function hitsVehicle(frame: VehicleFrame, point: Point): boolean {
   return Math.abs(dx * c + dy * s) <= frame.length / 2 && Math.abs(-dx * s + dy * c) <= frame.width / 2;
 }
 
-/** The body colour of each shown state (spec section 5.4). */
+/** The body colour of each shown state. */
 export const BODY: Record<Shown, number> = {
   stranded: PALETTE.stranded,
   waiting: PALETTE.waiting,
@@ -75,7 +75,7 @@ export const ringPx = (frame: VehicleFrame, scale: number): number =>
   (Math.hypot(frame.length, frame.width) / 2) * scale + 4;
 
 /**
- * A vehicle (spec section 5.4): a rounded body with a pointed nose toward its heading, its state colour and
+ * A vehicle: a rounded body with a pointed nose toward its heading, its state colour and
  * mark, the load mark toward the tail and the fleet stripe at the tail.
  */
 export function drawVehicle(g: Graphics, vehicle: VehicleItem, scale: number, detail: Detail): void {

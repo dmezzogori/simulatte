@@ -1,5 +1,5 @@
 /**
- * Wire values (spec §9.1): what trace records are made of, decoded from MessagePack.
+ * Wire values: what trace records are made of, decoded from MessagePack.
  *
  * A wire value is `null`, a boolean, a number, a string, an array of wire values or a map of wire values keyed by
  * string. Map keys are escaped on the wire so that a decoder can rebuild maps safely: a key that is `__proto__`,
@@ -47,7 +47,7 @@ export function newMap(): Record<string, unknown> {
 }
 
 /**
- * Float encodings (ruling R31). Canonical encoding tells an integer from a float (`1` from `1.0`), but both decode to
+ * Float encodings. Canonical encoding tells an integer from a float (`1` from `1.0`), but both decode to
  * the same JavaScript number. The decoder therefore records, for each decoded array and map, the slots (indices or
  * keys) that hold a float-encoded number with an integral value in the safe integer range; every other number's
  * encoding follows from its value (a non-integral, non-finite, unsafe or `-0` number can only be a float). The
@@ -191,7 +191,7 @@ class WireDecoder {
 }
 
 /**
- * Whether two wire values have the same canonical encoding (ruling R31, spec §6.2, §9.1), the value equality of
+ * Whether two wire values have the same canonical encoding, the value equality of
  * replay: booleans differ from numbers, an integer from a float (`1` from `1.0`), `-0` from `0`, and NaN equals NaN.
  * `aFloat` and `bFloat` say whether `a` and `b`, when they are integral numbers, were float-encoded (see
  * {@link isFloatAt}); items of decoded arrays and maps carry their own records.

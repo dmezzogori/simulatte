@@ -1,4 +1,4 @@
-/** Welch moving average for warm-up inspection (D99), the algorithm of Python `simulatte.statistics.welch`. */
+/** Welch moving average for warm-up inspection, the algorithm of Python `simulatte.statistics.welch`. */
 export type Point = readonly [number, number];
 
 /** Compensated (Neumaier) sum, close to Python `math.fsum` for display purposes. */

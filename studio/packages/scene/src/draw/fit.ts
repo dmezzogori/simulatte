@@ -18,7 +18,7 @@ export const YARD_MARGIN_SHARE = 1 / 2;
  * The camera that fits a projection on a canvas of `width` by `height` pixels, as `Scene.fit` sets it; null when
  * there is nothing to fit. On a map the placed glyphs drawn on it and the floor are fitted with a margin in pixels;
  * without one, the placed glyphs with a margin in metres. `custom` says whether a renderer is registered for a kind.
- * On a map with a yard (W100) the margin on a side is widened to hold the widest yard text in its first place beyond
+ * On a map with a yard the margin on a side is widened to hold the widest yard text in its first place beyond
  * the docks (`yardReach`), `YARD_EDGE_PX` clear of the edge, so that the fitted view cuts no text the yard shows at a
  * later frame; the widened margin is at most `YARD_MARGIN_SHARE` of the canvas, so a narrow canvas may cut the text but
  * keeps the map. Nothing is measured with the host's fonts: the fitted camera is the same on every host.

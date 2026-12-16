@@ -1,4 +1,4 @@
-/** Side-by-side playback of two committed full recordings on one clock (design 7, D100).
+/** Side-by-side playback of two committed full recordings on one clock.
  * Frames never enter React: listeners receive each side's frames and update the DOM themselves. */
 import {HttpSource, openRecording, type RecordingView} from '@simulatte/trace';
 import {Playback, Session, type Clock, type PlaybackStatus, type PreparedFrame} from '@simulatte/playback';
@@ -82,7 +82,7 @@ const clamp = (side: CompareSide, time: number): number | null => {
 
 /** Two sessions, two scenes, one FrameClock. Every transport command acts on both sides; a seek or
  * step issued directly on either side's Playback is followed by the other. Disposal releases only
- * the two compare scenes, so another live scene keeps Pixi's shared resources (D90). */
+ * the two compare scenes, so another live scene keeps Pixi's shared resources. */
 export class ComparePlayback {
   readonly clock: FrameClock;
   readonly #slots: [Slot, Slot] = [0, 1].map(() => ({epoch: 0, abort: null, side: null, unsubscribe: null, shown: null})) as [Slot, Slot];

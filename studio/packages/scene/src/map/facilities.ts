@@ -17,7 +17,7 @@ import { heldOrder, orderOfTruck, type Shipping } from "./shipping";
 
 /**
  * The kinds drawn as facilities; any other kind is left to the glyphs, but for the kinds a map skips (`UNPLACEABLE` in
- * `draw/pick.ts`, a 0.18.0 `warehouse` among them), which are neither drawn, labelled nor picked.
+ * `draw/pick.ts`, a `warehouse` of an older recording among them), which are neither drawn, labelled nor picked.
  */
 const KINDS: readonly FacilityKind[] = [
   "buffer",
@@ -67,8 +67,8 @@ function nodesOf(fields: FieldNodes): readonly string[] {
 
 /**
  * What is shown under the name: the occupancy `<used> / <capacity>`; "" when it is not recorded. A parking area and a
- * charging station count the places held, taken or reserved: a vehicle on its way holds its place (I6). A dock with a
- * truck names what the truck serves: the order whose truck it is when `shipping` records one (W100), with its progress
+ * charging station count the places held, taken or reserved: a vehicle on its way holds its place. A dock with a
+ * truck names what the truck serves: the order whose truck it is when `shipping` records one, with its progress
  * `<loaded> / <quantity>` (`order-1 · 4 / 5`, the loaded count alone without a quantity), else the truck's label with
  * the bed's `<loaded> / <capacity>` (`T1 · 4 / 6`); the name is clipped as a label (`clipLabel`); "" without a truck.
  */
@@ -119,11 +119,11 @@ export interface FacilityInput {
   positions: ReadonlyMap<string, Point>;
   /** The fill cache of the projector; a fresh one (no reuse) without it. */
   fills?: HolderFills;
-  /** The plant's yard and open orders (W100), which name the order of a dock's truck in its count; absent without them. */
+  /** The plant's yard and open orders, which name the order of a dock's truck in its count; absent without them. */
   shipping?: Shipping | null;
 }
 
-/** The facilities of a frame, and the ids that are part of one of them with their owner (P11). */
+/** The facilities of a frame, and the ids that are part of one of them with their owner. */
 export interface Facilities {
   items: FacilityItem[];
   parts: { id: string; of: string }[];

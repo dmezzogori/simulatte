@@ -43,7 +43,7 @@ it("records the wait of AGV-1 in corridor-wait", () => {
   expect(agv.wait.blockers).toEqual(["AGV-2"]);
 });
 
-it("keeps the frozen frame of 0.18.0, with its warehouses, orders and vehicle states", () => {
+it("keeps the frozen frame of an older version, with its warehouses, orders and vehicle states", () => {
   const frame = loadFrozen();
   const kinds = Object.values(frame.state).map((f) => f["$kind"]);
   expect(kinds.filter((k) => k === "warehouse")).toHaveLength(2);

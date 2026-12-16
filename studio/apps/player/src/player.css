@@ -99,7 +99,7 @@ output {
   white-space: pre-wrap;
 }
 
-/* the map's legend (D1): a column right of the map, which narrows to make room for it, so that it covers nothing */
+/* the map's legend: a column right of the map, which narrows to make room for it, so that it covers nothing */
 #legend {
   position: static;
   flex: none;

@@ -5,9 +5,9 @@ import type { PreparedFrame } from "@simulatte/playback";
 const DIRECTORY = new URL("../../../fixtures/map/", import.meta.url);
 
 /**
- * A frame recorded by simulatte 0.18.0, with `warehouse` and `order` entities and the 0.18.0 vehicle states: the
- * `corridor-wait` fixture of the 0.18.0 release (`git show v0.18.0:studio/fixtures/map/corridor-wait.json`), copied
- * once and never regenerated.
+ * A frame recorded by an older version (simulatte 0.18.0), with `warehouse` and `order` entities and that version's
+ * vehicle states: its `corridor-wait` fixture (`git show v0.18.0:studio/fixtures/map/corridor-wait.json`), copied
+ * once and never regenerated. It pins that the map still opens such a recording.
  */
 const FROZEN = new URL("../../../fixtures/frozen/corridor-wait-0.18.0.json", import.meta.url);
 
@@ -16,7 +16,7 @@ export function loadFrame(name: string): PreparedFrame {
   return prepared(new URL(`${name}.json`, DIRECTORY));
 }
 
-/** The frozen 0.18.0 frame (`FROZEN`) as the frame a viewer prepares at that cursor. */
+/** The frozen frame of an older version (`FROZEN`) as the frame a viewer prepares at that cursor. */
 export function loadFrozen(): PreparedFrame {
   return prepared(FROZEN);
 }

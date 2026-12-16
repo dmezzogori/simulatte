@@ -107,7 +107,7 @@ describe("other frames", () => {
       "Store · 3 / 5 · bolts 1, nuts 1, washers 1",
     );
   });
-  it("writes the load of a 0.18.0 recording, and no mission; its warehouses are not facilities", () => {
+  it("writes the load of an older recording, and no mission; its warehouses are not facilities", () => {
     const value = overview(mapOf("frozen", loadFrozen()), none);
     // the goal is the route's destination node: no facility of the map is bound to it
     expect(value.vehicles[0]!.lines.map((l) => l.text)).toEqual([
@@ -180,7 +180,7 @@ describe("names and keys", () => {
   });
 });
 
-describe("transport requests nobody has taken (W64)", () => {
+describe("transport requests nobody has taken", () => {
   /** The corridor frame with a coordinator that records these open requests; a request a vehicle took is closed and absent. */
   const withRequests = (requests: unknown, kind = "coordinator"): MapModel => {
     const frame = loadFrame("corridor-wait");
@@ -197,7 +197,7 @@ describe("transport requests nobody has taken (W64)", () => {
     ]);
     expect(value.goods.counts).toEqual({ loaded_travel: 2, picking_up: 1 });
   });
-  it("reads a plant's coordinator (W100) as it reads a generic one", () => {
+  it("reads a plant's coordinator as it reads a generic one", () => {
     const value = overview(withRequests(["request-7"], "plant_coordinator"), none);
     expect(value.goods.requests.map((l) => l.id)).toEqual(["request-7"]);
   });
@@ -206,7 +206,7 @@ describe("transport requests nobody has taken (W64)", () => {
     expect(overview(withRequests(null), none).goods.requests).toEqual([]);
     expect(overview(withRequests(["request-1", 7, "request-1"]), none).goods.requests.map((l) => l.id)).toEqual(["request-1"]);
   });
-  it("shows none for a frame without a coordinator, for a 0.18.0 recording, and for an entity of another kind", () => {
+  it("shows none for a frame without a coordinator, for an older recording, and for an entity of another kind", () => {
     const frame = loadFrame("corridor-wait");
     const state = Object.fromEntries(Object.entries(frame.state).filter(([, f]) => f["$kind"] !== "coordinator"));
     expect(overview(mapOf("corridor-wait", { ...frame, state }), none).goods.requests).toEqual([]);

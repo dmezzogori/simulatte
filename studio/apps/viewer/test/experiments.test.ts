@@ -23,7 +23,7 @@ const example = (): ExperimentForm => ({
 });
 
 describe('experiment form', () => {
-  it('builds the exact experiment-v1 dict of design 4.1', () => {
+  it('builds the exact experiment-v1 dict', () => {
     const {definition, issues} = buildDefinition(example(), fields);
     expect(issues).toEqual({});
     expect(JSON.stringify(definition)).toBe(JSON.stringify(EXAMPLE));

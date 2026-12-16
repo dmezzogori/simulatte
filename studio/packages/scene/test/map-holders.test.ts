@@ -243,7 +243,7 @@ describe("positionIndex", () => {
   });
 });
 
-describe("recordings that are not as expected (Review Focus 2 to 4)", () => {
+describe("recordings that are not as expected", () => {
   it("draws a dock whose truck left the frame, or that names one that is not there, as without a truck", () => {
     const gone = mapOf(without(frame, "T1"));
     expect(item(gone, "D2")).toMatchObject({ count: "", shape: { truck: null } });
@@ -286,7 +286,7 @@ describe("recordings that are not as expected (Review Focus 2 to 4)", () => {
     }
   });
 
-  it("projects the 0.18.0 frame and the sprites frame without the new kinds", () => {
+  it("projects the older version's frame and the sprites frame without the new kinds", () => {
     const frozen = mapOf(loadFrozen());
     expect(frozen.facilities.every((f) => ["buffer", "parking_area", "charging_station"].includes(f.kind))).toBe(true);
     expect(frozen.parts).toEqual([]);

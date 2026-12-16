@@ -49,7 +49,7 @@ export interface HolderContext {
   fill: Fill | null;
   /** The static geometry cache of the projector's layout. */
   cache: StaticMap | undefined;
-  /** The plant's yard and open orders (W100): a dock's truck fills by the order it serves; absent without them. */
+  /** The plant's yard and open orders: a dock's truck fills by the order it serves; absent without them. */
   shipping?: Shipping | null;
 }
 

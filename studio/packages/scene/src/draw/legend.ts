@@ -10,7 +10,7 @@ import { TRAIL_ALPHA, drawTrail } from "./trail";
 import { drawVehicle } from "./vehicle";
 import { SYMBOL_PX } from "../map/model";
 
-// The map's legend (D1): what each mark means, with a swatch that the map's own drawing functions draw (through
+// The map's legend: what each mark means, with a swatch that the map's own drawing functions draw (through
 // `CanvasPen` in the legend's view), so that a swatch cannot drift from the map. The words follow the Studio map guide
 // (`docs/guides/studio-map.md`). A swatch is drawn in metres, its origin at its centre and y up, as the map is.
 

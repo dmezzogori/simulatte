@@ -15,7 +15,7 @@ const WIDTH = 1200;
 const HEIGHT = 500;
 /** The width of the viewer's Legend panel (`LEGEND_WIDTH` in apps/viewer/src/controller.ts). */
 const LEGEND_PANEL = 320;
-// the map's fixtures, and the frozen frame of a 0.18.0 recording (`corridor-wait-0.18.0`)
+// the map's fixtures, and the frozen frame of an older recording (`corridor-wait-0.18.0`)
 const fixtures = import.meta.glob(["../fixtures/map/*.json", "../fixtures/frozen/*.json"], {
   eager: true,
   import: "default",

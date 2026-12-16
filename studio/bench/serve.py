@@ -1,4 +1,4 @@
-"""Isolated local acceptance harness; never shipped as the product server."""
+"""Isolated local bench harness; never shipped as the product server."""
 
 from __future__ import annotations
 import argparse

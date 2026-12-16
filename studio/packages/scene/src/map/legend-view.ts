@@ -2,7 +2,7 @@ import { CanvasPen, cssColour } from "../draw/canvas-pen";
 import { legendSections, type Swatch } from "../draw/legend";
 import { PALETTE } from "../draw/palette";
 
-// The DOM of the map's legend (D1). It uses `createElement` and `textContent` only, and nothing here depends on React,
+// The DOM of the map's legend. It uses `createElement` and `textContent` only, and nothing here depends on React,
 // so the viewer and the offline player share it. Each swatch is a small canvas drawn by the map's own drawing
 // functions through `CanvasPen`.
 

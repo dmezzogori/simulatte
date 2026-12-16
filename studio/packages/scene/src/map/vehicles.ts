@@ -79,13 +79,13 @@ const SERVICE: Readonly<Record<string, string>> = {
   leaving: "leaving",
 };
 
-/** The states shown as working: the service of the eight states, and the two of 0.18.0 recordings. */
+/** The states shown as working: the service of the eight states, and the two of older recordings. */
 const WORKING = new Set(["SERVICE", "WAITING_LOAD", "WAITING_UNLOAD"]);
-/** The states shown as resting when the vehicle neither waits nor moves; `TRAVELING_*` of 0.18.0 recordings too. */
+/** The states shown as resting when the vehicle neither waits nor moves; `TRAVELING_*` of older recordings too. */
 const RESTING = new Set(["UNLOADED_TRAVEL", "LOADED_TRAVEL", "TRAFFIC_WAIT", "OPERATIONAL_WAIT", "CHARGING_WAIT"]);
 
-/** The first row of the table of spec section 5.4 that applies, with the eight vehicle states of 0.19.0 (W19; the
- * 0.18.0 names keep their rows for older recordings). */
+/** The shown state of a vehicle: the first of the rows below that applies. The rows are in order of priority and
+ * hold the eight vehicle states; the state names of older recordings keep their rows. */
 function shownOf(state: string, wait: Wait | null, moving: boolean): Shown {
   if (state === "STRANDED") return "stranded";
   if (wait) return "waiting";
@@ -273,7 +273,7 @@ export function summarizeTraffic(vehicles: readonly VehicleItem[], state: Readon
 }
 
 /**
- * The open transport requests of the frame (W64): the ids of the `requests` of every coordinator, each once, in natural
+ * The open transport requests of the frame: the ids of the `requests` of every coordinator, each once, in natural
  * order. `coordinators` are the frame's coordinators (`coordinatorsOf`).
  */
 export function openRequests(

@@ -34,7 +34,7 @@ export interface OverlayContext {
 }
 
 /**
- * The selected vehicle's route ahead (spec section 5.5): a line along the strips from outside its symbol to a dot
+ * The selected vehicle's route ahead: a line along the strips from outside its symbol to a dot
  * at its destination. It is drawn just below the vehicles, so that it never hides one standing on it.
  */
 export function drawRouteAhead(g: Graphics, overlay: Overlay, selected: string, context: OverlayContext): void {
@@ -47,7 +47,7 @@ export function drawRouteAhead(g: Graphics, overlay: Overlay, selected: string, 
 }
 
 /**
- * The rest of the selection overlay (spec section 5.5), above the vehicles: the selected vehicle's wait line
+ * The rest of the selection overlay, above the vehicles: the selected vehicle's wait line
  * thicker, the flow of its mission, and a ring around the selected vehicle and the related ones. What the vehicle
  * holds is tinted with the held floor, below the sprites; a facility's outline is drawn below its sprite
  * (`outlineFacility`).
@@ -110,7 +110,7 @@ const FLOW_STEPS = 64;
 const EDGE_STEPS = 40;
 
 /**
- * The flow of the selected vehicle's mission (M12): a curve from the drawn box of the holder of its origin to the
+ * The flow of the selected vehicle's mission: a curve from the drawn box of the holder of its origin to the
  * drawn box of the holder of its destination (their centres as `facilityBox` places them, so that the buffers of one
  * node in a row each get their own end), `FLOW_GAP_PX` outside each; the tip on the destination's box itself when the
  * gap would put it on another facility. Each end is found by bisection on the curve, so the tip lies at the box
@@ -187,7 +187,7 @@ export function flowPath(overlay: Overlay, vehicle: VehicleItem | null, context:
 }
 
 /**
- * The flow of a mission (M12): a thin dark curve from its origin to its destination, ending in an arrowhead. It
+ * The flow of a mission: a thin dark curve from its origin to its destination, ending in an arrowhead. It
  * bows to the right of the direction of travel, so it leaves the lanes between the two facilities free and two
  * opposite flows do not cover each other.
  */
@@ -251,7 +251,7 @@ export function outlineFacility(g: Graphics, box: FacilityBox, scale: number): v
 }
 
 /**
- * The selection outline of a facility's bays (spec section 5.5): a square around each node it is bound to; around the
+ * The selection outline of a facility's bays: a square around each node it is bound to; around the
  * output square of a production line on its first node.
  */
 export function outlineBays(

@@ -1,11 +1,9 @@
-# Bench and acceptance harness
+# Bench harness
 
-These local tools are not shipped in the Python package. Run from the repository
-root unless a command changes directory. The figures of the map workloads on the fleet layer (0.19.0) are in the
-Task 17 gates of `specs/research/2026-12-02-warehouse-1-acceptance.md`, and those of `plant100` under "Bench" in
-`specs/research/2026-12-02-warehouse-5-acceptance.md`; those of the 0.18.0 workloads, and the
-limitations, in `specs/research/2026-11-25-studio-map-acceptance.md` (the earlier figures of the viewer are in
-`specs/research/2026-10-11-sp3-acceptance.md`).
+These local tools measure the frame and seek times of the map and exercise the exports. They are not shipped in
+the Python package. Run from the repository root unless a command changes directory. The map must draw a frame
+within 16.7 ms at the 95th percentile; `plant100` and `fleet100` take under 7 ms on an Apple M4 Pro. Run them
+after a change to the drawing code.
 
 ```sh
 pnpm --dir studio build
@@ -35,8 +33,6 @@ script, gives each idle vehicle a mission from a random pallet its fleet picks u
 may drop off at, and `NearestParking` parks the others. It prints the outcome and exits 1, naming the kind, when the
 run ends with a `RunFailure`. Its default seed, 0, is the first from 0 that runs to the horizon (seeds 1 to 3 do too).
 `--until` and `--seed` override the simulated time and the seed.
-Since 0.19.0 the workloads have no warehouse and no fleet coordinator of 0.18.0: their recordings, and the figures
-measured on them, are not those of the 0.18.0 workloads of the same names.
 
 In another terminal:
 
@@ -82,7 +78,7 @@ stress test with over 65,535 entries and a >4 GiB entry. It requires substantial
 temporary disk space and is not evidence of the browser export memory budget.
 Actual Safari must be tested separately from Playwright WebKit.
 
-## SP4 committed-prefix extension
+## A recording that grows while it is read
 
 Use `?mode=live` with the same fixtures and runner. The harness appends INITIAL,
 roughly 4 MiB batches ending at INDEX, and the final footer, using incremental

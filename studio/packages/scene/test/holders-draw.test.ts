@@ -609,7 +609,7 @@ describe("the fill, drawn each frame", () => {
   });
 });
 
-describe("stands and production lines as small footprints (design §7)", () => {
+describe("stands and production lines as small footprints", () => {
   const nodes = new Map(map.nodes.map((n) => [n.id, n]));
   const S1 = item(map, "S1"),
     S2 = item(map, "S2"),

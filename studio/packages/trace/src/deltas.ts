@@ -1,10 +1,10 @@
 /**
- * Delta operations (spec §6.2): the reference semantics are `apply_deltas` in `simulatte/events.py`.
+ * Delta operations: the reference semantics are `apply_deltas` in `simulatte/events.py`.
  *
  * A state maps an entity id to its fields; `create` stores the entity kind under `"$kind"` next to the initial
- * fields. A `set` on a field the entity does not hold yet creates it (ruling R12). Collections are replaced by
+ * fields. A `set` on a field the entity does not hold yet creates it. Collections are replaced by
  * updated copies, never changed in place, so values can be shared between states. `remove` and `move` find the first
- * item whose canonical encoding equals the value's ({@link wireEquals}, ruling R31); list copies keep the record of
+ * item whose canonical encoding equals the value's ({@link wireEquals}); list copies keep the record of
  * which items were float-encoded.
  */
 
@@ -137,7 +137,7 @@ function inserted(items: readonly Entry[], index: number, entry: Entry): unknown
   return list([...items.slice(0, index), entry, ...items.slice(index)]);
 }
 
-/** `items` without the first one whose canonical encoding equals `value`'s (ruling R31). */
+/** `items` without the first one whose canonical encoding equals `value`'s. */
 function without(items: readonly unknown[], value: unknown, valueFloat: boolean): Entry[] {
   const index = items.findIndex((item, i) => wireEquals(item, value, isFloatAt(items, i), valueFloat));
   if (index < 0) throw new DeltaError("remove or move of a value the list does not hold");

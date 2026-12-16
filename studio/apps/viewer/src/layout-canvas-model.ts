@@ -69,7 +69,7 @@ function parentFor(layer: Layer, target: CanvasTarget): Layer {
     const source: Json | undefined = Array.isArray(inherited) ? inherited[Number(part)] : asObject(inherited)[key];
     const container = current as Layer;
     if (!Object.hasOwn(container, key)) {
-      // Lists replace wholly in SP2. Copy the inherited list before editing one vertex.
+      // A layout layer replaces a list wholly. Copy the inherited list before editing one vertex.
       const next = Array.isArray(source) ? structuredClone(source) : {};
       Object.defineProperty(container, key, {value: next, enumerable: true, writable: true, configurable: true});
     }

@@ -14,7 +14,7 @@ export interface Strip {
   width: number;
   oneWay: boolean;
   passing: boolean;
-  /** A reservation holds it (spec section 5.5); not part of the static layer. */
+  /** A reservation holds it; not part of the static layer. */
   held: boolean;
 }
 export interface MapNode extends Point {
@@ -22,7 +22,7 @@ export interface MapNode extends Point {
   held: boolean;
 }
 
-/** The state a vehicle is drawn in: the first row of the table of spec section 5.4 that applies. */
+/** The state a vehicle is drawn in: the first row of `shownOf` in `vehicles.ts` that applies. */
 export type Shown =
   | "stranded"
   | "waiting"
@@ -32,7 +32,7 @@ export type Shown =
   | "charging"
   | "resting"
   | "unknown";
-/** A vehicle's recorded wait (spec section 6.2). */
+/** A vehicle's recorded wait. */
 export interface Wait {
   /** When the wait began; null when it is not recorded. */
   since: number | null;
@@ -40,13 +40,13 @@ export interface Wait {
   resources: readonly string[];
   blockers: readonly string[];
 }
-/** A vehicle's recorded route (spec section 6.2). */
+/** A vehicle's recorded route. */
 export interface Route {
   nodes: readonly string[];
   destination: string;
   reason: string;
 }
-/** A vehicle's recorded `mission` (design §5.9): positions are `"<holder id>/<index>"`. */
+/** A vehicle's recorded `mission`: positions are `"<holder id>/<index>"`. */
 export interface MissionRef {
   id: string;
   pallet: string;
@@ -66,7 +66,7 @@ export interface VehicleItem extends Point {
   /** Metres across it. */
   width: number;
   /**
-   * The type's size from the layout target's `size` (spec section 6.1): length along the heading, width across; null
+   * The type's size from the layout target's `size`: length along the heading, width across; null
    * when unknown. `length` and `width` are the placement's footprint, which is this size unless an explicit placement
    * footprint wins.
    */
@@ -76,13 +76,13 @@ export interface VehicleItem extends Point {
   shown: Shown;
   /** The recorded state. */
   state: string;
-  /** The recorded `load` of a 0.18.0 recording, per SKU; empty otherwise. */
+  /** The recorded `load` of an older recording, per SKU; empty otherwise. */
   load: Readonly<Record<string, number>>;
   /** The recorded `pallet`; null when empty or not recorded. */
   pallet: string | null;
   /** The recorded `mission`; null without one or when a field is missing. */
   mission: MissionRef | null;
-  /** It carries a pallet, or (a 0.18.0 recording) its `load` is not empty. */
+  /** It carries a pallet, or (an older recording) its `load` is not empty. */
   loaded: boolean;
   fleet: string | null;
   /** Index in `MapModel.fleets`; null with fewer than two fleets. */
@@ -114,7 +114,7 @@ export interface VehicleItem extends Point {
   /** The map label at true-size level. */
   line: string;
 }
-/** The kinds of the map's facilities (a 0.18.0 `warehouse` is not one: a map skips it, `UNPLACEABLE` in `draw/pick.ts`). */
+/** The kinds of the map's facilities (a `warehouse` of an older recording is not one: a map skips it, `UNPLACEABLE` in `draw/pick.ts`). */
 export type FacilityKind =
   | "buffer"
   | "stand"
@@ -124,7 +124,7 @@ export type FacilityKind =
   | "dock"
   | "parking_area"
   | "charging_station";
-/** The kinds drawn at their true footprint at both levels of detail (P2): their outline is part of the layout. */
+/** The kinds drawn at their true footprint at both levels of detail: their outline is part of the layout. */
 export const OUTLINED: ReadonlySet<FacilityKind> = new Set<FacilityKind>(["rack", "staging_area", "dock"]);
 
 /** The positions of a holder, as its recorded `pallets`, `reserved` and `exits` maps say (`HolderFills`). */
@@ -147,13 +147,13 @@ export interface RackShape {
   placesPerSpan: number;
   sides: readonly ("left" | "right")[];
   levels: readonly number[];
-  /** Metres; null when the recording does not hold them (P1: the rack is then drawn as its outline). */
+  /** Metres; null when the recording does not hold them (the rack is then drawn as its outline). */
   bayWidth: number | null;
   depth: number | null;
   aisleWidth: number | null;
   /** The position of the aisle node of each vertical; null where it is not bound or not placed. */
   aisle: readonly (Point | null)[];
-  /** Occupied slots per vertical, over its levels and sides (P4). */
+  /** Occupied slots per vertical, over its levels and sides. */
   perVertical: Uint16Array;
   /** The vehicles serving a vertical (a `service_lock` is held), by vertical. */
   serving: readonly { vertical: number; agv: string }[];
@@ -177,7 +177,7 @@ export interface TruckItem {
   inside: string | null;
   fill: Fill | null;
   /**
-   * The share of the pallets of the order it serves that are loaded in it (`loadedShare`, W100), by which its trailer
+   * The share of the pallets of the order it serves that are loaded in it (`loadedShare`), by which its trailer
    * fills; null without such an order or without its quantity, when the trailer fills by its bed (`fill`).
    */
   progress: number | null;
@@ -190,7 +190,7 @@ export interface DockShape {
   /** The truck at the dock; null without one, or when the recorded one is not in the frame. */
   truck: TruckItem | null;
 }
-/** The batch a production line works on (plan 3, Task 40). */
+/** The batch a production line works on. */
 export interface LineBatch {
   id: string;
   order: string;
@@ -205,7 +205,7 @@ export interface LineShape {
   batch: LineBatch | null;
   since: number | null;
   until: number | null;
-  /** The id of the line's stand (P11), when that entity is a stand of the frame. */
+  /** The id of the line's stand, when that entity is a stand of the frame. */
   stand: string | null;
   /** The fill of that stand. */
   output: Fill | null;
@@ -225,13 +225,13 @@ export interface FacilityItem extends Point {
   nodes: readonly string[];
   /**
    * Occupancy as shown under the name: `<occupied> / <capacity>` for a rack, staging area and buffer; for a dock with a
-   * truck, the order the truck serves (W100) and its progress `<loaded> / <quantity>` (`order-1 · 4 / 5`), else the
+   * truck, the order the truck serves and its progress `<loaded> / <quantity>` (`order-1 · 4 / 5`), else the
    * truck's label and the bed's `<loaded> / <capacity>` (`T1 · 4 / 6`), the name clipped as a label; "" for the other
    * kinds and when it is not recorded.
    */
   count: string;
   /**
-   * The order its count is about is past its deadline at the frame's time (W100): the order a dock's truck serves, or
+   * The order its count is about is past its deadline at the frame's time: the order a dock's truck serves, or
    * the order a staging area holds (assigned to it and not freed). False for the other kinds and without orders.
    */
   late: boolean;
@@ -268,9 +268,9 @@ export interface TrafficSummary {
 
 export interface MapModel {
   time: number;
-  /** Metres, nominal (spec section 5.3). */
+  /** Metres, nominal. */
   laneWidth: number;
-  /** Pixels per metre at which true size begins (spec section 5.2). */
+  /** Pixels per metre at which true size begins. */
   threshold: number;
   strips: readonly Strip[];
   nodes: readonly MapNode[];
@@ -283,13 +283,13 @@ export interface MapModel {
   fleets: readonly string[];
   traffic: TrafficSummary;
   /**
-   * The open transport requests (W64): the ids the coordinators record in `requests`, once each, in natural order.
-   * A request a vehicle took is closed and no longer recorded. Empty without a coordinator (a 0.18.0 recording).
+   * The open transport requests: the ids the coordinators record in `requests`, once each, in natural order.
+   * A request a vehicle took is closed and no longer recorded. Empty without a coordinator (an older recording).
    */
   requests: readonly string[];
-  /** The ids that are part of another item, with their owner: the stand of a production line (P11). */
+  /** The ids that are part of another item, with their owner: the stand of a production line. */
   parts: readonly { id: string; of: string }[];
-  /** The plant's yard and open orders (W100); null for a recording without them (any made before W100). */
+  /** The plant's yard and open orders; null for a recording without them. */
   shipping: Shipping | null;
 }
 
@@ -484,7 +484,7 @@ export function naturalCompare(a: string, b: string): number {
 
 /**
  * Items sharing a position are spread along x, in natural id order and centred, by `symbolPx` plus 2 px
- * (spec section 5.2). Returns the pixel offset of each id.
+ *. Returns the pixel offset of each id.
  */
 export function fanOut(
   items: readonly { id: string; x: number; y: number }[],

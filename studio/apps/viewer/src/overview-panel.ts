@@ -1,6 +1,6 @@
 import type { Overview, OverviewLine, OverviewList, OverviewOptions } from "@simulatte/scene";
 
-// The Overview panel's DOM (spec section 5.6). It uses `createElement` and `textContent` only: a label from a
+// The Overview panel's DOM. It uses `createElement` and `textContent` only: a label from a
 // trace never reaches the page as markup. Nothing here depends on React.
 
 const STATES = ["stranded", "waiting", "moving", "working", "idle", "charging", "resting", "unknown"] as const;
@@ -65,12 +65,12 @@ function build(value: Overview, current: string | null, root: HTMLElement): HTML
     if (rest) vehicles.append(rest);
   }
   const goods = section("Goods");
-  // the missions under way, by mission state; a 0.18.0 recording records none, whatever its vehicles carry
+  // the missions under way, by mission state; an older recording records none, whatever its vehicles carry
   const states = Object.entries(value.goods.counts).map(([state, n]) => `${n} ${state.toLowerCase().replaceAll("_", " ")}`);
   goods.append(el("p", states.length ? states.join(" · ") : "No recorded missions under way", "ov-counts"));
   // the transport requests no vehicle has taken: not elements of the map, so plain text and not selectable lines
   for (const entry of value.goods.requests) goods.append(el("p", entry.text, "ov-request"));
-  // the plant's yard and open orders (W100): not elements of the map, so plain text; a recording without them has neither
+  // the plant's yard and open orders: not elements of the map, so plain text; a recording without them has neither
   const shipping = value.shipping ? [listSection("Yard", value.shipping.yard), listSection("Orders", value.shipping.orders)] : [];
   const traffic = section("Traffic");
   traffic.append(el("p", value.traffic));

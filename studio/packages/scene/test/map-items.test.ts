@@ -126,7 +126,7 @@ describe("corridor-wait", () => {
   });
 });
 
-describe("the eight vehicle states and the names of 0.18.0 recordings", () => {
+describe("the eight vehicle states and the names of older recordings", () => {
   const frame = loadFrame("bare-layout");
   it.each<[string, Shown, string]>([
     ["SERVICE", "working", "in service"],
@@ -391,7 +391,7 @@ describe("overlayFor on corridor-wait", () => {
     expect(flow).toEqual([{ x: at("West").x, y: at("West").y }, { x: at("Siding").x, y: at("Siding").y }]);
   });
   it("relates a facility to the vehicles bound for it", () => {
-    // the vehicles bound for its node, and those whose mission starts or ends at one of its positions (Task 66)
+    // the vehicles bound for its node, and those whose mission starts or ends at one of its positions
     expect(overlayFor(map, "East")!.related).toEqual(["AGV-1", "AGV-2"]);
     expect(overlayFor(map, "West")!.related).toEqual(["AGV-1", "AGV-2", "AGV-3"]);
     expect(overlayFor(map, "Siding")!.related).toEqual([]);
@@ -694,7 +694,7 @@ describe("the fill of a buffer", () => {
   });
 });
 
-describe("a frame recorded by 0.18.0 (Review Focus 3)", () => {
+describe("a frame recorded by an older version", () => {
   const frame = loadFrozen();
   const projection = projectFrame(frame);
   const map = projection.map!;
@@ -712,7 +712,7 @@ describe("a frame recorded by 0.18.0 (Review Focus 3)", () => {
     for (const g of old)
       expect(pickMap(map, projection.glyphs, camera, camera.x + g.x * 8, camera.y - g.y * 8), g.id).not.toBe(g.id);
   });
-  it("shows the rest: the floor, the traffic and the vehicles in the 0.18.0 states", () => {
+  it("shows the rest: the floor, the traffic and the vehicles in an older recording's states", () => {
     expect(map.strips).toHaveLength(15);
     expect(map.traffic).toMatchObject({ waiting: 1, longestWait: 6, waits: 2 });
     expect(map.vehicles.map((v) => [v.id, v.state, v.shown, v.doing, v.loaded, v.pallet, v.mission, v.goal])).toEqual([

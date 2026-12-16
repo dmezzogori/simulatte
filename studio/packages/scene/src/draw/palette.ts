@@ -1,4 +1,4 @@
-// The colours of the map (spec section 5.4, goal 7). Every colour the map draws comes from here.
+// The colours of the map. Every colour the map draws comes from here.
 
 /** A pallet, wherever it is drawn: the mark on a loaded vehicle and the fill of a holder. No other element uses it. */
 const PALLET = 0x92400e;
@@ -25,13 +25,13 @@ export const PALETTE = {
   text: 0x303d36,
   /** The decorative trails of jobs moving between equipment. */
   trail: 0x668471,
-  /** Vehicle states (spec section 5.4). */
+  /** Vehicle states. */
   moving: 0x2563eb,
   waiting: 0xd97706,
   idle: 0x94a3b8,
   charging: 0x16a34a,
   stranded: 0xdc2626,
-  /** A pallet (design §7); `load` is its older name, the same colour. */
+  /** A pallet; `load` is its older name, the same colour. */
   pallet: PALLET,
   load: PALLET,
   /** The short label of a vehicle, darker shades of its state colour so that text stays legible. */
@@ -42,22 +42,22 @@ export const PALETTE = {
   strandedText: 0xb91c1c,
   /** Fleet stripes, in fleet id order: yellow, magenta, navy, black, light cyan, pink; each contrasts with every state colour. */
   fleets: [0xfacc15, 0xc026d3, 0x1e1b4b, 0x0a0a0a, 0x67e8f9, 0xf9a8d4],
-  /** Held floor and wait lines (spec section 5.5), translucent over the floor: plain, and held by the selection. */
+  /** Held floor and wait lines, translucent over the floor: plain, and held by the selection. */
   held: 0x2563eb,
   heldAlpha: 0.3,
   heldSelectedAlpha: 0.6,
   waitLine: 0xd97706,
   /** The selected vehicle's route ahead: the moving blue in a light casing. */
   route: 0x2563eb,
-  /** The origin-to-destination arrow of a vehicle's mission (M12). */
+  /** The origin-to-destination arrow of a vehicle's mission. */
   flow: 0x1e293b,
-  /** Facilities (spec section 5.4; design §7): a buffer's body, and its outline, bay square and bay line. */
+  /** Facilities: a buffer's body, and its outline, bay square and bay line. */
   buffer: 0xfef3c7,
   bufferOutline: 0xb45309,
   parking: 0x15803d,
   chargingStation: 0xdcfce7,
   chargingOutline: 0x15803d,
-  /** A stand's outline (its body is the colour of a bay), and a production line's body, outline and marks (design §7). */
+  /** A stand's outline (its body is the colour of a bay), and a production line's body, outline and marks. */
   stand: 0x475569,
   line: 0xe2e8f0,
   lineOutline: 0x475569,

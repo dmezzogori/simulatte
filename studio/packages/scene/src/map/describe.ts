@@ -42,7 +42,7 @@ function selectableOf(model: MapModel): ReadonlySet<string> {
     ids = new Set<string>([
       ...model.vehicles.map((v) => v.id),
       ...model.facilities.map((f) => f.id),
-      // a truck is part of its dock (P8), and the stand of a production line part of the line (P11)
+      // a truck is part of its dock, and the stand of a production line part of the line
       ...model.facilities.flatMap((f) => (f.shape?.kind === "dock" && f.shape.truck ? [f.shape.truck.id] : [])),
       ...model.parts.map((part) => part.id),
       ...model.nodes.map((n) => n.id),
@@ -55,7 +55,7 @@ function selectableOf(model: MapModel): ReadonlySet<string> {
 }
 
 /**
- * The readable description of an element (spec section 5.7), from the map model and, for what the model does
+ * The readable description of an element, from the map model and, for what the model does
  * not carry, the frame's state. Null for an id of a kind it does not cover.
  */
 export function describe(model: MapModel, state: Readonly<Record<string, Fields>>, id: string): readonly DetailLine[] | null {
@@ -74,7 +74,7 @@ export function describe(model: MapModel, state: Readonly<Record<string, Fields>
   if (facility && fields) return facilityLines(model, state, facility, fields, make);
   const dock = model.facilities.find((f) => f.shape?.kind === "dock" && f.shape.truck?.id === id);
   if (dock && fields) return truckLines(model, dock, (dock.shape as DockShape).truck!, make);
-  // the stand of a production line is part of it (P11), and its detail is the stand's own
+  // the stand of a production line is part of it, and its detail is the stand's own
   if (fields && kind === "stand" && model.parts.some((part) => part.id === id)) return standLines(state, id, fields, make);
   if (fields && kind === "node" && model.nodes.some((n) => n.id === id)) return nodeLines(model, id, fields, make);
   if (fields && kind === "segment" && model.strips.some((s) => s.id === id)) return segmentLines(model, id, fields, make);
@@ -89,7 +89,7 @@ const namesOf = (model: MapModel, ids: readonly string[]): string[] => ids.map((
 function vehicleLines(model: MapModel, v: VehicleItem, make: Make): DetailLine[] {
   const lines: DetailLine[] = [make([v.label, ...(v.fleet !== null ? [`fleet ${v.fleet}`] : []), v.state].join(" · "))];
 
-  // what it carries (a 0.18.0 recording: its load) and its mission, with refs to the two holders in the model
+  // what it carries (an older recording: its load) and its mission, with refs to the two holders in the model
   const carried = v.pallet !== null ? `Pallet ${v.pallet}` : v.loaded ? `Load ${quantities(v.load)}` : "Empty";
   const m = v.mission;
   lines.push(
@@ -226,7 +226,7 @@ function rackLines(model: MapModel, f: FacilityItem, make: Make): DetailLine[] {
       ...(shape.levels.length > 0 ? [`levels ${shape.levels.map(one).join(", ")} m`] : []),
     ];
     if (facts.length > 0) lines.push(make(facts.join(" · ")));
-    // how the map draws it (D1): one rack is the faces of one aisle, and a band's rows are its levels
+    // how the map draws it: one rack is the faces of one aisle, and a band's rows are its levels
     const face = rackFaces(shape);
     if (face) lines.push(make(face));
     const rows = rackRows(shape);
@@ -256,7 +256,7 @@ function stagingLines(model: MapModel, f: FacilityItem, make: Make): DetailLine[
     shape = f.shape?.kind === "staging_area" ? f.shape : null;
   if (fill) lines.push(make(occupancy(fill)));
   if (model.shipping) {
-    // the order the area holds (W100): assigned to it and its area not freed
+    // the order the area holds: assigned to it and its area not freed
     const held = orderOfArea(model, f.id);
     lines.push(make(`Order: ${held ? orderBrief(held) : "none"}`));
   }
@@ -299,7 +299,7 @@ function dockLines(model: MapModel, f: FacilityItem, make: Make): DetailLine[] {
     );
   }
   if (model.shipping) {
-    // the order whose truck is at the dock, and the orders assigned to its areas (W100), freed areas included
+    // the order whose truck is at the dock, and the orders assigned to its areas, freed areas included
     const at = orderAtDock(model, f.id);
     lines.push(make(`Order at it: ${at ? orderBrief(at) : "none"}`));
     const assigned = ordersOfDock(model, f.id);
@@ -315,7 +315,7 @@ function dockLines(model: MapModel, f: FacilityItem, make: Make): DetailLine[] {
 
 function truckLines(model: MapModel, dock: FacilityItem, truck: TruckItem, make: Make): DetailLine[] {
   const lines = [make(`${truck.label} · truck at ${dock.label}`, [dock.id])];
-  // the order the truck serves (W100): the order whose truck it is
+  // the order the truck serves: the order whose truck it is
   if (model.shipping) {
     const order = model.shipping.orders.find((o) => o.truck === truck.id);
     lines.push(make(`Order: ${order ? orderBrief(order) : "none"}`));
@@ -392,7 +392,7 @@ function facilityLines(
     const total = finite(fields["slots"]);
     lines.push(make(`Slots in use ${slots}${total !== null ? ` of ${total}` : ""}`));
   }
-  // the vehicles on their way to a place reserved for them, and a station's queued requests, oldest first (I6)
+  // the vehicles on their way to a place reserved for them, and a station's queued requests, oldest first
   if (f.kind === "parking_area" || f.kind === "charging_station") {
     const listed: [string, string[]][] = [["Reserved", strings(fields["reserved"])]];
     if (f.kind === "charging_station") listed.push(["Queued", strings(fields["queue"])]);

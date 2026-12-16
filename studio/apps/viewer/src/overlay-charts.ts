@@ -1,4 +1,4 @@
-/** Overlaid KPI series of up to eight recordings on one uPlot with a shared x-scale (design 7).
+/** Overlaid KPI series of up to eight recordings on one uPlot with a shared x-scale.
  * Imperative like `Controller.charts()`: React owns only the host element. */
 import uPlot from "uplot";
 import type {SeriesEntry} from "./studio-client";

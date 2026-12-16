@@ -24,11 +24,11 @@ export function drawGrid(g: Graphics, scale: number, view: View): void {
   g.stroke({ color: PALETTE.grid, width: 1 / scale });
 }
 
-/** The drawn width of a strip in pixels: never thinner than `SYMBOL_PX.strip` at symbol level (M26). */
+/** The drawn width of a strip in pixels: never thinner than `SYMBOL_PX.strip` at symbol level. */
 export const stripPx = (strip: Strip, scale: number, detail: Detail): number =>
   detail === "symbol" ? Math.max(strip.width * scale, SYMBOL_PX.strip) : strip.width * scale;
 
-/** The strips of the floor and their chevrons (spec section 5.3). */
+/** The strips of the floor and their chevrons. */
 export function drawFloor(g: Graphics, strips: readonly Strip[], scale: number, detail: Detail): void {
   for (const strip of strips)
     g.moveTo(strip.a.x, strip.a.y)

@@ -45,7 +45,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(
 };
 import {LiveSession} from "./live-session";
 import { createMapLegend, type MapLegend } from "./map-legend";
-/** While playing, the Overview panel is rewritten at most this often (spec section 5.6). */
+/** While playing, the Overview panel is rewritten at most this often. */
 const OVERVIEW_INTERVAL_MS = 250;
 /** The width the Legend panel opens at, beside the Scene. */
 const LEGEND_WIDTH = 320;
@@ -64,7 +64,7 @@ export class Controller {
   #entityPage = 0;
   #entities: HTMLDivElement;
   #fields: HTMLDivElement;
-  /** The readable detail of the selection, and the collapsed raw fields below it (spec section 5.7). */
+  /** The readable detail of the selection, and the collapsed raw fields below it. */
   #detail: HTMLDivElement;
   #recorded: HTMLDetailsElement;
   #inspection: HTMLDivElement;
@@ -115,7 +115,7 @@ export class Controller {
   ) {
     const scene = el("div", undefined, "scene-host");
     this.#panels.set("scene", scene);
-    // the map's legend (D1), a dock panel beside the scene that takes its own room and covers nothing of the map: the
+    // the map's legend, a dock panel beside the scene that takes its own room and covers nothing of the map: the
     // panel exists while the legend is shown; hidden until shown, then remembered. A fitted map is fitted again to the
     // room the legend leaves it, so that the legend hides nothing of it; a map the user has moved is kept.
     this.#legend = createMapLegend(
@@ -368,7 +368,7 @@ export class Controller {
       );
     else if (!this.#legend.shown && panel) this.#arrange(() => this.dock.removePanel(panel));
   }
-  /** The Overview panel always exists (spec decision M27): beside the Inspector, which stays the active tab. */
+  /** The Overview panel always exists: beside the Inspector, which stays the active tab. */
   #addOverview(): void {
     if (this.dock.getPanel("overview")) return;
     this.dock.addPanel({

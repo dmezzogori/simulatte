@@ -84,7 +84,7 @@ export {
   type YardTruck,
 } from "./map/shipping";
 export { renderDetail } from "./map/detail-view";
-// the map's legend (D1): its entries, and its DOM, whose swatches the map's drawing functions draw on a 2D canvas
+// the map's legend: its entries, and its DOM, whose swatches the map's drawing functions draw on a 2D canvas
 export { legendSections, SWATCH_PX, type LegendEntry, type LegendSection, type Swatch, type SwatchLabel } from "./draw/legend";
 export { drawSwatch, renderLegend } from "./map/legend-view";
 export { CanvasPen, cssColour, type PenContext } from "./draw/canvas-pen";
@@ -106,7 +106,7 @@ export type TrustedRenderer = (
 export interface EditorPointer {
   phase: 'start' | 'move' | 'end' | 'cancel'; point: Point; id: string | null; shift: boolean;
 }
-/** The kinds of the map's facilities (a 0.18.0 `warehouse` is not one: a map skips it, `UNPLACEABLE` in `draw/pick.ts`). */
+/** The kinds of the map's facilities (a `warehouse` of an older recording is not one: a map skips it, `UNPLACEABLE` in `draw/pick.ts`). */
 const FACILITIES = new Set(["buffer", "parking_area", "charging_station"]);
 /**
  * Pixels beyond the canvas within which a vehicle's label is placed: the drawing margin of a vehicle (200 by 100)
@@ -632,7 +632,7 @@ export class Scene {
     this.#scaleBarText.visible = this.labels;
     drawScaleBar(this.#scaleBarGraphics, this.#scaleBarText, scale, this.app.screen.height);
   }
-  /** The layers of spec section 5.1, bottom to top. */
+  /** Draws the map's layers, bottom to top. */
   #drawMap(map: MapModel): void {
     const projection = this.#projection!;
     const { x, y, scale } = this.#camera,
@@ -646,7 +646,7 @@ export class Scene {
     // Static: the grid, the floor and the frames of the outlined kinds. `held` changes with the frame and is not part
     // of it. The frames enter the signature by the count of builds of the static geometry (`staticGeneration`), the
     // ids of the outlined items and the sizes of their docks, which that count does not see, and the merge factor of each
-    // rack, never by their geometry (P9): it costs the same for 2,000 slots as for none.
+    // rack, never by their geometry: it costs the same for 2,000 slots as for none.
     const signature = JSON.stringify([
       "map",
       this.#camera,
@@ -734,7 +734,7 @@ export class Scene {
       this.glyph(dynamic, item, scale);
       label(item);
     }
-    // bay lines can be long (a buffer beside its node, spec M28): they are not culled
+    // bay lines can be long (a buffer beside its node): they are not culled
     spriteFacilities.forEach((facility, i) => drawBayLines(dynamic, facility, boxes[i]!, nodesById, scale));
     // the small kinds, parking areas and charging stations; their texts are placed with the others below
     for (const [i, facility] of spriteFacilities.entries()) {
@@ -754,7 +754,7 @@ export class Scene {
       for (const node of map.nodes) {
         const selected = node.id === this.#selected;
         if ((detail !== "true" && !selected) || !onScreen(node)) continue;
-        // a node bound to a facility is drawn as its bay or inside it (spec section 5.4); its id stays
+        // a node bound to a facility is drawn as its bay or inside it; its id stays
         if (selected || !covered.has(node.id)) drawNode(dynamic, node, scale, selected);
       }
     // Facility names and counts and node ids yield to one another and to the facilities' boxes (`draw/map-labels.ts`):

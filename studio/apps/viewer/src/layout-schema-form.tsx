@@ -74,7 +74,7 @@ function Reassign({name, names, change}: {name: string; names: string[]; change(
   return <span><label>Reassign {name} to<input value={target} onChange={event => setTarget(event.target.value)} /></label>
     <button type="button" disabled={!target || names.includes(target)} onClick={() => {change(target); setTarget('');}}>Reassign {name}</button></span>;
 }
-/** Each SP2 schema field is reachable through typed controls; arrays replace wholly. */
+/** Each field of the layout schema is reachable through typed controls; arrays replace wholly. */
 export function SchemaField({rule: input, value, path, change, invalid}: Props) {
   const rule = resolveRule(input);
   const [name, setName] = useState('');
