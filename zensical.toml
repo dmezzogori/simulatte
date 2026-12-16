@@ -56,7 +56,12 @@ nav = [
     { "Remote Workers" = "guides/remote-workers.md" },
   ]},
   { "Studio" = [
-    { "The Studio map" = "guides/studio-map.md" },
+    { "Quickstart" = "studio/index.md" },
+    { "Reading the map" = "studio/reading-the-map.md" },
+    { "Running a model" = "studio/running-a-model.md" },
+    { "Experiments and comparisons" = "studio/experiments.md" },
+    { "Exporting" = "studio/exporting.md" },
+    { "Map sizes and positions" = "studio/map-sizes-and-positions.md" },
   ]},
   { "Reference" = [
     { "API" = [

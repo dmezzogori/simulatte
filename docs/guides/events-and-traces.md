@@ -317,6 +317,5 @@ these display rules separately. Its observer records also remain separate from
 domain replay and digest verification. Readers continue to accept format 1.0 and
 1.1; older readers can ignore the optional additions.
 
-A development preview of Studio is available from the repository; see
-[Studio development](../development/studio.md). The packaged viewer command and
-video export are still in development.
+To play a recording in the browser, open it with `simulatte view`; see the
+[Studio quickstart](../studio/index.md).
