@@ -121,7 +121,7 @@ class _Drawing:
         if self._rng is not None:
             raise RuntimeError(
                 f"{self._label}: already attached to a stream; one instance serves one plant, so give each plant its "
-                "own (P4-D14)"
+                "own"
             )
         self._rng = rng
 
@@ -129,7 +129,7 @@ class _Drawing:
         rng = self._rng
         if rng is None:
             raise RuntimeError(
-                f"{self._label}: asked before attach(rng); build_plant attaches its stream (P4-D14), or call attach"
+                f"{self._label}: asked before attach(rng); build_plant attaches its stream, or call attach"
             )
         return rng
 
@@ -794,7 +794,7 @@ class _NamedEnergyAware(EnergyAware):
         if self._derived:
             raise RuntimeError(
                 "EnergyAware: a plant has set its reserve already; one instance serves one plant, so give each plant "
-                "its own (W97)"
+                "its own"
             )
 
     def _derive(self, reserve: float) -> None:
@@ -807,7 +807,7 @@ class _NamedEnergyAware(EnergyAware):
         """Decide as ``EnergyAware`` with the derived reserve; ``RuntimeError`` before ``build_plant`` set it."""
         if not self._derived:
             raise RuntimeError(
-                "EnergyAware: asked before build_plant set its reserve from the plant (W97); build the plant with this "
+                "EnergyAware: asked before build_plant set its reserve from the plant; build the plant with this "
                 "controller, or give EnergyAware a reserve of your own"
             )
         return super().decide(view)

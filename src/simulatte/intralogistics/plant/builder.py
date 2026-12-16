@@ -139,7 +139,7 @@ class PreflightError(ValueError):
 
     def __str__(self) -> str:
         missing = ", ".join(self.preflight.missing)
-        return f"build_plant: the controller leaves the required slots empty: {missing} (F-20); nothing was built"
+        return f"build_plant: the controller leaves the required slots empty: {missing}; nothing was built"
 
 
 def preflight(config: PlantConfig, controller: PlantController) -> Preflight:
@@ -167,7 +167,7 @@ def preflight(config: PlantConfig, controller: PlantController) -> Preflight:
         raise TypeError(f"preflight: the controller of a plant is a PlantController, got {type(controller).__name__}")
     refused = [problem for name in SLOT_NAMES if (problem := _slot_problem(name, getattr(controller, name)))]
     if refused:
-        raise TypeError(f"preflight: {'; '.join(refused)} (F-20); nothing was built")
+        raise TypeError(f"preflight: {'; '.join(refused)}; nothing was built")
     if controller.joint:
         required: tuple[str, ...] = ("traffic", "routing")
     else:
@@ -481,14 +481,14 @@ def build_plant(
         terms = _reserve_terms(builder.network, c)
         if not reserve < until:
             raise ValueError(
-                f"build_plant: EnergyAware by its name needs a reserve of {reserve:.4g} of E_max in this plant (W97), "
+                f"build_plant: EnergyAware by its name needs a reserve of {reserve:.4g} of E_max in this plant, "
                 f"not below its until={until}: {terms}; {sizes.refusal_advice()}; or give EnergyAware a reserve of "
                 "your own; nothing was built"
             )
         # a battery too small to run at; warned before the build, so that an error filter builds nothing
         warnings.warn(
             f"build_plant: EnergyAware by its name derived a reserve of {reserve:.4g} of E_max, more than half of "
-            f"its until={until} (W97): {terms}; the vehicles keep more of each charge in reserve than they work with, "
+            f"its until={until}: {terms}; the vehicles keep more of each charge in reserve than they work with, "
             f"and their traffic to and from the stations can deadlock: {sizes.warning_advice(c.energy.E_max)}",
             BatteryWarning,
             stacklevel=2,

@@ -125,18 +125,18 @@ _FIXED: tuple[KPI, ...] = (
         "observed_duration",
         "s",
         "run",
-        "The length of the observation window, D_eff (R-08): the planned duration after a run to the horizon, the time "
+        "The length of the observation window, D_eff: the planned duration after a run to the horizon, the time "
         "from the warm-up to the failure after a failure; absent when it is not positive.",
         aggregation="value",
     ),
     # orders: the population O_W is the orders whose deadline is in the window
-    _count("orders_due", "orders", "Orders whose deadline is in the window, whatever their issue (|O_W|, M-02)."),
+    _count("orders_due", "orders", "Orders whose deadline is in the window, whatever their issue (|O_W|)."),
     _count("orders_due_completed", "orders", "Orders of O_W completed (loading end before the window's end)."),
     _count("orders_incomplete", "orders", "Orders of O_W not completed at the window's end."),
     _count(
         "orders_completed",
         "orders",
-        "Orders completed in the window, by the instant of their loading end, whatever their deadline (M-15).",
+        "Orders completed in the window, by the instant of their loading end, whatever their deadline.",
     ),
     _kpi(
         "incomplete_share",
@@ -233,7 +233,7 @@ _FIXED: tuple[KPI, ...] = (
         "pickup_wait_share",
         "fraction",
         "Mean over the production lines of their share of time with a finished pallet on the stand waiting for its "
-        "pick-up (W92).",
+        "pick-up.",
     ),
     # a standstill made visible: it is not a failure, so nothing else reports it
     _kpi(
@@ -274,8 +274,7 @@ def _mission_kpis(t: str) -> tuple[KPI, ...]:
             f"{t}_service_time_mean",
             "s",
             "mission",
-            f"Mean time in service over {t}_missions, without the travel inside a truck (the split by mission phase "
-            "of M-10 as amended by W87).",
+            f"Mean time in service over {t}_missions, without the travel inside a truck, which counts as travel.",
         ),
         _count(
             f"{t}_open_missions", "missions", f"Missions of type {t} started and not concluded at the window's end."
@@ -549,7 +548,7 @@ class PlantKPIs(Collector):
                 _weighted(
                     f"{line}:pickup_wait_share",
                     "fraction",
-                    f"Share of time a finished pallet of {line} stands on its stand waiting for its pick-up (W92).",
+                    f"Share of time a finished pallet of {line} stands on its stand waiting for its pick-up.",
                 )
                 for line in self._lines.values()
             ),
