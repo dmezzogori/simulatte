@@ -39,15 +39,59 @@ nav = [
   ]},
   { "Intralogistics" = [
     { "Overview" = "guides/intralogistics.md" },
-    { "Building an AGV system" = "tutorials/building-an-agv-system.md" },
-    { "Pallets, Positions & Missions" = "guides/pallets-and-missions.md" },
-    { "Decision Slots & the Coordinator" = "guides/decisions.md" },
-    { "Layouts & Networks" = "guides/layout.md" },
-    { "Examples" = "examples/intralogistics.md" },
+    { "Tutorials" = [
+      { "Building an AGV system" = "tutorials/building-an-agv-system.md" },
+    ]},
+    { "How-to" = [
+      { "Declare a network and place facilities" = "intralogistics/how-to/declare-a-network.md" },
+    ]},
+    { "Explanation" = [
+      { "Pallets, holders and missions" = "intralogistics/explanation/pallets-holders-missions.md" },
+      { "The decision round" = "intralogistics/explanation/decision-round.md" },
+      { "The traffic model" = "intralogistics/explanation/traffic.md" },
+      { "Layouts and networks" = "intralogistics/explanation/layouts.md" },
+    ]},
+    { "Reference" = [
+      { "The view's queries" = "intralogistics/reference/view.md" },
+      { "Triggers, decisions and rule names" = "intralogistics/reference/decisions-and-rules.md" },
+      { "Fleet commands and mission states" = "intralogistics/reference/fleet-and-missions.md" },
+      { "Holders" = "intralogistics/reference/holders.md" },
+      { "Traffic control" = "intralogistics/reference/traffic.md" },
+      { "Routers" = "intralogistics/reference/routing.md" },
+      { "Fleet and traffic KPIs" = "intralogistics/reference/kpis.md" },
+      { "Recorded state" = "intralogistics/reference/recorded-state.md" },
+      { "Placement rules" = "intralogistics/reference/placement.md" },
+      { "Known limits" = "intralogistics/reference/known-limits.md" },
+    ]},
+    { "Examples" = [
+      { "Examples" = "examples/intralogistics.md" },
+    ]},
+    { "Earlier guides (being replaced)" = [
+      { "Pallets, Positions & Missions" = "guides/pallets-and-missions.md" },
+      { "Decision Slots & the Coordinator" = "guides/decisions.md" },
+      { "Layouts & Networks" = "guides/layout.md" },
+    ]},
   ]},
   { "Plant warehouse" = [
     { "The Plant Warehouse Model" = "guides/plant.md" },
     { "Tutorial" = "tutorials/plant-warehouse.md" },
+    { "Explanation" = [
+      { "Traffic and deadlocks in the plant" = "plant/explanation/traffic.md" },
+    ]},
+    { "Reference" = [
+      { "Configuration" = "plant/reference/configuration.md" },
+      { "Sizing" = "plant/reference/sizing.md" },
+      { "Geometry and node ids" = "plant/reference/geometry.md" },
+      { "Fixed rules" = "plant/reference/fixed-rules.md" },
+      { "Slots and triggers" = "plant/reference/slots.md" },
+      { "The plant view" = "plant/reference/view.md" },
+      { "Reference policies" = "plant/reference/policies.md" },
+      { "Demand" = "plant/reference/demand.md" },
+      { "KPIs" = "plant/reference/kpis.md" },
+      { "Failures" = "plant/reference/failures.md" },
+      { "Reference plants" = "plant/reference/reference-plants.md" },
+      { "Known limits" = "plant/reference/known-limits.md" },
+    ]},
   ]},
   { "Observe and experiment" = [
     { "Events, Traces & KPIs" = "guides/events-and-traces.md" },
@@ -75,6 +119,8 @@ nav = [
       { "Utilities" = "api/utilities.md" },
       { "Experimental" = "api/experimental.md" },
     ]},
+    { "Event catalogue" = "reference/events.md" },
+    { "Command line" = "reference/cli.md" },
   ]},
   { "Project" = [
     { "Contributing" = "development/contributing.md" },
