@@ -1,7 +1,6 @@
 {
   "docs": {
     "api/intralogistics.md": 15,
-    "development/studio.md": 12,
     "examples/intralogistics.md": 49,
     "guides/decisions.md": 1,
     "guides/events-and-traces.md": 3,
@@ -11,7 +10,6 @@
     "guides/pallets-and-missions.md": 1,
     "guides/plant.md": 537,
     "guides/remote-workers.md": 1,
-    "guides/studio-map.md": 1,
     "tutorials/plant-warehouse.md": 48
   },
   "docstrings": {
@@ -28,11 +26,19 @@
     "simulatte/trace": 13
   },
   "migrated": [
+    "development/studio.md",
+    "guides/studio-map.md",
     "index.md",
     "introduction/concepts.md",
     "introduction/installation.md",
     "introduction/quickstart.md",
     "running-on-pypy.md",
-    "running-on-windows.md"
+    "running-on-windows.md",
+    "studio/experiments.md",
+    "studio/exporting.md",
+    "studio/index.md",
+    "studio/map-sizes-and-positions.md",
+    "studio/reading-the-map.md",
+    "studio/running-a-model.md"
   ]
 }
