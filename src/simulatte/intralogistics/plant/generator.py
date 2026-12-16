@@ -174,7 +174,11 @@ class BuiltinGenerator:
         self._allowance = float(allowance)
 
     def next_order(self) -> Order:
-        """The next order; never None: the intake stops asking at the horizon."""
+        """The next order; never None: the intake stops asking at the horizon.
+
+        Returns:
+            The order, not yet checked: the plant checks it at its issue.
+        """
         self._issue = issue = self._issue + self._interarrival()
         self._sequence = sequence = self._sequence + 1
         if self._profile_composer is not None:
@@ -315,9 +319,7 @@ def _calibration_problems(composition: Profiles, specs: tuple[ProfileSpec, ...],
         expected = None
     for i, spec in enumerate(specs):
         alpha = None if expected is None else expected[i].alpha
-        if spec.alpha is not None and (
-            alpha is None or not _same(spec.alpha, alpha)
-        ):  # absence is listed apart
+        if spec.alpha is not None and (alpha is None or not _same(spec.alpha, alpha)):  # absence is listed apart
             problems.append(
                 _problem(
                     f"{_BASE}.profiles.{i}.alpha",
@@ -633,7 +635,14 @@ class DemandReport:
         """The expected values beside the observed ones: one row per SKU of `observed` (``kind`` ``"sku"``:
         share, presence and mean when present, expected and observed, and the observed count), one per class
         (``"class"``: the share) and one for the share of mono-SKU orders (``"mono"``). An expected value that the
-        report does not have (a custom composer's) is None."""
+        report does not have (a custom composer's) is None.
+
+        Args:
+            observed: The observed summary of a run's orders, from ``observed_summary``.
+
+        Returns:
+            The rows, each a dictionary.
+        """
         expected = {line.sku: line for line in self.expected.skus}
         rows: list[dict[str, Any]] = []
         for line in observed.skus:
@@ -675,7 +684,11 @@ class DemandReport:
 
     def to_dict(self) -> dict[str, Any]:
         """The report as JSON-ready data: exact values as decimal text (or ``p/q``), floats as they are, an undefined
-        value as None."""
+        value as None.
+
+        Returns:
+            A dictionary.
+        """
         return _plain(dataclasses.asdict(self))
 
 

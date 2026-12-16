@@ -44,7 +44,18 @@ def sampler(dist: Dist, rng: random.Random) -> Callable[[], float]:
     ``constant`` draws nothing; ``exponential(mean)`` is ``rng.expovariate(1 / mean)``; ``uniform(min, max)`` is
     ``rng.uniform(min, max)``; ``triangular(min, mode, max)`` is ``rng.triangular(min, max, mode)``, the standard
     library's order of arguments; ``gamma(shape, scale)`` is ``rng.gammavariate(shape, scale)``. The ``Decimal``
-    parameters are converted with ``float()`` once, here."""
+    parameters are converted with ``float()`` once, here.
+
+    Args:
+        dist: The distribution.
+        rng: The stream to draw from.
+
+    Returns:
+        A function of no argument that draws one value.
+
+    Raises:
+        ValueError: The distribution's form has no draw.
+    """
     p = {name: float(value) for name, value in dist.params.items()}
     form = dist.form
     if form == "constant":

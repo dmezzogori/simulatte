@@ -46,7 +46,17 @@ class Order:
     `sequence` numbers the orders 1, 2, ...; `issue` is when the plant receives it; `composition` the ``(SKU id,
     quantity)`` pairs in the order their batches are produced, never re-sorted; `appointment` the truck's
     appointment, `deviation` the truck's arrival deviation and `deadline` the end of loading. `profile` is the
-    index of the profile it was drawn from, when there is one."""
+    index of the profile it was drawn from, when there is one.
+
+    Attributes:
+        sequence: The order's number, from 1.
+        issue: When the plant receives it, in seconds.
+        composition: The ``(SKU id, quantity)`` pairs, in the order their batches are produced.
+        appointment: The truck's appointment, in seconds.
+        deviation: The truck's arrival minus its appointment, in seconds.
+        deadline: The end of loading that is on time, in seconds.
+        profile: The index of the profile it was drawn from, or None.
+    """
 
     sequence: int
     issue: float
@@ -94,7 +104,14 @@ class DemandContext:
     _env: Environment = field(repr=False, compare=False)
 
     def stream(self, name: str) -> random.Random:
-        """The environment's stream ``demand.<name>``."""
+        """The environment's stream ``demand.<name>``.
+
+        Args:
+            name: The stream's name, such as ``"composition"``.
+
+        Returns:
+            The ``random.Random`` of that name; a generator draws from its own streams only.
+        """
         return self._env.rng("demand." + name)
 
 
@@ -334,7 +351,16 @@ class DemandTrace:
     The orders are made canonical when the trace is made (:func:`canonical_order`); their sequence numbers must be 1,
     2, ... without gaps and the SKUs a sequence (not a string) of distinct strings that UTF-8 can encode
     (``ValueError``). Whether the orders satisfy the constraints of :func:`check_order` is checked by the plant
-    that issues them."""
+    that issues them.
+
+    Args:
+        skus: The SKU ids of the configuration, in master order.
+        orders: The orders, numbered 1, 2, ... without gaps.
+
+    Raises:
+        ValueError: The SKUs are a string, not distinct or not encodable in UTF-8, an order has a value of a wrong
+            type, or the sequence numbers have a gap.
+    """
 
     skus: tuple[str, ...]
     orders: tuple[Order, ...]
@@ -361,7 +387,11 @@ class DemandTrace:
         return "sha256:" + hashlib.sha256(self.to_bytes()).hexdigest()
 
     def to_bytes(self) -> bytes:
-        """The trace's canonical file: the header line, then one line per order."""
+        """The trace's canonical file: the header line, then one line per order.
+
+        Returns:
+            The bytes of the file.
+        """
         return trace_header(self.skus) + b"".join(trace_line(order) for order in self.orders)
 
     @classmethod
@@ -370,7 +400,17 @@ class DemandTrace:
         number's spelling, a missing or extra key or line ending, a sequence out of order) is a ``ValueError`` naming
         the first line it is on, so that a file read is always the file of its trace and its hash the trace's. A file
         that is empty or not UTF-8 is refused as a whole; a last line not ended by ``\\n`` is named once the lines
-        before it and its own content have been read."""
+        before it and its own content have been read.
+
+        Args:
+            data: The bytes of a trace file.
+
+        Returns:
+            The trace.
+
+        Raises:
+            ValueError: The file is empty, not UTF-8 or not canonical; the message names the first line at fault.
+        """
         try:
             text = data.decode("utf-8")
         except UnicodeDecodeError as error:
@@ -431,17 +471,41 @@ class DemandTrace:
 
     @classmethod
     def read(cls, path: str | Path) -> DemandTrace:
-        """The trace in the file `path` (:meth:`from_bytes`)."""
+        """The trace in the file `path` (:meth:`from_bytes`).
+
+        Args:
+            path: The file to read.
+
+        Returns:
+            The trace.
+
+        Raises:
+            ValueError: As :meth:`from_bytes`.
+        """
         return cls.from_bytes(Path(path).read_bytes())
 
     def write(self, path: str | Path) -> None:
-        """Write the trace's canonical file to `path`, replacing it."""
+        """Write the trace's canonical file to `path`, replacing it.
+
+        Args:
+            path: The file to write.
+        """
         Path(path).write_bytes(self.to_bytes())
 
     def until(self, horizon: float) -> DemandTrace:
         """The trace of the orders issued before `horizon`: those before the first whose issue is at or after it, as a
         run to `horizon` given this trace issues them. A horizon that is not a number, or is NaN, is a
-        ``ValueError``."""
+        ``ValueError``.
+
+        Args:
+            horizon: The end of a run, in seconds.
+
+        Returns:
+            A new trace with the orders issued before `horizon`.
+
+        Raises:
+            ValueError: `horizon` is not a number, or is NaN.
+        """
         if isinstance(horizon, bool) or not isinstance(horizon, (int, float)) or horizon != horizon:
             raise ValueError(f"DemandTrace.until: the horizon is a number, got {horizon!r}")
         kept: list[Order] = []

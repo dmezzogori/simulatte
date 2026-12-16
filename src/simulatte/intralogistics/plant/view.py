@@ -105,30 +105,50 @@ class PlantView(View):
     # Orders and production
 
     def orders(self) -> tuple[ShippingOrder, ...]:
-        """The issued orders that are not completed, by sequence: an order completes when its truck leaves."""
+        """The issued orders that are not completed, by sequence: an order completes when its truck leaves.
+
+        Returns:
+            The open orders, by sequence.
+        """
         return tuple(order for order in self._plant.orders() if not order.completed)
 
     def releasable(self) -> tuple[ShippingOrder, ...]:
         """The orders of :meth:`orders` whose release, ``appointment - k``, is not later than now, by
-        (appointment, sequence)."""
+        (appointment, sequence).
+
+        Returns:
+            The releasable orders, by (appointment, sequence).
+        """
         now = self.now
         found = [order for order in self.orders() if order.release <= now]
         found.sort(key=lambda order: (order.appointment, order.sequence))
         return tuple(found)
 
     def eligible(self) -> tuple[ShippingOrder, ...]:
-        """The orders that may be assigned to an area: issued, not completed and never assigned, by sequence."""
+        """The orders that may be assigned to an area: issued, not completed and never assigned, by sequence.
+
+        Returns:
+            The orders an ``AssignArea`` may name, by sequence.
+        """
         return tuple(order for order in self.orders() if order.assignment is None)
 
     def lines(self) -> tuple[ProductionLine, ...]:
-        """The production lines, by index."""
+        """The production lines, by index.
+
+        Returns:
+            The production lines, by index.
+        """
         return self._plant.lines
 
     def batches(self) -> tuple[Batch, ...]:
         """Every batch made so far: one for each (order, SKU) pair of the composition of each released
         order, completed ones included; by the order's sequence, then composition order. Each carries its ``state``
         (``pending``, ``assigned``, ``completed``), its ``line`` (None while pending) and its counts ``produced`` and
-        ``picked``. An order not yet released has no batch."""
+        ``picked``. An order not yet released has no batch.
+
+        Returns:
+            The batches, by the order's sequence, then composition order.
+        """
         rank = {id(order): index for index, order in enumerate(self._plant.orders())}
         found = list(self._plant.batches())
         found.sort(key=lambda batch: rank[id(batch.order)])  # stable: composition order within an order
@@ -138,7 +158,11 @@ class PlantView(View):
         """The pallets that the lines have finished and that wait on their stands for their pick-up, by the
         appointment of the order of their batch, then the instant each was ready (:meth:`ready_at`), then the line's
         index. A pallet whose A mission is confirmed waits there until its pick-up too; its position carries the
-        mission's exit reservation (``pallet.holder.exit_reserved_by``)."""
+        mission's exit reservation (``pallet.holder.exit_reserved_by``).
+
+        Returns:
+            The pallets waiting on the lines' stands, the most urgent first.
+        """
         found: list[tuple[float, float, int, Pallet]] = []
         for line in self._plant.lines:
             pallet, batch = line.pallet, line.batch
@@ -150,34 +174,73 @@ class PlantView(View):
 
     def ready_at(self, pallet: Pallet) -> float:
         """The instant `pallet` was ready: its line created it on its stand at the end of its production,
-        so its creation time."""
+        so its creation time.
+
+        Args:
+            pallet: A pallet made by a production line.
+
+        Returns:
+            The instant, in seconds.
+        """
         return float(pallet.created_at)
 
     # Racks and pallets
 
     def racks(self) -> tuple[Rack, ...]:
-        """The racks of the warehouse, by service aisle."""
+        """The racks of the warehouse, by service aisle.
+
+        Returns:
+            The racks, by service aisle.
+        """
         return self._plant.racks
 
     def free_slots(self) -> tuple[Position, ...]:
-        """The rack slots that are free and not reserved, by rack, then index."""
+        """The rack slots that are free and not reserved, by rack, then index.
+
+        Returns:
+            The free, unreserved rack slots, by rack, then index.
+        """
         return tuple(position for rack in self._plant.racks for position in rack.free_positions())
 
     def level_height(self, position: Position) -> float:
         """The height in metres of the level of the rack slot `position`; ``ValueError`` for a position that
-        is not a slot of the plant's racks."""
+        is not a slot of the plant's racks.
+
+        Args:
+            position: A slot of the plant's racks.
+
+        Returns:
+            The height of its level, in metres; 0 for the ground level.
+
+        Raises:
+            ValueError: `position` is not a slot of the plant's racks.
+        """
         return self._rack_of(position).height(position)
 
     def entered_at(self, pallet: Pallet) -> float | None:
         """The warehouse entry time of `pallet`, the end of its base drop-off into a rack slot; None before
-        it."""
+        it.
+
+        Args:
+            pallet: A pallet.
+
+        Returns:
+            The instant, in seconds, or None for a pallet that no drop-off has put into a rack slot.
+        """
         return self._plant.entered_at(pallet)
 
     # Aisles
 
     def aisle_of(self, position: Position) -> str | None:
         """The id of the aisle zone (``aisle:W<k>``) that serves the rack slot `position`, or None for a
-        position that is not a slot of the plant's racks."""
+        position that is not a slot of the plant's racks.
+
+        Args:
+            position: A position.
+
+        Returns:
+            The zone's id, or None for a position that is not a rack slot of the plant.
+        """
         rack = position.holder
         if not isinstance(rack, Rack) or not any(rack is known for known in self._plant.racks):
             return None
@@ -186,7 +249,14 @@ class PlantView(View):
     def vehicle_aisle(self, agv: AGV) -> str | None:
         """The aisle `agv` is in: the aisle zone of the node its motion goes to while it moves, else of its
         node; None for a vehicle elsewhere or without a node. A vehicle that departs out of an aisle is out of it from
-        its departure, when ``AISLE_LEFT`` is raised."""
+        its departure, when ``AISLE_LEFT`` is raised.
+
+        Args:
+            agv: A vehicle of the plant.
+
+        Returns:
+            The aisle zone's id, or None.
+        """
         motion = agv.motion
         if motion is not None:
             target = motion.get("to")
@@ -206,7 +276,14 @@ class PlantView(View):
         ending. Two changes free an aisle with no trigger of their own: a ``replace_pallet`` that moves a B mission's
         origin to another aisle frees the first aisle, and a vehicle whose segment out of an aisle stalls (an infinite
         travel time) counts as out of the aisle from the stall, with no departure told; a policy that passed over a
-        request for that aisle is asked again only at the next trigger it listens to."""
+        request for that aisle is asked again only at the next trigger it listens to.
+
+        Args:
+            agv: The vehicle a mission would be given to.
+
+        Returns:
+            The ids of the aisle zones held by other vehicles.
+        """
         held: set[str] = set()
         for fleet in self.fleets():
             for other in fleet.vehicles:
@@ -233,7 +310,14 @@ class PlantView(View):
 
     def row_of(self, position: Position) -> str | None:
         """The id of the lane zone (``lane:SA<g>.<a>:<r>``) of the row of the staging position `position`, or
-        None for a position that is not a position of the plant's staging areas."""
+        None for a position that is not a position of the plant's staging areas.
+
+        Args:
+            position: A position.
+
+        Returns:
+            The zone's id, or None for a position that is not a staging position of the plant.
+        """
         area = position.holder
         if not isinstance(area, StagingArea) or not any(area is known for known in self._plant.areas):
             return None
@@ -242,7 +326,14 @@ class PlantView(View):
     def vehicle_row(self, agv: AGV) -> str | None:
         """The row `agv` is in: the lane zone of the node its motion goes to while it moves, else of its node
         (a row's access nodes and positions); None for a vehicle elsewhere or without a node. A vehicle that departs out
-        of a row is out of it from its departure, when ``ROW_LEFT`` is raised."""
+        of a row is out of it from its departure, when ``ROW_LEFT`` is raised.
+
+        Args:
+            agv: A vehicle of the plant.
+
+        Returns:
+            The lane zone's id, or None.
+        """
         motion = agv.motion
         if motion is not None:
             target = motion.get("to")
@@ -263,7 +354,14 @@ class PlantView(View):
         concluded at the truck by a vehicle with a queued follower raises ``VEHICLE_READY``, not ``VEHICLE_IDLE``, and,
         as for :meth:`held_aisles`, a vehicle whose segment out of a row stalls (an infinite travel time) counts as out
         of the row from the stall, with no departure told; a policy that passed over a pallet or a request for that row
-        is asked again only at the next trigger it listens to."""
+        is asked again only at the next trigger it listens to.
+
+        Args:
+            agv: The vehicle a mission would be given to.
+
+        Returns:
+            The ids of the lane zones held by other vehicles.
+        """
         held: set[str] = set()
         for fleet in self.fleets():
             for other in fleet.vehicles:
@@ -288,7 +386,14 @@ class PlantView(View):
 
     def stock(self, sku: SKU) -> tuple[Pallet, ...]:
         """The pallets of `sku` available in the racks: in a rack slot, with no exit reservation and committed to
-        no order; by rack, then slot index."""
+        no order; by rack, then slot index.
+
+        Args:
+            sku: A SKU.
+
+        Returns:
+            The available pallets of that SKU, by rack, then slot index.
+        """
         return tuple(
             position.pallet
             for rack in self._plant.racks
@@ -297,7 +402,14 @@ class PlantView(View):
         )
 
     def commitment(self, pallet: Pallet) -> ShippingOrder | None:
-        """The order `pallet` is committed to, or None; a pallet stays committed through its delivery."""
+        """The order `pallet` is committed to, or None; a pallet stays committed through its delivery.
+
+        Args:
+            pallet: A pallet.
+
+        Returns:
+            The order, or None for a pallet committed to none.
+        """
         return self._plant.commitment(pallet)
 
     def commitment_states(self, order: ShippingOrder, sku: SKU | None = None) -> Mapping[CommitmentState, int]:
@@ -307,7 +419,15 @@ class PlantView(View):
         board towards the truck (its C mission picked it up); ``delivered``, in the truck or gone with it. A
         pallet leaves a position at the end of its base pick-up and reaches one at the end of its base drop-off.
         The counts sum to the order's committed count (``order.committed``); a change of state does not count again and
-        delivery does not decrement."""
+        delivery does not decrement.
+
+        Args:
+            order: An order.
+            sku: A SKU of its composition, or None for every SKU.
+
+        Returns:
+            A read-only mapping from each of the five states to its count.
+        """
         counts: dict[CommitmentState, int] = dict.fromkeys(COMMITMENT_STATES, 0)
         for pallet in self._plant._committed_to(order):
             if sku is not None and pallet.sku != sku:
@@ -339,33 +459,69 @@ class PlantView(View):
 
     def ordinal(self, pallet: Pallet) -> int:
         """The creation order of `pallet` over the run, from 1, removed pallets counted: its id is ``pallet-<n>`` with
-        ``n`` counted from 0 per environment."""
+        ``n`` counted from 0 per environment.
+
+        Args:
+            pallet: A pallet.
+
+        Returns:
+            Its creation ordinal, a tie-break that does not depend on the text of ids.
+        """
         return int(pallet.id.rpartition("-")[2]) + 1
 
     # Staging areas
 
     def areas(self) -> tuple[StagingArea, ...]:
-        """The staging areas, by (dock, area)."""
+        """The staging areas, by (dock, area).
+
+        Returns:
+            The staging areas, by (dock, area).
+        """
         return self._plant.areas
 
     def free_areas(self) -> tuple[StagingArea, ...]:
-        """The staging areas that hold no order, by (dock, area)."""
+        """The staging areas that hold no order, by (dock, area).
+
+        Returns:
+            The free staging areas, by (dock, area).
+        """
         plant = self._plant
         return tuple(area for area in plant.areas if plant.order_of(area) is None)
 
     def order_of(self, area: StagingArea) -> ShippingOrder | None:
-        """The order `area` holds, or None for a free area."""
+        """The order `area` holds, or None for a free area.
+
+        Args:
+            area: A staging area of the plant.
+
+        Returns:
+            The order, or None.
+        """
         return self._plant.order_of(area)
 
     def dock_of(self, area: StagingArea) -> Dock:
-        """The dock `area` belongs to."""
+        """The dock `area` belongs to.
+
+        Args:
+            area: A staging area of the plant.
+
+        Returns:
+            Its dock.
+        """
         return self._plant.dock_of(area)
 
     def drop_position(self, order: ShippingOrder) -> Position | None:
         """The position the next B mission of `order` may drop off at: the first expected position of its
         sequence, in its open column, whose drop-off for the order has not happened (so neither used nor holding its
         pallet) and that is not reserved; None before the assignment, and when every such position of the open column
-        is reserved or done (the next column opens only by the order's history)."""
+        is reserved or done (the next column opens only by the order's history).
+
+        Args:
+            order: An order.
+
+        Returns:
+            The position, the only destination a B mission of the order may have now, or None.
+        """
         column = order.open_column
         if column is None:
             return None
@@ -378,7 +534,14 @@ class PlantView(View):
     def pick_pallets(self, order: ShippingOrder) -> tuple[Pallet, ...]:
         """The pallets a C mission of `order` may pick now: those in the expected positions of its pick column,
         not yet picked and without an exit reservation, by decreasing row; empty before the assignment and once every
-        pick-up has happened. A pallet of the column still to arrive is not listed."""
+        pick-up has happened. A pallet of the column still to arrive is not listed.
+
+        Args:
+            order: An order.
+
+        Returns:
+            The pallets, by decreasing row.
+        """
         column = order.pick_column
         if column is None:
             return ()
@@ -398,21 +561,43 @@ class PlantView(View):
     # Docks and trucks
 
     def docks(self) -> tuple[Dock, ...]:
-        """The docks, by index; ``dock.truck`` is the truck at each, or None."""
+        """The docks, by index; ``dock.truck`` is the truck at each, or None.
+
+        Returns:
+            The docks, by index.
+        """
         return self._plant.docks
 
     def dock_queue(self, dock: Dock) -> tuple[ShippingOrder, ...]:
         """The orders of the queue of `dock` whose truck has not entered, in assignment sequence order: the
-        first is the only one admission considers."""
+        first is the only one admission considers.
+
+        Args:
+            dock: A dock of the plant.
+
+        Returns:
+            The orders waiting for that dock, in assignment sequence order.
+        """
         return tuple(order for order in self._plant.dock_queue(dock) if order.entered_at is None)
 
     def yard(self) -> tuple[ShippingOrder, ...]:
-        """The orders whose truck has arrived and not entered, by arrival, then sequence."""
+        """The orders whose truck has arrived and not entered, by arrival, then sequence.
+
+        Returns:
+            The orders whose truck waits in the yard, by arrival, then sequence.
+        """
         return self._plant.yard()
 
     def truck_position(self, order: ShippingOrder) -> Position | None:
         """The first free, unreserved position of the truck of `order`; None when its truck is not at its dock
-        or is full."""
+        or is full.
+
+        Args:
+            order: An order.
+
+        Returns:
+            The position, the destination of the order's next C mission, or None.
+        """
         truck = order.truck
         if truck is None:
             return None
@@ -424,7 +609,17 @@ class PlantView(View):
     # Vehicles
 
     def fleet_of(self, role: Literal["A", "B", "C"]) -> Fleet:
-        """The fleet that serves `role`: the AB fleet for A and B under shared management."""
+        """The fleet that serves `role`: the AB fleet for A and B under shared management.
+
+        Args:
+            role: ``"A"`` (lines to racks), ``"B"`` (racks to staging) or ``"C"`` (staging to trucks).
+
+        Returns:
+            The fleet.
+
+        Raises:
+            ValueError: `role` is not one of the three.
+        """
         return self._plant.fleet_of(role)
 
     def free_vehicles(self, fleet: Fleet) -> tuple[AGV, ...]:
@@ -432,7 +627,14 @@ class PlantView(View):
         charge from its decision until the vehicle leaves the station), and idle or on a rest or make-way move;
         in the fleet's order, the order of the vehicles' indices (the reference policies break ties by the smaller
         index). A
-        vehicle without a node is left out, as from ``idle_vehicles``."""
+        vehicle without a node is left out, as from ``idle_vehicles``.
+
+        Args:
+            fleet: A fleet of the plant.
+
+        Returns:
+            The vehicles a mission may be given to now, in the fleet's order.
+        """
         return tuple(
             agv
             for agv in fleet.vehicles
@@ -444,18 +646,40 @@ class PlantView(View):
 
     def dedication(self, agv: AGV) -> Truck | None:
         """The truck the C vehicle `agv` is dedicated to, or None: always None under shared management of
-        fleet C."""
+        fleet C.
+
+        Args:
+            agv: A vehicle of fleet C.
+
+        Returns:
+            The truck, or None.
+        """
         return self._plant.dedication(agv)
 
     def dedicated_to(self, truck: Truck) -> AGV | None:
-        """The C vehicle dedicated to `truck`, or None: always None under shared management of fleet C."""
+        """The C vehicle dedicated to `truck`, or None: always None under shared management of fleet C.
+
+        Args:
+            truck: A truck at a dock.
+
+        Returns:
+            The vehicle, or None.
+        """
         return self._plant.dedicated_to(truck)
 
     def start_node(self, agv: AGV, *, pick_up: Position | None = None) -> Node:
         """Where the next travel of `agv` starts (``View.node``): for a vehicle on a rest or make-way move, the node at
         which an interrupt now would bring it to rest, otherwise its node. With `pick_up`, where a mission that picks
         up there would start: a move does not come to rest on a junction of the row that the mission's first travel
-        enters while its route has a later node."""
+        enters while its route has a later node.
+
+        Args:
+            agv: A vehicle.
+            pick_up: The position a mission would pick up at, when asking for a mission.
+
+        Returns:
+            The node.
+        """
         return self.node(agv, pick_up=pick_up)
 
     # Lengths
@@ -470,7 +694,16 @@ class PlantView(View):
         destination position is reached to pick up when `loaded` is false and to drop off when it is true. A node of a
         row given as a node, at either end, has no route, as for ``route_cost`` (a route enters or leaves a row only by
         a position's approach). The network never changes, so each answer is kept, by its nodes and in-row paths:
-        a second call for the same route asks no router."""
+        a second call for the same route asks no router.
+
+        Args:
+            origin: A node, or a position standing for its node.
+            destination: A node or a position.
+            loaded: Whether the travel carries a pallet, which decides how a position of a row is left and reached.
+
+        Returns:
+            The length in metres; ``inf`` without a route.
+        """
         start = origin.node if isinstance(origin, Position) else origin
         goal = destination.node if isinstance(destination, Position) else destination
         if start == goal:
@@ -513,7 +746,17 @@ class PlantView(View):
         """The length of the route the fleet's router gives `agv` from `origin` to `destination`, composed as
         :meth:`~simulatte.intralogistics.view.View.route_cost` composes it (from the vehicle's own node in a row, the
         way out it entered by), asked with no load weight; ``inf`` without a route. A vehicle whose battery is empty
-        fails the run here, as with ``route_cost``."""
+        fails the run here, as with ``route_cost``.
+
+        Args:
+            agv: The vehicle that would travel.
+            origin: A node or a position.
+            destination: A node or a position.
+            loaded: Whether the travel carries a pallet.
+
+        Returns:
+            The length in metres; ``inf`` without a route.
+        """
         route = self._route(agv, origin, destination, 0.0, "travel", loaded)
         if route is None:
             return math.inf
@@ -526,7 +769,18 @@ class PlantView(View):
 
         Every answer must be a free, unreserved slot of the plant's racks, given once; otherwise the slot's answer is
         an invalid decision: ``InvalidDecision("not_a_free_slot", slot="storage")``, which fails the run in a round.
-        The answer reserves nothing, and the coordinator records it for the diagnosis of the round."""
+        The answer reserves nothing, and the coordinator records it for the diagnosis of the round.
+
+        Args:
+            pallet: A pallet ready on a line's stand.
+
+        Returns:
+            The proposed rack slots, best first.
+
+        Raises:
+            InvalidDecision: The storage slot answered something that is not a free, unreserved rack slot, or a slot
+            twice.
+        """
         plant = self._plant
         slot = getattr(plant.controller, "storage", None)
         if slot is None:
@@ -558,7 +812,19 @@ class PlantView(View):
         Every answer must be a pallet available in the racks (:meth:`stock`), given once, and of `sku`; otherwise the
         slot's answer is an invalid decision: ``InvalidDecision("pallet_not_available" | "wrong_sku",
         slot="retrieval")``, which fails the run in a round. The answer reserves and commits nothing, chooses no area
-        and no vehicle, and the coordinator records it for the diagnosis of the round."""
+        and no vehicle, and the coordinator records it for the diagnosis of the round.
+
+        Args:
+            order: The order to retrieve for.
+            sku: The SKU to retrieve.
+
+        Returns:
+            The proposed pallets, best first.
+
+        Raises:
+            InvalidDecision: The retrieval slot answered something that is not an available pallet of `sku`, or a pallet
+                twice.
+        """
         plant = self._plant
         slot = getattr(plant.controller, "retrieval", None)
         if slot is None:
@@ -614,7 +880,17 @@ def forbidden_reads(source: str) -> list[str]:
     module or a method of a returned object reads is not seen, nor an environment or coordinator the policy was given
     and keeps under another name (``self._env.rng(...)``), an alias of ``getattr`` or of ``operator.attrgetter``,
     ``inspect.getattr_static`` or a ``match`` class pattern, so an empty list is no proof. Text that does not parse
-    raises ``SyntaxError``. The reference policies pass it."""
+    raises ``SyntaxError``. The reference policies pass it.
+
+    Args:
+        source: The Python text of a policy module.
+
+    Returns:
+        One line for each read found, ``"line <n>: <what>"``. An empty list is no proof: only direct forms are seen.
+
+    Raises:
+        SyntaxError: `source` does not parse.
+    """
     found: list[str] = []
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr":

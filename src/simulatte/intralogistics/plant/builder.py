@@ -231,7 +231,27 @@ class Plant:
     network, the coordinator, the production lines and their stands by line, the racks by service aisle, the staging
     areas by dock then area, the docks, the fleets (``"A"``, ``"B"``, ``"C"`` under separate management, ``"AB"``,
     ``"C"`` under shared), the parking areas and the stations by interface, the traffic controller, the router, and
-    the end of the run ``horizon``, ``t_1 = warm_up + observation_duration``."""
+    the end of the run ``horizon``, ``t_1 = warm_up + observation_duration``.
+
+    Attributes:
+        env: The environment.
+        config: The configuration, as given.
+        geometry: The plant's geometry.
+        network: The plant's network.
+        coordinator: The plant's coordinator.
+        lines: The production lines, by index.
+        stands: The lines' stands, by line.
+        racks: The racks, by service aisle.
+        areas: The staging areas, by dock then area.
+        docks: The docks, by index.
+        fleets: The fleets by key: ``"A"``, ``"B"`` and ``"C"`` under separate management, ``"AB"`` and ``"C"``
+            under shared.
+        parking: The parking areas, by interface.
+        stations: The charging stations, by interface.
+        traffic_controller: The traffic controller shared by the fleets.
+        router: The router of the fleets.
+        horizon: The end of the run, ``warm_up + observation_duration``, in seconds.
+    """
 
     env: Environment
     config: PlantConfig
@@ -270,7 +290,11 @@ class Plant:
         return fleet
 
     def orders(self) -> tuple[ShippingOrder, ...]:
-        """The orders issued so far, by sequence."""
+        """The orders issued so far, by sequence.
+
+        Returns:
+            The orders, completed ones included, by sequence.
+        """
         return self.coordinator.orders()
 
     @property

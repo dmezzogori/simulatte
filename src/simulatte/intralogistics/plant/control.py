@@ -377,6 +377,18 @@ class PlantController(Controller):
     :attr:`asking` stays ``"controller"`` unless it sets another name. It decides rest (:attr:`decides_rest`), so the
     round's end holds it to the service-node rule as it holds a rest slot: no vehicle is left idle on a service node
     it can leave.
+
+    Args:
+        area_assignment: The slot that gives orders their staging areas.
+        storage: The helper that chooses the rack slot of a pallet to store.
+        retrieval: The helper that chooses the pallet to retrieve for an order.
+        missions_ab: The slot that gives the A and B missions.
+        missions_c: The slot that gives the C missions.
+        rest: The slot that decides where idle vehicles rest.
+        charging: The slot that sends vehicles to charge; required only with an active battery.
+        traffic: The traffic policy of the plant's traffic controller.
+        routing: The router of every fleet.
+        uses_helpers: Whether the missions slots ask the storage and retrieval helpers.
     """
 
     def __init__(
@@ -418,7 +430,11 @@ class PlantController(Controller):
         return self.joint or self.rest is not None
 
     def listens(self) -> frozenset[StrEnum]:
-        """The triggers some barrier slot listens to."""
+        """The triggers some barrier slot listens to.
+
+        Returns:
+            The union of the slots' ``listens``.
+        """
         found: set[StrEnum] = set()
         for name in BARRIER_SLOTS:
             slot = getattr(self, name)
@@ -430,7 +446,14 @@ class PlantController(Controller):
     # wider answer than the generic controller's, which no other coordinator gives this controller.
     def decide(self, view: PlantView) -> Iterator[PlantDecision | Wait]:  # ty: ignore[incompatible-method-override]
         """The decisions of the barrier slots that listen to a raised trigger, in the round's order; each is yielded
-        before the slot is asked again."""
+        before the slot is asked again.
+
+        Args:
+            view: The plant's view at this round.
+
+        Yields:
+            Each decision or ``Wait`` of a slot, applied by the coordinator before the slot is asked again.
+        """
         for name in BARRIER_SLOTS:
             slot = getattr(self, name)
             if slot is None or not _listening(slot, name, view.raised()):

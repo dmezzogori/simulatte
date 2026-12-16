@@ -22,6 +22,16 @@ def exact(value: Exact) -> Fraction:
     ``"1/3"``) are read exactly. A ``float`` is read through ``repr(value)``, the shortest text that gives the float
     back, so ``0.1`` is one tenth and ``0.1 + 0.2`` is ``0.30000000000000004``. A ``bool``, a NaN, an infinity and
     malformed text raise ``ValueError`` naming the value; any other type raises ``TypeError``.
+
+    Args:
+        value: The number to read.
+
+    Returns:
+        The exact fraction.
+
+    Raises:
+        ValueError: `value` is a ``bool``, a NaN, an infinity or malformed text.
+        TypeError: `value` is of another type.
     """
     if isinstance(value, bool):
         raise ValueError(f"exact: a boolean is not a number: {value!r}")
