@@ -541,7 +541,7 @@ the traffic policy does not resolve (the standard policy's bound on give-ups cou
 give-ups of rest and make-way moves), `battery_depleted` when a drain would take a level below zero, and `stalled` when
 settling or a round does not end. See [Deadlocks](intralogistics.md#deadlocks-and-stuck-waits) and
 [Energy](intralogistics.md#energy-and-idle-power). Experiments record the kind, the instant and the KPIs of a failed
-replication (see [Experiments](experiments.md#failed-replications)).
+replication (see [Experiments](../observe/experiments.md#failed-replications)).
 
 ## Extension points for a layer above
 

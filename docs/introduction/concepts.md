@@ -112,7 +112,8 @@ dropped off. Observers subscribe to the bus and never change the run:
   verifies that the events give the recorded result.
 - **Log sinks** write log messages as text, JSON or SQLite.
 
-[Events, traces and KPIs](../guides/events-and-traces.md) covers each of them.
+[Events and KPIs](../observe/events-and-kpis.md), [Record and replay a trace](../observe/traces.md) and
+[Logging](../observe/logging.md) cover them.
 
 ## Studio
 
@@ -127,4 +128,4 @@ model from a form of its parameters and shows the result. It needs the `studio` 
 `Runner` repeats one model over a list of seeds, as the Quickstart does. An experiment goes further: it runs
 several configurations of a model, each over the same replications, on your machine or on remote workers. It
 reports each KPI with a confidence interval, and the differences between configurations paired by replication.
-[Experiments and comparisons](../guides/experiments.md) covers it.
+[Experiments and comparisons](../observe/experiments.md) covers it.

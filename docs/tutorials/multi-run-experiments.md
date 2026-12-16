@@ -53,4 +53,4 @@ if __name__ == "__main__":
 
 ## Next
 
-- [Logging](logging.md)
+- [Logging](../observe/logging.md)

@@ -1,12 +1,12 @@
 # Events & traces API
 
-The observable core of Simulatte: events and the bus, entities, deterministic randomness, the semantic digest, provenance, traces and KPI collectors. For a conceptual tour see the [Events, traces and KPIs guide](../guides/events-and-traces.md).
+The observable core of Simulatte: events and the bus, entities, deterministic randomness, the semantic digest, provenance, traces and KPI collectors. For a conceptual tour see the [Events, traces and KPIs guide](../observe/events-and-kpis.md).
 
 The stable entry points are also exported from the top-level package: `Environment`, `Runner`, `Provenance`, `TraceRecorder`, `Trace`, `KPI`, `Collector`, `Event`, `DomainEvent` and `ObserverEvent`.
 
 ## Events
 
-Typed events, state deltas and the event bus (`simulatte.events`). Subscribe with `env.bus.subscribe(handler, types)`; emit with `env.emit` behind an `env.wants` guard. The [Events, traces and KPIs guide](../guides/events-and-traces.md) explains the model.
+Typed events, state deltas and the event bus (`simulatte.events`). Subscribe with `env.bus.subscribe(handler, types)`; emit with `env.emit` behind an `env.wants` guard. The [Events, traces and KPIs guide](../observe/events-and-kpis.md) explains the model.
 
 ::: simulatte.events.Event
     options:

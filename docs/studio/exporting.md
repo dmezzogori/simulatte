@@ -25,7 +25,7 @@ Studio, with no server and no network. It has no Overview panel.
 
 Studio warns when the recording is larger than 25 MiB, since the page is then slow to open, and refuses one
 larger than 100 MiB. For a larger recording, export a video, or record at level `kpi` (see
-[Events, traces and KPIs](../guides/events-and-traces.md)).
+[Record and replay a trace](../observe/traces.md)).
 
 ## A video or images
 

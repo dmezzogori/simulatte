@@ -104,7 +104,7 @@ shopfloor/jobs_in_system: 14.974
 Each KPI is named `<owner>/<name>`. `makespan` is the mean time from a job's creation to its completion,
 `tardy_fraction` the share of jobs completed after their due date, and `utilization` the mean share of the
 machines' capacity in use. The job KPIs count the jobs completed in the window.
-[Events, traces and KPIs](../guides/events-and-traces.md#8-kpis-and-collectors) describes the collectors.
+[Events and KPIs](../observe/events-and-kpis.md) describes the collectors.
 
 ## 3. Several seeds
 
@@ -159,7 +159,7 @@ tardy_fraction: mean 0.205, standard deviation 0.083
 
 The seeds differ a great deal, seed 4 most of all: a conclusion from one run of this shop would be weak.
 [Multi-run experiments](../tutorials/multi-run-experiments.md) runs the seeds in parallel, and
-[Experiments and comparisons](../guides/experiments.md) reports confidence intervals over replications.
+[Experiments and comparisons](../observe/experiments.md) reports confidence intervals over replications.
 
 ## 4. Record the run
 

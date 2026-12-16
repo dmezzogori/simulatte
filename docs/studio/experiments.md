@@ -5,7 +5,7 @@ Studio starts experiments, shows their statistics as they complete, and plays tw
 
 This page shows how to run an experiment from Studio, read its results and compare two runs. You need a model
 that runs in Studio, as in [Running a model](running-a-model.md). The statistics themselves, the experiment
-file and the command line are in the [experiments guide](../guides/experiments.md).
+file and the command line are in the [experiments page](../observe/experiments.md).
 
 ## 1. Define the experiment
 
@@ -95,7 +95,7 @@ any recording.
 - **Overlay selected** draws one KPI of up to eight replications, ticked in the list, on one time axis.
 - **Welch plot** averages one KPI over the replications of a configuration and smooths it with a moving
   average whose window you choose. Use it to choose a warm-up; see
-  [Choosing a warm-up](../guides/experiments.md#choosing-a-warm-up).
+  [Choose a warm-up](../observe/experiments.md#choose-a-warm-up).
 
 ## 5. Compare two recordings side by side
 
@@ -118,6 +118,6 @@ replays**.
 
 ## See also
 
-- [Experiments and comparisons](../guides/experiments.md): the experiment file in full, the Python API, how the
+- [Experiments and comparisons](../observe/experiments.md): the experiment file in full, the Python API, how the
   intervals are computed, replays and deleting old runs.
-- [Remote workers](../guides/remote-workers.md): running replications on other machines.
+- [Remote workers](../observe/remote-workers.md): running replications on other machines.

@@ -125,5 +125,5 @@ by event type, by the entity an event changes, by a time range or by text in the
 - [Running a model](running-a-model.md) runs a model from Studio, with a form for its parameters, instead of
   opening a file.
 - [Exporting](exporting.md) saves a recording as a page that plays without Simulatte, as a video or as images.
-- [Events, traces and KPIs](../guides/events-and-traces.md) describes the recorder and how to read a recording in
+- [Record and replay a trace](../observe/traces.md) describes the recorder and how to read a recording in
   Python.

@@ -80,6 +80,6 @@ A path in a command accepts `/` or `\`.
 ## What does not run on Windows
 
 - **Remote workers.** A Windows machine cannot be a remote worker, and driving SSH workers from Windows is
-  untested. Local experiments run. See [Remote workers](guides/remote-workers.md).
+  untested. Local experiments run. See [Remote workers](observe/remote-workers.md).
 - **Some benchmark scripts.** `lane_safety.py`, `layout_safety.py`, `plant_deadlock_survey.py`, `plant_load.py`
   and `plant_policy_safety.py` in `benchmarks/` stop a run with a POSIX signal and run on Linux and macOS only.

@@ -84,10 +84,10 @@ seeds, and opens a recorded run in Studio.
 | write my own dispatching, rest or charging decisions | [Decision slots and the coordinator](guides/decisions.md) |
 | draw a transport network and place facilities on it | [Layouts and networks](guides/layout.md) |
 | benchmark warehouse policies on a complete plant | [The plant warehouse](guides/plant.md) |
-| record a run, replay it and read its KPIs | [Events, traces and KPIs](guides/events-and-traces.md) |
+| record a run, replay it and read its KPIs | [Record and replay a trace](observe/traces.md) |
 | read the map that Studio draws | [The Studio map](guides/studio-map.md) |
-| run replications and compare configurations | [Experiments and comparisons](guides/experiments.md) |
-| run an experiment on other machines | [Remote workers](guides/remote-workers.md) |
+| run replications and compare configurations | [Experiments and comparisons](observe/experiments.md) |
+| run an experiment on other machines | [Remote workers](observe/remote-workers.md) |
 | look up a class or a function | [API reference](api/index.md) |
 | get help from an AI coding agent | [Agent skill](development/agent-skill.md) |
 | contribute | [Contributing](development/contributing.md) |

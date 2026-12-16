@@ -221,7 +221,7 @@ floor.
 - A recording of a **production model**, which has no transport network, is not drawn as a map. Its servers are
   boxes on the layout's grid, with the scale bar. The Overview panel says "No map for this trace".
 - A recording made **without `ReservationController`** has no held floor and no waits.
-- A **KPI-only recording** has no entities to draw. See [Events, traces and KPIs](../guides/events-and-traces.md)
+- A **KPI-only recording** has no entities to draw. See [Record and replay a trace](../observe/traces.md)
   for the recording levels.
 - A recording made by an **older version** opens, with what it recorded: the map leaves out what that version
   did not record.

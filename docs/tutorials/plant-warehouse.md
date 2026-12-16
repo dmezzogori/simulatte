@@ -4,7 +4,7 @@ This tutorial takes the finished-goods warehouse of a production plant from a co
 
 The plant model is a first version of a benchmark and its APIs are unstable. The tutorial says where it is known to fail or has not been tested, in the steps where you will meet it and in the last one. A code such as `W88` is a row of the design's decision table (`specs/2026-12-02-warehouse-design.md`, section 4) and one such as `F-20` a rule of the companion specification (`specs/2026-12-02-plant-warehouse-model.md`); the [guide](../guides/plant.md) gives each in words where it matters, and the tutorial does not depend on them.
 
-See also: [The plant warehouse model](../guides/plant.md) (every rule, KPI and known limit) · [Decision slots](../guides/decisions.md) · [Experiments](../guides/experiments.md) · [Plant examples](../examples/intralogistics.md#plant-reference) · [Intralogistics API](../api/intralogistics.md#plant-warehouse)
+See also: [The plant warehouse model](../guides/plant.md) (every rule, KPI and known limit) · [Decision slots](../guides/decisions.md) · [Experiments](../observe/experiments.md) · [Plant examples](../examples/intralogistics.md#plant-reference) · [Intralogistics API](../api/intralogistics.md#plant-warehouse)
 
 ---
 
@@ -28,7 +28,7 @@ Current uv writes the interpreter it selects into `requires-python` (`>=3.15` wi
 uv add "simulatte[studio]"
 ```
 
-The `studio` extra holds the viewer that step 9 uses, and it belongs here and not later: an experiment records the installed runtime, the interpreter and every installed package with its version and files, in each replication, and adding or changing a package afterwards changes the identity of every replication. The same experiment file then runs all its replications again (`reused 0` instead of reusing the earlier results), and `simulatte replay` of a replication made before the change answers `Installed runtime changed after preparation` (the [experiments guide](../guides/experiments.md#replays) lists it).
+The `studio` extra holds the viewer that step 9 uses, and it belongs here and not later: an experiment records the installed runtime, the interpreter and every installed package with its version and files, in each replication, and adding or changing a package afterwards changes the identity of every replication. The same experiment file then runs all its replications again (`reused 0` instead of reusing the earlier results), and `simulatte replay` of a replication made before the change answers `Installed runtime changed after preparation` (the [experiments guide](../observe/experiment-reference.md#replays) lists it).
 
 **From a checkout** of the repository, for changes not yet released. This is a different route, with two traps, so read this note first.
 
@@ -611,7 +611,7 @@ uv run simulatte view .simulatte/results/ATTEMPT_ID/run.simtrace
 
 The viewer serves `127.0.0.1` until you stop it with Ctrl-C and opens your browser; `--no-browser` prints a one-use link instead, to paste into one. It draws the plant as a map, with its racks, staging areas, docks and trucks, the vehicles and the traffic waits, and a panel that lists them (the [Studio page](../development/studio.md) describes it). Without the `studio` extra the command stops with `Studio requires optional dependencies: pip install "simulatte[studio]"` (exit code 2), which is why step 0 installs it. From a checkout, whose package carries no built viewer, it stops with `Studio assets missing or stale. Run pnpm --dir studio build && uv run python studio/scripts/package_assets.py` (exit code 2); the release's wheel contains them.
 
-A replay is not the only way to a trace. To record a run as it happens, attach a `TraceRecorder` to the plant's environment before the plant runs, and close the environment afterwards (the `with` block does it; the [guide to events and traces](../guides/events-and-traces.md#6-recording-a-trace) describes the recording). The guide's [first plant](../guides/plant.md#a-first-plant) shows the same three lines in `plant_mini.py`. The script below imports the configuration and the named policies of `plant_reference.py`, which is in the same directory:
+A replay is not the only way to a trace. To record a run as it happens, attach a `TraceRecorder` to the plant's environment before the plant runs, and close the environment afterwards (the `with` block does it; the [guide to events and traces](../observe/traces.md#record-a-run) describes the recording). The guide's [first plant](../guides/plant.md#a-first-plant) shows the same three lines in `plant_mini.py`. The script below imports the configuration and the named policies of `plant_reference.py`, which is in the same directory:
 
 ```python
 # file: record_plant.py
@@ -659,5 +659,5 @@ The guide's [Known limits of traffic](../guides/plant.md#known-limits-of-traffic
 ## Next
 
 - [The plant warehouse model](../guides/plant.md)
-- [Experiments](../guides/experiments.md)
+- [Experiments](../observe/experiments.md)
 - [Plant examples](../examples/intralogistics.md#plant-reference)

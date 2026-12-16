@@ -766,8 +766,8 @@ checks, and return the name of a registered rule or `None`. Its notifications `c
 
 ## Events
 
-The events of this guide are listed with their payloads in [Events, traces and KPIs](events-and-traces.md#the-fleet-layer)
-and in the [logging tutorial](../tutorials/logging.md#the-fleet-layer-and-agvs).
+The events of this guide are listed with their payloads in [Events, traces and KPIs](../reference/events.md#intralogistics)
+and in the [logging tutorial](../reference/events.md#intralogistics).
 
 ## Next
 

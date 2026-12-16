@@ -94,10 +94,14 @@ nav = [
     ]},
   ]},
   { "Observe and experiment" = [
-    { "Events, Traces & KPIs" = "guides/events-and-traces.md" },
-    { "Logging" = "tutorials/logging.md" },
-    { "Experiments & Comparisons" = "guides/experiments.md" },
-    { "Remote Workers" = "guides/remote-workers.md" },
+    { "Events and KPIs" = "observe/events-and-kpis.md" },
+    { "Record and replay a trace" = "observe/traces.md" },
+    { "Reproducibility" = "observe/reproducibility.md" },
+    { "Logging" = "observe/logging.md" },
+    { "Experiments and comparisons" = "observe/experiments.md" },
+    { "Experiment files and results" = "observe/experiment-reference.md" },
+    { "Remote workers" = "observe/remote-workers.md" },
+    { "Writing components that emit events" = "observe/emitting-events.md" },
   ]},
   { "Studio" = [
     { "Quickstart" = "studio/index.md" },
