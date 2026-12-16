@@ -26,7 +26,10 @@ Every environment has one layout, `env.layout`. It positions the entities and ho
 ## Geometry and networks
 
 Lengths are in metres and speeds in metres per unit of simulation time. A network is declared once, before
-the run starts, with `env.layout.set_network(...)` and one of `Explicit`, `Lattice` or `Lanes`.
+the run starts, with `env.layout.set_network(...)` and one of `Explicit`, `Lattice` or `Lanes`. The
+[network declarations](../intralogistics/reference/network-declarations.md) reference states the rules of each,
+and [layout files](../intralogistics/reference/layout-files.md) the format that `Layout.save` writes. The graph
+that `Explicit` takes is made of [`Node`, `Arc` and `LayoutGraph`](intralogistics/routing.md#graph).
 
 ::: simulatte.layout.Point
 

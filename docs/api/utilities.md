@@ -82,7 +82,7 @@ cannot describe it.
 ## Log sinks
 
 A sink writes the environment's log events, and at `DEBUG` its domain events, as text, JSON lines, SQLite
-rows or an in-memory history. The [logging tutorial](../tutorials/logging.md) shows them.
+rows or an in-memory history. [Logging](../observe/logging.md) shows them.
 
 ::: simulatte.logsinks.LogSink
 

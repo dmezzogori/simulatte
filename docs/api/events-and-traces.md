@@ -4,7 +4,8 @@ This page lists what makes a run observable and reproducible: events and the bus
 digest, the run manifest and traces. Use it to look up how to subscribe to events, declare an event or an
 entity of your own, and record or read a trace.
 
-[Events, traces and KPIs](../guides/events-and-traces.md) explains the model. The
+[Events and KPIs](../observe/events-and-kpis.md) explains the model, and
+[Record and replay a trace](../observe/traces.md) the trace file. The
 [event catalogue](../reference/events.md) lists every event with its fields.
 
 ## Events

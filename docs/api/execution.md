@@ -6,7 +6,7 @@ run from a script.
 
 Most users reach these through the command line and Studio and never import them. The rest of
 `simulatte.execution` is internal and can change in any release.
-[Experiments and comparisons](../guides/experiments.md) and [Remote workers](../guides/remote-workers.md)
+[Experiments and comparisons](../observe/experiments.md) and [Remote workers](../observe/remote-workers.md)
 describe how runs are executed.
 
 ## Run store

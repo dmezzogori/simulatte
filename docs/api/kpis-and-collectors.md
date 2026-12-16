@@ -5,7 +5,8 @@ produces and how to write one of your own.
 
 A collector subscribes to the event bus, measures over an observation window and is attached with
 `collector.attach(env)`. Collectors are observers: attaching one changes no result of the run.
-[Events, traces and KPIs](../guides/events-and-traces.md) explains the model. The collectors of an AGV fleet are
+[Events and KPIs](../observe/events-and-kpis.md) explains the model, and
+[KPI declarations and collectors](../observe/kpi-reference.md) states the rules. The collectors of an AGV fleet are
 on [Metrics and events](intralogistics/metrics-and-events.md).
 
 ## Framework

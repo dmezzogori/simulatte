@@ -5,7 +5,7 @@ a finished run and the statistics the report is computed with. Use it to look up
 method of the report.
 
 An experiment runs several configurations of one model over the same replications.
-[Experiments and comparisons](../guides/experiments.md) explains how to define and read one.
+[Experiments and comparisons](../observe/experiments.md) explains how to define and read one.
 
 ## Definition
 
