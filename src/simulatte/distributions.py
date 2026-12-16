@@ -296,7 +296,7 @@ class PureJobShopRouting(_Routing):
         servers: The pool of servers to sample from. Its order defines the
             canonical machine index used by the directed descriptions.
 
-    Example:
+    Examples:
         >>> from simulatte import Environment
         >>> from simulatte.distributions import PureJobShopRouting
         >>> from simulatte.scenario import Scenario
