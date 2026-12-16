@@ -53,10 +53,19 @@ class PreShopPool(Entity, kind="psp"):
     to react immediately when jobs arrive (e.g., for starvation avoidance).
 
     Example:
-        >>> from simulatte.policies.triggers import periodic_trigger, on_arrival_trigger
-        >>> psp = PreShopPool(env=env, shopfloor=shopfloor)
-        >>> env.process(periodic_trigger(psp, 1.0, my_release_fn))
-        >>> env.process(on_arrival_trigger(psp, my_on_arrival_fn))
+        >>> from simulatte import Environment
+        >>> from simulatte.policies.triggers import periodic_trigger
+        >>> from simulatte.psp import PreShopPool
+        >>> from simulatte.scenario import Scenario
+        >>> env = Environment(seed=1)
+        >>> scenario = Scenario()
+        >>> shop_floor, servers = scenario.build_floor(env)
+        >>> psp = PreShopPool(env=env, shopfloor=shop_floor)
+        >>> router = scenario.build_router(env, shop_floor, servers, psp=psp)
+        >>> def release_oldest(psp):
+        ...     psp.release(next(iter(psp.jobs)))
+        >>> process = env.process(periodic_trigger(psp, 1.0, release_oldest))
+        >>> env.run(until=100)
     """
 
     state_schema: ClassVar[StateSchema] = StateSchema(

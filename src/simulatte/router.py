@@ -108,6 +108,12 @@ class Router(Entity, kind="router"):
             label: Optional display label; defaults to the id.
 
         Example:
+            >>> from simulatte import Environment
+            >>> from simulatte.distributions import Exponential
+            >>> from simulatte.router import Router
+            >>> from simulatte.scenario import Scenario
+            >>> env = Environment(seed=1)
+            >>> shop_floor, servers = Scenario().build_floor(env)
             >>> router = Router(
             ...     env=env,
             ...     shopfloor=shop_floor,
@@ -119,6 +125,7 @@ class Router(Entity, kind="router"):
             ...     sku_service_times={"F1": {s: 2.0 for s in servers}},
             ...     due_date_offset_distribution={"F1": 30.0},
             ... )
+            >>> env.run(until=100)
         """
         self.env = env
         self.shopfloor = shopfloor

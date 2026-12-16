@@ -1018,7 +1018,9 @@ class Environment(simpy.Environment):
         """The in-memory history of recent log records (``log_history_size`` of them).
 
         Example:
-            >>> env.log_history.query(level="ERROR", since=100.0)
+            The error records from time 100 on (an excerpt: ``env`` is an :class:`Environment` after a run)::
+
+                errors = env.log_history.query(level="ERROR", since=100.0)
         """
         return self._log_history
 
