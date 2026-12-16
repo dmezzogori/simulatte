@@ -110,8 +110,6 @@ rule with at most one figure and name the script under `benchmarks/` that reprod
   the run block and say where they go; the page's test runs the two together.
 - A script under `examples/` that a page shows whole is part of the site: its comments, docstrings and prints
   follow these rules.
-- Some messages of the library carry a rule id in brackets (validation and preflight errors). Do not show such a
-  message: print the fields you need, or the exception's type.
 - Code blocks in pages are formatted by `ruff format`, which reads Markdown: run it before you compare a block
   with its output.
 
@@ -205,14 +203,14 @@ around it already says it. Do not replace a code by a vaguer pointer ("see the s
 that a reader of the code needs stays as a plain statement, with the `benchmarks/` script that reproduces it.
 
 Names that are part of behaviour stay, in code and where the site quotes them as code: a value a test or a user's
-program compares (the rule ids of `PLANT_RULE_IDS`, the `rule` of a `Problem`, a message's text), a command-line
+program compares (a rule name, the `rule` of a `Problem`, a message's text), a command-line
 option value, the file name of a fixture, and anything a trace or a store records.
 
 ## The checks
 
 Counts of internal references are held under ceilings in `tests/docs_internal_ceilings.json`: one per page under
 `docs/`, and one per package (directory) for the docstrings under `src/simulatte`. A page or package that is not
-listed has a ceiling of 0, so a new page starts clean. The ceilings only go down.
+listed has a ceiling of 0, so a new page starts clean. The ceilings only go down. The upgrading note is the one page not counted: it maps old values to new ones, so it shows the old.
 
 A new page is added to `"migrated"` in that file (redirect stubs too), keeping the list sorted: it then has no
 ceiling and no paragraph over the limit. After removing references, lower the ceilings:

@@ -82,9 +82,17 @@ def docstrings(source: str) -> list[str]:
     return found
 
 
+# The upgrading note maps the values of earlier versions to the present ones, so it shows the old values.
+NOT_COUNTED = {"development/upgrading.md"}
+
+
 def docs_counts() -> dict[str, int]:
     """The count of each page under ``docs/`` that has any, by its path from ``docs/``."""
-    counts = {p.relative_to(DOCS).as_posix(): count(p.read_text(encoding="utf-8")) for p in DOCS.rglob("*.md")}
+    counts = {
+        p.relative_to(DOCS).as_posix(): count(p.read_text(encoding="utf-8"))
+        for p in DOCS.rglob("*.md")
+        if p.relative_to(DOCS).as_posix() not in NOT_COUNTED
+    }
     return {page: n for page, n in sorted(counts.items()) if n}
 
 

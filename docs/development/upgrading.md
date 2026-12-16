@@ -13,6 +13,56 @@ even when its code runs unchanged. Run your models again and record them again a
 - **SimPy 4.1.2** or later. `pip` installs it with Simulatte.
 - On **PyPy**, version 3.12, without the `plot`, `rl` and `all` extras: see [Running on PyPy](../running-on-pypy.md).
 
+## From 0.19
+
+The plant's identifiers are plain words.
+
+- Read `diagnosis.rule` where you read `inputs["rule_id"]`; `PLANT_RULE_IDS` is gone.
+- Code that compares `Problem.rule`, or matches the bracketed label of a `ConfigError`, uses the new names:
+
+| Old | New |
+|---|---|
+| `X-02` | `wrong_type` |
+| `X-04` | `missing_value` |
+| `X-06` | `shares_sum` |
+| `X-12` | `invalid_value` |
+| `X-20` | `distribution_form` |
+| `X-21` | `distribution_parameters` |
+| `X-22` | `distribution_not_allowed` |
+| `D-12` | `lead_time_bounds` |
+| `D-20` | `profile_record` |
+| `D-32` | `absent_sku` |
+| `D-41` | `empty_class` |
+| `D-43` | `class_mismatch` |
+| `D-44` | `profile_supports` |
+| `D-45` | `profile_weights` |
+| `D-47` | `class_share_order` |
+| `D-48` | `stale_calibration`, and `lost_share` for the warning |
+| `D-49` | `stale_construction` |
+| `D-50` | `missing_alpha` |
+| `D-52` | `mono_target_unreachable` |
+| `D-53` | `mono_target_degenerate` |
+| `D-54` | `mono_search_failed` |
+| `D-60` | `custom_composer` |
+| `P3-D6` | `missing_composition` |
+| `F-02` | `shared_fleet_vehicles` |
+| `G-10` | `pallet_format` |
+| `G-31` | `backbone_spacing` |
+| `G-35` | `parking_capacity` |
+| `G-36` | `end_aisle_deadlock` |
+| `S-01` | `warehouse_pair` |
+| `S-04` | `sizing_input` |
+| `S-20` | `zero_capacity` |
+| `S-21` | `no_admissible_warehouse` |
+| `S-32` | `k_not_converged` |
+| `S-33` | `k_above_lead_time` |
+| `S-40` | `below_nominal` |
+| `S-42` | `high_utilization` |
+
+- Code that matches the text of a plant, fleet or lane-zone message matches the new text, which has no identifier.
+- The plant benchmarks take `sr01`, `sr02`, `sr03a-constant` and `sr04` as scenario names, `--load-observation`
+  for `--sr04-observation` and `--policy no-aisle-reservation` for `--policy as-first-worded`.
+
 ## From 0.18
 
 A production model, with a shop floor, servers, a pool, release policies and dispatching rules, runs unchanged.

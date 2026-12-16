@@ -2,6 +2,30 @@
 
 All notable changes to Simulatte are documented here.
 
+## Unreleased
+
+### Changed (breaking)
+
+- Every `Problem.rule` of the plant is a plain name (`invalid_value`, `high_utilization`, ...), also in the
+  bracketed label of `str(problem)` and of `ConfigError`. The plant's configuration reference lists them and the
+  upgrading note maps the old values.
+- Messages of the plant, of the fleet and of lane zones, and the plant's KPI descriptions, state their rule in words
+  and carry no identifier. The messages for a file written by an older version say so and what to do.
+- The plant benchmarks name their scenarios `sr01`, `sr02`, `sr03a-constant` and `sr04`; `--sr04-observation` is
+  `--load-observation` and `--policy as-first-worded` is `--policy no-aisle-reservation`. The Studio bench reads
+  `STUDIO_BENCH_TIMEOUT_MS`.
+
+### Removed (breaking)
+
+- `PLANT_RULE_IDS` and the `rule_id` key of the inputs of a plant diagnosis: the rule name is the identifier.
+
+### Documentation
+
+- The site is rewritten as user documentation in nine sections (Get started, Production control, Intralogistics,
+  Plant warehouse, Observe and experiment, Studio, Reference, Project), with a Studio section with screenshots, an
+  API reference that shows members, and reference pages that state the rules of the plant and of the fleet layer.
+  Old addresses redirect.
+
 ## 0.19.0 — 2026-12-12
 
 The intralogistics package moves individual pallets with missions, and every decision of the fleet is taken by a slot

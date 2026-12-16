@@ -142,8 +142,9 @@ loads it.
   `preflight` refuses an empty one.
 - A slot reads the `PlantView` and the documented fields of what it returns, and never a realisation of the demand
   before its event. `forbidden_reads` in `view.py` checks a policy module's text for the direct forms.
-- `PLANT_RULE_IDS`, the `rule` of a `Problem` and the bracketed ids in validation and preflight messages are values
-  that tests and users' code compare. They look like internal codes and are not: leave them.
+- Rule names and the `rule` of a `Problem` are plain snake_case words that tests and users' code compare; the
+  configuration reference under `docs/plant/reference/` lists the problem rules. A new one is a plain word too,
+  never a code.
 - The reference configurations are `sr01_config()` to `sr04_config()` in `scenarios.py`. The plant's tests share
   `tests/intralogistics/plant/support.py`, `named.py` (the reference set of policies) and `policies.py`.
 - Site: `docs/plant/` (reference for the configuration, geometry, fixed rules, slots, view, policies, KPIs and
