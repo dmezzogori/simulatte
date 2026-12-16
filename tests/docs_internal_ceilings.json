@@ -1,7 +1,5 @@
 {
-  "docs": {
-    "examples/intralogistics.md": 48
-  },
+  "docs": {},
   "docstrings": {},
   "migrated": [
     "api/core.md",

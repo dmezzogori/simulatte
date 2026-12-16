@@ -190,11 +190,11 @@ line for each read it finds, as `"line <n>: <what>"`, and an empty list for a mo
 ```python { .run }
 from simulatte.intralogistics.plant import forbidden_reads
 
-source = '''
+source = """
 class PeekAtTheClock:
     def choose(self, view, order, sku):
         return sorted(view.stock(sku), key=lambda pallet: pallet.holder.env.now)
-'''
+"""
 print(forbidden_reads(source))
 ```
 

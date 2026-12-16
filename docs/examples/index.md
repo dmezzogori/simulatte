@@ -21,4 +21,4 @@ Simulatte, later ones start at once. The same scripts are in
 Each run is one seed, so a table shows how the mechanisms differ on one sequence of arrivals, not which is best.
 [Many seeds with Runner](../tutorials/multi-run-experiments.md) shows how to compare over replications.
 
-The examples with vehicles are on the [intralogistics examples](intralogistics.md) page.
+The examples with vehicles are on the [intralogistics examples](../intralogistics/examples/index.md) page.

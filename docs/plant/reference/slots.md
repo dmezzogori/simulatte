@@ -14,8 +14,16 @@ a slot can read.
 
 ```python
 PlantController(
-    area_assignment=None, storage=None, retrieval=None, missions_ab=None, missions_c=None,
-    rest=None, charging=None, traffic=None, routing=None, uses_helpers=True,
+    area_assignment=None,
+    storage=None,
+    retrieval=None,
+    missions_ab=None,
+    missions_c=None,
+    rest=None,
+    charging=None,
+    traffic=None,
+    routing=None,
+    uses_helpers=True,
 )
 ```
 

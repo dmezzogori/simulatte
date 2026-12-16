@@ -39,4 +39,4 @@ With Simulatte installed in a project of your own, copy the script from its page
 `python <name>.py`. The intermediate and the advanced examples draw plots, which need the `plot` extra
 ([Installation](../../introduction/installation.md)).
 
-The examples of the plant warehouse are on [their own page](../../examples/intralogistics.md).
+The examples of the plant warehouse are in the [plant warehouse section](../../plant/index.md).

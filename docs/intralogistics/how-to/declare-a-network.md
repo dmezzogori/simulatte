@@ -75,9 +75,7 @@ with Environment(seed=7) as env:
         return layout.node_at(Address({"kind": "lattice", "i": i, "j": 0}))
 
     roles = {"WH_A_OUT": layout.port("WH-A", "out"), "N1": node(1), "N2": node(2), "N3": node(3), "WH_B_IN": node(4)}
-    system = build_simple_system(
-        env, layout=layout, nodes=roles, products=[SKU("part", 1, 1)], source_capacity=10
-    )
+    system = build_simple_system(env, layout=layout, nodes=roles, products=[SKU("part", 1, 1)], source_capacity=10)
     layout.place(
         system.source,
         position=Point(-2, 0),

@@ -51,8 +51,19 @@ Explicit(graph, *, clearance=0, blocked=None, capacity=None, capacities=None, bl
 ## Lattice
 
 ```python
-Lattice(bounds, neighbors=4, clearance=0, blocked=..., capacity=None, enabled=True, direction="both",
-        speed_limit=None, passing=None, block_length=None, zones=None)
+Lattice(
+    bounds,
+    neighbors=4,
+    clearance=0,
+    blocked=...,
+    capacity=None,
+    enabled=True,
+    direction="both",
+    speed_limit=None,
+    passing=None,
+    block_length=None,
+    zones=None,
+)
 ```
 
 A lattice is generated on the layout's grid, which you set first with `layout.set_grid(Grid(dx, dy))`.

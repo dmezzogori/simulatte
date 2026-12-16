@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import re
 import runpy
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -41,37 +40,6 @@ def test_run_blocks_match_example_files() -> None:
 def test_pairs_cover_all_gallery_scripts() -> None:
     scripts = sorted(p.name for p in EXAMPLES.glob("gallery_*.py"))
     assert sorted(PAIRS.values()) == scripts
-
-
-# The former examples page embeds no script any more: each example has a page of its own, checked below.
-INTRALOGISTICS_BLOCKS: list[str] = [
-]
-
-
-def test_intralogistics_run_blocks_match_example_files() -> None:
-    doc = (DOCS / "intralogistics.md").read_text(encoding="utf-8")
-    blocks = [block for block in RUN_BLOCK.findall(doc) if "simulatte.intralogistics.plant" not in block]
-    # The exact count is the escape guard: adding/removing an embedded block forces a test update.
-    assert len(blocks) == len(INTRALOGISTICS_BLOCKS), (
-        f"intralogistics.md: expected {len(INTRALOGISTICS_BLOCKS)} run blocks, found {len(blocks)}"
-    )
-    for block, script_name in zip(blocks, INTRALOGISTICS_BLOCKS, strict=True):
-        script = (EXAMPLES / script_name).read_text(encoding="utf-8")
-        assert block.strip("\n") == script.strip("\n"), f"intralogistics.md block has drifted from {script_name}"
-
-
-# The earlier guides of the fleet layer and of the plant are redirect stubs now: their blocks are in the pages of the
-# intralogistics and plant sections, which have tests of their own below.
-FLEET_LAYER_GUIDES: dict[str, int] = {}
-
-
-def test_the_run_blocks_of_the_fleet_layer_guides_execute() -> None:
-    for name, count in FLEET_LAYER_GUIDES.items():
-        guide = (ROOT / "docs" / "guides" / name).read_text(encoding="utf-8")
-        blocks = RUN_BLOCK.findall(guide)
-        assert len(blocks) == count, f"{name}: expected {count} run blocks, found {len(blocks)}"
-        for index, block in enumerate(blocks):
-            exec(compile(block, f"{name}:block-{index + 1}", "exec"), {"__name__": "__main__"})
 
 
 # The plant overview's first plant and the plant mini example page are `examples/plant_mini.py`, written as plain
@@ -255,7 +223,7 @@ def test_the_entry_pages_run_blocks_print_the_output_they_show(page: Path, capsy
 # The intralogistics explanation, how-to and reference pages: every block that shows its output prints it, with a Run
 # button or without one, and every run block shows its output. The counts are the escape guard.
 INTRALOGISTICS = ROOT / "docs" / "intralogistics"
-INTRALOGISTICS_RUN_BLOCKS = {
+INTRALOGISTICS_REFERENCE_RUN_BLOCKS = {
     "explanation/decision-round.md": 1,
     "explanation/layouts.md": 1,
     "explanation/pallets-holders-missions.md": 1,
@@ -269,13 +237,13 @@ INTRALOGISTICS_RUN_BLOCKS = {
 }
 
 
-@pytest.mark.parametrize("name", INTRALOGISTICS_RUN_BLOCKS)
-def test_the_intralogistics_pages_blocks_print_the_output_they_show(
+@pytest.mark.parametrize("name", INTRALOGISTICS_REFERENCE_RUN_BLOCKS)
+def test_the_intralogistics_reference_blocks_print_the_output_they_show(
     name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.chdir(tmp_path)
     page = INTRALOGISTICS / name
-    count = INTRALOGISTICS_RUN_BLOCKS[name]
+    count = INTRALOGISTICS_REFERENCE_RUN_BLOCKS[name]
     assert len(RUN_BLOCK.findall(page.read_text(encoding="utf-8"))) == count, f"{name}: expected {count} run blocks"
     blocks = shown_blocks(page)
     assert sum(run for run, _, _ in blocks) == count, f"{name}: every run block shows its output"

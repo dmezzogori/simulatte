@@ -181,7 +181,9 @@ def run(build, **parameters):
 print(f"{'wip_cap':<9}{'makespan':>9}{'tardy':>8}{'jobs on floor':>15}{'throughput':>12}")
 for wip_cap in (8, 12, 16, 24, 32):
     k = run(build_conwip_system, wip_cap=wip_cap)
-    print(f"{wip_cap:<9}{k['makespan']:>9.2f}{k['tardy_fraction']:>8.1%}{k['jobs_in_system']:>15.2f}{k['throughput']:>12.3f}")
+    print(
+        f"{wip_cap:<9}{k['makespan']:>9.2f}{k['tardy_fraction']:>8.1%}{k['jobs_in_system']:>15.2f}{k['throughput']:>12.3f}"
+    )
 ```
 
 ```text

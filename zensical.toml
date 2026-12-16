@@ -86,7 +86,6 @@ nav = [
       { "Advanced" = "intralogistics/examples/advanced.md" },
       { "Traffic" = "intralogistics/examples/traffic.md" },
       { "Components" = "intralogistics/examples/components.md" },
-      { "Plant examples" = "examples/intralogistics.md" },
     ]},
   ]},
   { "Plant warehouse" = [

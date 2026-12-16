@@ -34,7 +34,9 @@ env.run()
 
 print(f"the run ends at t = {env.now}")
 for job in shop_floor.jobs_done:
-    print(f"{job.id} ({job.sku}): finished at {job.finished_at}, waited {job.total_queue_time}, lateness {job.lateness}")
+    print(
+        f"{job.id} ({job.sku}): finished at {job.finished_at}, waited {job.total_queue_time}, lateness {job.lateness}"
+    )
 for server in (cutting, welding):
     print(f"{server.id}: utilization {server.utilization_rate:.1%}")
 ```
@@ -76,8 +78,10 @@ file:
 job = jobs[1]
 print(f"{job.id}: created {job.created_at}, due {job.due_date}, finished {job.finished_at}")
 for server in job.servers:
-    print(f"  {server.id}: entered {job.servers_entry_at[server]}, left {job.servers_exit_at[server]}, "
-          f"waited {job.queue_time_at(server)}")
+    print(
+        f"  {server.id}: entered {job.servers_entry_at[server]}, left {job.servers_exit_at[server]}, "
+        f"waited {job.queue_time_at(server)}"
+    )
 print(f"  makespan {job.makespan}, late: {job.late}")
 ```
 

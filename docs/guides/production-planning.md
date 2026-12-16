@@ -7,7 +7,7 @@ dispatching rule decides which job of a queue a machine takes next.
 
 This page says what the model contains, runs a small comparison, and lists the release policies and dispatching
 rules of the library. The model is for you if you study order release, workload control or dispatching, or need
-a shop as the source and destination of the pallets of an [intralogistics](intralogistics.md) model.
+a shop as the source and destination of the pallets of an [intralogistics](../intralogistics/index.md) model.
 
 You need Simulatte [installed](../introduction/installation.md). The [Quickstart](../introduction/quickstart.md)
 runs a first shop.

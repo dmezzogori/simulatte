@@ -4,7 +4,7 @@ This page lists the mistakes that are easy to make in a production model, by wha
 the fix of each. Look up your symptom; nothing here needs to be read in order.
 
 It assumes the names of the [Production control](production-planning.md) overview. For a failed run of a model
-with vehicles, see the [intralogistics](intralogistics.md) pages.
+with vehicles, see the [intralogistics](../intralogistics/index.md) pages.
 
 ## Nothing happens, or jobs never finish
 

@@ -53,7 +53,7 @@ This makes every component build its events, so a `DEBUG` run is slower.
 ## Write to a file
 
 ```python
-env = Environment(log_file="simulation.log")                      # text lines
+env = Environment(log_file="simulation.log")  # text lines
 env = Environment(log_file="simulation.jsonl", log_format="json")  # one JSON object per line
 ```
 
@@ -110,7 +110,7 @@ Each sink has its own level and its own component filter. `env.sinks` lists the 
 
 ```python
 for sink in env.sinks:
-    sink.disable_component("ReservationController")       # silence it everywhere
+    sink.disable_component("ReservationController")  # silence it everywhere
 env.log_history.enable_component("ReservationController")  # and keep it in the history
 ```
 

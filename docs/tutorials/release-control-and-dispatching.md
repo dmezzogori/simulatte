@@ -190,7 +190,9 @@ def slack_per_operation(job, server):
 def run(rule):
     env = Environment(seed=42)
     shop_floor = ShopFloor(env=env)
-    servers = [Server(env=env, capacity=1, shopfloor=shop_floor, name=name) for name in ("cutting", "welding", "painting")]
+    servers = [
+        Server(env=env, capacity=1, shopfloor=shop_floor, name=name) for name in ("cutting", "welding", "painting")
+    ]
     psp = PreShopPool(env=env, shopfloor=shop_floor)
     Router(
         env=env,
