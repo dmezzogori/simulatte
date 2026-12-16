@@ -1,14 +1,15 @@
-"""Determinism of the plant's runs (AC-47, R-05; design §9) and the lane checks on the reference scenarios.
+"""Determinism of the plant's runs and the lane checks on the reference plants.
 
-- AC-47: SR-01 with and without a trace recorder, the plant's collectors attached in both, has the same digest, demand
-  trace hash, decisions, KPIs and state of every named random stream; with and without the collectors, the same digest,
-  trace hash and stream states.
-- R-05: the digests of SR-01 and of SR-03A, each with its fixed demand, are pinned, and equal in fresh processes with
-  different ``PYTHONHASHSEED`` values.
-- The lane checks of ``PlantInvariants`` (plan 2's ``LaneMonitor`` checks, and W72's aisle check) hold on SR-01, SR-02
-  and SR-03A with the test policies, where the junctions have capacity 2, the profile is kinematic and the vehicles
-  park; the waits for a row, the rows held without a mission, the rest and make-way moves that ended where they
-  started and the waits for an aisle zone are counted from events and pinned (the acceptance record's "After Task 47").
+- Observers change nothing: the small reference plant (``sr01_config()``) with and without a trace recorder, the
+  plant's collectors attached in both, has the same digest, demand trace hash, decisions, KPIs and state of every named
+  random stream; with and without the collectors, the same digest, trace hash and stream states.
+- The digests of the small reference plant and of the transverse plant (``sr03a_config()``), each with its fixed
+  demand, are pinned, and equal in fresh processes with different ``PYTHONHASHSEED`` values.
+- The lane checks of ``PlantInvariants`` (those of ``LaneMonitor``, and the aisle check) hold on the small reference
+  plant, the small plant with batteries (``sr02_config()``) and the transverse plant with the test policies, where the
+  junctions have capacity 2, the profile is kinematic and the vehicles park; the waits for a row, the rows held
+  without a mission, the rest and make-way moves that ended where they started and the waits for an aisle zone are
+  counted from events and pinned.
 """
 
 from __future__ import annotations
@@ -49,23 +50,22 @@ from tests.intralogistics.test_stock_slots import giving_up, reserving, source_p
 
 ROOT = Path(__file__).resolve().parents[3]
 STEPS = 100_000
-"""The cap of SimPy steps of every run: SR-01 and SR-02 take about 4,400, SR-03A about 9,300."""
+"""The cap of SimPy steps of every run: the two small plants take about 4,400, the transverse plant about 9,300."""
 
-SCENARIOS: dict[str, tuple[Callable[[], PlantConfig], Sequence[Any]]] = {
-    "SR-01": (sr01_config, SR01_ROWS),
-    "SR-02": (sr02_config, SR01_ROWS),
-    "SR-03A": (sr03a_config, SR03A_ROWS),
+PLANTS: dict[str, tuple[Callable[[], PlantConfig], Sequence[Any]]] = {
+    "sr01": (sr01_config, SR01_ROWS),
+    "sr02": (sr02_config, SR01_ROWS),
+    "sr03a": (sr03a_config, SR03A_ROWS),
 }
-"""The reference scenarios run here, each with its configuration and its fixed demand (§16.1 for SR-01 and SR-02,
-:data:`SR03A_ROWS` for SR-03A)."""
+"""The reference plants run here, each with its configuration and its fixed demand (:data:`SR01_ROWS` for the two
+small plants, :data:`SR03A_ROWS` for the transverse plant)."""
 
 DIGESTS = {
-    "SR-01": "ba081d6e84517735584a484c787d13d9c9b1c8e278ed550a4050e9c16037782d",
-    "SR-03A": "ba09e1c8a163ef915b8b9f3b45248823be7c1df0c90fddcc4ccd1422d6af6b6e",
+    "sr01": "ba081d6e84517735584a484c787d13d9c9b1c8e278ed550a4050e9c16037782d",
+    "sr03a": "ba09e1c8a163ef915b8b9f3b45248823be7c1df0c90fddcc4ccd1422d6af6b6e",
 }
-"""The digests of SR-01 and SR-03A with ``test_controller`` (W77's aisle rule on) and their fixed demands, taken on
-CPython 3.14 after W72's aisle zones and again after W100's recorded yard and orders, which moved no event's time,
-order or payload (R-05: equal on every supported interpreter)."""
+"""The digests of the small reference plant and the transverse plant with ``test_controller`` (its aisle rule on) and
+their fixed demands, equal on every supported interpreter."""
 
 
 def streams(env: Environment) -> dict[str, Any]:
@@ -74,8 +74,8 @@ def streams(env: Environment) -> dict[str, Any]:
 
 
 def build(name: str) -> Plant:
-    """The scenario `name` of :data:`SCENARIOS` with ``test_controller`` and its fixed demand."""
-    config_of, rows = SCENARIOS[name]
+    """The plant `name` of :data:`PLANTS` with ``test_controller`` and its fixed demand."""
+    config_of, rows = PLANTS[name]
     config = config_of()
     env = plant_environment(config)
     return build_plant(env, config, controller=test_controller(config), demand=fixed_demand(orders_of(config, *rows)))
@@ -88,7 +88,7 @@ def ended(plant: Plant, steps: int) -> None:
 
 
 def bare_run(name: str) -> tuple[str, str, dict[str, Any]]:
-    """The scenario `name` with the semantic digest as its only subscriber, to its horizon within :data:`STEPS`: its
+    """The plant `name` with the semantic digest as its only subscriber, to its horizon within :data:`STEPS`: its
     digest, its demand trace's hash and its streams' states."""
     plant = build(name)
     env = plant.env
@@ -104,7 +104,7 @@ def digests(names: Sequence[str]) -> dict[str, str]:
     return {name: bare_run(name)[0] for name in names}
 
 
-# --- AC-47 ------------------------------------------------------------------------------------------------------------
+# --- Observers change nothing -----------------------------------------------------------------------------------------
 
 
 def outcome(found: Recorded) -> tuple[str | None, str, dict[str, Any]]:
@@ -118,8 +118,8 @@ def decisions(found: Recorded) -> list[tuple[float, str, str, tuple[str, ...]]]:
     return [(e.t, e.slot, e.decision, e.subjects) for e in found.events if isinstance(e, DecisionApplied)]
 
 
-def test_ac47_a_subscriber_changes_nothing(tmp_path: Path) -> None:
-    """AC-47, R-05 (design §9): SR-01 with ``test_controller`` and its fixed demand, run three times to 3600 within a
+def test_a_subscriber_changes_nothing(tmp_path: Path) -> None:
+    """The small reference plant with ``test_controller`` and its fixed demand, run three times to 3600 within a
     cap of steps: with a full trace recorder and the plant's KPIs (``attach_kpis``), with the KPIs and the digest
     alone, and with the digest as its only subscriber (no collector, no ``PlantInvariants``). The three have the same
     digest, the pinned one, the same demand trace hash and the same state of every named stream; the first two apply
@@ -131,10 +131,10 @@ def test_ac47_a_subscriber_changes_nothing(tmp_path: Path) -> None:
         ended(found.plant, found.steps)
         assert found.invariants.checked == len(found.events) and not any(isinstance(e, RunFailed) for e in found.events)
     reference = outcome(plain)
-    assert reference[0] == DIGESTS["SR-01"]
+    assert reference[0] == DIGESTS["sr01"]
     assert reference[1].startswith("sha256:") and "plant.line_choice" in reference[2]
     assert outcome(traced) == reference
-    assert bare_run("SR-01") == reference
+    assert bare_run("sr01") == reference
 
     assert decisions(traced) == decisions(plain) and len(decisions(plain)) == 96
     kpis = plain.plant.env.fingerprint().kpis
@@ -147,7 +147,7 @@ def test_ac47_a_subscriber_changes_nothing(tmp_path: Path) -> None:
 
 def final_state(plant: Plant) -> dict[str, Any]:
     """What a plant run ends in, read from the model alone: the time, every live entity's state (the coordinator's yard
-    and open orders among them, W100), each order's instants and the state of every named stream."""
+    and open orders among them), each order's instants and the state of every named stream."""
     env = plant.env
     return {
         "now": env.now,
@@ -157,17 +157,17 @@ def final_state(plant: Plant) -> dict[str, Any]:
     }
 
 
-def test_w100_a_run_with_no_subscriber_records_what_a_traced_run_records(tmp_path: Path) -> None:
-    """Observers never change results (design §9; ``tests/core/test_invariance.py`` for the production builders): SR-03A
-    with no subscriber of domain events, so no event is built, ends in the same state as with a full trace recorder,
-    the coordinator's recorded yard and orders included (W100), and the trace replays to that state."""
-    plain = build("SR-03A")
+def test_a_run_with_no_subscriber_records_what_a_traced_run_records(tmp_path: Path) -> None:
+    """Observers never change results (``tests/core/test_invariance.py`` for the production builders): the transverse
+    plant with no subscriber of domain events, so no event is built, ends in the same state as with a full trace
+    recorder, the coordinator's recorded yard and orders included, and the trace replays to that state."""
+    plain = build("sr03a")
     env = plain.env
     run = checked_run(plain, steps=STEPS)
-    # activated: nothing listens to W100's two new events or to the plant's existing ones, so none is built
+    # activated: nothing listens to order.staged, order.loaded or the plant's other events, so none is built
     assert not any(env.wants(cls) for cls in (OrderStaged, OrderLoaded, OrderIssued, TruckYardArrived))
     ended(plain, run())
-    traced = build("SR-03A")
+    traced = build("sr03a")
     path = tmp_path / "sr03a.simtrace"
     TraceRecorder(traced.env, path)
     ended(traced, checked_run(traced, steps=STEPS)())
@@ -188,12 +188,13 @@ print(json.dumps(digests(sys.argv[1:])))
 """
 
 
-@pytest.mark.timeout(240)  # measured: at most 1.6 s with its two fresh processes; each is bounded by 50 s
+@pytest.mark.timeout(240)  # about 2 s with its two fresh processes; each is bounded by 50 s
 @pytest.mark.parametrize("name", sorted(DIGESTS))
 def test_the_digest_is_pinned_and_equal_across_hash_seeds(name: str) -> None:
-    """R-05 (design §9): the digest of SR-01 and of SR-03A with ``test_controller`` and their fixed demands, each run
+    """The digest of the small reference plant and of the transverse plant with ``test_controller`` and their fixed
+    demands, each run
     in two fresh processes with ``PYTHONHASHSEED`` 0 and 1, bounded by a cap of steps and checked to reach 3600 with no
-    failure, equals the pinned one (the in-process runs of AC-47 and of the lane checks find it too)."""
+    failure, equals the pinned one (the in-process runs of the tests beside this one find it too)."""
     for hash_seed in ("0", "1"):
         completed = subprocess.run(
             [sys.executable, "-c", _HASH_SEED_SCRIPT, name],
@@ -208,11 +209,11 @@ def test_the_digest_is_pinned_and_equal_across_hash_seeds(name: str) -> None:
         assert json.loads(completed.stdout.splitlines()[-1]) == {name: DIGESTS[name]}, hash_seed
 
 
-# --- the lane checks on the reference scenarios ----------------------------------------------------------------------
+# --- the lane checks on the reference plants -------------------------------------------------------------------------
 
 
 LANE_COUNTS: dict[str, dict[str, Any]] = {
-    "SR-01": {
+    "sr01": {
         "row_waits": 0,
         "held": 5,
         "held_over_bound": 0,
@@ -226,7 +227,7 @@ LANE_COUNTS: dict[str, dict[str, Any]] = {
         "waits": 0,
         "completed": 3,
     },
-    "SR-02": {
+    "sr02": {
         "row_waits": 0,
         "held": 5,
         "held_over_bound": 0,
@@ -240,7 +241,7 @@ LANE_COUNTS: dict[str, dict[str, Any]] = {
         "waits": 0,
         "completed": 3,
     },
-    "SR-03A": {
+    "sr03a": {
         "row_waits": 0,
         "held": 52,
         "held_over_bound": 0,
@@ -255,20 +256,20 @@ LANE_COUNTS: dict[str, dict[str, Any]] = {
         "completed": 7,
     },
 }
-"""What :class:`LaneCounts` finds on each scenario, and the orders complete by 3600 (`completed`). SR-03A's two open
+"""What :class:`LaneCounts` finds on each plant, and the orders complete by 3600 (`completed`). The transverse plant's
+two open
 rest moves are AB-1's and AB-2's, sent at 3599.7 from the rows where their B missions concluded and still on their first
 arc at the horizon."""
 
 
-@pytest.mark.parametrize("name", sorted(SCENARIOS))
-def test_the_lane_checks_hold_on_the_reference_scenarios(name: str) -> None:
-    """SR-01, SR-02 and SR-03A with ``test_controller`` (``WaitOnly``, W77's aisle rule on) and their fixed demands run
-    to 3600 within a cap of steps under ``PlantInvariants`` with the lane checks of plan 2's ``LaneMonitor`` (at most
-    one vehicle on a row's nodes, a position holding a pallet entered only to pick it up, no wait for a row on its
-    access node or junction, a row left by the side it was entered) and W72's aisle check (at most one vehicle in an
-    aisle zone, companion G-38): no violation. The counts of :class:`LaneCounts` and the orders complete by 3600 are
-    those recorded in the acceptance record ("After Task 47"); with the invariants and the counts subscribed, SR-01's
-    and SR-03A's digests are the pinned ones."""
+@pytest.mark.parametrize("name", sorted(PLANTS))
+def test_the_lane_checks_hold_on_the_reference_plants(name: str) -> None:
+    """The three plants of :data:`PLANTS` with ``test_controller`` (``WaitOnly``, its aisle rule on) and their fixed
+    demands run to 3600 within a cap of steps under ``PlantInvariants`` with the lane checks of ``LaneMonitor`` (at
+    most one vehicle on a row's nodes, a position holding a pallet entered only to pick it up, no wait for a row on its
+    access node or junction, a row left by the side it was entered) and the aisle check (at most one vehicle in an
+    aisle zone): no violation. The counts of :class:`LaneCounts` and the orders complete by 3600 are pinned in
+    :data:`LANE_COUNTS`; with the invariants and the counts subscribed, the digests are the pinned ones."""
     plant = build(name)
     env = plant.env
     env.enable_digest()
