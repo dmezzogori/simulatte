@@ -26,6 +26,9 @@ A position is presentation: it changes what Studio draws and no result of a run.
 
 A facility with no node, and every production entity, keeps the grid placement.
 
+Without a footprint of its own an entity is 1 m by 1 m, with no rotation, no ports and `obstacle=False`; a
+node of the network is 0.1 m by 0.1 m. Lengths are in metres, and a position's `z` must be 0.
+
 ## Beside a node
 
 A buffer or a stand is placed beside the node it is served from.
@@ -33,7 +36,7 @@ A buffer or a stand is placed beside the node it is served from.
 - **Direction.** Away from the network: opposite to the mean of the unit vectors from the node to its
   neighbours. When they cancel, the direction is +y.
 - **Distance.** The centre is the node moved along that direction by half the facility's extent in it plus
-  1 m, so that the footprint does not cover the lane.
+  1 m, so that the footprint does not cover the arcs at the node.
 - **Overlaps.** A buffer that would overlap an explicit placement, or a buffer placed before it, is moved
   further along its direction in steps of its own extent. Buffers are processed in id order.
 - Nodes, parking areas and charging stations are not obstacles for that test. A buffer and a charging station
@@ -41,7 +44,7 @@ A buffer or a stand is placed beside the node it is served from.
 
 !!! warning "Inside a lattice, give buffers a position"
     The neighbours of a node inside a lattice cancel, so a buffer goes to +y of its node, where it can cover
-    part of the next lane.
+    part of the next aisle.
 
 ## Centred on a node
 
@@ -73,7 +76,7 @@ A vehicle type that declares a positive `length` has a size, `AGVType.size`: `(l
 length when no `width` is given. The vehicle's footprint is `length` along its heading by `width` across.
 Without a length the footprint is 1 m by 1 m.
 
-Studio draws the footprint and uses the widest vehicle to set the nominal width of lanes.
+Studio draws the footprint and uses the widest vehicle to set the width of the lanes it draws for the arcs.
 
 ## Overriding
 

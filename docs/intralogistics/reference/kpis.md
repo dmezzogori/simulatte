@@ -4,7 +4,8 @@ This page defines every KPI of the three fleet collectors: `FleetKPIs`, `Traffic
 Use it to know exactly what a number counts and over which window.
 
 Collectors and observation windows in general are described in
-[Events, traces and KPIs](../../guides/events-and-traces.md).
+[Events and KPIs](../../observe/events-and-kpis.md#attach-a-collector), and
+[Read fleet and traffic KPIs](../how-to/read-fleet-and-traffic-kpis.md) reads these in a program.
 
 ## Attaching a collector
 

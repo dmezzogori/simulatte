@@ -17,14 +17,16 @@ are larger and explain less.
 
 ## What each example uses
 
-| | Simple | Intermediate | Advanced | Traffic | Components |
-|---|---|---|---|---|---|
-| Dispatch slot | `NearestIdle` | `NearestIdle` | `RoundRobin` | `NearestIdle` | one written for each fleet |
-| Rest slot | `StayInPlace` | `NearestParking` | `NearestParking` | `NearestParking` | `NearestParking` |
-| Charging slot | `ThresholdThenFull(0.6)` | none | `ThresholdThenFull(0.2)` | none | `ThresholdThenFull(0.3)` |
-| Traffic control | free flow | free flow | free flow | `ReservationController` | `ReservationController` with `WaitOnly` |
-| Demand | four requests at the start | three batches of orders | orders at random intervals | a request every 30 s | a pallet every 30 s, a truck every 600 s |
-| Simulated time | 2 minutes | 2 hours | 8 hours | until the last delivery, 15 minutes | 1 hour |
+| Example | Dispatch, rest and charging slots | Traffic control | Demand | Simulated time |
+|---|---|---|---|---|
+| Simple | `NearestIdle`, `StayInPlace`, `ThresholdThenFull(0.6)` | free flow | four requests at the start | 2 minutes |
+| Intermediate | `NearestIdle`, `NearestParking`, no charging | free flow | three batches of orders | 2 hours |
+| Advanced | `RoundRobin`, `NearestParking`, `ThresholdThenFull(0.2)` | free flow | orders at random intervals | 8 hours |
+| Traffic | `NearestIdle`, `NearestParking`, no charging | reservations, the standard policy | a request every 30 s | 15 minutes, until the last delivery |
+| Components | one dispatch slot written for each fleet, `NearestParking`, `ThresholdThenFull(0.3)` | reservations, `WaitOnly` | a pallet every 30 s, a truck every 600 s | 1 hour |
+
+"Reservations" is `ReservationController`; [The policy](../reference/traffic.md#the-policy) describes the two
+traffic policies.
 
 ## Run an example
 

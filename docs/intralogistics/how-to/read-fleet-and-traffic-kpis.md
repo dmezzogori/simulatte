@@ -50,7 +50,7 @@ window, `request_wait` when no request was given to a vehicle. Read those with `
 - **Over time.** `FleetTimeSeries(fleet).attach(env)` records the utilization, the open requests, the missions
   concluded and the fill of each buffer as lists of `(time, value)`. Its `plot_fleet_utilization()`,
   `plot_open_requests()`, `plot_throughput()` and `plot_buffer_fill()` draw them, with the `plot` extra installed.
-- **Over replications.** One run is one sample. [Experiments and comparisons](../../guides/experiments.md) repeats
+- **Over replications.** One run is one sample. [Experiments and comparisons](../../observe/experiments.md) repeats
   a model over seeds and reports each KPI with a confidence interval.
 
 ## The complete program
@@ -166,4 +166,5 @@ Reading it:
 - **The energy KPIs are missing** because these vehicles have no battery. `charges` is a count, so it is 0.
 - **Traffic cost 596.6 s** in 44 waits, with no stuck wait and no deadlock.
 
-[Fleet and traffic KPIs](../reference/kpis.md) defines every KPI and says when each is reported.
+[Fleet and traffic KPIs](../reference/kpis.md) defines every KPI, and
+[When a KPI is absent](../reference/kpis.md#when-a-kpi-is-absent) says when each is reported.

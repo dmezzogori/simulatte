@@ -1,15 +1,15 @@
 # Intralogistics
 
 `simulatte.intralogistics` models the transport of pallets by fleets of automated guided vehicles (AGVs): vehicles
-drive on a network of nodes and lanes, pick pallets up, drop them off, park, charge and wait for one another. You
+drive on a network of nodes and arcs, pick pallets up, drop them off, park, charge and wait for one another. You
 write the rules that decide which vehicle does what, or take the stock ones, and measure the result.
 
 This page shows what the package contains and runs a first model. After it you know which page to read for what
 you want to do.
 
 Use it when the movement of goods is what you study: the size of a fleet, a dispatching rule, a charging rule,
-the layout of the lanes, congestion. For a complete warehouse with production lines, racks, docks and orders,
-start from the [plant warehouse](../guides/plant.md), which is built on this package. You need Simulatte
+the layout of the network, congestion. For a complete warehouse with production lines, racks, docks and orders,
+start from the [plant warehouse](../plant/index.md), which is built on this package. You need Simulatte
 [installed](../introduction/installation.md).
 
 ## The parts
@@ -87,22 +87,24 @@ The two vehicles carry two pallets each. After their second mission their batter
 slot sends them to the station at `N2`, where the run ends at 120 s. They have the same times because, by
 default, nothing keeps vehicles apart.
 
-The builder is for a first run and for tests. The [tutorial](tutorial/network-and-buffers.md) builds a model part
-by part, which is how a model of your own is made.
+The builder is for a first run and for tests: the
+[API reference](../api/intralogistics/coordinator-and-decisions.md#simulatte.intralogistics.build_simple_system)
+lists its arguments. The [tutorial](tutorial/network-and-buffers.md) builds a model part by part, which is how a
+model of your own is made.
 
 ## Where to go next
 
 | I want to | Read |
 |---|---|
 | build a model step by step | the tutorial, from [1. A network and two buffers](tutorial/network-and-buffers.md) |
+| generate a network, or place facilities on the map | [Declare a network and place facilities](how-to/declare-a-network.md) |
 | write the rule that dispatches, parks or charges vehicles | [Write a decision slot](how-to/write-a-decision-slot.md) |
+| model a rack, a staging area or a dock | [Use the holders](how-to/use-the-holders.md) |
 | give vehicles a battery and a charging station | [Add charging](how-to/add-charging.md) |
 | make vehicles wait for one another, without deadlocks | [Enable traffic control](how-to/enable-traffic-control.md) |
 | route by time or around congestion | [Choose a router](how-to/choose-a-router.md) |
 | measure a fleet | [Read fleet and traffic KPIs](how-to/read-fleet-and-traffic-kpis.md) |
 | find out why a run failed | [Diagnose a RunFailure](how-to/diagnose-a-run-failure.md) |
-| model a rack, a staging area or a dock | [Use the holders](how-to/use-the-holders.md) |
-| generate a network or load it from a file | [Declare a network and place facilities](how-to/declare-a-network.md) |
 | read whole models | the [examples](examples/index.md) |
 | watch a run | [Studio](../studio/index.md) |
 
@@ -111,9 +113,16 @@ To understand why the model behaves as it does, read the explanation pages:
 [The decision round](explanation/decision-round.md), [The traffic model](explanation/traffic.md) and
 [Layouts and networks](explanation/layouts.md).
 
-To look a fact up, use the reference: [the view's queries](reference/view.md),
-[triggers, decisions and rule names](reference/decisions-and-rules.md),
-[fleet commands and mission states](reference/fleet-and-missions.md), [holders](reference/holders.md),
-[traffic control](reference/traffic.md), [routers](reference/routing.md), [KPIs](reference/kpis.md) and
-[known limits](reference/known-limits.md). Every class and function is in the
-[API reference](../api/intralogistics.md).
+To look a fact up, use the reference:
+
+- for decisions: [the view's queries](reference/view.md) and
+  [triggers, decisions and rule names](reference/decisions-and-rules.md);
+- for the fleet and what it serves: [fleet commands and mission states](reference/fleet-and-missions.md) and
+  [holders](reference/holders.md);
+- for movement: [traffic control](reference/traffic.md) and [routers](reference/routing.md);
+- for the floor: [network declarations](reference/network-declarations.md),
+  [placement rules](reference/placement.md) and [layout files](reference/layout-files.md);
+- for results: [KPIs](reference/kpis.md) and [recorded state](reference/recorded-state.md);
+- before you design a network: [known limits](reference/known-limits.md).
+
+Every class and function is in the [API reference](../api/intralogistics.md).

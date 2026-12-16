@@ -85,8 +85,9 @@ the node is chosen.
 - A cost is in the router's own unit. Compare it only with costs of the same router.
 - `route_cost` returns a negative or NaN cost as the router gave it. The stock slots raise `ValueError` for
   one, naming the router.
-- A position inside a staging row costs what the travel into the row costs, and a node of a row that the
-  vehicle is not in costs `inf`.
+- A position inside a staging row costs what the travel into the row costs. A node of a row that the vehicle
+  is not in costs `inf`, and so does another position of the row the vehicle stands in; see
+  [Rows of a staging area](traffic.md#rows-of-a-staging-area).
 - The router is asked once per call. See [Routers](routing.md#the-cost-of-a-decision).
 
 !!! warning "A route query fails the run for a vehicle with an empty battery"

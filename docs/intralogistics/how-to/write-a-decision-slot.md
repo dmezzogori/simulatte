@@ -42,13 +42,14 @@ Every decision is checked before it is applied. One that breaks a rule ends the 
 - `Charge` a vehicle that is idle or ready and has no charge yet: `not view.charging(agv)`.
 - `Send` a vehicle to a node, or to a parking area with a free place: `view.parking_free(area) > 0`.
 
-[Triggers, decisions and rule names](../reference/decisions-and-rules.md) lists every rule.
+[Rule names](../reference/decisions-and-rules.md#rule-names) lists every rule.
 
 ## 3. Ask to be woken with `Wait`
 
 A slot is asked only when one of its triggers is raised. To act at a time when nothing else happens, answer
 `Wait(until)` with a time later than `view.now`: the slot is asked again then, whatever it listens to. A slot
 has one pending `Wait` at a time, and an earlier one replaces a later one.
+[Decisions](../reference/decisions-and-rules.md#decisions) has the details.
 
 ## 4. Start a rest slot from a stock one
 
@@ -59,7 +60,8 @@ ever.
 
 The stock slots `StayInPlace` and `NearestParking` do all three. The safe way to write your own is to hold
 them and call their `decide` for the cases you do not change, as `ParkAtNight` does below.
-[The decision round](../explanation/decision-round.md) explains these duties.
+[Idle vehicles and service nodes](../explanation/decision-round.md#idle-vehicles-and-service-nodes) explains
+these duties, and [Rest](../reference/decisions-and-rules.md#rest) states them in full.
 
 ## The complete program
 
@@ -205,7 +207,11 @@ env.run(until=400)
  259.7  rest      send    agv-0, Park
 ```
 
-The requests opened at 0 and 5 s leave together at 5 s, and those of 65 and 70 s at 70 s. The request of 170 s is
-alone: `Batch` answered `Wait(195.0)` and is asked again then. At 101 s both vehicles are at 28 %, under the threshold of
-50 %, and are sent to the one-place station, where `agv-1` queues. At 138.8 s the rest slot takes the charged `agv-0` off the station,
-though it is not night yet: that is the stock slot's doing.
+Reading it:
+
+- **Batches.** The requests opened at 0 and 5 s leave together at 5 s, and those of 65 and 70 s at 70 s.
+- **The wait.** The request of 170 s is alone: `Batch` answered `Wait(195.0)` and is asked again then.
+- **Charging.** At 101 s both vehicles are at 28 %, under the threshold of 50 %, and are sent to the one-place
+  station, where `agv-1` queues.
+- **Rest.** At 138.8 s the rest slot takes the charged `agv-0` off the station, though it is not night yet: that
+  is the stock slot's doing.

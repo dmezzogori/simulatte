@@ -125,7 +125,7 @@ class Shift:
         return self.inner.decide(view)
 
 
-with Environment() as env:
+with Environment(seed=7) as env:
     a, b, p = Node("A", 0, 0), Node("B", 20, 0), Node("P", 10, 5)
     env.layout.set_network(Explicit(LayoutGraph([a, b, p], [Arc(a, b), Arc(a, p), Arc(p, b)])))
     box = SKU("box", weight=10.0, volume=0.1)

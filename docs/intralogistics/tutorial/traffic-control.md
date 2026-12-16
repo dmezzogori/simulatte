@@ -173,16 +173,17 @@ At 130.6 s `agv-0` is parked and has a new mission. Its way out is the spur to `
 to park and has reserved the spur and `N3`. `agv-0` waits in the parking area, in the state `TRAFFIC_WAIT`, and
 leaves at 142.0 s, when `agv-1` has arrived and its own reservation is `granted`.
 
-The spur is a single two-way lane, so one vehicle uses it at a time. The parking area, with its two places, is
+The spur is a single two-way arc, so one vehicle uses it at a time. The parking area, with its two places, is
 where the two vehicles pass.
 
 The hour has 20 waits and the same 59 requests served. The waits are short because every vehicle that blocks
-another has somewhere to go. On a two-way lane with no place to pass, two vehicles can meet head-on and neither
+another has somewhere to go. On a two-way arc with no place to pass, two vehicles can meet head-on and neither
 can go on: that is a deadlock, and it ends the run.
-[Enable traffic control](../how-to/enable-traffic-control.md) shows how to lay out a network that avoids them, and
-[The traffic model](../explanation/traffic.md) explains reservations, waits and deadlocks.
+[Design the layout](../how-to/enable-traffic-control.md#5-design-the-layout) shows how to lay out a network that
+avoids them, and [The traffic model](../explanation/traffic.md) explains reservations, waits and deadlocks.
 
-Under traffic control an idle vehicle may not rest on a node where others are served, such as `STORE` or `LINE`.
-The rest slot of step 3 already sends idle vehicles to the parking area.
+Under traffic control an idle vehicle may not rest on a node where others are served, such as `STORE` or `LINE`:
+that is [the service-node rule](../reference/decisions-and-rules.md#the-service-node-rule). The rest slot of
+step 3 already sends idle vehicles to the parking area.
 
 Next: [7. KPIs and a recording](kpis-and-recording.md).

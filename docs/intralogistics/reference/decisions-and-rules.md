@@ -75,7 +75,8 @@ the raised triggers.
 
 ## The round
 
-The round runs after the last event of an instant, before time advances.
+The round runs after the last event of an instant, before time advances. The coordinator registers it with
+`env.at_settle(callback)`, which runs a callback at that point; code of your own can use the same hook.
 
 1. `before_round()` is called once. It does nothing unless a subclass overrides it.
 2. `controller.decide(view)` is called and each answer is applied in turn: a `Wait` schedules a timer, any
@@ -92,7 +93,7 @@ An answer that is not a decision raises `TypeError`.
 
 | Bound | Default | Past it |
 |---|---|---|
-| `env.settle_limit`, the passes of the settle hook at one instant; settable until activation | 1,000 | the run fails as `stalled` |
+| `env.settle_limit`, the times the `at_settle` callbacks run at one instant; settable until activation | 1,000 | the run fails as `stalled` |
 | `Coordinator(max_round_decisions=)`, the answers applied in one round, `Wait` included | 10,000 | the run fails as `stalled` |
 
 A run stopped with `env.run(until=t)` ends before the round at `t`. The round runs when the run continues.
@@ -181,7 +182,7 @@ holder would refuse. A request whose destination is full stays open.
 | Slot | Takes |
 |---|---|
 | `NearestIdle` | the candidate of least route cost to the pallet; ties by vehicle id |
-| `RoundRobin` | `candidates[cursor % len(candidates)]`, then advances the cursor; turns are not strict when the candidates change |
+| `RoundRobin` | the candidates in turn, by vehicle id. Turns are not strict when the set of candidates changes |
 
 ### Rest
 
@@ -368,7 +369,7 @@ class Careless:
         return None
 
 
-with Environment() as env:
+with Environment(seed=7) as env:
     a, b = Node("A", 0, 0), Node("B", 20, 0)
     env.layout.set_network(Explicit(LayoutGraph([a, b], [Arc(a, b)])))
     box = SKU("box", weight=10.0, volume=0.1)
@@ -403,7 +404,7 @@ the run failed: True
 ```
 
 A failed replication of an experiment keeps its kind, its instant and its KPIs up to the failure; see
-[Experiments and comparisons](../../guides/experiments.md).
+[Failed replications](../../observe/experiments.md#failed-replications).
 
 ## Extension points
 

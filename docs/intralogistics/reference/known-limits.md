@@ -16,14 +16,14 @@ are in [its own page](../../plant/reference/known-limits.md).
   fails.
 - **When.** The passing place is made only by a node capacity above 1. A vehicle that cannot enter a corridor
   or a branch waits one node before it, not on the roomy node.
-- **What to do.** Make the passing place a siding, or a lane declared with `passing=True`.
+- **What to do.** Make the passing place a siding, or an arc declared with `passing=True`.
 
 ### Make-way does not cascade
 
 - **What you meet.** Stuck waits, and deadlocks that no reaction resolves, on a small network.
 - **When.** An idle vehicle that blocks a wait has no free node to go to, because its neighbours are held by
   other idle vehicles. Idle vehicles are not asked to move in a chain.
-- **What to do.** Give the fleet parking areas off the main lanes, node capacities above 1, or one-way loops.
+- **What to do.** Give the fleet parking areas off the main routes, node capacities above 1, or one-way loops.
 
 ### A vehicle longer than the last leg to its rest
 
@@ -172,7 +172,7 @@ are in [its own page](../../plant/reference/known-limits.md).
 
 ### A buffer inside a lattice
 
-- **What you meet.** A buffer drawn over the next lane.
+- **What you meet.** A buffer drawn over the next aisle of the lattice.
 - **When.** Its node is inside a lattice, where "away from the network" has no direction.
 - **What to do.** Give it a position with `layout.place`.
 

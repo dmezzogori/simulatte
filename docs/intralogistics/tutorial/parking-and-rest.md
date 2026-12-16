@@ -111,6 +111,7 @@ The second pair of missions is confirmed at 62.7 s, the instant the first pair i
 asks the dispatch slot before the rest slot, so a vehicle with a request waiting takes it and is never sent to
 park.
 
-[The decision round](../explanation/decision-round.md) explains when each slot is asked and in which order.
+[The decision round](../explanation/decision-round.md#decisions-are-taken-at-the-end-of-an-instant) explains when
+each slot is asked and in which order.
 
 Next: [4. Your own dispatch slot](your-own-dispatch-slot.md).

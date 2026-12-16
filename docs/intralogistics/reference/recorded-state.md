@@ -4,7 +4,7 @@ This page lists the state that each entity of a transport model records: the fie
 Studio's Inspector under "Recorded fields", and in `Trace.state_at(t)`. Use it when you read a recorded run or
 write a tool that does.
 
-Recording and reading a trace are described in [Events, traces and KPIs](../../guides/events-and-traces.md),
+Recording and reading a trace are described in [Record and replay a trace](../../observe/traces.md),
 and what Studio draws from these fields in [Reading the map](../../studio/reading-the-map.md).
 
 ## What is recorded

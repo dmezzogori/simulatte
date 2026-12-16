@@ -54,14 +54,14 @@ nav = [
       { "7. KPIs and a recording" = "intralogistics/tutorial/kpis-and-recording.md" },
     ]},
     { "How-to" = [
+      { "Declare a network and place facilities" = "intralogistics/how-to/declare-a-network.md" },
       { "Write a decision slot" = "intralogistics/how-to/write-a-decision-slot.md" },
+      { "Use the holders" = "intralogistics/how-to/use-the-holders.md" },
       { "Add charging" = "intralogistics/how-to/add-charging.md" },
       { "Enable traffic control" = "intralogistics/how-to/enable-traffic-control.md" },
       { "Choose a router" = "intralogistics/how-to/choose-a-router.md" },
       { "Read fleet and traffic KPIs" = "intralogistics/how-to/read-fleet-and-traffic-kpis.md" },
       { "Diagnose a RunFailure" = "intralogistics/how-to/diagnose-a-run-failure.md" },
-      { "Use the holders" = "intralogistics/how-to/use-the-holders.md" },
-      { "Declare a network and place facilities" = "intralogistics/how-to/declare-a-network.md" },
     ]},
     { "Explanation" = [
       { "Pallets, holders and missions" = "intralogistics/explanation/pallets-holders-missions.md" },
@@ -79,8 +79,8 @@ nav = [
       { "Fleet and traffic KPIs" = "intralogistics/reference/kpis.md" },
       { "Recorded state" = "intralogistics/reference/recorded-state.md" },
       { "Network declarations" = "intralogistics/reference/network-declarations.md" },
-      { "Layout files, stages and diagnostics" = "intralogistics/reference/layout-files.md" },
       { "Placement rules" = "intralogistics/reference/placement.md" },
+      { "Layout files, stages and diagnostics" = "intralogistics/reference/layout-files.md" },
       { "Known limits" = "intralogistics/reference/known-limits.md" },
     ]},
     { "Examples" = [

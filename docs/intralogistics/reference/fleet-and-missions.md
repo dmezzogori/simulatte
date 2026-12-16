@@ -128,7 +128,7 @@ from simulatte.intralogistics import (
 )
 from simulatte.layout import Explicit
 
-with Environment() as env:
+with Environment(seed=7) as env:
     a, b = Node("A", 0, 0), Node("B", 20, 0)
     env.layout.set_network(Explicit(LayoutGraph([a, b], [Arc(a, b)])))
     box = SKU("box", weight=10.0, volume=0.1)
@@ -205,7 +205,8 @@ A `Mission` is a plain object, not an entity.
 | `revoked` | was withdrawn before it started |
 
 Each change emits `mission.state_changed` with a reason: `started`, `arrived`, `picked_up`, `dropped_off`,
-`left` or `gave_up`. A vehicle that already stands on a travel's goal does not enter that travel's state.
+`left` or `gave_up`. When the vehicle already stands on a travel's goal, the mission passes through that
+travel's state within the instant and the vehicle's own state does not change.
 
 A revocation emits `mission.revoked` and no `mission.state_changed`. A collector of missions subscribes to
 `mission.revoked` as well as to `mission.concluded`.
@@ -232,12 +233,18 @@ A travel without a pallet may give up when the traffic policy offers it. A trave
 ## Moves that a mission or a charge interrupts
 
 A vehicle on a rest or make-way move may be given a mission or a charge. The move is interrupted and the new
-work starts where the vehicle comes to rest: the first node ahead on its route that it can brake for.
-`Fleet.start_node(agv)` returns that node, and the command's route checks start from it.
+work starts where the vehicle comes to rest. `Fleet.start_node(agv)` returns that node, and the command's route
+checks start from it.
+
+| The vehicle | Comes to rest |
+|---|---|
+| is moving | on the first node ahead on its route that it can brake for |
+| waits for a traffic claim | where it waits, at once |
 
 - The parking place that the move had reserved is released at once.
 - A mission given to a moving vehicle and revoked before the vehicle stops never starts.
 - A vehicle on a mission or on its way to a charger is not interrupted.
+- A charge queued at a full station keeps its turn in the station's queue through a move of its vehicle.
 - A mission that enters a staging row does not start on a junction of that row: the move goes on to the next
   node of its route. `Fleet.start_node(agv, pick_up=position)` returns that node.
 
@@ -417,7 +424,7 @@ from simulatte.intralogistics.events import (
 )
 from simulatte.layout import Explicit
 
-with Environment() as env:
+with Environment(seed=7) as env:
     a, b, c = Node("A", 0, 0), Node("B", 10, 0), Node("C", 10, 8)
     env.layout.set_network(Explicit(LayoutGraph([a, b, c], [Arc(a, b), Arc(b, c)])))
     cart = AGVType(

@@ -35,7 +35,7 @@ serves it, whether a service is allowed now, and how long it takes. The library 
 | `Buffer` | positions served from one node, with an optional endless source or sink of pallets |
 | `Stand` | one handover position, such as the output of a line |
 | `Rack` | slots on several levels along an aisle, reached with a lift |
-| `StagingArea` | a grid of floor positions whose rows are lanes, entered and left by the same end |
+| `StagingArea` | a grid of floor positions in rows, each entered and left by the same end |
 | `Dock` | the place of one truck |
 | `Truck` | the positions of a truck's bed, loaded from its dock's node |
 
@@ -91,7 +91,8 @@ worth knowing:
 - **`leaving` exists only where the holder has a way out**, such as a truck's bed. The pallet is already in
   place; the mission ends when the vehicle is out.
 
-A vehicle that already stands on the node of a travel's goal skips that travel's state.
+A vehicle that already stands on the node of a travel's goal travels nothing: the mission passes through that
+travel's state within the instant.
 
 The program below loads one pallet into a truck and prints the mission's states and the instant the pallet
 changes hands:
@@ -115,7 +116,7 @@ from simulatte.intralogistics import (
 from simulatte.intralogistics.events import MissionStateChanged, PalletMoved
 from simulatte.layout import Explicit
 
-with Environment() as env:
+with Environment(seed=7) as env:
     p, a, d = Node("P", 0, 0), Node("A", 10, 0), Node("D", 30, 0)
     env.layout.set_network(Explicit(LayoutGraph([p, a, d], [Arc(p, a), Arc(a, d)])))
     box = SKU("box", weight=10.0, volume=0.1)

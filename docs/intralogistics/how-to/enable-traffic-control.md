@@ -7,8 +7,8 @@ read whether your layout copes.
 You should have a model with a fleet, a coordinator and a rest slot, as after
 [step 3 of the tutorial](../tutorial/parking-and-rest.md).
 
-By default a fleet runs under free flow: vehicles share nodes and lanes and never wait. That is right when
-congestion is not what you study. With `ReservationController` a vehicle moves only over the nodes and lanes it
+By default a fleet runs under free flow: vehicles share nodes and arcs and never wait. That is right when
+congestion is not what you study. With `ReservationController` a vehicle moves only over the nodes and arcs it
 has reserved, and waits when they are taken.
 
 ## 1. Give the vehicle type a length
@@ -42,7 +42,8 @@ The node of a parking area or a charging station holds as many vehicles as the f
 ## 4. Keep a rest slot
 
 Under traffic control an idle vehicle may not rest on a **service node**: a node from which a holder or a
-charging station is served. The rest slot moves it off. Give the controller `NearestParking` or `StayInPlace`,
+charging station is served. The rest slot moves it off, and a controller that leaves it there fails the run:
+[the service-node rule](../reference/decisions-and-rules.md#the-service-node-rule). Give the controller `NearestParking` or `StayInPlace`,
 and the fleet a parking area with a place for every vehicle.
 
 ## 5. Design the layout
@@ -51,17 +52,17 @@ A wait ends when the vehicle ahead moves on. It never ends when two vehicles eac
 is a deadlock, and a deadlock that cannot be broken fails the run. Deadlocks come from layouts with no place for
 one vehicle to let another by.
 
-- **Give vehicles a place to pass.** A siding, two lanes between two junctions, lets opposite traffic pass. So
+- **Give vehicles a place to pass.** A siding, a second way between two junctions, lets opposite traffic pass. So
   does an arc declared with `passing=True` whose end nodes hold two vehicles.
 - **Give nodes room.** A capacity above 1 on junctions and bays lets a vehicle wait there without blocking the
   one that must get past.
-- **Give idle vehicles somewhere to go.** Parking areas off the main lanes are where idle vehicles are sent to
-  make way. Without them idle vehicles end up on lanes and in front of bays.
+- **Give idle vehicles somewhere to go.** Parking areas off the main routes are where idle vehicles are sent to
+  make way. Without them idle vehicles end up on the routes and in front of bays.
 - **Use one-way loops** around bays and in busy areas, so that vehicles do not meet head-on at all.
-- **Split long arcs.** A lane is reserved whole, so on a long arc a follower waits until the leader has left it.
+- **Split long arcs.** An arc is reserved whole, so on a long one a follower waits until the leader has left it.
   `Explicit(graph, block_length=5.0)` cuts every longer arc into equal pieces.
 
-The controller already protects a single two-way lane between two junctions: it lets vehicles into it from one end
+The controller already protects a chain of two-way arcs between two junctions: it lets vehicles into it from one end
 at a time. A vehicle bound for a dead end waits outside it until the dead end is free.
 
 ## 6. Choose what happens in a wait
@@ -168,7 +169,8 @@ All twelve transfers are delivered. There were 22 waits, 203.5 s in all, and no 
 the vehicle ahead moved on. A layout in trouble shows as `stuck_waits`, `deadlocks_resolved` or `give_ups` above 0
 long before a run fails.
 
-[Traffic control](../reference/traffic.md) lists the controller's arguments, the policies and the reactions,
+[Traffic control](../reference/traffic.md) lists the controller's arguments, the
+[policies and the reactions](../reference/traffic.md#the-policy);
 [The traffic model](../explanation/traffic.md) explains reservations and deadlocks, and
-[Known limits](../reference/known-limits.md) says where a layout can still deadlock. To see the waits on a map,
+[Known limits](../reference/known-limits.md#traffic) says where a layout can still deadlock. To see the waits on a map,
 record the run and open it in [Studio](../../studio/reading-the-map.md#traffic).

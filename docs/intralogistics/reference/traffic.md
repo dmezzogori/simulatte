@@ -60,11 +60,11 @@ A declared capacity smaller than the facilities' sum is logged as a warning at a
 One segment per pair of adjacent nodes, shared by both directions, with the arc's length. Its id is the two
 node ids in sorted order joined by `~`, such as `"C1~J"`.
 
-- A segment is held with a direction. Every holder of a single-lane segment has the same direction, and the
+- A segment is held with a direction. Every holder of a segment without `passing` has the same direction, and the
   extents of the holders must fit in its length.
 - On a segment whose arc has `passing=True`, only holders in the same direction count, so opposite traffic
   may be on it at once.
-- A vehicle that reverses on a single-lane segment holds it in both directions until its body has left it.
+- A vehicle that reverses on a segment without `passing` holds it in both directions until its body has left it.
 
 ### Zones
 
@@ -299,19 +299,21 @@ deadlock: the detection ignores vehicles that are not waiting.
 
 - The controller emits `traffic.wait_stuck` and logs a warning, once per wait.
 - A stuck wait changes no mission and fails no run. It can still end if traffic changes.
-- A wait under a policy that asks for no review is reported when the controller is next entered for
-  something other than a grant or a release, which can be later than the instant it became stuck.
+- Under a policy that asks for no review, such as `WaitOnly`, the report can come later than the instant the
+  wait became stuck; see [Known limits](known-limits.md#a-stuck-wait-reported-late).
 
 ## Rows of a staging area
 
-A staging area's rows are lanes. [Holders](holders.md#the-network-of-a-row) gives the declaration; these are
-the rules that follow from it.
+Each row of a staging area takes one vehicle at a time. [Holders](holders.md#the-network-of-a-row) gives the
+declaration; these are the rules that follow from it.
 
 - **Waiting.** A vehicle that finds a row held waits on the node before the row's junction.
 - **Junctions are service nodes.** No vehicle rests on one.
 - **Routes.** A route that starts or ends inside a row is the router's route outside the rows joined to the
   row's own path. A vehicle leaves a row by the end it entered, whatever is nearer. Routers know nothing of
   rows.
+- **No route within a row.** A vehicle that stands in a row has no route to another position of the same row:
+  `view.route_cost` answers `inf` and a command is refused with `unreachable`. It must leave the row first.
 - **Reactions.** A reroute and a step aside are not offered to a vehicle inside a row, and a step aside never
   lands on a junction of the row its travel enters.
 - **Starting a mission.** A mission given to a moving vehicle does not start on a junction of the row it

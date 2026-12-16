@@ -112,7 +112,7 @@ Two things in the output are worth a second look:
 - **Both vehicles end at `LINE`,** in front of Assembly, because nothing told them where to go once idle. The
   next step does.
 
-[Pallets, holders and missions](../explanation/pallets-holders-missions.md) explains the lifecycle of a mission,
-and [Fleet commands and mission states](../reference/fleet-and-missions.md) lists its states.
+[The life of a mission](../explanation/pallets-holders-missions.md#the-life-of-a-mission) explains the lifecycle,
+and [Missions](../reference/fleet-and-missions.md#missions) lists its fields and states.
 
 Next: [3. Parking and a rest slot](parking-and-rest.md).

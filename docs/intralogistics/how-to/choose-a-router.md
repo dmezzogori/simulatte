@@ -11,9 +11,9 @@ A router answers one question: the route from one node to another for a vehicle,
 
 | Router | Minimises | Use it when |
 |---|---|---|
-| `ShortestDistanceRouter()`, the default | the length of the route | lanes have one speed, or distance is what you count |
-| `FastestRouter()` | the travel time of the vehicle that asks | lanes have speed limits, or vehicles slow down in turns or with their load |
-| `CongestionAwareRouter()` | time, plus a penalty for the lanes that are held now | traffic is dense and there are alternative routes |
+| `ShortestDistanceRouter()`, the default | the length of the route | arcs have one speed, or distance is what you count |
+| `FastestRouter()` | the travel time of the vehicle that asks | arcs have speed limits, or vehicles slow down in turns or with their load |
+| `CongestionAwareRouter()` | time, plus a penalty for the stretches that are held now | traffic is dense and there are alternative routes |
 
 `FastestRouter` uses the vehicle's own speed, with its load and battery level, and each arc's `speed_limit`.
 

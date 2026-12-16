@@ -32,7 +32,7 @@ the floor. A slot above the floor costs a lift before the pallet changes hands a
 speeds of `AGVType(lift=LiftSpeeds(...))`. A vehicle type without `lift` serves the floor only. One vehicle at a
 time serves a column; a second one waits.
 
-## 3. A staging area: rows that are lanes
+## 3. A staging area: rows for one vehicle at a time
 
 ```python
 staging = StagingArea(env=env, name="Staging", rows=[[node("P0"), node("P1")]], access=[(node("SA"), node("EA"))])
@@ -48,7 +48,8 @@ Two things follow:
   `holder.check_reachable(position, agv, "drop_off")` returns the name of the rule that forbids the service, or
   `None`. `view.first_free(holder, agv)` returns the first free position the vehicle may drop off at.
 - **The network must declare each row as a zone** of capacity 1 with `hold_back`, over the row's nodes and the
-  lanes between them, as the program does. The area refuses any other declaration when the run starts.
+  arcs between them, as the program does. The area refuses any other declaration when the run starts;
+  [The network of a row](../reference/holders.md#the-network-of-a-row) lists what it checks.
 
 ## 4. A dock and its truck
 
@@ -133,7 +134,7 @@ nodes = {name: Node(name, x, y) for name, (x, y) in names.items()}
 line = ["IN", "R0", "R1", "J1", "SA", "P0", "P1", "EA", "J2", "D"]
 arcs = [Arc(nodes[a], nodes[b]) for a, b in zip(line, line[1:])]
 arcs += [Arc(nodes["J1"], nodes["BY"]), Arc(nodes["BY"], nodes["J2"])]
-row = ["SA", "P0", "P1", "EA"]  # the row is a lane: one zone over its nodes and the segments between them
+row = ["SA", "P0", "P1", "EA"]  # one zone over the row's nodes and the segments between them
 zones = {"row:0": {"members": [*row, *zip(row, row[1:])], "capacity": 1, "hold_back": True}}
 env.layout.set_network(Explicit(LayoutGraph(list(nodes.values()), arcs), zones=zones))
 node = env.layout.node
@@ -207,8 +208,9 @@ nearest first.
 Three lines of the slot are there because of the holders:
 
 - the pick-up check skips a pallet that is behind another in its row;
-- the route check skips a pallet the vehicle cannot drive to. A vehicle that stands in a row has no route to
-  another position of the same row: it must leave the row first, and the rest slot takes it out;
+- the route check skips a pallet the vehicle cannot drive to. A vehicle that stands in a row has
+  [no route to another position of the same row](../reference/traffic.md#rows-of-a-staging-area): it must leave
+  the row first, and the rest slot takes it out;
 - the drop-off check chooses a position the holder lets the vehicle reach.
 
 [Holders](../reference/holders.md) gives every argument, field and rule name of the five holders, and

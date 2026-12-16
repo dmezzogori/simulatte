@@ -147,9 +147,9 @@ agv-1: UNLOADED_TRAVEL at LINE, battery 37%
   `battery_degradation_fn=lambda level: 1.0` keeps its speed, so that the times of this model stay easy to read.
 - **The station.** `ChargingStation` has a node and a number of places, here one. `recharge_time=120.0` makes
   every charge take two minutes. The fleet is told about it with `charging_stations=`.
-- **The charging slot.** `ThresholdThenFull(threshold=0.3)` sends a vehicle to charge to full when its level is at
-  30 % or less when it becomes idle or is about to start a mission. A vehicle that finds the place taken queues
-  for it.
+- **The charging slot.** `ThresholdThenFull(threshold=0.3)` is asked when a vehicle becomes idle or is about to start a
+  mission, and sends it to charge to full if its level is at 30 % or less. A vehicle that finds the place taken
+  queues for it.
 - **Endless buffers.** `source=[box, rush]` refills each position of Storage as its pallet is picked up, and
   `sink=True` removes each pallet dropped at Assembly.
 - **The order stream.** `orders` is a process: a generator that opens a request, then waits for
@@ -177,7 +177,7 @@ message names the vehicle, the arc and the level. Put the line back before the n
 The vehicles plan no energy by themselves. Keeping them charged is the charging slot's job, and a threshold
 that is too low for the longest trip between two charges fails the run in the same way.
 
-[Add charging](../how-to/add-charging.md) shows how to choose the threshold and the other stock slot,
-`EnergyAware`.
+[Add charging](../how-to/add-charging.md#4-size-the-rule) shows how to choose the threshold and the other stock
+slot, `EnergyAware`.
 
 Next: [6. Traffic control](traffic-control.md).

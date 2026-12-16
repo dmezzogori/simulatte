@@ -182,7 +182,7 @@ simulatte view agv.simtrace      # with uv: uv run simulatte view agv.simtrace
 
 The command serves the viewer on your own machine and opens your browser. Ctrl-C stops it.
 
-![Studio showing the recorded model at t = 280 s: the loop drawn as lanes with chevrons, the two buffers, the parking area and the charging station, one vehicle amber in the parking area with a dashed line to the vehicle it waits for](../../assets/studio/tutorial-agv.png)
+![Studio showing the recorded model at t = 280 s: the loop drawn as strips of floor with chevrons, the two buffers, the parking area and the charging station, one vehicle amber in the parking area with a dashed line to the vehicle it waits for](../../assets/studio/tutorial-agv.png)
 
 <!-- Made by scripts/docs/studio_screenshots.mjs from the program of this page (seed 42), at t = 280 s. -->
 
@@ -198,5 +198,5 @@ describes the window, and [Reading the map](../../studio/reading-the-map.md) eve
 - **Other holders.** [Use the holders](../how-to/use-the-holders.md) adds a stand, a rack, a staging area and a
   dock with a truck.
 - **Whole models to read.** The [examples](../examples/index.md) run larger systems.
-- **A whole warehouse.** The [plant warehouse](../../guides/plant.md) is a complete plant built from one
+- **A whole warehouse.** The [plant warehouse](../../plant/index.md) is a complete plant built from one
   configuration.

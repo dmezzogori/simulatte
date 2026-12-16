@@ -95,7 +95,10 @@ with Environment(seed=7) as env:
 7 nodes; mission concluded at 22.1
 ```
 
-`build_simple_system` builds a source, a sink, a fleet and a coordinator on the five nodes you name. The port
+`build_simple_system` builds a source, a sink, a fleet and a coordinator on the five nodes you name: `nodes`
+maps each of the builder's five roles to a handle, as its
+[API reference](../../api/intralogistics/coordinator-and-decisions.md#simulatte.intralogistics.build_simple_system)
+says. The port
 `out` is on the edge of the source, and its connector joins it to the nearest node of the lattice: the network
 has the five nodes of the lattice and two of the connector. `require_path` makes preparation fail if no route
 leads from the port to the last node.

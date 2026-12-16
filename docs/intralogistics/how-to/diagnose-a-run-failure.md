@@ -43,9 +43,9 @@ and `positions` the ids involved. The other fields depend on the kind.
 **`invalid_decision`.** `slot` is the slot that answered, `decision` what it answered and `rule` the name of the
 rule it broke. `inputs` is what the slot could see: the triggers raised, and the state of the vehicle, the pallet
 and the destination the decision names. Fix the slot so that it answers only what holds:
-[Triggers, decisions and rule names](../reference/decisions-and-rules.md) says what each rule requires.
+[Rule names](../reference/decisions-and-rules.md#rule-names) says what each rule requires.
 
-**`deadlock`.** `held` pairs each vehicle with the nodes and lanes it holds, and `requested` with those it waits
+**`deadlock`.** `held` pairs each vehicle with the nodes and segments it holds, and `requested` with those it waits
 for. Draw the cycle: each vehicle waits for something another one holds. The cause is nearly always the layout.
 [Enable traffic control](enable-traffic-control.md#5-design-the-layout) says what to change.
 
@@ -55,14 +55,15 @@ level of exactly 0. Charge earlier: see [Add charging](add-charging.md#4-size-th
 
 **`stalled`.** A slot kept answering at one instant without the model moving on: more than 10,000 decisions in a
 round, or more than 1,000 passes at one time. Usually a slot answers the same decision again and again, or
-two slots undo each other. `detail` holds the count.
+two slots undo each other. `detail` holds the count, and [Bounds](../reference/decisions-and-rules.md#bounds)
+says how to change the two limits.
 
 ## 4. Look at the instant in Studio
 
 A recorded run that fails is still a complete recording: its last event is `run.failed`. Record the model with a
 `TraceRecorder`, open the file with `simulatte view`, and drag the timeline to the end. The map shows where every
 vehicle stood, what it held and whom it waited for, and the **Events** panel what happened just before.
-[Reading the map](../../studio/reading-the-map.md) describes the marks.
+[Reading the map](../../studio/reading-the-map.md#traffic) describes the marks.
 
 ## The complete program
 

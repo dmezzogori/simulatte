@@ -12,10 +12,10 @@ Read [Pallets, holders and missions](pallets-holders-missions.md) first. The rul
 Every fleet has a traffic controller, which grants its vehicles the right to move.
 
 - **`FreeFlowController`**, the default, grants everything at once. Vehicles never wait for one another and
-  can share nodes and lanes. Travel times are those of a vehicle alone on the network. Use it when traffic is
+  can share nodes and arcs. Travel times are those of a vehicle alone on the network. Use it when traffic is
   not what you study.
 - **`ReservationController`** enforces occupancy. A vehicle moves only on floor that it holds, so two vehicles
-  never share a node beyond its capacity and never meet head-on on a lane. Use it when congestion, blocking
+  never share a node beyond its capacity and never meet head-on between two nodes. Use it when congestion, blocking
   and waiting are part of what you measure.
 
 The rest of this page is about `ReservationController`. The model has no continuous collision avoidance:
@@ -40,23 +40,23 @@ flowchart LR
     K --- OUT
 ```
 
-*A small network. `J` has three neighbours and `K` has room for two vehicles, so the single lane between them
+*A small network. `J` has three neighbours and `K` has room for two vehicles, so the chain of arcs between them
 is a corridor, and `BAY` and `X` form a dead-end branch.*
 
 - A **node** admits as many vehicles as its capacity, 1 unless you declare more.
-- A **segment** is the lane between two adjacent nodes, shared by both directions. Vehicles on it all travel
-  the same way, unless the arc is declared with `passing=True`.
+- A **segment** is the floor between two adjacent nodes: one segment for an arc and its way back. Vehicles on
+  it all travel the same way, unless the arc is declared with `passing=True`.
 - A **zone** is a set of nodes and segments that you declare with the network; at most its capacity of
   vehicles may hold any of them. An intersection that admits one vehicle at a time is a zone.
-- A **corridor** is derived for you: a chain of single-lane segments between two nodes where vehicles can get
+- A **corridor** is derived for you: a chain of segments without `passing` between two nodes where vehicles can get
   out of each other's way. Vehicles in a corridor all travel in the same direction, and a vehicle going the
   other way waits at its end until the corridor is empty of oncoming traffic.
 - A **dead-end branch** is derived too: the nodes from a leaf of the network up to the first node with a way
   round. A vehicle claims the whole of its way into a branch before it leaves that node, so a vehicle that
   cannot get in waits where it does not block the way out.
 
-Corridors and branches exist because a single lane is where two vehicles block each other for good. Granting
-the lane as a whole moves the wait to its ends, where another vehicle can still pass.
+Corridors and branches exist because a stretch with no room to pass is where two vehicles block each other
+for good. Granting the stretch as a whole moves the wait to its ends, where another vehicle can still pass.
 
 ### Length
 
@@ -110,7 +110,7 @@ The library has two policies.
 
 An idle vehicle holds the node it stands on. Under the standard policy, when it blocks a waiting vehicle the
 controller looks for a node where it can rest out of the way, preferring a parking area, and the coordinator
-sends it there. This is a **make-way move**. It is why a network needs places off the main lanes for vehicles
+sends it there. This is a **make-way move**. It is why a network needs places off the main routes for vehicles
 with nothing to do.
 
 ## Deadlocks
@@ -158,7 +158,7 @@ from simulatte.intralogistics import (
 from simulatte.intralogistics.events import TrafficDeadlock, TrafficWaitEnded, TrafficWaitStarted
 from simulatte.layout import Explicit
 
-with Environment() as env:
+with Environment(seed=7) as env:
     bay, x, j, park = Node("BAY", 0, 0), Node("X", 10, 0), Node("J", 20, 0), Node("PARK", 20, 10)
     c1, c2, k, out = Node("C1", 30, 0), Node("C2", 40, 0), Node("K", 50, 0), Node("OUT", 60, 0)
     graph = LayoutGraph(
@@ -236,19 +236,19 @@ vehicle can wait behind an idle one to the end of the run. That shows in the KPI
 
 Deadlocks and stuck waits come from networks with no place for one vehicle to let another by.
 
-- **Give vehicles a place to pass.** A siding, two lanes between two junctions, or a lane declared with
+- **Give vehicles a place to pass.** A siding, a second way between two junctions, or an arc declared with
   `passing=True` whose end nodes have room for two vehicles.
 - **Give nodes room.** A capacity above 1 on junctions, bays and charger nodes lets a vehicle wait there
   without blocking the one that has to get past.
-- **Give idle vehicles somewhere to go.** Parking areas off the main lanes are where rest and make-way moves
-  send them. Without parking, idle vehicles end up on lanes and in front of bays.
+- **Give idle vehicles somewhere to go.** Parking areas off the main routes are where rest and make-way moves
+  send them. Without parking, idle vehicles end up on the routes and in front of bays.
 - **Use one-way loops** around bays and in busy areas, so that vehicles do not meet head-on at all.
 - **Split long arcs into blocks.** A claim holds a whole segment, so on a long arc a follower waits until the
   leader has left it. `block_length` in the network declaration cuts every longer arc into equal pieces.
 
 ## The rows of a staging area
 
-A staging area is a grid of floor positions in which each row is a lane: a vehicle enters a row from one end,
+A staging area is a grid of floor positions in which each row takes one vehicle at a time: a vehicle enters a row from one end,
 serves its position and leaves by the end it entered. Two things can go wrong in a row, and each has its own
 guard.
 

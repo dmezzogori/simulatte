@@ -141,7 +141,7 @@ an open request that it does not name is refused.
     [Diagnose a RunFailure](../how-to/diagnose-a-run-failure.md) shows how to read it.
 
 [Write a decision slot](../how-to/write-a-decision-slot.md) covers the rest and charging slots and `Wait`.
-[The view's queries](../reference/view.md) lists every query, and
-[Triggers, decisions and rule names](../reference/decisions-and-rules.md) every trigger and decision.
+[The view's queries](../reference/view.md) lists every query, and the reference of the round every
+[trigger](../reference/decisions-and-rules.md#triggers) and [decision](../reference/decisions-and-rules.md#decisions).
 
 Next: [5. Charging](charging.md).

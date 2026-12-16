@@ -45,6 +45,7 @@ moments, when a vehicle becomes idle and when it is about to start a mission. Th
 | `EnergyAware(reserve=0.0, until=1.0)` | its level does not cover its next mission and the way from there to the nearest station, plus `reserve` of the capacity |
 
 Both charge up to `until` of the capacity, at the nearest station the vehicle can reach.
+[Charging](../reference/decisions-and-rules.md#charging) gives their rules in full.
 
 Keep a rest slot in the controller. A charged vehicle holds its place at the station, and takes no mission, until
 it leaves the station's node, and it is the rest slot that sends it away.
@@ -156,6 +157,6 @@ No vehicle starts to charge at 40 %. A vehicle just above the threshold after on
 slot is asked again: `agv-0` is at 20 % when it is sent to charge, and at 13 % when it arrives. `agv-1` is sent at
 19 %, queues for the one place while `agv-0` charges, and arrives at 12 %.
 
-[Fleet and traffic KPIs](../reference/kpis.md) defines `energy_consumed`, `energy_charged` and `charges`, which
-measure charging over a run, and [Diagnose a RunFailure](diagnose-a-run-failure.md) reads a `battery_depleted`
+[FleetKPIs](../reference/kpis.md#fleetkpis) defines `energy_consumed`, `energy_charged` and `charges`, which
+measure charging over a run, and [Diagnose a RunFailure](diagnose-a-run-failure.md#3-read-the-diagnosis) reads a `battery_depleted`
 failure.
