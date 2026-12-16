@@ -18,7 +18,14 @@ Direction = Literal["forward", "backward"]
 
 @dataclass(frozen=True)
 class Segment:
-    """The lane piece between two adjacent nodes, shared by both directions. ``a.id < b.id``."""
+    """The lane piece between two adjacent nodes, shared by both directions.
+
+    Attributes:
+        a: The end with the smaller node id.
+        b: The other end.
+        length: The arc's length.
+        passing: Whether vehicles in opposite directions may hold it at once.
+    """
 
     a: Node
     b: Node
@@ -27,6 +34,7 @@ class Segment:
 
     @property
     def id(self) -> str:
+        """The two node ids in sorted order joined by ``~``, such as ``"C1~J"``."""
         return f"{self.a.id}~{self.b.id}"
 
 
@@ -35,7 +43,15 @@ class Zone:
     """An authored set of nodes and segments (node pairs) with an exclusive capacity.
 
     A model declares its zones with the network on the layout; the layout resolves them to these zones of canonical
-    nodes, which the :class:`~simulatte.intralogistics.ReservationController` takes at binding."""
+    nodes, which the :class:`~simulatte.intralogistics.ReservationController` takes at binding.
+
+    Attributes:
+        id: The zone's id.
+        members: Its nodes, and its segments as pairs of nodes.
+        capacity: How many vehicles may hold any member at once.
+        hold_back: Whether the zone is claimed one leg before its first member, so that a vehicle that cannot enter
+            waits outside it.
+    """
 
     id: str
     members: tuple[Node | tuple[Node, Node], ...]
@@ -45,11 +61,14 @@ class Zone:
 
 @dataclass(frozen=True)
 class Corridor:
-    """A derived chain with a same-direction rule.
+    """A derived chain of single-lane segments that vehicles enter in one direction at a time.
 
-    ``nodes[0]`` and ``nodes[-1]`` are the ports and are not members; ``forward`` follows the tuple. The ports are two
-    different nodes with ``nodes[0].id < nodes[-1].id``, except for a chain that leaves a port and returns to it: then
-    both ends are that port and ``forward`` is the direction whose first interior node has the smaller id.
+    Attributes:
+        id: ``"corridor:<smallest interior node id>"``.
+        nodes: The chain, end to end. ``nodes[0]`` and ``nodes[-1]`` are its ends and are not members;
+            ``"forward"`` follows the tuple. The ends are two different nodes with ``nodes[0].id < nodes[-1].id``,
+            except for a chain that leaves an end and returns to it: then both ends are that node and ``"forward"``
+            is the direction whose first interior node has the smaller id.
     """
 
     id: str
@@ -69,7 +88,13 @@ Resource = Node | Segment | Zone | Corridor
 
 @dataclass(frozen=True)
 class ClaimItem:
-    """One resource of a claim. ``direction`` is set for segments and corridors, ``None`` for nodes and zones."""
+    """One resource of a claim.
+
+    Attributes:
+        resource: A node, segment, zone or corridor.
+        direction: ``"forward"`` or ``"backward"`` for a segment or a corridor, None for a node or a zone. A
+            segment's forward direction goes from ``a`` to ``b``.
+    """
 
     resource: Resource
     direction: Direction | None = None
@@ -77,7 +102,12 @@ class ClaimItem:
 
 @dataclass(frozen=True)
 class Claim:
-    """The resources an AGV needs for ``legs`` consecutive legs, granted all at once."""
+    """The resources an AGV needs for some consecutive legs of its route, granted all at once.
+
+    Attributes:
+        items: The resources, each with its direction.
+        legs: How many legs the claim covers.
+    """
 
     items: tuple[ClaimItem, ...]
     legs: int

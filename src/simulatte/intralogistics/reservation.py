@@ -106,16 +106,15 @@ class ReservationController:
     corridors.
 
     Construct it before the layout is prepared, and give it to each fleet as `traffic_controller`. Fleets register
-    before activation and their vehicle types must have a ``length``. At activation the controller builds its
-    :class:`TrafficNetwork` from the graph, the capacities, the zones declared on the network and the corridors it
-    derives, and logs the network's warnings once.
+    before activation and their vehicle types must have a ``length``. At activation the controller derives its
+    resources from the network (node capacities, segments, zones, corridors, dead-end branches) and logs the
+    network's warnings once. The traffic reference page states how each is derived and the rules of claims, waits
+    and deadlocks.
 
-    The capacity of a node is the one declared on the network, else that of a parking area or a charging station of a
-    registered fleet on it, else `node_capacity`. No corridor is derived over a node of a staging row, so that a
-    row's lane zone alone governs it.
-
-    ``ledger`` (a :class:`~simulatte.intralogistics.traffic_holdings.HoldingsLedger`) records who holds what. Read it
-    freely; only the controller changes it.
+    Attributes:
+        ledger: A :class:`~simulatte.intralogistics.traffic_holdings.HoldingsLedger` that records who holds what.
+            Read it freely; only the controller changes it.
+        view: The read-only :class:`~simulatte.intralogistics.traffic.TrafficView` of the network and its traffic.
 
     Args:
         env: The environment.
@@ -178,6 +177,7 @@ class ReservationController:
 
     @property
     def graph(self) -> LayoutGraph:
+        """The graph of the network; available once the layout is prepared."""
         if self._pending_graph is not None:
             pending(self, "graph")
         assert self._graph is not None
@@ -240,6 +240,10 @@ class ReservationController:
 
         Args:
             fleet: A fleet of the environment, registered before activation.
+
+        Raises:
+            RuntimeError: The environment is already activated.
+            ValueError: A vehicle type of the fleet has no ``length``.
         """
         if self._network is not None:
             raise RuntimeError("register_fleet: the traffic network is already built; register before activation")
@@ -377,9 +381,10 @@ class ReservationController:
     def idle(self, agv: AGV) -> None:
         """Ask the idle `agv` to make way for the open waits it blocks.
 
-        The travel executor calls it when a vehicle has come to rest without a travel, or when its run stalled. An
-        idle vehicle's fleet is asked once, with the policy's ``make_way_target`` for the first wait in request
-        order. When the vehicle does not move, each of those waits is checked for the stuck condition now.
+        The coordinator calls it for a vehicle that has become idle (the fleet does, when it has no coordinator), and
+        the travel executor when a vehicle's run stalls. An idle vehicle's fleet is asked once, with the policy's
+        ``make_way_target`` for the first wait in request order. When the vehicle does not move, each of those waits
+        is checked for the stuck condition now.
 
         Args:
             agv: The vehicle that came to rest.

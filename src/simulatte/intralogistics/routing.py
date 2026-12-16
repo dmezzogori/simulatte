@@ -32,10 +32,17 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class RouteRequest:
-    """What a router is asked: a route for `agv` from `origin` to `destination` with `load_weight` on
-    board, avoiding the resources and nodes in `avoid`. `purpose` names the travel: ``"travel"``, ``"rest"``,
-    ``"make_way"``, ``"charging"`` or ``"step_aside"``. `agv` may be None for a request that is not made for a
-    vehicle."""
+    """What a router is asked: a route from `origin` to `destination`.
+
+    Attributes:
+        agv: The vehicle that will travel; None for a request that is not made for a vehicle.
+        origin: The node the route starts from.
+        destination: The node it ends at.
+        load_weight: The weight on board.
+        avoid: Traffic resources and nodes the route must go around; a reroute fills it.
+        purpose: What the travel is for: ``"travel"``, ``"rest"``, ``"make_way"``, ``"charging"`` or
+            ``"step_aside"``.
+    """
 
     agv: AGV | None
     origin: Node
@@ -47,7 +54,12 @@ class RouteRequest:
 
 @dataclass(frozen=True)
 class Route:
-    """A router's answer: a simple path from the origin to the destination and its cost in the router's own unit."""
+    """A router's answer.
+
+    Attributes:
+        nodes: A simple path along the graph's arcs from the origin to the destination.
+        cost: The route's cost in the router's own unit, comparable only with costs of the same router.
+    """
 
     nodes: tuple[Node, ...]  # a simple path from origin to destination
     cost: float  # the router's own unit; comparable only within one router
@@ -55,13 +67,26 @@ class Route:
 
 @runtime_checkable
 class Router(Protocol):
-    """Finds routes for the travels of a fleet; the default is :class:`ShortestDistanceRouter`.
+    """Finds routes for the travels of a fleet: the protocol of a router.
 
-    `route` returns None when there is no route. It must not change the simulation's state: rankings call it for
-    candidates that are never travelled. Costs are comparable only within one router.
+    Give one as ``Fleet(router=...)``; the default is :class:`ShortestDistanceRouter`. Any object with a
+    :meth:`route` method is a router.
     """
 
-    def route(self, request: RouteRequest, view: TrafficView) -> Route | None: ...
+    def route(self, request: RouteRequest, view: TrafficView) -> Route | None:
+        """Find a route for `request`.
+
+        It must not change the simulation's state: slots rank candidates by calling it for routes that are never
+        travelled.
+
+        Args:
+            request: What is asked.
+            view: The traffic view; ``view.graph`` is the graph to search.
+
+        Returns:
+            A route along the graph's arcs that honours ``request.avoid``, or None when there is none.
+        """
+        ...
 
 
 _HEADING_TOLERANCE = 1e-9
@@ -184,23 +209,25 @@ def shortest_path(
 
 
 class ShortestDistanceRouter:
-    """Router whose cost is the length of the route.
+    """Router whose cost is the length of the route; the default router of a fleet.
 
-    A leg that needs an avoided resource, or enters an avoided node, is excluded.
+    It minimises the summed length of the arcs, and ties break by node id. A leg that needs an avoided resource, or
+    enters an avoided node, is excluded.
 
     With ``"dijkstra"`` the router keeps the search from an origin and continues it for the next destination asked
-    from there, which gives the route a new search would give. A request is answered from a kept search only when it
-    avoids nothing and is made on a built-in view of a layout-built graph, from the graph's own node. A* keeps no
-    search.
-
-    The memory the kept searches hold grows with the graph: with the default `max_states`, up to about 25 MB per
-    1,000 nodes. Pass a smaller `max_states` for a large graph.
+    from there; the answer is the one a new search gives. The kept searches hold up to about 25 MB per 1,000 nodes
+    with the default `max_states`: pass a smaller one for a large graph.
 
     Args:
-        algorithm: ``"dijkstra"`` or ``"astar"``.
+        algorithm: ``"dijkstra"``, or ``"astar"`` for A* with the straight-line distance, which keeps no search.
         max_states: The most searches the router keeps, the least recently used discarded beyond it; 0 keeps none.
+
+    Raises:
+        ValueError: `algorithm` is neither of the two.
     """
 
+    # A request is answered from a kept search only when it avoids nothing and is made on a built-in view of a
+    # layout-built graph, from the graph's own node.
     # Memory of the kept searches, measured with tracemalloc on CPython 3.14 on lattices of 2,562 to 22,562 nodes: a
     # search by length takes 21 to 22 bytes per node settled everywhere, the kept costs included, and at most 24.7 at
     # any point. A kept search also keeps the cost of each route it has answered, so a destination asked again gets the
@@ -218,6 +245,15 @@ class ShortestDistanceRouter:
         self._states = SearchStates(max_states)
 
     def route(self, request: RouteRequest, view: TrafficView) -> Route | None:
+        """Find the shortest route for `request`.
+
+        Args:
+            request: What is asked.
+            view: The traffic view whose graph is searched.
+
+        Returns:
+            The route, whose cost is its length, or None when there is none.
+        """
         return self._route(request, view, None)
 
     def _route(
@@ -558,33 +594,28 @@ def checked_turning(agv_type: AGVType, name: str, angle: float) -> float:
 
 
 class FastestRouter:
-    """Router whose cost is the time the request's vehicle needs.
+    """Router whose cost is the travel time of the request's vehicle.
 
-    The time is that of the legs at ``min(v_max, speed_limit)``, or by ``travel_time`` for a profile without limits,
-    plus the turns. The limits are those of the request's load and the vehicle's battery level now. A vehicle that
-    cannot move (``v_max`` or ``accel`` not positive) has no route.
+    Pass it as ``Fleet(router=FastestRouter())`` when arcs have speed limits, vehicles turn slowly, or speed depends
+    on load or battery. A leg costs its length at ``min(v_max, speed_limit)``, with the limits of the vehicle's speed
+    profile for the request's load and its battery level now, or the profile's ``travel_time`` for a profile without
+    limits. With ``corner_speed`` or ``turn_time`` on the vehicle type each turn adds its time, the first one taken
+    at rest from the vehicle's heading at the origin. A vehicle that cannot move (``v_max`` or ``accel`` not positive)
+    has no route. A request without a vehicle is routed by length.
 
-    The vehicle's heading is taken as its heading at the origin: the first arc pays the turn from it, at rest. With a
-    turning model (``corner_speed`` for a profile with limits, or ``turn_time``) a node is never left for the node
-    the vehicle came from. The route is the least-cost walk cut to a simple path, so with a turn time it is not
-    guaranteed to be the least-cost simple path.
-
-    A request without a vehicle is routed by length, as :class:`ShortestDistanceRouter` does, and its cost is a
-    length: a cost is comparable only within one router and one kind of request. A leg is excluded when it enters an
-    avoided node or needs an avoided resource. Ties break by node id.
-
-    The router keeps the search from an origin and continues it for the next destination asked from there, which
-    gives the route a new search would give. A search is kept for everything its times depend on, so vehicles whose
-    limits follow the battery level give every level a search of its own. ``limits``, ``corner_speed``, ``turn_time``
-    and ``travel_time`` must be pure functions.
-
-    The memory the kept searches hold grows with the graph: with the default `max_states`, up to about 17 MB per
-    1,000 nodes, or about 42 MB per 1,000 arcs with a turning model. Pass a smaller `max_states` for a large graph.
+    The router keeps one search per origin and continues it for the next request; the answer is the one a new search
+    gives. ``limits``, ``corner_speed``, ``turn_time`` and ``travel_time`` must be pure functions. The kept searches
+    hold up to about 17 MB per 1,000 nodes with the default `max_states`, or 42 MB per 1,000 arcs with turns: pass a
+    smaller `max_states` for a large graph.
 
     Args:
         max_states: The most searches the router keeps, the least recently used discarded beyond it; 0 keeps none.
     """
 
+    # With turns, the route is the least-cost walk cut to a simple path, so it is not guaranteed to be the least-cost
+    # simple path, and a node is never left for the node the vehicle came from. Ties break by node id. A search is
+    # kept for everything its times depend on, so vehicles whose limits follow the battery level give every level a
+    # search of its own.
     # A request with a vehicle continues the search kept for everything its times depend on: for a profile with limits
     # the origin and v_max, with a turning model also the heading at the origin, the AGV type, accel and decel; for a
     # profile without limits the origin, the AGV type, the load, the battery level and, with a turning model, the
@@ -602,6 +633,20 @@ class FastestRouter:
         self._states = SearchStates(max_states)
 
     def route(self, request: RouteRequest, view: TrafficView) -> Route | None:
+        """Find the fastest route for `request`.
+
+        Args:
+            request: What is asked.
+            view: The traffic view whose graph is searched.
+
+        Returns:
+            The route, whose cost is the vehicle's travel time (a length for a request without a vehicle), or None
+            when there is none or the vehicle cannot move.
+
+        Raises:
+            ValueError: The speed profile or the vehicle type answers a value that is not allowed, such as a
+                negative or NaN time.
+        """
         return self._route(request, view, None)
 
     def _route(
@@ -680,19 +725,16 @@ class _Congestion:
 
 
 class CongestionAwareRouter:
-    """A heuristic router that steers a route away from legs that are busy now; it does not claim an optimum.
+    """A heuristic router that steers a route away from legs that are busy now.
 
-    The cost is that of `base` plus, for each leg, ``wait_weight * w * exp(-t / horizon)``. `t` is the cost
-    accumulated when the search expands the leg, in the unit of `base`, so a leg far ahead counts less: it will have
-    changed by the time the vehicle gets there. `w` is the largest, over the resources of the leg that their holders
-    make inadmissible for the requesting vehicle now, of ``(blocking holders + pending claims) * mean_hold``.
-    ``Route.cost`` includes the penalties.
+    Use it under :class:`~simulatte.intralogistics.reservation.ReservationController` when traffic is heavy and
+    vehicles should spread over alternative routes. Its cost is that of `base` plus, for each leg,
+    ``wait_weight * w * exp(-t / horizon)``: `t` is the cost accumulated when the search reaches the leg, so a leg far
+    ahead counts less, and `w` is the largest, over the leg's resources that are closed to the vehicle now, of
+    ``(blocking holders + pending claims) * mean_hold``. ``Route.cost`` includes the penalties.
 
-    The traffic is read as it is now, so the route is a good one, not the best one. Without a vehicle in the request
-    no penalty applies, and where no penalty applies the route and its cost equal the base router's exactly.
-
-    Under this router the reroute ratio of :class:`~simulatte.intralogistics.traffic_policy.StandardTrafficPolicy`
-    (``max_detour``) compares costs that include penalties, so it does not bound the detour in time.
+    The traffic is read as it is at the request, so the route is a good one, not the best one. Without a vehicle in
+    the request, the route and its cost are the base router's.
 
     Args:
         base: The router whose cost the penalties are added to: a :class:`FastestRouter` (the default) or a
@@ -702,6 +744,7 @@ class CongestionAwareRouter:
 
     Raises:
         TypeError: `base` is neither of the two routers, or is a subclass of one.
+        ValueError: `wait_weight` is negative or not finite, or `horizon` is not positive.
     """
 
     def __init__(
@@ -727,6 +770,15 @@ class CongestionAwareRouter:
         self.horizon = horizon
 
     def route(self, request: RouteRequest, view: TrafficView) -> Route | None:
+        """Find a route for `request` that avoids busy legs.
+
+        Args:
+            request: What is asked.
+            view: The traffic view whose graph and traffic are read.
+
+        Returns:
+            The route, whose cost is the base router's plus the penalties of its legs, or None when there is none.
+        """
         agv = request.agv
         if agv is None or self.wait_weight == 0.0:
             return self.base.route(request, view)
