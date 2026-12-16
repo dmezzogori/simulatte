@@ -1,12 +1,13 @@
 """The plant's KPIs over the observation window.
 
 :class:`PlantKPIs` is a :class:`~simulatte.kpi.Collector` scoped to the plant's coordinator: its scalars are keyed
-``"coordinator/<name>"``. It computes the measures of companion §14 that are the plant's
-and the lines' wait for a pick-up from the events alone and from the static description of the plant taken
+``"coordinator/<name>"``. It computes the plant's own measures (orders, trucks, docks, racks, staging areas, missions
+and occupancy) and the lines' wait for a pick-up from the events alone and from the static description of the plant
+taken
 when it is built (the docks, the racks and their slots, the staging areas, the lines and their stands, the holders of
 each mission type, the vehicles of each fleet and the arc lengths of the plant's network); it never reads state that a
 later event changes, so attaching it changes no digest, draw or decision. Vehicle time by exclusive state
-and traffic and energy are plan 1's ``FleetKPIs`` and ``TrafficKPIs``, which
+and traffic and energy are the fleet layer's ``FleetKPIs`` and ``TrafficKPIs``, which
 :meth:`Plant.attach_kpis <simulatte.intralogistics.plant.builder.Plant.attach_kpis>` attaches for every fleet with this
 collector (:class:`PlantCollectors`).
 """
@@ -116,7 +117,7 @@ def _open(name: str, unit: str, description: str) -> KPI:
 
 
 _FIXED: tuple[KPI, ...] = (
-    # R-08
+    # the window
     _kpi(
         "planned_duration", "s", "run", "The planned observation duration, observation_duration.", aggregation="value"
     ),
@@ -128,7 +129,7 @@ _FIXED: tuple[KPI, ...] = (
         "from the warm-up to the failure after a failure; absent when it is not positive.",
         aggregation="value",
     ),
-    # M-02, population O_W: the orders whose deadline is in the window
+    # orders: the population O_W is the orders whose deadline is in the window
     _count("orders_due", "orders", "Orders whose deadline is in the window, whatever their issue (|O_W|, M-02)."),
     _count("orders_due_completed", "orders", "Orders of O_W completed (loading end before the window's end)."),
     _count("orders_incomplete", "orders", "Orders of O_W not completed at the window's end."),
@@ -175,14 +176,14 @@ _FIXED: tuple[KPI, ...] = (
         aggregation="max",
         censoring="include",
     ),
-    # M-03
+    # backlog
     _count("backlog_past_deadline", "orders", "Issued orders not completed at the window's end, past their deadline."),
     _count(
         "backlog_not_past_deadline",
         "orders",
         "Issued orders not completed at the window's end, not past their deadline.",
     ),
-    # M-04
+    # trucks: yard waits and dock stays
     _count("yard_wait_count", "trucks", "Yard waits that ended (the truck admitted) in the window."),
     _mean("yard_wait_mean", "s", "truck", "Mean of entry - actual_arrival over the yard_wait_count waits."),
     _count("yard_wait_open_count", "trucks", "Trucks in the yard at the window's end."),
@@ -191,7 +192,7 @@ _FIXED: tuple[KPI, ...] = (
     _mean("dock_stay_mean", "s", "truck", "Mean of departure - entry over the dock_stay_count stays."),
     _count("dock_stay_open_count", "trucks", "Trucks at docks at the window's end."),
     _open("dock_stay_open_mean", "s", "Mean clipped time at the dock of the dock_stay_open_count trucks."),
-    # M-05
+    # throughput
     _kpi(
         "truck_throughput", "1/s", "truck", "Trucks departed in the window over observed_duration.", aggregation="rate"
     ),
@@ -202,9 +203,9 @@ _FIXED: tuple[KPI, ...] = (
         "Pallets dropped into trucks in the window over observed_duration.",
         aggregation="rate",
     ),
-    # M-06
+    # docks
     _weighted("dock_utilization", "fraction", "Clipped occupation of all docks over N_docks x observed_duration."),
-    # M-07
+    # racks
     _weighted("rack_occupancy_mean", "pallets", "Time-weighted pallets present in the racks."),
     _kpi(
         "rack_occupancy_max",
@@ -219,7 +220,7 @@ _FIXED: tuple[KPI, ...] = (
     _weighted("rack_occupancy_relative", "fraction", "rack_occupancy_mean over the racks' slots."),
     _weighted("rack_free_mean", "slots", "Time-weighted free rack slots (neither holding a pallet nor reserved)."),
     _weighted("rack_reserved_mean", "slots", "Time-weighted rack slots reserved for drop-offs."),
-    # M-08
+    # staging areas
     _weighted("staging_pallets_mean", "pallets", "Time-weighted pallets present in all staging areas."),
     _weighted("staging_assigned_share", "fraction", "Mean over the staging areas of their share of time assigned."),
     _weighted(
@@ -227,14 +228,14 @@ _FIXED: tuple[KPI, ...] = (
         "fraction",
         "Mean over the staging areas of their share of time assigned and empty.",
     ),
-    # W92: the production lines' wait for a pick-up
+    # the production lines' wait for a pick-up
     _weighted(
         "pickup_wait_share",
         "fraction",
         "Mean over the production lines of their share of time with a finished pallet on the stand waiting for its "
         "pick-up (W92).",
     ),
-    # M-13: a standstill made visible
+    # a standstill made visible: it is not a failure, so nothing else reports it
     _kpi(
         "traffic_wait_open_max",
         "s",
@@ -260,7 +261,7 @@ _FIXED: tuple[KPI, ...] = (
 
 
 def _mission_kpis(t: str) -> tuple[KPI, ...]:
-    """M-09 for the missions of type `t`."""
+    """The mission KPIs for the missions of type `t`."""
     return (
         _count(f"{t}_missions", "missions", f"Missions of type {t} concluded in the window."),
         _mean(f"{t}_mission_time_mean", "s", "mission", f"Mean confirmation to conclusion over {t}_missions."),
@@ -284,7 +285,7 @@ def _mission_kpis(t: str) -> tuple[KPI, ...]:
 
 
 def _occupancy_kpis(prefix: str, scope: str) -> tuple[KPI, ...]:
-    """M-11 for `scope` (a fleet or all vehicles)."""
+    """The occupancy KPIs for `scope` (a fleet or all vehicles)."""
     return (
         _weighted(
             f"{prefix}operational_occupancy",
@@ -355,8 +356,7 @@ class _Vehicle:
 
 
 class PlantKPIs(Collector):
-    """The plant's KPIs over the observation window, keyed
-    ``"coordinator/<name>"``.
+    """Collect the plant's KPIs over the observation window, keyed ``"coordinator/<name>"``.
 
     The window is :func:`~simulatte.kpi.observation_window`: ``[t_0, t_1)`` after ``plant.run()``, ``[t_0, t_stop]``
     after a failure; `D` below is its length, the effective duration. With ``D <= 0`` every KPI divided by `D`
@@ -408,8 +408,8 @@ class PlantKPIs(Collector):
       mission's ``service.phase`` events, loaded while the pallet is on the vehicle: the travel into a truck is loaded,
       the travel out is not, so the bed counts once per pallet), ``<t>_service_time_mean`` (the time of the
       vehicle in ``SERVICE`` while the mission was in progress, less the duration of every ``service.phase`` of the
-      mission with a positive distance: by the split by mission phase that M-10 as amended by W87 keeps for this
-      collector, the travel inside a truck is travel, counted apart from the drop-off, while ``FleetKPIs`` counts it as
+      mission with a positive distance: this collector splits a mission by its phases, so the travel inside a truck is
+      travel, counted apart from the drop-off, while ``FleetKPIs`` counts it as
       service time; a lift and a descent have no distance and stay service); over the missions started and not
       concluded at the window's end, ``<t>_open_missions`` and ``<t>_open_partial_mean`` (clipped time since the first
       start). A mission that gave up starts again (``mission.started`` once more): its start is its first start, so the
@@ -430,6 +430,9 @@ class PlantKPIs(Collector):
       failure: a replication with one is read before it is averaged.
 
     Attach it before activation (``RuntimeError`` after), through ``Plant.attach_kpis()`` or ``attach(env)``.
+
+    Args:
+        plant: The plant to observe, as ``build_plant`` returned it.
     """
 
     kpis: ClassVar[tuple[KPI, ...]] = (
@@ -694,7 +697,7 @@ class PlantKPIs(Collector):
         elif isinstance(event, TrafficWaitEnded):
             self._waits.pop(event.agv, None)
         elif isinstance(event, ServicePhase):
-            if event.distance:  # a travel inside the holder: travel, not service (M-10 as amended by W87)
+            if event.distance:  # a travel inside the holder (a truck's bed) counts as travel, not as service
                 mission = self._missions[event.mission]
                 (mission.loaded if agv.carrying else mission.unloaded).add(event.distance)
                 mission.service.add(-event.duration)
@@ -793,13 +796,13 @@ class PlantKPIs(Collector):
         return values
 
     def _orders(self, window: Window, reached: bool) -> dict[str, float | None]:
-        """M-02 over ``O_W`` and M-03 at the window's end."""
+        """The order KPIs over ``O_W`` and the backlog at the window's end."""
         end = window.end
         completed = self._completed
         lateness, overdue = _Tally(), _Tally()
         due = late = 0
         incomplete: list[float] = []
-        finished = sum(loading_end in window for loading_end in completed.values())  # M-15
+        finished = sum(loading_end in window for loading_end in completed.values())  # every order, not only O_W
         for order, deadline in self._deadlines.items():
             if deadline not in window:
                 continue
@@ -880,9 +883,14 @@ class PlantKPIs(Collector):
 @dataclass(frozen=True)
 class PlantCollectors:
     """The collectors :meth:`Plant.attach_kpis <simulatte.intralogistics.plant.builder.Plant.attach_kpis>` attached:
-    the plant's (:class:`PlantKPIs`), and plan 1's ``FleetKPIs`` (M-12's charges and energy) and ``TrafficKPIs``
-    (M-12's waits, stuck waits and deadlocks, ``deadlocks_resolved`` and ``deadlocks_unresolved``) of each fleet, by its
-    key of ``Plant.fleets``."""
+    the plant's (:class:`PlantKPIs`), and the ``FleetKPIs`` (time by state, charges and energy) and ``TrafficKPIs``
+    (waits, stuck waits and deadlocks) of each fleet.
+
+    Attributes:
+        plant: The plant's own collector.
+        fleets: The ``FleetKPIs`` of each fleet, by its key of ``Plant.fleets``.
+        traffic: The ``TrafficKPIs`` of each fleet, by the same key.
+    """
 
     plant: PlantKPIs
     fleets: Mapping[str, FleetKPIs]
