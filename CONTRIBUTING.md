@@ -26,7 +26,12 @@ The pre-commit hooks run Ruff, `ty` and, when a Python file is staged, the whole
 - Documentation (pages under `docs/`, docstrings of public names, the README sections that mirror the site) follows
   `.claude/skills/simulatte-docs/SKILL.md`: read it first. `tests/test_docs_internal.py` checks part of it
 - Design notes and plans under `specs/` and `plans/` belong to the feature branch: commit them there and remove them
-  before the merge to `main`
+  in a commit before the merge to `main`. They are not archived, and `main` tracks neither directory
+- Since those files do not stay, nothing that stays points at them. Code, comments, docstrings, test names, messages
+  and the site carry no id of a design note or a plan (a rule, decision, scenario or work-item id, a section sign), no
+  path into `specs/` or `plans/` and no record of the work (what a review added, what an earlier version did, the
+  date or commit of a measurement). Write the rule or the reason itself, in plain words, where it is needed. A
+  measured figure a reader needs is a plain statement with the script under `benchmarks/` that reproduces it
 
 ## Merging
 
@@ -52,8 +57,9 @@ uv run --no-sync simulatte experiment run plant.experiment.json
 ```
 
 Write `--no-sync` on every `uv run`. A project whose `pyproject.toml` lists `simulatte` in its dependencies, as the
-plant guide's does, is synced by a plain `uv run`, which replaces the checkout with the release on PyPI without a word. A project that does not list it can use a plain `uv run`. A release installed from PyPI
-does not meet any of this.
+one of [Run a plant experiment](docs/plant/how-to/run-an-experiment.md) does, is synced by a plain `uv run`, which
+replaces the checkout with the release on PyPI without a word. A project that does not list it can use a plain
+`uv run`. A release installed from PyPI does not meet any of this.
 
 ## Studio and distributable builds
 
@@ -74,7 +80,7 @@ The build hook rejects missing, tampered or stale assets. Rebuild after changing
 frontend inputs. An sdist includes validated assets and builds offline without
 Node when Python build dependencies are installed. `scripts/build_docs_wheel.sh`
 also requires the assets above because the documentation embeds a complete wheel.
-See [Studio](docs/development/studio.md) for building the Studio workspace and its browser checks.
+See [Studio development](docs/development/studio.md) for building the Studio workspace and its browser checks.
 
 To look at a change to the Studio scene, render the fixture frames with the harness, writing the PNGs outside
 `studio/`:
@@ -83,15 +89,14 @@ To look at a change to the Studio scene, render the fixture frames with the harn
 node studio/harness/render.mjs /tmp/studio-renders
 ```
 
-`pnpm --dir studio test:browser` also compares twelve canvases with stored images on Linux Chromium; after a
+`pnpm --dir studio test:browser` also compares thirteen canvases of the map with stored images on Linux Chromium; after a
 deliberate change to the drawing, regenerate them as `studio/browser/README-baselines.md` describes.
 
-For SP4 execution changes, run `uv run --all-extras pytest tests/execution` and
-relevant `tests/core/test_studio*.py` checks, then the full 99% branch gate.
+For a change to managed execution or to the Studio server, run `uv run --all-extras pytest tests/execution --no-cov`
+and the relevant `tests/core/test_studio*.py` tests, then the whole suite under its 99% branch-coverage floor.
 Keep `src/simulatte` (including packaged assets) unchanged during full tests:
 workers freeze that runtime, and reproduction correctly rejects changing bytes.
 Run `node studio/scripts/studio-smoke.mjs /absolute/path/to/simulatte chromium required`
 against a fresh installed wheel for parameter/editor/live/export integration.
-Use Linux for native Firefox acceptance; Playwright WebKit does not substitute
-for actual Safari manual release checks. Platform/failure evidence is maintained
-in the SP4 acceptance report under `specs/research/`.
+Check Firefox natively on Linux. Playwright's WebKit does not stand for Safari: check Safari by hand before a
+release.

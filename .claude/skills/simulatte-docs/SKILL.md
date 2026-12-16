@@ -5,13 +5,12 @@ description: How Simulatte's documentation is written, edited and maintained. Lo
 
 # Writing Simulatte's documentation
 
-The site (`docs/`, built with Zensical, published at simulatte.dev) is user documentation. It was once written as a
-specification and an acceptance record; a refactor is turning it into documentation, page by page. Read this file
-whole before you write. Then read what your task needs:
+The site (`docs/`, built with Zensical, published at simulatte.dev) is user documentation: it is not a
+specification and not a record of the work. Read this file whole before you write. Then read what your task needs:
 
 - `references/site-map.md`: the sections, where each kind of content goes, and where content that does not belong on
   the site goes instead. Read it before adding, moving or splitting a page.
-- `references/before-after.md`: passages of the present site, quoted, and each written as it should be. Read it
+- `references/before-after.md`: passages written the wrong way, quoted, and each written as it should be. Read it
   before rewriting a page or a docstring.
 
 Where this skill is silent or wrong, say so in your report. Do not improvise a rule.
@@ -49,8 +48,8 @@ Three kinds of page sit beside the five types:
 A section's overview is its `index.md`. Troubleshooting pages are reference: a lookup table of symptom, cause
 and remedy.
 
-A how-to may carry a short table of a command's options until the command-line reference page exists; after that
-the table lives there and the how-to links to it.
+A command's options are tabled once, in the command-line reference (`docs/reference/cli.md`); a how-to names the
+options its task uses and links there.
 
 A tutorial starts from an empty file. A tour of slices of a script written beforehand is not a tutorial: the reader
 cannot run a slice.
@@ -76,8 +75,7 @@ The plant's reference configurations have API names that look like codes: `sr01_
 stay, as code. In prose give each a plain name on first use ("the small reference plant, `sr01_config()`") and use
 that name afterwards.
 
-With the specification gone from `main`, the site is the only public statement of the plant's rules. So removing a
-code never removes the rule behind it: the plant's reference pages state every rule, formula and default a user of
+The site is the only public statement of the plant's rules. So removing a code never removes the rule behind it: the plant's reference pages state every rule, formula and default a user of
 the benchmark needs.
 
 A measured claim stays only when it changes what the reader does: a known limit, a recommendation. Write it as a
@@ -85,8 +83,8 @@ rule with at most one figure and name the script under `benchmarks/` that reprod
 
 ## Prose
 
-- Lead with the main point. A paragraph says one thing, and a migrated page has no paragraph over 120 words (the
-  check counts them). A long paragraph is usually three points; split it or make a list or a table of it.
+- Lead with the main point. A paragraph says one thing, and no page has a paragraph over 120 words (the check
+  counts them). A long paragraph is usually three points; split it or make a list or a table of it.
 - A caveat in parentheses reads with the weight of the main clause, so a page full of them hides the one that
   matters. Keep a caveat only if the reader can act on it. A real warning goes in an admonition (`!!! warning`),
   and there are few of them.
@@ -112,8 +110,8 @@ rule with at most one figure and name the script under `benchmarks/` that reprod
   the run block and say where they go; the page's test runs the two together.
 - A script under `examples/` that a page shows whole is part of the site: its comments, docstrings and prints
   follow these rules.
-- Some messages of the library still carry internal ids (in brackets, in validation and preflight errors). Do not
-  show such a message: print the fields you need, or the exception's type.
+- Some messages of the library carry a rule id in brackets (validation and preflight errors). Do not show such a
+  message: print the fields you need, or the exception's type.
 - Code blocks in pages are formatted by `ruff format`, which reads Markdown: run it before you compare a block
   with its output.
 
@@ -194,8 +192,18 @@ first example, the installation commands and the citation.
 
 `specs/` and `plans/` hold design notes and plans. They are committed on feature branches, so that reviewers and
 workers can read them, and removed in a commit before the merge to `main`. They are not archived: what a reader of
-the code needs is written in the code, in plain words. `main` tracks neither directory. (At the time of writing
-`main` still tracks earlier ones; the refactor's last phase deletes them and adds a check on pull requests.)
+the code needs is written in the code, in plain words. `main` tracks neither directory.
+
+Code follows the same rule as the site, since what it would point at is gone. A comment, a test name, a message, a
+benchmark's header or a CI file carries no code of a development file, no path into `specs/` or `plans/`, and no
+record of the work ("as first built", "the review added", what an earlier version did, the date, host or commit of
+a measurement). Write the rule or the reason itself where it stands, and take the reference out when the text
+around it already says it. Do not replace a code by a vaguer pointer ("see the specification"). A measured figure
+that a reader of the code needs stays as a plain statement, with the `benchmarks/` script that reproduces it.
+
+Names that are part of behaviour stay, in code and where the site quotes them as code: a value a test or a user's
+program compares (the rule ids of `PLANT_RULE_IDS`, the `rule` of a `Problem`, a message's text), a command-line
+option value, the file name of a fixture, and anything a trace or a store records.
 
 ## The checks
 
@@ -203,8 +211,8 @@ Counts of internal references are held under ceilings in `tests/docs_internal_ce
 `docs/`, and one per package (directory) for the docstrings under `src/simulatte`. A page or package that is not
 listed has a ceiling of 0, so a new page starts clean. The ceilings only go down.
 
-When you finish a page, add its path to `"migrated"` in that file (redirect stubs too), keeping the list sorted:
-it must then have no ceiling and no paragraph over the limit. After removing references, lower the ceilings:
+A new page is added to `"migrated"` in that file (redirect stubs too), keeping the list sorted: it then has no
+ceiling and no paragraph over the limit. After removing references, lower the ceilings:
 
 ```bash
 uv run python scripts/check_docs_internal.py --update
@@ -223,4 +231,14 @@ Then open your pages in the built site (`uv run --all-extras zensical serve`) an
 tables, images, Run buttons and redirects. No check sees a block that renders as raw text.
 
 The pattern catches the shapes it can tell from ordinary names. A bare `R1` or `W7` in running text passes it, and
-so do seeds, hashes and "as first built". The check is a floor; the rules above are the standard.
+so do seeds, hashes, "the design", "the review" and "as first built". The check is a floor; the rules above are the
+standard.
+
+The check reads pages and docstrings only. Comments, test names, messages, benchmarks and CI files follow the rule
+for code under "Development files" and no test counts them, so read what you change:
+
+```bash
+grep -rnE '(specs|plans)/|§|\b(SR|AC)-[0-9]{2}|\b[A-Z]-[0-9]{2}\b|\bW[0-9]{2,3}\b' src tests benchmarks studio .github
+```
+
+A hit that is a name of behaviour (see "Development files") stays.

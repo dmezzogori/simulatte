@@ -25,14 +25,9 @@ uv run --all-extras ty check src
 # Docs
 uv run --all-extras zensical build
 uv run --all-extras zensical serve
-uv run --all-extras python scripts/check_docs_links.py
-uv run python scripts/check_docs_internal.py
-
-# Studio (Node.js 24, pnpm through corepack)
-pnpm --dir studio install --frozen-lockfile
-pnpm --dir studio typecheck && pnpm --dir studio test && pnpm --dir studio build
-uv run python studio/scripts/package_assets.py
 ```
+
+`CONTRIBUTING.md` has the Studio commands (Node.js 24, pnpm).
 
 The suite has a coverage floor of 99 % (branch coverage, set in `pyproject.toml`); pass `--no-cov` when you run a
 part of it. The whole suite takes about 40 minutes serially, so run the tests of what you changed while you work.
@@ -90,8 +85,6 @@ comments: read the page, and link it. The entries below say what a module is for
   must draw nothing and decide nothing.
 - **Trace** (`trace/`): `TraceRecorder` writes a chunked, checksummed file at level `full` or `kpi`; `Trace` reads,
   seeks, verifies and checks it. `studio/packages/trace` is the TypeScript reader: a change of format changes both.
-- **Distributions** (`distributions.py`): descriptions bound to named streams by `env.bind`. A plain callable is
-  accepted but opaque, and makes the run manifest incomplete.
 - Site: `docs/introduction/concepts.md`, `docs/observe/`, `docs/reference/events.md`.
 
 ### Production control
@@ -99,10 +92,8 @@ comments: read the page, and link it. The entries below say what a module is for
 - **ShopFloor** (`shopfloor.py`) orchestrates the job flow, tracks WIP and attaches an `EMACollector` as
   `shopfloor.metrics`. It is extended through operation hooks, WIP strategies, collectors and
   `attach_dispatcher()`.
-- **Jobs, servers, pool, router** (`job.py`, `server.py`, `psp.py`, `router.py`); release policies in `policies/`
-  (LumsCor, SLAR, SLAR-Limit, DRACO, ConWIP, continuous release, starvation avoidance); builders in `builders.py`.
-- Component ids are `job-<n>`, `server-<n>` or the given `name=`; builders name `wc-<i>`, `shopfloor`, `router` and
-  `psp`, with an optional `prefix=`.
+- Jobs, servers, the pre-shop pool and the router are in `job.py`, `server.py`, `psp.py` and `router.py`; release
+  policies in `policies/`; builders in `builders.py`.
 - Site: `docs/guides/production-planning.md`, `docs/production/reference.md`.
 
 ### Layout
@@ -133,12 +124,11 @@ a slot the user fills, and is validated before it is applied.
   of the fleet layer goes through `lane_route`, which joins the router's route with the path inside a staging row;
   routers know nothing of rows.
 - **Traffic** (`traffic.py`, `network.py`, `reservation.py`, `traffic_*.py`): `FreeFlowController` is the default;
-  `ReservationController` enforces occupancy with a `TrafficPolicy` (`StandardTrafficPolicy`, `WaitOnly`).
+  `ReservationController` enforces occupancy under a `TrafficPolicy`.
 - **Routing** (`routing.py`; `route_search.py` is internal): the routers keep searches between requests. A kept
   search must answer exactly as a fresh one, to the last bit of the cost: `tests/intralogistics/route_oracle.py`
   and `idle_search_oracle.py` compare every request of a run with the plain search. Functions a router calls
   (`limits`, `corner_speed`, `turn_time`, `travel_time`) must be pure.
-- **Metrics and events** (`metrics.py`, `events.py`): collectors scoped to a fleet; none is attached by default.
 - Site: `docs/intralogistics/` (explanation for the model, reference for the view's queries, triggers, decisions,
   rule names, KPIs and recorded state; `reference/known-limits.md` for the limits and their figures).
 
@@ -156,8 +146,6 @@ loads it.
   that tests and users' code compare. They look like internal codes and are not: leave them.
 - The reference configurations are `sr01_config()` to `sr04_config()` in `scenarios.py`. The plant's tests share
   `tests/intralogistics/plant/support.py`, `named.py` (the reference set of policies) and `policies.py`.
-- The demand generator draws with `random.Random`. A seed's orders are equal across interpreters on one platform
-  and not guaranteed across platforms; a `DemandTrace` and its `sha256` are how runs are compared across machines.
 - Site: `docs/plant/` (reference for the configuration, geometry, fixed rules, slots, view, policies, KPIs and
   failures; `reference/known-limits.md` and `explanation/traffic.md` for deadlocks and the choice of traffic
   policy).
@@ -177,8 +165,7 @@ Site: `docs/observe/experiments.md`, `experiment-reference.md`, `remote-workers.
 
 The server is `src/simulatte/studio/`; the front end is the `studio/` workspace. The scene builds a pure `MapModel`
 from a frame (`studio/packages/scene/src/map/`) and draws it (`src/draw/`); the Overview panel and the click detail
-are built from the same model. Text on the map is placed by a pure placer in pixels, so that the same frame gives
-the same picture on every host.
+are built from the same model.
 
 - Built assets are fingerprinted and packaged into the wheel: after a change to a frontend input, build and run
   `studio/scripts/package_assets.py`. Keep scripts that are not part of Studio out of `studio/`.

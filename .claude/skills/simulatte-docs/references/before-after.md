@@ -1,7 +1,8 @@
 # Before and after
 
-Each pair quotes a passage of the site as it stood before the refactor, says what is wrong for the reader, and
-writes it as it should be. The quoted passages are kept here as examples; they are not a source of facts. In an
+Each pair quotes a passage written the wrong way, says what is wrong for the reader, and writes it as it should
+be. The quoted passages are examples of what not to write; they are not a source of facts, and the files they name
+may read differently now. In an
 "after" nothing is invented: it keeps the facts the reader can use and drops or moves the rest. When a rewrite
 needs a fact the passage does not give, read the code, do not guess.
 
