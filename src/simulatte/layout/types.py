@@ -169,6 +169,17 @@ def _zones(value: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
 
 @dataclass(frozen=True)
 class Point:
+    """A point of the floor plan, in metres.
+
+    Attributes:
+        x: The x coordinate.
+        y: The y coordinate.
+        z: Must be 0: a layout is flat.
+
+    Raises:
+        LayoutError: A coordinate is not a finite number, or ``z`` is not 0.
+    """
+
     x: float
     y: float
     z: float = 0
@@ -182,6 +193,17 @@ class Point:
 
 @dataclass(frozen=True)
 class Footprint:
+    """The rectangle an entity covers on the floor, centred on its position, in metres.
+
+    Attributes:
+        width: The extent along the entity's own x axis, before its rotation; positive.
+        depth: The extent along the entity's own y axis, before its rotation; positive.
+        height: The height; 0 by default, never negative.
+
+    Raises:
+        LayoutError: A value is not a finite number, or is out of its range.
+    """
+
     width: float
     depth: float
     height: float = 0
@@ -195,6 +217,20 @@ class Footprint:
 
 @dataclass(frozen=True)
 class Grid:
+    """The grid of a layout: the points on which a :class:`Lattice` generates its nodes.
+
+    Set it with :meth:`Layout.set_grid` before you declare a lattice. Nothing else is snapped to it; call
+    :meth:`snap` for a point you want on the grid.
+
+    Attributes:
+        dx: The spacing along x, in metres; positive.
+        dy: The spacing along y, in metres; positive.
+        origin: A point of the grid.
+
+    Raises:
+        LayoutError: A spacing is not a positive finite number, or ``origin`` is not a :class:`Point`.
+    """
+
     dx: float
     dy: float
     origin: Point = Point(0, 0)
@@ -206,6 +242,20 @@ class Grid:
             raise LayoutError("grid origin must be a Point")
 
     def snap(self, point: Point) -> Point:
+        """Return the grid point nearest to ``point``.
+
+        On each axis a coordinate halfway between two grid points goes to the greater one.
+
+        Args:
+            point: The point to snap.
+
+        Returns:
+            The nearest point of the grid.
+
+        Raises:
+            LayoutError: The snapped coordinate is too large for a float.
+        """
+
         def coordinate(value: float, origin: float, spacing: float) -> float:
             origin_q, spacing_q = Fraction(origin), Fraction(spacing)
             q = (Fraction(value) - origin_q) / spacing_q
@@ -221,6 +271,29 @@ class Grid:
 
 @dataclass(frozen=True)
 class Connector:
+    """The connection of a :class:`Port` to the transport network.
+
+    A connector travels from the port, straight along the port's approach direction to an approach point outside
+    the entity's footprint, and from there to its target node. Its nodes and edges belong to the network like any
+    other.
+
+    Attributes:
+        target: The node to join, a handle from :meth:`Layout.node` or :meth:`Layout.node_at`. ``None`` joins the
+            nearest enabled node that a straight line from the approach point reaches without crossing an obstacle.
+        max_distance: The greatest distance from the approach point to the target, in metres; ``None`` sets no
+            limit.
+        approach_margin: How far the approach point lies from the footprint beyond the network's clearance, in
+            metres.
+        enabled: Whether the connector's edges are part of the network.
+        direction: ``"both"``, ``"forward"`` (from the port towards the network only) or ``"backward"``.
+        speed_limit: The highest speed on the connector, in metres per unit of simulation time; ``None`` sets
+            none.
+        passing: Whether opposite traffic may pass on the connector; ``None`` leaves the default, which is false.
+
+    Raises:
+        LayoutError: ``target`` is not a node handle, or a value is out of its range.
+    """
+
     target: NodeRef | None = None
     max_distance: float | None = field(default=None, kw_only=True)
     approach_margin: float = field(default=0.01, kw_only=True)
@@ -244,6 +317,23 @@ class Connector:
 
 @dataclass(frozen=True)
 class Port:
+    """A named point where an entity meets the transport network.
+
+    Declare ports with :meth:`Layout.place` (``ports={name: Port(...)}``) and take one with :meth:`Layout.port`.
+    The entity needs an explicit position, rotation and footprint.
+
+    Attributes:
+        position: The port, on the boundary of the entity's footprint, in the entity's own coordinates (centred on
+            the entity, before its rotation), in metres.
+        approach: The direction in which a vehicle leaves the port, in the same coordinates; it points out of the
+            footprint and is not zero.
+        connector: How the port is joined to the network; ``None`` joins it to nothing.
+
+    Raises:
+        LayoutError: ``position`` or ``approach`` is not a :class:`Point`, ``approach`` is zero, or ``connector`` is
+            not a :class:`Connector`.
+    """
+
     position: Point
     approach: Point
     connector: Connector | None = None
@@ -259,6 +349,34 @@ class Port:
 
 @dataclass(frozen=True)
 class Lattice:
+    """A network generated as a lattice: a node at every grid point inside the bounds, joined to its neighbours.
+
+    Declare it with ``env.layout.set_network(Lattice(...))``, after :meth:`Layout.set_grid`. A grid point covered by
+    an obstacle has no node, and no edge crosses an obstacle. A node has the address
+    ``Address({"kind": "lattice", "i": i, "j": j})``, where ``i`` and ``j`` count grid steps from the grid's origin.
+
+    Attributes:
+        bounds: ``(x_min, y_min, x_max, y_max)``, in metres; a point on a bound is inside.
+        neighbors: ``4`` joins each node to the nodes beside it; ``8`` adds the diagonals, except where a diagonal
+            would cut the corner of a missing node.
+        clearance: The distance kept from every obstacle, in metres.
+        blocked: Obstacles of the network, by id: rectangles with the keys ``position`` (``[x, y, 0]``, the
+            centre), ``width``, ``depth`` and ``rotation`` (degrees). A placement declared with ``obstacle=True``
+            is an obstacle as well.
+        capacity: The capacity of every node that declares none; ``None`` declares none.
+        enabled: Whether the edges are part of the network.
+        direction: The direction of every edge: ``"both"``, ``"forward"`` (towards greater ``i``, and greater ``j``
+            along a column) or ``"backward"``.
+        speed_limit: The highest speed on every edge, in metres per unit of simulation time; ``None`` sets none.
+        passing: Whether opposite traffic may pass on every edge; ``None`` leaves the default, which is false.
+        block_length: Every enabled edge longer than this, in metres, is cut into equal pieces of at most this
+            length; ``None`` cuts nothing.
+        zones: Zones of the network, by id: ``{"capacity": n, "hold_back": bool, "members": [...]}``.
+
+    Raises:
+        LayoutError: The bounds are not ordered, or a value is invalid.
+    """
+
     bounds: tuple[float, float, float, float]
     neighbors: Literal[4, 8] = 4
     clearance: float = 0
@@ -305,6 +423,27 @@ class Lattice:
 
 @dataclass(frozen=True)
 class Lanes:
+    """A network of lanes: polylines through named vertices, joined where they cross or meet.
+
+    Declare it with ``env.layout.set_network(Lanes(...))``. Where two lanes cross or one ends on another, a node is
+    made and the lanes are joined; two lanes that overlap along a stretch, or a lane that crosses an obstacle, make
+    preparation fail. A vertex has the address
+    ``Address({"kind": "lane_vertex", "lane": lane_id, "vertex": vertex_id})``.
+
+    Attributes:
+        lanes: The lanes, by id: ``{"vertices": [{"id": ..., "position": [x, y, 0]}, ...]}``, with the optional
+            edge fields ``direction``, ``speed_limit`` and ``passing``.
+        clearance: The distance kept from every obstacle, in metres.
+        blocked: Obstacles of the network, by id, as for :class:`Lattice`.
+        capacity: The capacity of every node that declares none; ``None`` declares none.
+        block_length: Every enabled edge longer than this, in metres, is cut into equal pieces of at most this
+            length; ``None`` cuts nothing.
+        zones: Zones of the network, by id: ``{"capacity": n, "hold_back": bool, "members": [...]}``.
+
+    Raises:
+        LayoutError: A lane declares no ``vertices``, or a value is invalid.
+    """
+
     lanes: Mapping[str, Any]
     clearance: float = 0
     blocked: Mapping[str, Any] = field(default_factory=dict)
@@ -323,6 +462,14 @@ class Lanes:
 
 @dataclass(frozen=True)
 class ExplicitNode:
+    """A node of an :class:`Explicit` declaration.
+
+    Attributes:
+        id: The node's id.
+        position: The node's position, in metres.
+        capacity: The node's own capacity.
+    """
+
     id: str
     position: Point
     capacity: int | None = None
@@ -331,6 +478,17 @@ class ExplicitNode:
 
 @dataclass(frozen=True)
 class ExplicitArc:
+    """A one-way arc of an :class:`Explicit` declaration, between two node ids.
+
+    Attributes:
+        source: The id of the node the arc leaves.
+        target: The id of the node the arc reaches.
+        speed_limit: The highest speed on the arc, in metres per unit of simulation time; ``None`` sets none.
+        enabled: Whether the arc is part of the network.
+        passing: Whether opposite traffic may pass on the arc; ``None`` leaves the default, which is false.
+        length: The travelled length, in metres.
+    """
+
     source: str
     target: str
     speed_limit: float | None = None
@@ -342,6 +500,38 @@ class ExplicitArc:
 
 @dataclass(frozen=True, init=False)
 class Explicit:
+    """A network declared node by node, from a :class:`~simulatte.intralogistics.LayoutGraph` you wrote.
+
+    Declare it with ``env.layout.set_network(Explicit(graph))``. The declaration copies the graph: a later change
+    to the graph does not reach it. Components take the nodes with :meth:`Layout.node`, by id.
+
+    Args:
+        graph: The graph of the network.
+        clearance: The distance kept from every obstacle, in metres.
+        blocked: Obstacles of the network, by id, as for :class:`Lattice`. A node or an arc that an obstacle
+            covers makes preparation fail.
+        capacity: The capacity of every node that declares none; ``None`` declares none.
+        capacities: The capacity of single nodes, by node id; a positive integer each.
+        block_length: Every enabled arc longer than this, in metres, is cut into equal pieces of at most this
+            length; ``None`` cuts nothing.
+        zones: Zones of the network, by id: ``{"capacity": n, "hold_back": bool, "members": [...]}``. A member is a
+            node id, a pair of node ids for the arc between them, or an address.
+
+    Attributes:
+        nodes: The nodes, with their capacities from ``capacities``.
+        arcs: The arcs, one for each direction of travel: an arc of the graph that runs both ways gives two.
+        clearance: As given.
+        blocked: As given.
+        capacity: As given.
+        block_length: As given.
+        zones: As given, with node ids and pairs turned into addresses.
+
+    Raises:
+        LayoutError: Two nodes share an id, an arc joins two nodes at the same position or reaches a node outside
+            the graph, ``capacities`` names an unknown node or a capacity below 1, a zone member is not a node or an
+            arc of the graph, or a value is invalid.
+    """
+
     nodes: tuple[ExplicitNode, ...]
     arcs: tuple[ExplicitArc, ...]
     clearance: float
@@ -406,6 +596,21 @@ class Explicit:
 
 @dataclass(frozen=True)
 class NetworkOverride:
+    """A change to the properties of one element of a generated network.
+
+    Apply it with :meth:`Layout.override`. The element is found by its address, so an override survives a change
+    of the network that keeps the element; one whose target no longer exists is kept and has no effect.
+
+    Attributes:
+        id: The override's name.
+        target: The address of the node or edge, as an :class:`Address` or its mapping.
+        properties: The properties to set: ``enabled``, ``capacity``, ``direction``, ``speed_limit`` (metres per
+            unit of simulation time) or ``passing``.
+
+    Raises:
+        LayoutError: The target or a property is invalid.
+    """
+
     id: str
     target: Address | Mapping[str, Any]
     properties: Mapping[str, Any]
@@ -426,6 +631,22 @@ class NetworkOverride:
 
 @dataclass(frozen=True)
 class LayoutLimits:
+    """The size limits that a layout enforces on its file and its network.
+
+    Pass it as ``Layout(env, limits=LayoutLimits(...))``, before the first read of ``env.layout``.
+
+    Attributes:
+        max_file_bytes: The largest layout file, in bytes.
+        max_nesting: The deepest nesting of a layout file's data.
+        max_placements: The most placements. Every entity created before activation is placed.
+        max_nodes: The most nodes of the network, counted after ``block_length`` has cut the edges.
+        max_directed_arcs: The most one-way arcs of the network, counted after ``block_length`` has cut the edges.
+        max_lane_segment_pairs: The most pairs of lane segments that a :class:`Lanes` network tests for crossings.
+
+    Raises:
+        LayoutError: A limit is not a positive integer below 2**53.
+    """
+
     max_file_bytes: int = 16 * 1024 * 1024
     max_nesting: int = 64
     max_placements: int = 100_000
@@ -441,6 +662,18 @@ class LayoutLimits:
 
 @dataclass(frozen=True)
 class PlacementDefaults:
+    """The placement that an entity of a kind gets when nothing declares one.
+
+    Attributes:
+        placeable: Whether the entity has a place on the floor.
+        auto_position: Whether the automatic placement gives it a position.
+        footprint: The footprint, or ``None`` for an entity with no place.
+        rotation: The rotation, in degrees.
+        ports: The ports, by name.
+        obstacle: Whether the entity is an obstacle of the network.
+        visual: The presentation values.
+    """
+
     placeable: bool
     auto_position: bool
     footprint: Footprint | None
@@ -452,6 +685,15 @@ class PlacementDefaults:
 
 @lru_cache(maxsize=256)  # a pure function of its arguments, called once per target and per placement
 def placement_defaults(kind: str, *, explicitly_placed: bool = False) -> PlacementDefaults:
+    """Return the placement that an entity of ``kind`` gets when nothing declares one.
+
+    Args:
+        kind: The entity's kind.
+        explicitly_placed: Whether the entity was given a placement with :meth:`Layout.place`.
+
+    Returns:
+        The defaults of the kind.
+    """
     if kind in ("shopfloor", "router", "fleet", "coordinator", "plant_coordinator", "job", "truck"):
         return PlacementDefaults(False, False, None)
     return PlacementDefaults(

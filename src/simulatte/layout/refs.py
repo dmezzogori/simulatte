@@ -21,7 +21,19 @@ class _PhysicalAttributeError(LayoutNotReady, AttributeError):
 
 @dataclass(frozen=True, init=False)
 class Address:
-    """Immutable logical address with an injective generated entity id."""
+    """The logical address of an element of a layout: a node, an edge, a port or a value.
+
+    An address is a mapping with a ``kind`` and the fields of that kind, for example
+    ``Address({"kind": "explicit", "id": "A"})``, ``Address({"kind": "lattice", "i": 2, "j": 0})`` or
+    ``Address({"kind": "lane_vertex", "lane": "aisle", "vertex": "west"})``. Two addresses with the same data are
+    equal. Pass one to :meth:`Layout.node_at` or to a :class:`NetworkOverride`.
+
+    Args:
+        data: The address's data.
+
+    Raises:
+        LayoutError: The data is not a valid address.
+    """
 
     _json: str
 
@@ -50,10 +62,16 @@ class Address:
         object.__setattr__(self, "_json", json.dumps(copied, sort_keys=True, separators=(",", ":"), ensure_ascii=False))
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the address's data.
+
+        Returns:
+            A new dict, with the fields in canonical form.
+        """
         return json.loads(self._json)
 
     @property
     def encoded_id(self) -> str:
+        """A string id made from the address and unique to it."""
         return "layout:" + self._json.encode("utf-8").hex()
 
 
@@ -111,7 +129,15 @@ _PHYSICAL = frozenset(
 
 @dataclass(frozen=True, eq=False, init=False)
 class NodeRef(_Ref):
-    """Explicit node or generated node address."""
+    """A handle of a node of a layout's network, which a component's node argument takes.
+
+    Get one from :meth:`Layout.node` or :meth:`Layout.node_at`; it resolves to the node at preparation. It has no
+    coordinates: read the resolved node from the component after preparation.
+
+    Attributes:
+        owner: The layout the handle belongs to.
+        address: The node's address.
+    """
 
     def __init__(self, owner: object, address: Address) -> None:
         from .schema import validate_definition
@@ -122,19 +148,32 @@ class NodeRef(_Ref):
 
 @dataclass(frozen=True, eq=False, init=False)
 class ValueRef(_Ref):
-    """Path to a layout value."""
+    """A handle that names a layout value, which a stage or a hook reads. Get one from :meth:`Layout.ref`.
+
+    Attributes:
+        owner: The layout the handle belongs to.
+        address: The value's address.
+    """
 
     def __init__(self, owner: object, path: tuple[str, ...]) -> None:
         super().__init__(owner, Address({"kind": "value", "path": list(path)}))
 
     @property
     def path(self) -> tuple[str, ...]:
+        """The keys of the value, as in a layout file."""
         return tuple(self.address.to_dict()["path"])
 
 
 @dataclass(frozen=True, eq=False, init=False)
 class PortRef(_Ref):
-    """A named entity port, resolving to its port node."""
+    """A handle of a named port of a placed entity, which resolves to the port's node at preparation.
+
+    Get one from :meth:`Layout.port`; a component's node argument takes it.
+
+    Attributes:
+        owner: The layout the handle belongs to.
+        address: The port's address.
+    """
 
     def __init__(self, owner: object, entity: str, port: str) -> None:
         super().__init__(owner, Address({"kind": "port", "entity": entity, "port": port}))
@@ -142,7 +181,14 @@ class PortRef(_Ref):
 
 @dataclass(frozen=True, eq=False, init=False)
 class GraphRef(_Ref):
-    """The owner's sole network."""
+    """A handle of a layout's network graph, which ``Fleet(graph=)`` and ``ReservationController(graph=)`` take.
+
+    Get one from :meth:`Layout.graph`; it resolves to the graph at preparation.
+
+    Attributes:
+        owner: The layout the handle belongs to.
+        address: The graph's address.
+    """
 
     def __init__(self, owner: object) -> None:
         super().__init__(owner, Address({"kind": "graph"}))

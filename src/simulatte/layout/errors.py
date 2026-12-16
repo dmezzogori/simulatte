@@ -10,6 +10,23 @@ from typing import Literal
 
 @dataclass(frozen=True)
 class LayoutDiagnostic:
+    """A finding of a layout's validation: an error that a :class:`LayoutError` carries, or a warning.
+
+    Read the ``code``, not the message.
+
+    Attributes:
+        code: What happened, such as ``missing-handle`` or ``orphan-placement``.
+        severity: ``"error"`` or ``"warning"``.
+        path: Where, as a tuple of keys of the layout's data; empty for the whole layout.
+        stage: The stage or the hook that was running, when known.
+        target: The id of the entity concerned, when known.
+        message: A description for a person.
+        related_paths: Other paths involved.
+
+    Raises:
+        ValueError: ``severity`` is neither ``"error"`` nor ``"warning"``.
+    """
+
     code: str
     severity: Literal["error", "warning"]
     path: tuple[str, ...]
@@ -26,7 +43,22 @@ class LayoutDiagnostic:
 
 
 class LayoutError(ValueError):
-    """Invalid layout declaration, patch or resolved model, with structured diagnostics."""
+    """An invalid layout declaration, layout file or resolved model, or a layout call made at the wrong time.
+
+    It is a ``ValueError``. Its :attr:`diagnostics` say what failed and where.
+
+    Args:
+        message: The message.
+        diagnostics: The diagnostics; without them, the error carries one, made from the other arguments.
+        code: The code of that diagnostic.
+        path: Its path.
+        stage: Its stage.
+        target: Its target; by default the entity of a path under ``placements``.
+        related_paths: Its related paths.
+
+    Attributes:
+        diagnostics: The :class:`LayoutDiagnostic` records of the error.
+    """
 
     def __init__(
         self,
@@ -54,7 +86,11 @@ class LayoutError(ValueError):
 
 
 class LayoutNotReady(LayoutError):
-    """A handle or layout-dependent value was read before binding."""
+    """A physical value of the layout, or of a component, was read before the layout was prepared.
+
+    For example ``agv.current_node`` or ``fleet.graph`` before ``env.layout.prepare()`` or activation, or a
+    coordinate of a handle, which has none.
+    """
 
 
 @contextmanager

@@ -356,7 +356,15 @@ def _settle(data: Any, *, check: bool) -> Any:
 
 @dataclass(frozen=True)
 class LayoutBundle(Mapping[str, Any]):
-    """Deeply immutable layout-v1 data; unknown versions remain opaque and inspectable."""
+    """The saved record of a prepared layout: what a trace holds and Studio draws.
+
+    A bundle is a read-only mapping of the data in the bundle format, with its hashes. Get one from
+    ``env.layout.prepare().bundle`` or ``Trace.layout``, or read a saved one with :meth:`from_dict`. A bundle of a
+    version this reader does not know can be read as a mapping and nothing more (:attr:`reusable` is false).
+
+    Raises:
+        LayoutError: The data has no ``schema_version``, or a field of a known version is invalid.
+    """
 
     _data: Mapping[str, Any]
 
@@ -365,6 +373,17 @@ class LayoutBundle(Mapping[str, Any]):
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> LayoutBundle:
+        """Read a bundle from its data, as :meth:`to_dict` returns it.
+
+        Args:
+            data: The bundle's data.
+
+        Returns:
+            The bundle, validated.
+
+        Raises:
+            LayoutError: The data is not a valid bundle.
+        """
         return cls(data)
 
     @classmethod
@@ -378,6 +397,11 @@ class LayoutBundle(Mapping[str, Any]):
         return bundle
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the bundle's data as plain, mutable dicts and lists.
+
+        Returns:
+            A copy of the data.
+        """
         return _thaw(self._data)
 
     def __getitem__(self, key: str) -> Any:
@@ -391,28 +415,43 @@ class LayoutBundle(Mapping[str, Any]):
 
     @property
     def schema_version(self) -> str:
+        """The version of the bundle format."""
         return self["schema_version"]
 
     @property
     def reusable(self) -> bool:
+        """Whether this reader knows the bundle's version, so that :meth:`check` and the hashes apply."""
         return self.schema_version in _VERSIONS
 
     @property
     def full_hash(self) -> str:
+        """The hash of the effective presentation and network data."""
         return self["full_hash"]
 
     @property
     def physical_hash(self) -> str:
+        """The hash of the physical inputs the model consumed and of the bindings of components to nodes."""
         return self["physical_hash"]
 
     @property
     def layers_hash(self) -> str:
+        """The hash of the full data and of the layers as their authors wrote them."""
         return self["layers_hash"]
 
     def manifest(self) -> dict[str, Any]:
+        """Return the version and the three hashes, as the run manifest carries them.
+
+        Returns:
+            ``schema_version``, ``full_hash``, ``physical_hash`` and ``layers_hash``.
+        """
         return {name: self[name] for name in ("schema_version", "full_hash", "physical_hash", "layers_hash")}
 
     def check(self) -> None:
+        """Recompute the hashes and compare them with the recorded ones.
+
+        Raises:
+            LayoutError: The version is unknown to this reader, or a hash differs.
+        """
         if not self.reusable:
             raise LayoutError(f"unsupported layout schema {self.schema_version}; upgrade the reader")
         for name, value in hashes(self).items():
@@ -422,13 +461,24 @@ class LayoutBundle(Mapping[str, Any]):
 
 @dataclass(frozen=True)
 class ResolvedLayout:
-    """The result of preparation. Its `bundle` and the three hashes are built on first read and then kept.
+    """The result of preparing a layout, which :meth:`Layout.prepare` returns.
 
-    Every field is immutable once preparation finished (frozen values and auto layer, a frozen graph, a sealed
-    dependency closure, names read at preparation), so a bundle built late, after the run or from another thread,
-    describes the layout as prepared; concurrent first reads get the same bundle.
+    Attributes:
+        values: The resolved layout values; ``values.data`` holds them in the format of a layout file.
+        auto: The automatic placement.
+        network: The resolved network: ``network.graph``, ``network.nodes`` (by address), ``network.zones``, and
+            ``network.node(address)`` for one node.
+        closure: The record of the physical values the model read and of the bindings of components to nodes.
+        stage_records: What each stage declared.
+        required_paths: The routes found for :meth:`Layout.require_path`, each with its ``source``, ``target`` and
+            ``path``.
+        diagnostics: The warnings of the preparation, as :class:`LayoutDiagnostic` records.
+        explicitly_named: The ids of the entities that were given a name.
     """
 
+    # Every field is immutable once preparation finished (frozen values and automatic layer, a frozen graph, a
+    # sealed dependency closure, names read at preparation), so a bundle built late, after the run or from another
+    # thread, describes the layout as prepared; the lock makes concurrent first reads get the same bundle.
     values: Any
     auto: Any
     network: Any
@@ -441,6 +491,7 @@ class ResolvedLayout:
 
     @property
     def bundle(self) -> LayoutBundle:
+        """The saved record of the layout, built on first read and then kept."""
         bundle = self.__dict__.get("_bundle")
         if bundle is None:
             with self._lock:
@@ -452,14 +503,17 @@ class ResolvedLayout:
 
     @property
     def full_hash(self) -> str:
+        """The bundle's :attr:`LayoutBundle.full_hash`."""
         return self.bundle.full_hash
 
     @property
     def physical_hash(self) -> str:
+        """The bundle's :attr:`LayoutBundle.physical_hash`."""
         return self.bundle.physical_hash
 
     @property
     def layers_hash(self) -> str:
+        """The bundle's :attr:`LayoutBundle.layers_hash`."""
         return self.bundle.layers_hash
 
 
@@ -586,7 +640,15 @@ def _version(values: Any, targets: Iterable[TargetMetadata]) -> str:
 
 
 def finalize_layout(prepared: Any) -> ResolvedLayout:
-    """The result of preparation; its bundle is built on first read (:func:`_build_bundle`)."""
+    """Build the :class:`ResolvedLayout` of a finished preparation. Called by :meth:`Layout.prepare`.
+
+    Args:
+        prepared: The record of the preparation: its values, automatic placement, network, dependency record,
+            stage records, required paths, diagnostics and explicitly named entities.
+
+    Returns:
+        The result, whose bundle is built on first read.
+    """
     return ResolvedLayout(
         prepared.values,
         prepared.auto,
@@ -773,6 +835,17 @@ def validate_file_eligibility(
 
 @dataclass(frozen=True)
 class PresentationResult:
+    """What :func:`reresolve_presentation` returns.
+
+    Attributes:
+        requires_rerun: Whether the edit changes a physical value or the bundle's version, so that the model must
+            run again.
+        changed_paths: The paths of the physical values that changed, as tuples of keys, or
+            ``("schema_version",)`` when the version changed; empty when ``requires_rerun`` is false.
+        bundle: The bundle with the new presentation, or ``None`` when ``requires_rerun`` is true.
+        original_physical_hash: The ``physical_hash`` of the bundle that was given.
+    """
+
     requires_rerun: bool
     changed_paths: tuple[tuple[str, ...], ...]
     bundle: LayoutBundle | None
@@ -780,7 +853,23 @@ class PresentationResult:
 
 
 def reresolve_presentation(bundle: LayoutBundle, file_patch: Mapping[str, Any]) -> PresentationResult:
-    """Replace the saved file layer; never execute model code or regenerate a graph."""
+    """Apply an edited layout file to the bundle of a run, without running the model again.
+
+    It runs no code of the model and generates no network. When the edit changes only presentation, the result
+    holds a new bundle with the same ``physical_hash``; when it changes a physical value, it holds the changed
+    paths and no bundle.
+
+    Args:
+        bundle: The bundle of the run.
+        file_patch: The new file layer, complete, in the format of a layout file: an entry of the earlier file
+            that it leaves out is gone.
+
+    Returns:
+        The result.
+
+    Raises:
+        LayoutError: The bundle's version is unknown, a hash of the bundle differs, or the file layer is invalid.
+    """
     bundle.check()
     file_layer = FileLayer(file_patch)
     data = bundle.to_dict()
