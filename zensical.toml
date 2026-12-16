@@ -158,6 +158,7 @@ nav = [
     { "Quickstart" = "studio/index.md" },
     { "Reading the map" = "studio/reading-the-map.md" },
     { "Running a model" = "studio/running-a-model.md" },
+    { "Models and runs" = "studio/model-reference.md" },
     { "Experiments and comparisons" = "studio/experiments.md" },
     { "Exporting" = "studio/exporting.md" },
     { "Map sizes and positions" = "studio/map-sizes-and-positions.md" },

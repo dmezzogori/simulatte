@@ -6,7 +6,7 @@ a small project from empty files, runs an experiment on it from the command line
 shows the same from Python.
 
 You need Simulatte installed and a model you can describe with `@simulatte.model`; step 1 shows one, and
-[Running a model](../studio/running-a-model.md) describes the decorator. The same experiments can be defined and
+[Models and runs](../studio/model-reference.md) describes the decorator. The same experiments can be defined and
 watched in the browser: see [Experiments in Studio](../studio/experiments.md).
 [Experiment files and results](experiment-reference.md) is the reference for every key, state and field named
 here.

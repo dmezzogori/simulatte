@@ -116,7 +116,7 @@ include = ["model.py"]
 `include` lists the model and every module of yours that it imports. A project that is not a Git project,
 as this one, needs it. In a Git project the tracked files are captured as well, and a model that is neither
 tracked nor included fails the run with `Selected model is missing from source membership`.
-[What a run captures](../../studio/running-a-model.md#what-a-run-captures) gives the rules.
+[What a run captures](../../studio/model-reference.md#what-a-run-captures) gives the rules.
 
 ### 5. Write the experiment and run it
 

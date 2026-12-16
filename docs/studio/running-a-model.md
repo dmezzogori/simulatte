@@ -8,82 +8,60 @@ This page shows how to describe a model with `@simulatte.model`, run it with `si
 it with `simulatte studio`. You should have done the [quickstart](index.md). `simulatte run` needs only the core
 package; `simulatte studio` needs the `studio` extra.
 
+[Models and runs](model-reference.md) is the reference for what this page uses: the decorator's arguments, the
+types a parameter can have, the stopping rules and the files a run captures.
+
 ## 1. Describe the model
 
-Put the model in a build function and decorate it. Write this in `model.py`:
+Put the model in a build function and decorate it. Create an empty directory and write this in `model.py`. It is
+the transport system of the quickstart, one line of five nodes with a source and a sink buffer, with the number
+of vehicles and the rate of the pallets as parameters:
 
 ```python
 from dataclasses import dataclass
 from typing import Annotated
 
 import simulatte
-from simulatte.builders import build_immediate_release_system
-from simulatte.collectors import ShopFloorKPIs
-from simulatte.scenario import Scenario
+from simulatte.intralogistics import FleetKPIs
+from simulatte.intralogistics.builders import build_simple_system
 
 
 @dataclass(frozen=True)
 class Params:
-    servers: Annotated[int, simulatte.Range(1, 16), simulatte.Description("Servers of the shop")] = 5
+    vehicles: Annotated[int, simulatte.Range(1, 4), simulatte.Description("Vehicles of the fleet")] = 2
+    interval: Annotated[float, simulatte.Range(10.0, 120.0), simulatte.Description("Mean time between pallets")] = 30.0
 
 
-@simulatte.model(params=Params, horizon=120)
+@simulatte.model(params=Params, horizon=600, time_unit="s")
 def build(env, layout, params):
-    """A job shop that releases every job on arrival."""
-    system = build_immediate_release_system(env=env, scenario=Scenario.pure_job_shop(n_servers=params.servers))
-    ShopFloorKPIs(system.shop_floor).attach(env)
+    """A fleet that carries pallets from a source buffer to a sink buffer."""
+    system = build_simple_system(env, n_agvs=params.vehicles, layout=layout)
+    FleetKPIs(system.fleet).attach(env)
+
+    def arrivals():
+        rng = env.rng("arrivals")
+        while True:
+            yield env.timeout(rng.expovariate(1 / params.interval))
+            system.transfer()  # ask for one pallet to be carried from the source to the sink
+
+    env.process(arrivals())
 ```
+
+This block has no Run button: the model is run by the commands below, which start a process of their own.
 
 The build function receives three arguments and builds the model. It does not run it:
 
 - `env` is the `Environment` of the run, already seeded.
 - `layout` is `env.layout`. Declare a transport network on it and place components with it, as in the
-  how-to [Declare a network and place facilities](../intralogistics/how-to/declare-a-network.md).
+  how-to [Declare a network and place facilities](../intralogistics/how-to/declare-a-network.md). Here the
+  builder declares the network.
 - `params` is an instance of your `Params` class, with the values chosen for this run.
 
-Attach components and start processes with `env.process`. Do not call `env.run`: the command that runs the
-model advances the time and stops it.
+Attach collectors and start processes with `env.process`. Do not call `env.run`: the command that runs the
+model advances the time and stops it, here at time 600, the `horizon` of the decorator.
 
-The decorator does not wrap the function. It records the parameters and the stopping rule, and you can still
-call `build` yourself in an ordinary script.
-
-### Parameters
-
-`params` is a frozen dataclass. Each field becomes one input of the form and one `--param` of the command
-line.
-
-| Field type | Notes |
-|---|---|
-| `bool`, `int`, `float`, `str` | A float must be finite. |
-| `Literal[...]` | The choices, all of one type. |
-| an `Enum` | The command line takes the member's name. A default must be a member. |
-
-Wrap a type in `Annotated` to constrain or describe it:
-
-| Annotation | Meaning |
-|---|---|
-| `simulatte.Range(min, max)` | Inclusive bounds of a number. Either bound may be `None`. |
-| `simulatte.Length(min, max)` | Inclusive bounds of the length of a string. |
-| `simulatte.Description(text)` | A text shown under the input. |
-
-A field without a default is required. Default factories are not supported.
-
-### The stopping rule
-
-Give the decorator exactly one of `horizon` and `stop`:
-
-| Argument | The run stops |
-|---|---|
-| `horizon=120` | at time 120. Add `warmup=20` to observe KPIs from time 20 only. |
-| `stop=FinitePopulation(arrivals=5, safety_limit=1000)` | when five units of work have arrived and all are completed. |
-| `stop=FinitePopulation(cutoff=4, safety_limit=1000)` | when the work that arrived before time 4 is completed. |
-
-`safety_limit` is the time at which a finite run that has not finished is stopped as failed. A model with a
-finite population tells the run which work is open through a `Population`; `examples/studio_finite.py` in the
-repository is a complete one.
-
-The decorator also takes `time_unit`, a label such as `"min"`, and `inputs`, the data files the model reads
-(see [What a run captures](#what-a-run-captures)).
+`Params` is a frozen dataclass. Each field becomes one input of the form and one `--param` of the command
+line; `Range` bounds its value and `Description` is the text shown under the input.
 
 ## 2. Run it from the command line
 
@@ -98,31 +76,29 @@ include = ["model.py"]
 Then run the model:
 
 ```bash
-simulatte run model.py --param servers=3 --seed 17 --output run.simtrace
+simulatte run model.py --param vehicles=3 --seed 17 --output run.simtrace
 ```
 
 ```text
-succeeded: request a04c06e5cfd1… attempt dec38f4b322b… at /path/to/project/.simulatte/results/dec38f4b322b…
+succeeded: request 782c0a7c0485… attempt afe815f5f6cf… at /path/to/project/.simulatte/results/afe815f5f6cf…
 ```
 
-The run executes in a fresh process and its recording is kept under `.simulatte/` in the project. `--output`
-also copies the recording where you ask, and you can open it with `simulatte view run.simtrace`.
+The command prints both ids in full; they are cut here, and the attempt's id differs at every run. The run executes in a fresh process and its recording
+is kept under `.simulatte/` in the project. `--output` also copies the recording where you ask, and you can open
+it with `simulatte view run.simtrace`.
 
 `--param NAME=VALUE` sets a parameter and `--seed N` the seed. Other options replace the model's stopping rule,
 record the KPIs only, or bound the time of the run: the [command-line reference](../reference/cli.md#simulatte-run)
-lists them all.
-
-A file with several decorated models is run as `model.py:build_name`. The command exits with 0 when the run
-succeeds, 2 when the inputs are invalid, 1 when the run fails and 130 when it is cancelled.
+lists them all, with the exit codes.
 
 A value outside its range is refused before anything runs:
 
 ```bash
-simulatte run model.py --param servers=40
+simulatte run model.py --param vehicles=9
 ```
 
 ```text
-servers: outside allowed range
+vehicles: outside allowed range
 ```
 
 ## 3. Run it in Studio
@@ -134,11 +110,11 @@ simulatte studio model.py
 Studio opens in your browser, runs the model once with its defaults and plays the recording. A model with a
 required parameter is not run until you fill the form.
 
-![Studio with a model: the Parameters form open above the scene, with the input of the parameter servers and the seed, recording level and stopping rule of the run](../assets/studio/studio-model.png)
+![Studio with the model of this page: the Parameters form with the inputs vehicles and interval, the seed and the stopping rule, and below it the map of the line with its two buffers, the parking area and the charging station](../assets/studio/studio-model.png)
 
-<!-- Made by scripts/docs/studio_screenshots.mjs from the program of this page, seed 0, at t = 60. -->
+<!-- Made by scripts/docs/studio_screenshots.mjs from the program of this page, seed 0, at t = 300 s. -->
 
-Above the viewer of the quickstart, Studio has one line of controls and five sections that open when you click
+Above the viewer of the quickstart, Studio has one line of controls and the sections that open when you click
 them:
 
 - **Run**, **Cancel run** and **Rescan / retry**. Rescan looks for changed files and retries a model that
@@ -149,14 +125,22 @@ them:
   the form.
 - **Layout** edits the positions, sizes and labels of the model's layout.
 - **Experiments** and **Compare** are described in [Experiments and comparisons](experiments.md).
+- **Run diagnostics**, under the sections, shows what the process of a run writes to its standard output and
+  standard error while the page is open, for example what the model prints. Each entry names the revision and
+  the attempt it comes from; older entries are dropped as new ones arrive.
 
 While a run advances, the viewer plays what is recorded so far. **Follow live**, beside the speed, jumps to the
-newest recorded instant and stays there; seeking or stepping returns to manual playback. The line under the
-controls reports the simulation time, the number of events and whether the worker process is alive.
+newest recorded instant and stays there; seeking or stepping returns to manual playback. The line beside
+**Run diagnostics** reports the simulation time, the number of events and whether the worker process is alive.
 
 Studio watches the project. When you save `model.py`, it cancels the run under way and runs the new version.
 A model that fails to load, or a layout file that is not valid, stops new runs and keeps the last finished run
 on screen.
+
+When a run does not succeed, a line under the controls gives the revision and the status of its last attempt,
+for example `Last attempt · revision 3 · validation_failed` when `build` raises an exception. It does not give
+the error, and **Run diagnostics** has only what the model printed: run the model with `simulatte run`, which
+prints the error.
 
 Options of `simulatte run` that set a run's inputs (`--param`, `--seed`, the stopping options, `--level`,
 `--kpi`) are accepted by `simulatte studio` too and fill the form. `--port N` fixes the port and `--no-browser`
@@ -178,47 +162,18 @@ The **Layout** section changes where things are drawn and, for a model that read
 ## What a run captures
 
 `simulatte run` and `simulatte studio` run a copy of your project's files, so that a run can be repeated later
-from exactly what it used.
-
-- **Source files.** In a Git repository, the tracked files, as they are on disk, uncommitted changes included.
-  A new file that is not tracked yet must be listed in `include`. Outside Git, only the files that `include`
-  lists.
-- **Data files.** Declare the data a model reads with `inputs=("data/rates.json",)` in the decorator, and read
-  it inside `build`, relative to the model file: `Path(__file__).parent / "data/rates.json"`. Reading declared
-  data at import time is refused.
-- **The layout file**, `layout.json` in the project unless `--layout` names another.
-
-```toml
-[tool.simulatte.bundle]
-include = ["model.py", "helpers/*.py", "data/rates.json"]
-exclude = ["scratch/**"]
-python-path = ["."]
-```
-
-Imports of the model must resolve to captured files or to packages installed in the Python environment.
+from exactly what it used: the tracked files of a Git repository or the files that `include` lists, the data
+files the model declares, and the layout file. [What a run captures](model-reference.md#what-a-run-captures) in
+the reference gives the rules, and [Repeat a run](model-reference.md#repeat-a-run) shows how to run the same
+inputs again.
 
 !!! warning "One program at a time uses a project's `.simulatte` directory"
     Close Studio before you start `simulatte run` in the same project, and the other way round. Do not edit or
     move the files inside `.simulatte`.
 
-### Repeat a run
-
-Every run has a request id, printed by `simulatte run`. To run the same inputs again and check that the result
-is the same:
-
-```bash
-simulatte run --reproduce a04c06e5cfd13c7b0ed97be0640c5ca4d5e74102bb56e881b1ca0285a65b9acb
-```
-
-The command uses the files captured by that request, not the files on disk now, and compares the new result
-with the stored one. It fails if they differ.
-
-A run is repeatable for what the simulation controls. Writes outside `env.artifacts_dir`, network calls, the
-wall clock and random numbers that do not come from the environment's streams are outside that guarantee. The
-separate process keeps runs from sharing imported modules; it is not a sandbox for code you do not trust.
-
 ## See also
 
+- [Models and runs](model-reference.md): parameter types, stopping rules, captured files and repeating a run.
 - [Experiments and comparisons](experiments.md): many runs of one model, and their statistics.
 - [Record and replay a trace](../observe/traces.md): what a recording holds and the two recording
   levels.

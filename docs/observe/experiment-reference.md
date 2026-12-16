@@ -58,7 +58,7 @@ A grid is the product of its lists. A configuration is one set of parameter valu
 
 The project is the directory given with `--project`, or the nearest directory above the experiment file that
 has a `pyproject.toml`. A run uses a copy of the project's files, as `simulatte run` does:
-[What a run captures](../studio/running-a-model.md#what-a-run-captures) says which. In a Git project an
+[What a run captures](../studio/model-reference.md#what-a-run-captures) says which. In a Git project an
 experiment file must be tracked, or matched by `include`, for Studio to list it.
 
 ## Runs, identity and reuse

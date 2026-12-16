@@ -10,20 +10,20 @@ file and the command line are in the [experiments page](../observe/experiments.m
 ## 1. Define the experiment
 
 An experiment is a file named `*.experiment.json` in the project. This one runs the model of
-[Running a model](running-a-model.md) with 4, 5 and 6 servers, five replications each:
+[Running a model](running-a-model.md) with 1, 2 and 3 vehicles, five replications each:
 
 ```json
 {
   "schema": 1,
-  "name": "servers",
+  "name": "vehicles",
   "model": "model.py",
   "replications": {"count": 5, "base_seed": 0},
-  "configurations": {"grid": {"servers": [4, 5, 6]}},
+  "configurations": {"grid": {"vehicles": [1, 2, 3]}},
   "level": "full"
 }
 ```
 
-Save it as `servers.experiment.json` beside `model.py`. Studio lists the experiment files that belong to the
+Save it as `vehicles.experiment.json` beside `model.py`. Studio lists the experiment files that belong to the
 project: in a Git repository the tracked ones, otherwise those that `include` matches.
 
 ```toml
@@ -102,9 +102,9 @@ any recording.
 Open **Compare**. Choose an experiment run, or keep **Interactive runs only**, then a recording for **Side A**
 and one for **Side B**.
 
-![The Compare section with two recordings side by side at the same time: a shop of five servers and one of four, each with its queues](../assets/studio/studio-compare.png)
+![The Compare section with two recordings side by side at the same time: the line of the model with two vehicles on the left and with one vehicle on the right](../assets/studio/studio-compare.png)
 
-<!-- Made by scripts/docs/studio_screenshots.mjs: side A is the interactive run of the model (5 servers, seed 0), side B a replication of the experiment's configuration servers=4, both at t = 60. -->
+<!-- Made by scripts/docs/studio_screenshots.mjs: side A is the interactive run of the model (2 vehicles, seed 0), side B replication 3 of the experiment's configuration vehicles=1, both at t = 300 s. -->
 
 Both sides run on one clock. **Play both**, the step buttons, the speed and the slider act on the two
 together, and a recording that is shorter than the other holds its last instant. The main viewer below is not
