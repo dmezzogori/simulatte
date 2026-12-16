@@ -19,22 +19,23 @@ nav = [
   { "Production control" = [
     { "Overview" = "guides/production-planning.md" },
     { "Tutorials" = [
-      { "Basic manufacturing system" = "tutorials/basic-manufacturing-system.md" },
+      { "Build a shop by hand" = "tutorials/basic-manufacturing-system.md" },
       { "Release control and dispatching" = "tutorials/release-control-and-dispatching.md" },
+      { "Extend the shop floor" = "tutorials/shopfloor-extensibility.md" },
       { "Comparing release policies" = "tutorials/comparing-release-policies.md" },
-      { "ShopFloor extensibility" = "tutorials/shopfloor-extensibility.md" },
-      { "Multi-run experiments" = "tutorials/multi-run-experiments.md" },
+      { "Many seeds with Runner" = "tutorials/multi-run-experiments.md" },
     ]},
     { "Galleries" = [
       { "Overview" = "examples/index.md" },
-      { "Benchmark shop environments" = "examples/benchmark-shops.md" },
-      { "Dispatching — stateless rules" = "examples/dispatching-stateless.md" },
-      { "Dispatching — parameterized rules" = "examples/dispatching-parameterized.md" },
-      { "Dispatching — system-state (FOCUS)" = "examples/dispatching-focus.md" },
-      { "Release — workload control" = "examples/release-workload.md" },
-      { "Release — WIP cap" = "examples/release-wip.md" },
-      { "Release — triggers & starvation" = "examples/release-triggers.md" },
+      { "Benchmark shops" = "examples/benchmark-shops.md" },
+      { "Dispatching: stateless rules" = "examples/dispatching-stateless.md" },
+      { "Dispatching: parameterized rules" = "examples/dispatching-parameterized.md" },
+      { "Dispatching: FOCUS" = "examples/dispatching-focus.md" },
+      { "Release: workload control" = "examples/release-workload.md" },
+      { "Release: WIP cap" = "examples/release-wip.md" },
+      { "Release: triggers and starvation avoidance" = "examples/release-triggers.md" },
     ]},
+    { "Reference" = "production/reference.md" },
     { "Troubleshooting" = "guides/troubleshooting.md" },
   ]},
   { "Intralogistics" = [
@@ -126,14 +127,12 @@ nav = [
   { "Project" = [
     { "Contributing" = "development/contributing.md" },
     { "Studio development" = "development/studio.md" },
-    { "Agent Skill" = "development/agent-skill.md" },
+    { "Agent skills" = "development/agent-skill.md" },
     { "Changelog" = "development/changelog.md" },
+    { "Upgrading" = "development/upgrading.md" },
     { "Running on Windows" = "running-on-windows.md" },
     { "Running on PyPy" = "running-on-pypy.md" },
-    { "Reinforcement learning (experimental)" = [
-      { "Overview" = "guides/reinforcement-learning.md" },
-      { "Gymnasium wrapper" = "tutorials/gymnasium-wrapper.md" },
-    ]},
+    { "Reinforcement learning (experimental)" = "guides/reinforcement-learning.md" },
   ]},
 ]
 
