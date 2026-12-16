@@ -1,8 +1,8 @@
-"""The oracle of today's route searches and the router that checks against it (``route_oracle.py``).
+"""The oracle of the route searches and the router that checks against it (``route_oracle.py``).
 
-The oracle is the instrument that shows a built-in router gives the routes it gave at ``ad27ede``: the same nodes, the
-same cost to the last bit, and ``None`` and exceptions in the same cases. These tests show that the instrument
-detects a difference of each kind, then run it on random worlds with every fleet's router wrapped.
+The oracle is the instrument that shows a built-in router gives the routes of a search made for each request alone: the
+same nodes, the same cost to the last bit, and ``None`` and exceptions in the same cases. These tests show that the
+instrument detects a difference of each kind, then run it on random worlds with every fleet's router wrapped.
 """
 
 from __future__ import annotations

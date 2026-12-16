@@ -71,7 +71,7 @@ def build(
 
 
 def t_layout(env: Environment, **network: Any) -> World:
-    """The layout of spec Appendix A: a line ``STORE_OUT, C1, C2, LINE_IN`` with ``PARK`` hanging off ``C1``."""
+    """The T layout: a line ``STORE_OUT, C1, C2, LINE_IN`` with ``PARK`` hanging off ``C1``."""
     return build(
         env,
         [("STORE_OUT", 0, 0), ("C1", 10, 0), ("C2", 20, 0), ("LINE_IN", 30, 0), ("PARK", 10, 10)],
@@ -119,9 +119,9 @@ def loop_with_side_node(env: Environment, **network: Any) -> World:
 class FullReplay:
     """Applies the deltas of every domain event and compares EVERY live entity, of every kind, after each event.
 
-    Two readers are checked: ``state`` replays from the first event seen (from ``{}`` when created
-    before any entity, from the live snapshot otherwise), and ``seeded`` replays from ``env.initial_state`` as a
-    reader that seeks from the start of the run does. Comparing after every event is comparing at every cursor.
+    Two readers are checked: ``state`` replays from the first event seen (from ``{}`` when created before any entity,
+    from the live snapshot otherwise), and ``seeded`` replays from ``env.initial_state`` as a reader that seeks from the
+    start of the run does. Comparing after every event is comparing at every cursor.
     """
 
     def __init__(self, env: Environment, *, from_snapshot: bool = False) -> None:
@@ -419,9 +419,8 @@ class AroundOnRequest(ShortestDistanceRouter):
 
 
 def claimed_again_twice(*, make: Callable[..., TravelWorld] | None = None) -> tuple[TravelWorld, AroundOnRequest]:
-    """The world of the test of a segment claimed again twice (``test_travel``), activated,
-    with its travels scheduled; the router is told to go round at 19.9. `make` builds the world, :func:`world` by
-    default."""
+    """The world of the test of a segment claimed again twice (``test_travel``), activated, with its travels scheduled;
+    the router is told to go round at 19.9. `make` builds the world, :func:`world` by default."""
     router = AroundOnRequest()
     w = (world if make is None else make)(
         lambda env: build(

@@ -236,7 +236,7 @@ class TestCorridors:
         [("L", ["corridor:U"]), ("J1", []), ("S1", ["corridor:L", "corridor:U"]), ("x", ["corridor:L", "corridor:U"])],
     )
     def test_no_corridor_with_a_left_out_node_among_its_nodes(self, left_out: str, kept: list[str]) -> None:
-        """R1: a corridor with a node of `no_corridor` among its nodes, an interior node or a port, is not derived; the
+        """A corridor with a node of `no_corridor` among its nodes, an interior node or a port, is not derived; the
         others are, and a node of no corridor (the leaf S1) or of no graph (x) changes nothing."""
         graph, nodes = shape(loop_with_side_node)
         given = nodes.get(left_out, Node(left_out, 0, 0))
@@ -505,8 +505,8 @@ class TestClaims:
         assert describe(network.claim(route_of(nodes, "A", "B", "P"), 1))[0] == ("corridor:A", "forward")
 
     def test_a_root_of_capacity_two_is_held_back_like_any_root(self) -> None:
-        """spec §7.2, §18: the leg into a root of capacity above 1 covers the branch the next leg enters, as for a
-        root of capacity 1; a vehicle that cannot enter the branch waits one node before the root."""
+        """The leg into a root of capacity above 1 covers the branch the next leg enters, as for a root of capacity 1; a
+        vehicle that cannot enter the branch waits one node before the root."""
         graph, nodes = shape(t_layout)
         network = TrafficNetwork(graph, capacities={nodes["C1"]: 2})
         route = route_of(nodes, "STORE_OUT", "C1", "C2", "LINE_IN")
@@ -522,7 +522,7 @@ class TestClaims:
         assert [line_network.claim(line_route, index).legs for index in range(4)] == [1, 3, 2, 1]
 
     def test_a_port_of_capacity_two_carries_the_corridor_like_any_port(self) -> None:
-        """spec §7.2, §18: the leg into a port of capacity above 1 also claims the corridor the next leg enters."""
+        """The leg into a port of capacity above 1 also claims the corridor the next leg enters."""
         graph, nodes = shape(
             build,
             [("J1", 0, 0), ("a", 10, 0), ("P", 20, 0), ("b", 30, 0), ("J2", 40, 0)]

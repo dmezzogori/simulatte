@@ -1,6 +1,6 @@
-"""Energy and deadlocks end the run (design §5.7, companion E-03): a drain that would take a battery below zero, and a
-deadlock that no resolution breaks, fail it with a ``RunFailure`` at that event, leaving the model as it was; travels
-plan to their claim horizon whatever the battery.
+"""Energy and deadlocks end the run: a drain that would take a battery below zero, and a deadlock that no resolution
+breaks, fail it with a ``RunFailure`` at that event, leaving the model as it was; travels plan to their claim horizon
+whatever the battery.
 
 Every world runs :class:`FullReplay`; worlds with a ``ReservationController`` also run :class:`TrafficInvariants`.
 The arcs are 10 m; ``TrapezoidalProfile(1.5, 0.8, 0.8)`` covers one from rest to rest in :data:`ARRIVAL`.
@@ -71,7 +71,7 @@ def fails(w: World) -> RunFailure:
 @pytest.mark.parametrize("reserve", [False, True])
 def test_a_drain_below_zero_fails_the_run_at_the_arrival(reserve: bool) -> None:
     """A battery of 9 for a 10 m arc of 10: the run fails at the arrival, before ``agv.move_ended``, with the vehicle
-    on its departure node, its motion set, its holdings and its level as they were (E-03)."""
+    on its departure node, its motion set, its holdings and its level as they were."""
     w = world(lambda env: line(env, 2), {"A": "N0"}, reserve=reserve, agv_type=cart(9.0))
     w.go("A", "N1")
     failure = fails(w)
@@ -175,9 +175,9 @@ def test_idle_power_that_overdraws_at_a_charge_keeps_the_slot() -> None:
 
 
 def test_a_run_plans_through_a_low_battery() -> None:
-    """Three arcs with a battery of 30: the level at N2 is 10, critical at 0.18.0's threshold of 0.5, where the old
-    energy horizon ended the plan at rest. The run now passes N2 at speed: the arrival times equal those with a full
-    battery, and the vehicle arrives with a level of 0."""
+    """Three arcs with a battery of 30: the level at N2 is 10, too low to finish. No energy planning ends the plan at
+    rest there. The run passes N2 at speed: the arrival times equal those with a full battery, and the vehicle arrives
+    with a level of 0."""
     found = []
     for battery in (1000.0, 30.0):
         kind = vehicle(battery=battery, profile=steady())
@@ -190,7 +190,7 @@ def test_a_run_plans_through_a_low_battery() -> None:
     assert low == full and [node for node, _ in low] == ["N1", "N2", "N3"] and level == 0.0
 
 
-# --- a vehicle at rest that cannot move for want of energy (review B1) ------------------------------------------
+# --- a vehicle at rest that cannot move for want of energy ----------------------------------------------------
 
 
 @pytest.mark.parametrize("reserve", [False, True])
@@ -198,9 +198,8 @@ def test_the_builders_vehicle_at_rest_with_an_empty_battery_fails_the_run(reserv
     """``build_simple_system`` with one vehicle and a battery of 25, two transfers: the first delivery leaves the level
     at exactly 0 on ``WH_B_IN``, where the default profile's speed, proportional to the level, is 0. The builder's
     charging slot, asking the route cost of the vehicle to the station, finds it at 0 off a station's node, and the run
-    fails at that instant (cause ``empty``, Task 13 part 4, fix round 2), before any segment starts, instead of
-    stalling for ever and returning as completed. Before the rule, the charge was decided and its travel failed at its
-    start, naming the arc ``WH_B_IN->N3`` and the 5 it needs."""
+    fails at that instant (cause ``empty``), before any segment starts, instead of stalling for ever and returning as
+    completed."""
     env = Environment(debug=True)
     replay = FullReplay(env)
     controller = ReservationController(env=env, graph=env.layout.graph()) if reserve else FreeFlowController()
@@ -341,8 +340,8 @@ def test_a_vehicle_stalled_for_another_reason_stalls_unless_its_arc_needs_more_t
     profile: str, battery: float, fails_run: bool
 ) -> None:
     """A profile that cannot move the vehicle at any battery level. With a level of 1000 the arc's energy at speed 0
-    (10) is covered: the segment stalls as before (spec §8.3) and the run goes on. With a level of 5 it is not: the run
-    fails at the start of the run, before any segment."""
+    (10) is covered: the segment stalls and the run goes on. With a level of 5 it is not: the run fails at the start of
+    the run, before any segment."""
     speed = (
         TrapezoidalProfile(1.5, 0.8, 0.8, load_speed_factor_fn=lambda weight: 0.0)
         if profile == "kinematic"
@@ -424,7 +423,7 @@ def test_an_unresolved_deadlock_fails_the_run() -> None:
     assert w.agvs["C"].state is AGVState.UNLOADED_TRAVEL
 
 
-# --- a failed run stops at the failure (design §5.7) -------------------------------------------------------------
+# --- a failed run stops at the failure ---------------------------------------------------------------------------
 
 
 def test_a_failed_mission_leaves_everything_as_it_was_and_run_failed_is_the_last_event() -> None:

@@ -1,4 +1,4 @@
-"""Motion descriptions and the movement events of AGVs (spec §6.4 ``agv.move_*``, §6.5)."""
+"""Motion descriptions and the movement events of AGVs (``agv.move_*``)."""
 
 from __future__ import annotations
 
@@ -171,7 +171,7 @@ def test_move_events_carry_the_segment() -> None:
     assert isinstance(started, AgvMoveStarted) and isinstance(ended, AgvMoveEnded)
     assert (started.t, started.from_node, started.to_node, started.loaded) == (0, "C1", "OUT", False)
     assert started.t_end == 4.5
-    assert started.motion == {  # the run of one arc, rest to rest (spec §9.2, §11.3)
+    assert started.motion == {  # the run of one arc, rest to rest
         "curve": "piecewise",
         "v0": 0.0,
         "phases": ((2.0, 1.0), (0.5, 0.0), (2.0, -1.0)),
@@ -230,7 +230,7 @@ def test_move_started_after_the_claim_is_granted() -> None:
 def test_a_shared_profile_describes_each_run_with_the_limits_sampled_at_its_start() -> None:
     """The two AGVs share one profile whose speed scales with the battery. The blocker (full battery) runs at up to
     2 m/s; the waiter (half battery) waits for C1 while the blocker uses the profile, then starts with its own limits,
-    1 m/s at acceleration 0.5 (spec §9.2)."""
+    1 m/s at acceleration 0.5."""
     env = Environment(debug=True)
     shared = AGVType(
         name="shared",
@@ -266,7 +266,7 @@ def test_a_shared_profile_describes_each_run_with_the_limits_sampled_at_its_star
 
 @pytest.mark.parametrize("cause", ["cancelled", "breakdown", None])
 def test_interrupted_move_ends_at_the_next_node(cause: str | None) -> None:
-    """An interrupt during a segment takes effect at its end node (spec §8.3): the travel C1 -> OUT, interrupted
+    """An interrupt during a segment takes effect at its end node: the travel C1 -> OUT, interrupted
     half-way."""
     env = Environment(debug=True)
     replay = FleetReplay(env)
@@ -313,9 +313,9 @@ def test_stalled_segment_ends_at_infinity() -> None:
 def test_a_loaded_travel_stopped_rests_at_the_first_feasible_node_and_the_energy_is_that_of_the_arcs_covered(
     reserve: bool,
 ) -> None:
-    """Spec §17 (stop requests): six 10 m arcs at 0.5 energy per metre, a loaded travel from 2.0 (after a pick-up and a
-    load of 1 s each) stopped at 14.0 on the second arc at cruising speed. The AGV rests at ``N3``, the first node it
-    can stop at, having paid for 3 arcs (15) and no more."""
+    """Six 10 m arcs at 0.5 energy per metre, a loaded travel from 2.0 (after a pick-up and a load of 1 s each) stopped
+    at 14.0 on the second arc at cruising speed. The AGV rests at ``N3``, the first node it can stop at, having paid for
+    3 arcs (15) and no more."""
     env = Environment(debug=True)
     replay = FullReplay(env)
     world = line(env, 7)

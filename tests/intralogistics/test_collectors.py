@@ -301,8 +301,8 @@ def test_a_window_that_starts_during_a_mission_clips_it() -> None:
 
 
 def test_a_run_that_fails_reports_its_kpis_up_to_the_failure() -> None:
-    """Review Focus 2: ``v0``, with 25 units, is sent from ``D`` to ``A`` (``v1`` charges and stays on its station); it
-    drains 10 at ``C`` (10) and at ``B`` (20), and the arc ``B-A`` would take it below zero at 30: the run fails with
+    """``v0``, with 25 units, is sent from ``D`` to ``A`` (``v1`` charges and stays on its station); it drains 10 at
+    ``C`` (10) and at ``B`` (20), and the arc ``B-A`` would take it below zero at 30: the run fails with
     ``battery_depleted``, and the fingerprint and every collector answer over ``[6, 30]``."""
     world = scripted(warmup=6.0, starts={"v0": "D", "v1": "S"}, levels={"v0": 25.0, "v1": 50.0})
     world.env.enable_digest()

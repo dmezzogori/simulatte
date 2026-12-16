@@ -279,10 +279,9 @@ def test_time_spent_charging_does_not_drain_but_time_queued_for_a_slot_does() ->
 
 
 def test_a_recharge_outside_the_charging_state_does_not_drain_while_it_charges_but_does_while_it_waits() -> None:
-    """A, ``IDLE`` and not ``CHARGING``, recharges on its place
-    from 50 at 0 to 50; B's request is queued, and B, ``IDLE``, waits for the place until A leaves at 50 (the station's
-    queue), then charges from 25 for 75 without draining. 10 after B's end each drains
-    again from where its charge, or A's departure, left it."""
+    """A, ``IDLE`` and not ``CHARGING``, recharges on its place from 50 at 0 to 50; B's request is queued, and B,
+    ``IDLE``, waits for the place until A leaves at 50 (the station's queue), then charges from 25 for 75 without
+    draining. 10 after B's end each drains again from where its charge, or A's departure, left it."""
     env, replay, (a, b), station = station_world(0.5)
 
     def charge(agv: AGV) -> ProcessGenerator:

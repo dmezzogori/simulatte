@@ -24,9 +24,8 @@ from tests.intralogistics.traffic_support import declare
 
 
 def test_requests_and_pallets_made_before_activation() -> None:
-    """Pallets and requests made before activation are prelude events and part of the initial state; the round of
-    time 0 serves the first request and the second waits for the only vehicle. Nothing is deferred
-    to the activation."""
+    """Pallets and requests made before activation are prelude events and part of the initial state; the round of time 0
+    serves the first request and the second waits for the only vehicle. Nothing is deferred to the activation."""
     env = Environment()
     created: list[EntityCreated] = []
     env.bus.subscribe(created.append, (EntityCreated,))

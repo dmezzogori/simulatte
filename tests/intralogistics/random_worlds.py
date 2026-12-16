@@ -21,16 +21,16 @@ initial state), the pallet invariants (``PalletInvariants``: conservation, one p
 owned by a live mission), that each vehicle's state durations sum to the time observed, and, under a
 `ReservationController`, that the bodies respect node, segment, zone and corridor admission, that no other holder of a
 single-lane segment holds it against a body that lies on it, that the holdings cover the bodies (exactly so for a
-vehicle at rest and at every exit of a travel), that the entities agree with the holdings ledger, and that the
-ledger's both-directions state covers every body that lies on a segment against its holder's
-recorded direction, no longer than the body as it arrived does, with no other holder and never on a segment with
-``passing``. It follows the waits and their reports from the traffic events alone: what a stuck report says of the
-wait and its blockers (the rule of the stuck report, as far as the holdings decide it), that a reported deadlock is the
-deadlocked set by its own admission test over the replayed holdings and that every deadlock is reported, and, at the
-end, that every open wait carries a report. It follows the parking places from the parking events: a place is held,
-reserved or taken, by an AGV at rest on the area's node or travelling there, and given back as the AGV departs from the
-node or when its move there does not arrive; and an AGV that travels without a mission to a parking node holds a place
-there. It records violations instead of raising, so a run always ends.
+vehicle at rest and at every exit of a travel), that the entities agree with the holdings ledger, and that the ledger's
+both-directions state covers every body that lies on a segment against its holder's recorded direction, no longer than
+the body as it arrived does, with no other holder and never on a segment with ``passing``. It follows the waits and
+their reports from the traffic events alone: what a stuck report says of the wait and its blockers (the rule of the
+stuck report, as far as the holdings decide it), that a reported deadlock is the deadlocked set by its own admission
+test over the replayed holdings and that every deadlock is reported, and, at the end, that every open wait carries a
+report. It follows the parking places from the parking events: a place is held, reserved or taken, by an AGV at rest on
+the area's node or travelling there, and given back as the AGV departs from the node or when its move there does not
+arrive; and an AGV that travels without a mission to a parking node holds a place there. It records violations instead
+of raising, so a run always ends.
 """
 
 from __future__ import annotations
@@ -628,9 +628,9 @@ def build_world(
     `Coordinator` takes every fleet, with ``ThresholdThenFull`` at the threshold of `battery_mapping`, `NearestIdle` or
     `RoundRobin` by the first fleet's ``strategy``, and the rest slot `Rest`. Each fleet's type is compatible only with
     the pallets and positions of its own buffers, so a request is served by the fleet whose order it was. ``recovery``,
-    ``clear_service``, ``quantity`` and the two battery levels of a spec are not applied. Every
-    reservation run uses ``StandardTrafficPolicy()``, but for seeds from 9930000 on, ``WaitOnly()`` in one world of four
-    (`traffic_policy`); a `policy` given replaces the drawn one (the safety check runs the worlds of ``WaitOnly`` under
+    ``clear_service``, ``quantity`` and the two battery levels of a spec are not applied. Every reservation run uses
+    ``StandardTrafficPolicy()``, but for seeds from 9930000 on, ``WaitOnly()`` in one world of four (`traffic_policy`);
+    a `policy` given replaces the drawn one (the safety check runs the worlds of ``WaitOnly`` under
     ``StandardTrafficPolicy()`` too) and changes no draw."""
     from simulatte.layout import Explicit
 
@@ -875,11 +875,10 @@ def _distances(graph: LayoutGraph) -> dict[str, dict[str, float]]:
 
 def battery_mapping(spec: WorldSpec) -> tuple[float, float]:
     """The battery capacity of the first fleet's vehicles and the threshold of ``ThresholdThenFull``, from the
-    low-battery draw of `spec`: ``(capacity, THRESHOLD)``. A world without a low
-    battery keeps its capacity of 1e9, and so does every second fleet; a world of `UNDERSIZED` keeps its drawn capacity.
-    For the others the capacity is the drawn one or, when larger, the least under which no vehicle depletes, by the
-    bound below. The mapping is made where the world is built from its spec, so the draws of `world_spec` stay as they
-    are and seeds stay comparable.
+    low-battery draw of `spec`: ``(capacity, THRESHOLD)``. A world without a low battery keeps its capacity of 1e9, and
+    so does every second fleet; a world of `UNDERSIZED` keeps its drawn capacity. For the others the capacity is the
+    drawn one or, when larger, the least under which no vehicle depletes, by the bound below. The mapping is made where
+    the world is built from its spec, so the draws of `world_spec` stay as they are and seeds stay comparable.
 
     The bound is derived with the default speed profile, which slows a vehicle in proportion to its battery level,
     and with the default depletion function, under which the energy of an arc at its cap (``view.energy``, the
@@ -915,12 +914,11 @@ def battery_mapping(spec: WorldSpec) -> tuple[float, float]:
     Not in the bound, and left to the slack the allowances give (the safety check finds no vehicle of a mapped world
     below 0.46 of its capacity over seeds 100000 to 100199): the time each vehicle ahead in a station's queue takes to
     reach the station while its place waits for it (``LEAVE`` covers only its leaving), and the unloaded travels of a
-    mission given up and started again (at most ``max_give_ups``, 3 under ``StandardTrafficPolicy``, more travels).
-    The run stays finite because ``(1 - THRESHOLD) * C``, at least three travels by the bound, exceeds the energy of a
-    rest move (one travel): a vehicle does not charge again after every rest move, as ``ThresholdThenFull`` warns a
-    threshold above the level a rest move leaves would make it.
-    Making the batteries ample (1e9) instead is no substitute: under the default profile it changes the speeds, so it
-    gives a different run.
+    mission given up and started again (at most ``max_give_ups``, 3 under ``StandardTrafficPolicy``, more travels). The
+    run stays finite because ``(1 - THRESHOLD) * C``, at least three travels by the bound, exceeds the energy of a rest
+    move (one travel): a vehicle does not charge again after every rest move, as ``ThresholdThenFull`` warns a threshold
+    above the level a rest move leaves would make it. Making the batteries ample (1e9) instead is no substitute: under
+    the default profile it changes the speeds, so it gives a different run.
 
     **A world that cannot charge everywhere** (`charge_unreachable`: the first fleet uses no charging station, or the
     start of one of its vehicles or the node of one of its buffers has no route to any of its stations) gets, instead
@@ -1744,8 +1742,8 @@ class TrafficMonitor:
         self._check_detection()
 
     def at_failure(self, failure: RunFailure) -> None:
-        """The checks of the instant a ``RunFailure`` cut: the run neither completes that instant nor
-        reaches another, so neither the first event of the next instant nor :meth:`final` closes it.
+        """The checks of the instant a ``RunFailure`` cut: the run neither completes that instant nor reaches another,
+        so neither the first event of the next instant nor :meth:`final` closes it.
 
         What holds in the middle of an instant is checked as at its end: every deadlock is reported (the controller
         detects one when the wait that forms it opens, and reports it, unresolved included, before the failure is
@@ -1943,8 +1941,8 @@ class TrafficMonitor:
     # Waits and their reports, from the traffic events
 
     def _track_placement(self, event: TrafficReserved | TrafficReleased, *, placing: bool) -> None:
-        """A corridor held since the placement has no orientation until the AGV takes it again or lets it
-        go; placements are the grants recorded before activation."""
+        """A corridor held since the placement has no orientation until the AGV takes it again or lets it go; placements
+        are the grants recorded before activation."""
         for resource in event.resources:
             if placing:
                 self._placed.add((resource, event.agv))
@@ -2029,10 +2027,10 @@ class TrafficMonitor:
         return holders if len(holders) >= capacity else []
 
     def _track_reclaims(self, event: TrafficReserved | TrafficReleased) -> None:
-        """A segment claimed again as the events tell it: a ``traffic.reserved`` whose deltas take the AGV
-        out of one list of a single-lane segment (and into the other). It is remembered with the body's entry for the
-        segment at that instant, its clear point and direction, which is the body as it arrived; a later re-claim, in
-        either direction, while that entry stands changes nothing. A ``traffic.released`` of the segment forgets it."""
+        """A segment claimed again as the events tell it: a ``traffic.reserved`` whose deltas take the AGV out of one
+        list of a single-lane segment (and into the other). It is remembered with the body's entry for the segment at
+        that instant, its clear point and direction, which is the body as it arrived; a later re-claim, in either
+        direction, while that entry stands changes nothing. A ``traffic.released`` of the segment forgets it."""
         assert self.bodies is not None
         if isinstance(event, TrafficReleased):
             for resource in event.resources:
@@ -2414,8 +2412,8 @@ class TrafficMonitor:
         """Checks for a run that ended on its own, with nothing left to process.
 
         Every wait open at the end carries a report of its own or is listed in an unresolved report that still stands,
-        by the events alone; whatever it is queued behind. Two checks cannot come from events: a review
-        timer left, and a pending claim of an AGV that is moving (a look-ahead claim emits nothing).
+        by the events alone; whatever it is queued behind. Two checks cannot come from events: a review timer left, and
+        a pending claim of an AGV that is moving (a look-ahead claim emits nothing).
         """
         if self.bodies is not None:
             self._close_instant()

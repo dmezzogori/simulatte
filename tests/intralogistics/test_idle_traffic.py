@@ -147,8 +147,8 @@ class Unreachable(ShortestDistanceRouter):
 
 class GivesUpFirst(FreeFlowController):
     """Ends the first travel of a vehicle without a load with ``GaveUp`` at once (a move may give up, with no delay);
-    every other travel is granted. A travel without a route that validation accepted is an error,
-    so a move that fails is one that gives up."""
+    every other travel is granted. A travel without a route that validation accepted is an error, so a move that fails
+    is one that gives up."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -449,9 +449,9 @@ def test_an_agv_that_becomes_idle_on_a_blocking_node_makes_way() -> None:
 
 @pytest.mark.parametrize("make_way", [True, False])
 def test_an_agv_idle_on_a_roomy_exit_port_of_a_corridor_does_not_block_the_opposite_traffic(make_way: bool) -> None:
-    """A leaves the corridor onto J2 (capacity 2) and idles there. A port of capacity above 1 keeps no exit record:
-    the corridor goes with A's last member, so B, coming from the other end, passes J2 and the corridor
-    without waiting, and A is not asked to move."""
+    """A leaves the corridor onto J2 (capacity 2) and idles there. A port of capacity above 1 keeps no exit record: the
+    corridor goes with A's last member, so B, coming from the other end, passes J2 and the corridor without waiting, and
+    A is not asked to move."""
     w = world(
         lambda env: two_junction_corridor(env, capacities={"J2": 2}),
         {"A": "J1", "B": "x2"},
@@ -531,8 +531,8 @@ def test_an_agv_leaves_the_delivery_bay_under_reservation() -> None:
 
 
 def test_the_rest_move_off_the_bay_is_decided_at_the_instant_of_the_delivery() -> None:
-    """The rest slot decides the move off the bay in the round of the
-    instant the mission concludes, and the vehicle is idle again, for good, on FAR."""
+    """The rest slot decides the move off the bay in the round of the instant the mission concludes, and the vehicle is
+    idle again, for good, on FAR."""
     m = mission_world(lane, {"A": "S"}, sources={"WH-S": "S"}, sinks={"WH-D": "D"}, rest=StayInPlace())
     m.order("WH-S", "WH-D")
     m.env.run()
@@ -572,8 +572,8 @@ def test_a_repositioning_target_prevents_clearing() -> None:
 
 
 def test_a_rest_slot_that_leaves_the_agv_on_the_delivery_bay_fails_the_run() -> None:
-    """No vehicle rests on a service node: a rest slot that names the bay A stands on, from which
-    the standard search finds a node, leaves it there, and the round fails the run."""
+    """No vehicle rests on a service node: a rest slot that names the bay A stands on, from which the standard search
+    finds a node, leaves it there, and the round fails the run."""
     slot = Always()
     m = mission_world(lane, {"A": "S"}, sources={"WH-S": "S"}, sinks={"WH-D": "D"}, rest=slot)
     slot.node = m.nodes["D"]
@@ -744,9 +744,9 @@ def test_an_interrupted_idle_move_of_a_kinematic_vehicle_gives_the_slot_back_eve
 ) -> None:
     """The parking node END lies beyond FAR and F2 (15 m, then 7.5 m each). Interrupted in the first arc, the vehicle
     passes FAR at speed and rests at F2, the first node a braking distance (1.40625 m) beyond it; interrupted in the
-    second arc it passes F2 at speed and rests at END. The interrupt is a mission assigned to A on its
-    rest move, which releases the reservation at once, also when A comes to rest on END. Where the move comes to
-    rest, A holds that node only and has no pending claim."""
+    second arc it passes F2 at speed and rests at END. The interrupt is a mission assigned to A on its rest move, which
+    releases the reservation at once, also when A comes to rest on END. Where the move comes to rest, A holds that node
+    only and has no pending claim."""
     slot = Always()
     m = mission_world(
         lambda env: build(
@@ -1291,8 +1291,8 @@ def test_an_idle_agv_is_not_shuttled_between_two_zones() -> None:
 
 
 def test_an_agv_does_not_make_way_back_within_a_chain_of_moves_until_its_next_mission() -> None:
-    """X made way from A to B, where it blocks W2's wait: the chain goes on, and a move back to A is
-    refused although A is free and reachable. A mission ends the chain."""
+    """X made way from A to B, where it blocks W2's wait: the chain goes on, and a move back to A is refused although A
+    is free and reachable. A mission ends the chain."""
     zones = {"Z1": {"members": ["A1", "A"], "capacity": 2}, "Z2": {"members": ["B", "B1"], "capacity": 2}}
     m = mission_world(
         lambda env: build(
@@ -1340,12 +1340,11 @@ def test_a_chain_of_make_way_moves_ends_where_the_agv_blocks_no_wait() -> None:
 
 
 def test_a_chain_of_make_way_moves_cut_short_by_giving_up_ends() -> None:
-    """A reduced random world (a comb of 2 m arcs, vehicles 8 m long, a profile
-    without limits). A1 waits at N1 for N2, A3 (making way) waits at N4 for N3, and A2, idle and without an order,
-    stands between them. Each make-way move of A2 goes one arc towards the bay behind the other group, stops in a
-    deadlock and gives up, which a travel without an order always does: A2 is idle again on a node it made way from.
-    It is not asked to start another move from there in the same chain, so the moves are bounded, both waits are
-    reported stuck behind A2, and the run returns."""
+    """A reduced random world (a comb of 2 m arcs, vehicles 8 m long, a profile without limits). A1 waits at N1 for N2,
+    A3 (making way) waits at N4 for N3, and A2, idle and without an order, stands between them. Each make-way move of A2
+    goes one arc towards the bay behind the other group, stops in a deadlock and gives up, which a travel without an
+    order always does: A2 is idle again on a node it made way from. It is not asked to start another move from there in
+    the same chain, so the moves are bounded, both waits are reported stuck behind A2, and the run returns."""
     w = world(
         lambda env: build(
             env,
@@ -1368,7 +1367,7 @@ def test_a_chain_of_make_way_moves_cut_short_by_giving_up_ends() -> None:
 
     w.env.process(travel("A1", "N5"))
     w.env.process(travel("A2", "B5"))
-    w.env.run()  # returns: before the rule the moves went on, one per second, for ever
+    w.env.run()  # returns: without the rule the moves would go on, one per second, for ever
     assert w.env.now == 68.0
     moves = [(e.agv, e.origin, e.destination) for e in w.of(AgvRouted) if e.reason == "make_way"]
     assert len(moves) == 4
@@ -1781,8 +1780,8 @@ def test_make_way_refuses_a_target_the_router_cannot_reach(caplog: pytest.LogCap
 
 
 def test_a_make_way_move_that_ends_at_once_is_not_repeated_at_the_same_instant() -> None:
-    """A move that fails at once, where it started: a travel without a route is an error, so
-    the move that fails is one that gives up at its first claim (it was routed before it gave up)."""
+    """A move that fails at once, where it started: a travel without a route is an error, so the move that fails is one
+    that gives up at its first claim (it was routed before it gave up)."""
     m = mission_world(fork, {"A": "S"}, traffic=lambda env, graph: GivesUpFirst())
     a, sl = m.agvs["A"], m.nodes["SL"]
     assert m.fleet.make_way(a, sl) is True
@@ -1974,7 +1973,7 @@ def test_make_way_moves_into_a_full_zone_do_not_go_on_for_ever() -> None:
     PalletInvariants(env)
     env.run(until=5000.0)
     last = replay.events[-1].t
-    assert last < 600.0  # before the rule the moves went on to the end, more than a thousand of them
+    assert last < 600.0  # without the rule the moves would go on to the end, more than a thousand of them
     assert coordinator.requests == ()
     assert all(r.mission is not None and r.mission.state is MissionState.CONCLUDED for r in requests)
     assert len(requests) == len(plan)

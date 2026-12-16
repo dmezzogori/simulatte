@@ -1340,7 +1340,7 @@ PINNED_ALL_CHORD = {
 
 @pytest.mark.parametrize("name", sorted(PINNED_ALL_CHORD))
 def test_an_explicit_network_whose_arcs_are_all_chords_keeps_its_hashes_and_records_no_length(name):
-    """The values were read at the commit before the change: recording lengths adds nothing for chords."""
+    """The pinned values are those of a layout that records no length: recording lengths adds nothing for chords."""
     build, version, physical, full, layers = PINNED_ALL_CHORD[name]
     result = build().prepare()
     assert result.bundle.schema_version == version

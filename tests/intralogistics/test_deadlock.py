@@ -648,8 +648,8 @@ class TestReviews:
         assert w.replay.of(TrafficWaitStuck) == []
 
     def test_a_chain_of_three_waits_behind_one_idle_agv_reports_all_three(self) -> None:
-        """A rests idle and nobody moves it; B waits on A, C on B, D on C. Each review
-        reports its wait, once, with its blocker's disposition: ``WAITING`` for a waiting one."""
+        """A rests idle and nobody moves it; B waits on A, C on B, D on C. Each review reports its wait, once, with its
+        blocker's disposition: ``WAITING`` for a waiting one."""
         w = world({"A": "N4", "B": "N3", "C": "N2", "D": "N1"}, policy=Scripted(blocked=(KeepWaiting(30.0),)))
         w.wait("B", "N4")
         w.wait("C", "N3")
@@ -758,14 +758,14 @@ def gate_world(policy: Any) -> tuple[World, Segment]:
 
 
 class TestWaitsWithNoReviewLeft:
-    """A wait that becomes stuck while it has no review scheduled is reported at that
-    instant, by the check made at the end of each controller entry that is not a grant or a release. The check calls
-    no policy and schedules nothing: the ``on_blocked`` calls and the review timers are those of the reviews alone."""
+    """A wait that becomes stuck while it has no review scheduled is reported at that instant, by the check made at the
+    end of each controller entry that is not a grant or a release. The check calls no policy and schedules nothing: the
+    ``on_blocked`` calls and the review timers are those of the reviews alone."""
 
     def test_behind_a_reported_wait_when_its_blocker_comes_to_rest(self) -> None:
-        """Through ``idle()``. X waits behind I, idle, and is reported at 30. I serves; Y stops behind X at
-        32 and its review at 62 finds X's blocker serving: it sleeps. At 70 I is idle again: X is already reported, and
-        Y, now stuck, is reported at that instant."""
+        """Through ``idle()``. X waits behind I, idle, and is reported at 30. I serves; Y stops behind X at 32 and its
+        review at 62 finds X's blocker serving: it sleeps. At 70 I is idle again: X is already reported, and Y, now
+        stuck, is reported at that instant."""
         policy = Scripted(blocked=KEEP)
         w = world({"I": "N2", "X": "N1", "Y": "N0"}, policy=policy)
         w.wait("X", "N2")
@@ -801,11 +801,10 @@ class TestWaitsWithNoReviewLeft:
         assert len(policy.of("on_blocked")) == 6
 
     def test_when_detection_waives_a_gate(self) -> None:
-        """E waits for ``N1~N2`` backward behind X, which travels. C stops at 1 for the segment
-        forward, gated by E, and for N0, where S rests idle; both reviews find E's wait not stuck and sleep. At 40 X
-        stops for C's node: the three form a cycle only through E's gate, detection waives it, and nothing is granted.
-        C's only blocker is now the idle S: C is reported at that instant, and the report reaches X and E, which wait
-        behind it."""
+        """E waits for ``N1~N2`` backward behind X, which travels. C stops at 1 for the segment forward, gated by E, and
+        for N0, where S rests idle; both reviews find E's wait not stuck and sleep. At 40 X stops for C's node: the
+        three form a cycle only through E's gate, detection waives it, and nothing is granted. C's only blocker is now
+        the idle S: C is reported at that instant, and the report reaches X and E, which wait behind it."""
         policy = Scripted(blocked=KEEP)
         w, seg = gate_world(policy)
         w.wait("E", (seg, "backward"))
@@ -824,9 +823,9 @@ class TestWaitsWithNoReviewLeft:
         assert len(policy.of("on_blocked")) == 5
 
     def test_when_a_gating_claim_is_withdrawn(self) -> None:
-        """Hole B, a withdrawal. As above up to 31: C sleeps behind E's gate and the idle S. At 40 E's wait is
-        withdrawn (a breakdown, a cancellation) and nothing is granted: C is reported at that instant. E then rests
-        idle on N4, where it blocks nobody."""
+        """A withdrawal. As above up to 31: C sleeps behind E's gate and the idle S. At 40 E's wait is withdrawn (a
+        breakdown, a cancellation) and nothing is granted: C is reported at that instant. E then rests idle on N4, where
+        it blocks nobody."""
         policy = Scripted(blocked=KEEP)
         w, seg = gate_world(policy)
         gate = w.wait("E", (seg, "backward"))
@@ -1235,9 +1234,8 @@ class TestResolution:
     def behind_a_cycle(
         policy: Any, accept_a: Sequence[str] = (), accept_b: Sequence[str] = (), *, fails: bool = False
     ) -> tuple[World, dict[str, ClaimRequest]]:
-        """On ``line(5)``, C (unloaded, accepts a reroute) waits behind the cycle of A and B (both
-        loaded); B's stop closes the set {A, B, C}. With `fails`, B's stop raises ``RunFailure``: no round breaks the
-        set."""
+        """On ``line(5)``, C (unloaded, accepts a reroute) waits behind the cycle of A and B (both loaded); B's stop
+        closes the set {A, B, C}. With `fails`, B's stop raises ``RunFailure``: no round breaks the set."""
         w = world({"A": "N0", "B": "N1", "C": "N2"}, policy=policy)
         requests = {
             "C": w.wait("C", "N1", with_hooks=hooks(name="C", accept=("try_reroute",))),
@@ -1461,7 +1459,7 @@ class TestStandardTrafficPolicy:
         assert request.event.value == Rerouted("blocked")
 
 
-# --- minor rulings on request, place and release -------------------------------------------------------------
+# --- request, place and release ------------------------------------------------------------------------------
 
 
 class TestRequestAndRelease:

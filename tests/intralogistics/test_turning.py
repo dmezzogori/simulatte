@@ -1,4 +1,4 @@
-"""Turning at nodes (spec §9.4): corner speed and turn time.
+"""Turning at nodes: corner speed and turn time.
 
 ``AGVType.corner_speed`` caps the speed through a node and ``AGVType.turn_time`` makes the vehicle stop there and wait
 before it leaves. Both receive the heading change in radians, in ``[0, pi]``, computed from the chords of the incoming
@@ -313,7 +313,7 @@ def test_the_look_ahead_counts_a_corner_cap_among_the_caps_the_backward_pass_rea
     """The corner cap at S3 lies just below ``v_max``. By the time the AGV passes S2 the claims reach S3 and the
     backward pass over them gives that cap exactly, so no claim beyond S3 is needed yet. Judging the node by the arc
     caps alone, the pass is one unit in the last place short of ``v_max`` there and asks for one claim too many, at
-    the departure from S1 instead of at the arrival at S2. The times equal free flow's either way (§9.3); what the
+    the departure from S1 instead of at the arrival at S2. The times equal free flow's either way; what the
     look-ahead decides is when the claim is asked for."""
     lengths = [1.565600948907193, 1.5656009489071945, 1.5656009489071945, 3.131201897814386, 0.5218669829690653]
     kind = turning(
@@ -376,7 +376,7 @@ def test_a_reroute_after_a_turn_wait_turns_again_towards_the_new_first_arc() -> 
     assert [e.t for e in w.of(AgvMoveStarted, agv="A")][1] == 23.0
 
 
-# --- fix round 1: the tolerance of the heading change, and the order of energy check, turn and claim wait ----------
+# --- the tolerance of the heading change, and the order of energy check, turn and claim wait -----------------------
 
 
 def noisy_line(env: Environment) -> Declared:

@@ -587,8 +587,8 @@ def test_a_charge_beyond_the_battery_fails_the_run() -> None:
     """20 of 100: the delivery A -> B leaves 10, the charging slot sends the vehicle to the only station, 90 m on, and
     the battery is emptied on the arc B -> CS.
 
-    The threshold is 0.15, not 0.2: the charging slot also decides before a mission starts, and at 0.2
-    the ready vehicle, at 20 of 100, would go to charge before its delivery."""
+    The threshold is 0.15, not 0.2: the charging slot also decides before a mission starts, and at 0.2 the ready
+    vehicle, at 20 of 100, would go to charge before its delivery."""
     env = Environment()
     a, b, cs = Node(id="A", x=0.0, y=0.0), Node(id="B", x=10.0, y=0.0), Node(id="CS", x=100.0, y=0.0)
     m = model(
@@ -634,10 +634,10 @@ def test_a_station_without_a_route_is_not_chosen() -> None:
 
 
 def slow_arm(env: Environment, *, router: Router | None = None, at: str = "S", **options: Any) -> Model:
-    """A vehicle at ``S`` (100 of 1000, below the slot's threshold); ``P`` is 10 m away
-    behind a 0.5 m/s limit (20 s), ``Q`` 15 m away (1.5 s at 10 m/s), ``E`` 10 m beyond ``P`` and 25 m beyond ``Q``,
-    ``R`` 25 m beyond ``E``; the stations ``CS-P`` and ``CS-Q`` stand on ``P`` and ``Q``, unless `options` gives
-    others. The charging slot is ``ThresholdThenFull()``; no buffer."""
+    """A vehicle at ``S`` (100 of 1000, below the slot's threshold); ``P`` is 10 m away behind a 0.5 m/s limit (20 s),
+    ``Q`` 15 m away (1.5 s at 10 m/s), ``E`` 10 m beyond ``P`` and 25 m beyond ``Q``, ``R`` 25 m beyond ``E``; the
+    stations ``CS-P`` and ``CS-Q`` stand on ``P`` and ``Q``, unless `options` gives others. The charging slot is
+    ``ThresholdThenFull()``; no buffer."""
     s, p, q = Node(id="S", x=0.0, y=0.0), Node(id="P", x=10.0, y=0.0), Node(id="Q", x=0.0, y=15.0)
     e, r, t = Node(id="E", x=20.0, y=0.0), Node(id="R", x=20.0, y=25.0), Node(id="T", x=30.0, y=0.0)
     arcs = [Arc(s, p, speed_limit=0.5), Arc(s, q), Arc(p, e), Arc(q, e, length=25.0), Arc(e, r), Arc(e, t)]

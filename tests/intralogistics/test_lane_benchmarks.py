@@ -1,5 +1,5 @@
-"""`benchmarks/lane_safety.py` and `benchmarks/lane_throughput.py`: each runs briefly, exits 0 and
-prints every field it reports."""
+"""`benchmarks/lane_safety.py` and `benchmarks/lane_throughput.py`: each runs briefly, exits 0 and prints every field it
+reports."""
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ def test_lane_safety_runs_briefly_and_prints_every_field(capsys: pytest.CaptureF
         "  both policies crossing: runs 2; reports 0 / 0, 0 / 0; failed 0 / 0\n",
         "worlds that drew each feature: parking 0, pre-emption 0, kinematic 0, long vehicles 0; none 1, all 0 (of 1)\n",
         "wait_only: missions given to a vehicle on a rest or make-way move ",
-        "trips to another fleet's parking node (M5, counted, not checked) ",
+        "trips to another fleet's parking node (",
         "wait_only: moves that ended where they started ",
         "rest slot Wait answers ",
         "rows held without a mission over 60 s ",

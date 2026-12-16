@@ -1,4 +1,4 @@
-"""The eight exclusive vehicle states (design W19, §5.7) and the explicit travel host of the travel executor (§5.3).
+"""The eight exclusive vehicle states and the explicit travel host of the travel executor.
 
 A vehicle is in exactly one state at a time, and its durations sum to the observed time. The travel executor enters
 ``TRAFFIC_WAIT`` when a claim leaves it waiting and restores the state it found when the wait ends; a recharge waits for
@@ -139,7 +139,7 @@ def test_a_recharge_waits_in_charging_wait_and_charges_in_charging() -> None:
         fleet.charge(agv, station)
     env.run()
     a, b = agvs
-    # A charges 50 at once; B waits those 50 for the place, which A frees by leaving the station's node (W48), then
+    # A charges 50 at once; B waits those 50 for the place, which A frees by leaving the station's node, then
     # charges 50. Each is moved off the station's node when its charge ends.
     assert (a.state_durations[AGVState.CHARGING_WAIT], a.state_durations[AGVState.CHARGING]) == (0.0, 50.0)
     assert (b.state_durations[AGVState.CHARGING_WAIT], b.state_durations[AGVState.CHARGING]) == (50.0, 50.0)

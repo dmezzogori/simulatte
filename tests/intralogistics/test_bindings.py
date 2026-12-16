@@ -110,8 +110,8 @@ def test_defaults_are_managed_zero_and_rate_based_recharge() -> None:
 
 
 def test_contextual_callable_keeps_signature_and_is_opaque() -> None:
-    """A callable time is opaque and keeps its context: the buffer's is the pallet (not its SKU
-    or a quantity), the station's the levels, the vehicle's none."""
+    """A callable time is opaque and keeps its context: the buffer's is the pallet (not its SKU or a quantity), the
+    station's the levels, the vehicle's none."""
     env = Environment(seed=SEED)
     calls: list[tuple[object, ...]] = []
 

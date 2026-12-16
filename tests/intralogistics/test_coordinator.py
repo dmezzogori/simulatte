@@ -154,8 +154,8 @@ def test_a_coordinator_of_a_kind_of_its_own_opens_and_closes_requests_in_debug_m
 
 
 def test_a_closed_request_cannot_be_cancelled() -> None:
-    """A request closed by its mission is no open request of
-    the coordinator, and cancelling it raises ``ValueError``, changing nothing."""
+    """A request closed by its mission is no open request of the coordinator, and cancelling it raises ``ValueError``,
+    changing nothing."""
     env = Environment()
     m = model(env, line(*SIMPLE), vehicles={"AGV-1": "WH_A_OUT"})
     request = m.request()
@@ -182,9 +182,8 @@ def test_the_second_request_is_delivered_after_the_first() -> None:
 
 
 def test_a_request_without_a_route_stays_open() -> None:
-    """The source and the sink are not connected. The
-    dispatch slot serves no request whose routes the fleet would refuse, so the request stays
-    open, no mission is made and the vehicle stays idle; the run ends at 0."""
+    """The source and the sink are not connected. The dispatch slot serves no request whose routes the fleet would
+    refuse, so the request stays open, no mission is made and the vehicle stays idle; the run ends at 0."""
     env = Environment()
     a, b = Node(id="WH_A_OUT", x=0.0, y=0.0), Node(id="WH_B_IN", x=100.0, y=100.0)
     m = model(env, LayoutGraph([a, b], []), vehicles={"AGV-1": "WH_A_OUT"})
@@ -263,8 +262,8 @@ def test_two_vehicles_share_the_bays_of_a_diamond() -> None:
 
 def test_blocked_by_an_idle_vehicle_the_mission_waits_and_the_run_ends() -> None:
     """An idle vehicle on CHOKE, the only way, blocks the delivery, and no node takes it out of the way. Traffic fails
-    no mission: the traveler waits at its node, is reviewed once 30 after the wait started and reported
-    stuck, and with nothing changing no timer is left, so ``env.run()`` returns.
+    no mission: the traveler waits at its node, is reviewed once 30 after the wait started and reported stuck, and with
+    nothing changing no timer is left, so ``env.run()`` returns.
 
     Graph: ``START -- CHOKE -- END``."""
     env = Environment()

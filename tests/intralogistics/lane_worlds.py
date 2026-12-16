@@ -99,9 +99,9 @@ STEP_LIMIT = 1_000_000
 first 20 worlds takes at most about 10,000 (`benchmarks/lane_safety.py` prints the most steps any run took), so a run
 that reaches this bound loops without its clock reaching the horizon."""
 HELD_BOUND = 60.0
-"""A row held by a vehicle with no mission in progress for longer than this many seconds is counted. A
-vehicle leaves a row of at most 6 positions in at most 16 s at the lowest speed drawn (0.5 m/s), its rest move asked
-for at once; 60 s leaves room for the waits of its way out."""
+"""A row held by a vehicle with no mission in progress for longer than this many seconds is counted. A vehicle leaves a
+row of at most 6 positions in at most 16 s at the lowest speed drawn (0.5 m/s), its rest move asked for at once; 60 s
+leaves room for the waits of its way out."""
 STREAM = "lanes/dispatch"
 """The random stream of the dispatch slot."""
 PARKING_SHARE = 0.35
@@ -312,9 +312,9 @@ def reference_of(
 ) -> Reference:
     """The `Reference` of a lane world: `graph`, every node of capacity 1, the zones as ``Explicit`` takes them (node
     ids and pairs of node ids as members), in their order, and no parking area. `rows` are the rows of the world's
-    staging areas: no corridor with one of their nodes among its nodes is derived, a rule applied here from
-    the rows' node ids, apart from the controller's code. `parking` are the parking areas ``(name, node id, places)``,
-    whose places are the capacity of their node, and `parkers` the vehicles that take their places."""
+    staging areas: no corridor with one of their nodes among its nodes is derived, a rule applied here from the rows'
+    node ids, apart from the controller's code. `parking` are the parking areas ``(name, node id, places)``, whose
+    places are the capacity of their node, and `parkers` the vehicles that take their places."""
     found = []
     for zone_id, zone in zones.items():
         ids = frozenset(m if isinstance(m, str) else seg_id(m[0], m[1]) for m in zone["members"])
@@ -352,7 +352,7 @@ def support_lanes(rows: int, columns: int, area: str = "AREA") -> tuple[LaneRef,
 
 
 class CountingRest(StayInPlace):
-    """Plan 1's ``StayInPlace``, counting its ``Wait`` answers."""
+    """The stock ``StayInPlace``, counting its ``Wait`` answers."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -638,10 +638,10 @@ LANE_FEATURES = (
 
 
 class LaneMonitor(TrafficMonitor):
-    """Plan 1's traffic monitor (`TrafficMonitor`: the replay of the deltas from the first event and from the initial
-    state, as ``FullReplay`` does; ``PalletInvariants``; the body model and, under a ``ReservationController``, every
-    admission, holding, ledger and wait check) with the geometry of `reference`, plus the lane checks, after every
-    event, for each row of `lanes`:
+    """The traffic monitor of the random worlds (`TrafficMonitor`: the replay of the deltas from the first event and
+    from the initial state, as ``FullReplay`` does; ``PalletInvariants``; the body model and, under a
+    ``ReservationController``, every admission, holding, ledger and wait check) with the geometry of `reference`, plus
+    the lane checks, after every event, for each row of `lanes`:
 
     - at most one vehicle on a row's nodes (its body surely on a row node or on a segment between two of them);
     - a vehicle enters (starts a move onto) a position node whose position holds a pallet only to pick that pallet up:
@@ -653,13 +653,13 @@ class LaneMonitor(TrafficMonitor):
     A wait's resources are every item of its claim not yet held, blocked or not, and the claim onto a junction always
     carries the row's zone, so a wait counts as a wait for a row (`lane_waits`) only when another vehicle holds the zone
     it needs (the replayed zone's ``reserved_by``). With the rows of a staging area in the reference's `no_corridor`
-    (`reference_of`), the monitor's check that the controller derives exactly the reference's corridors covers ruling
-    R1. It counts the ``traffic.deadlock`` reports
-    (each with its action and whether a row is involved: a vehicle of the set holds a row's zone, or needs one that
-    another holds), and the episodes in which a vehicle with no mission in progress stood on a row's nodes for longer
-    than `bound` seconds: `held` lists them as ``(vehicle, zone, since, duration, delayed)``, `delayed` true
-    when the vehicle stood out a retry delay of a give-up during the episode (``Fleet.delayed``: a mission's
-    ``TRAFFIC_WAIT`` or a charge's ``CHARGING_WAIT``). An episode still open when the run ends is closed by
+    (`reference_of`), the monitor's check that the controller derives exactly the reference's corridors covers the rule
+    that no corridor crosses a row. It counts the ``traffic.deadlock`` reports (each with its action and whether a row
+    is involved: a vehicle of the set holds a row's zone, or needs one that another holds), and the episodes in which a
+    vehicle with no mission in progress stood on a row's nodes for longer than `bound` seconds: `held` lists them as
+    ``(vehicle, zone, since, duration, delayed)``, `delayed` true when the vehicle stood out a retry delay of a give-up
+    during the episode (``Fleet.delayed``: a mission's ``TRAFFIC_WAIT`` or a charge's ``CHARGING_WAIT``). An episode
+    still open when the run ends is closed by
     :meth:`close`. ``features`` holds the `LANE_FEATURES` the run exercised."""
 
     def __init__(
@@ -755,10 +755,9 @@ class LaneMonitor(TrafficMonitor):
 
     def _check_trips(self) -> None:
         """The random worlds' check that a trip to park holds a slot, but for a trip of a vehicle to the parking node of
-        another fleet: a make-way move may end there, a known limit of the make-way search
-        (the vehicle takes room on the node that the other fleet's reservations count on and holds no place of its own),
-        which is no lane rule. Such a trip is counted (`foreign_parking_trips`) and not checked; a trip to the vehicle's
-        own area's node is."""
+        another fleet: a make-way move may end there, a known limit of the make-way search (the vehicle takes room on
+        the node that the other fleet's reservations count on and holds no place of its own), which is no lane rule.
+        Such a trip is counted (`foreign_parking_trips`) and not checked; a trip to the vehicle's own area's node is."""
         assert self.bodies is not None
         nodes = {node for node, _ in self.areas.values()}
         for agv_id, goal in list(self._trips.items()):

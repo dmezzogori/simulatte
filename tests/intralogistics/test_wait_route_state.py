@@ -1,4 +1,4 @@
-"""A vehicle's traffic wait and route as entity state (studio map spec §6.2).
+"""A vehicle's traffic wait and route as entity state.
 
 ``wait`` is set by ``traffic.wait_started`` with that event's values and cleared by ``traffic.wait_ended``, whatever
 its reason; ``route`` is set by ``agv.routed`` and cleared by the event that ends the travel: ``agv.move_ended`` at the
@@ -210,8 +210,8 @@ def test_every_end_of_a_wait_clears_it(reason: str) -> None:
 
 
 def test_the_look_ahead_claim_a_stalled_run_withdraws_announced_no_wait() -> None:
-    """Traffic spec §8.3: the claim a stalled run had asked for ahead is no wait; withdrawing it emits nothing and
-    ``wait`` stays null. The stalled travel is under way: its route stays."""
+    """The claim a stalled run had asked for ahead is no wait; withdrawing it emits nothing and ``wait`` stays null. The
+    stalled travel is under way: its route stays."""
     w, _ = stalls_after_its_turn({"A": "N0", "C": "N3"}, "N3")
     watch = Watch(w)
     w.env.run(until=1000.0)
@@ -392,7 +392,7 @@ def test_free_flow_announces_no_wait_and_records_routes() -> None:
     watch.check()
 
 
-# --- kept whether or not anything subscribes (M19) -----------------------------------------------------------------
+# --- kept whether or not anything subscribes -----------------------------------------------------------------------
 
 
 def corridor_run(

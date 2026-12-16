@@ -697,9 +697,9 @@ class TestUserCallables:
     def test_a_priority_fn_of_the_agv_alone_gives_todays_run_with_fewer_calls(
         self, monkeypatch: pytest.MonkeyPatch, seed: int
     ) -> None:
-        """User code the checks reach must be a pure function of the model's state: the
-        worlds' ``priority_fn``, a function of the AGV alone, gives the same record under each function, run alone
-        (the wrapper calls both), and is called fewer times."""
+        """User code the checks reach must be a pure function of the model's state: the worlds' ``priority_fn``, a
+        function of the AGV alone, gives the same record under each function, run alone (the wrapper calls both), and is
+        called fewer times."""
         priority = random_worlds._priority
         counts = []
         records = []
@@ -840,7 +840,7 @@ class OwnController(ReservationController):
 
 class TestNoWayOut:
     """Under the built-in controller and its own view, an idle search for an AGV whose every way out has an item its
-    holders make inadmissible now answers None before it asks the router; otherwise the search runs as before."""
+    holders make inadmissible answers None before it asks the router; otherwise the search asks the router."""
 
     @pytest.mark.parametrize("scene", ["held", "zone"])
     def test_none_without_asking_the_router(self, monkeypatch: pytest.MonkeyPatch, scene: str) -> None:

@@ -1,4 +1,4 @@
-"""``ReservationController``: admission (spec §7.3), queue and gate (§7.4), release (§7.5), lifecycle (§7.1, §7.7).
+"""``ReservationController``: admission, queue and gate, release, lifecycle.
 
 Every test builds its world with :func:`world`, which runs :class:`FullReplay` and :class:`TrafficInvariants` over
 every event. Tests drive the controller directly: an AGV "moves" by setting ``current_node`` to a node it holds.
@@ -159,7 +159,7 @@ def passing_line(env: Environment) -> Declared:
     return declare(env, LayoutGraph(nodes.values(), arcs))
 
 
-# --- admission (spec §7.3) ---------------------------------------------------------------------------------
+# --- admission ---------------------------------------------------------------------------------------------
 
 
 class TestAdmission:
@@ -313,7 +313,7 @@ def test_own_holdings_never_block() -> None:
 
 
 class TestSegmentReversal:
-    """A leg over a segment the AGV still holds in the other direction claims it again (spec §7.2)."""
+    """A leg over a segment the AGV still holds in the other direction claims it again."""
 
     def test_alone_the_reversal_is_granted_at_once(self) -> None:
         w = world(lambda env: line(env, 4), {"A": "N1"})
@@ -364,8 +364,8 @@ class TestSegmentReversal:
 
 
 class TestBothDirections:
-    """A single-lane segment claimed again in a new direction is held in both directions by its holder (spec §7.2,
-    "Both directions"): no other claimant is admissible on it until ``cleared`` or a release ends the state."""
+    """A single-lane segment claimed again in a new direction is held in both directions by its holder: no other
+    claimant is admissible on it until ``cleared`` or a release ends the state."""
 
     @staticmethod
     def reversed_on(w: World, agv: str, a: str, b: str) -> Segment:
@@ -460,8 +460,8 @@ class TestBothDirections:
         assert request.granted
 
     def test_an_end_that_blocked_no_pending_claim_moves_no_review_timer(self) -> None:
-        """B waits for N3, held by D; the states of A and E block nothing. Their ends count for nothing (Ruling A3-e):
-        B's review timer stays the same timer, and once its review found nothing changed it stays asleep."""
+        """B waits for N3, held by D; the states of A and E block nothing. Their ends count for nothing: B's review
+        timer stays the same timer, and once its review found nothing changed it stays asleep."""
         w = world(lambda env: line(env, 6), {"A": "N2", "E": "N4", "D": "N3", "B": "N0"})
         first = self.reversed_on(w, "A", "N1", "N2")
         second = self.reversed_on(w, "E", "N4", "N5")
@@ -506,7 +506,7 @@ class TestBothDirections:
     def test_a_waiting_holder_in_the_state_closes_a_deadlock(self) -> None:
         """A holds ``N1~N2`` in the state and waits for N3, held by B; B waits for ``N1~N2`` backward, which only the
         state refuses. Detection reads the state among the members: the two are deadlocked, and with no resolution the
-        run fails (design §5.7)."""
+        run fails."""
         w = world(lambda env: line(env, 5), {"A": "N2", "B": "N3"})
         segment = self.reversed_on(w, "A", "N1", "N2")
         mine = w.ask("A", w.nodes["N3"])
@@ -552,7 +552,7 @@ def test_own_holdings_never_block_a_long_vehicle() -> None:
     assert w.held("A") == ["N1", "N1~N2", "N2", "N2~N3", "N3"]
 
 
-# --- order and gate (spec §7.4) ----------------------------------------------------------------------------
+# --- order and gate ----------------------------------------------------------------------------------------
 
 
 def star(env: Environment) -> Declared:
@@ -691,7 +691,7 @@ class TestGate:
         assert w.ask("C", (w.seg("N0", "N1"), "forward")).granted
 
 
-# --- release (spec §7.5) -----------------------------------------------------------------------------------
+# --- release -----------------------------------------------------------------------------------------------
 
 
 class TestRelease:
@@ -792,10 +792,10 @@ class TestRelease:
 
     @pytest.mark.parametrize("end", ["moves_on", "travel_ends"])
     def test_the_exit_record_on_a_port_of_capacity_two(self, end: str) -> None:
-        """spec §7.5: A leaves the corridor onto J2 (capacity 2) by the release of its last member, which creates an
-        exit record; W, held back before J2 by the corridor A holds forward, keeps waiting while A waits on J2 for its
-        next claim. The record goes with the port when A moves on (one event), or, while A keeps J2, by the ``retain``
-        that ends A's travel there, which frees the corridor."""
+        """A leaves the corridor onto J2 (capacity 2) by the release of its last member, which creates an exit record;
+        W, held back before J2 by the corridor A holds forward, keeps waiting while A waits on J2 for its next claim.
+        The record goes with the port when A moves on (one event), or, while A keeps J2, by the ``retain`` that ends A's
+        travel there, which frees the corridor."""
         w = world(lambda env: two_junction_corridor(env, capacities={"J2": 2}), {"A": "J1", "B": "x1", "W": "x2"})
         nodes = w.nodes
         a = w.agvs["A"]

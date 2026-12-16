@@ -1,6 +1,6 @@
-"""Routes into and out of staging rows: every router call of the fleet
-layer goes through ``lane_route``, which composes the router's route outside the rows with a row's fixed head (the way
-out by the side a vehicle entered) and fixed tail (the approach of the position it goes to)."""
+"""Routes into and out of staging rows: every router call of the fleet layer goes through ``lane_route``, which composes
+the router's route outside the rows with a row's fixed head (the way out by the side a vehicle entered) and fixed tail
+(the approach of the position it goes to)."""
 
 from __future__ import annotations
 
@@ -395,7 +395,7 @@ def test_the_view_leaves_a_pallet_on_the_vehicles_own_node_by_the_vehicles_way_o
     """A vehicle idle on ``P0_1`` after its drop-off from the start side, and a request for that pallet to the sink on
     ``EB``: the view costs the loaded leg from the vehicle's head, as ``Fleet.assign`` composes it (the leg to the
     pallet is not travelled), not from the pick-up side, so ``NearestIdle`` proposes nothing that the fleet refuses
-    (before, it proposed the ``Assign`` at cost 3.0 by the end side and the run failed ``unreachable``)."""
+    (an ``Assign`` costed by the end side, at 3.0, would fail the run ``unreachable``)."""
     env = Environment(debug=True)
     fleet, agv = chain_world(env)
     coordinator = Coordinator.of(env)
@@ -770,10 +770,10 @@ def two_lane_graph(rows: int, columns: int) -> LayoutGraph:
 def preempted_world(
     aisles: Literal["loop", "crossing", "two_way", "two_lane"], policy: Any
 ) -> tuple[LaneWorld, FullReplay, LaneMonitor | None]:
-    """Fleet ``C`` with ``C-0`` on ``SNK`` and ``C-1`` on ``ERB`` (on
-    ``ET`` for ``two_way`` and ``two_lane``: two-way aisles, those of ``two_lane`` with aisle nodes of capacity 2 and
-    arcs along the aisles that are passing), pallets on ``P(1,3)`` and ``P(1,2)``, a sink ``drain`` on ``ST``, a lane
-    monitor except for ``two_lane`` (its reference has every node of capacity 1). Activated."""
+    """Fleet ``C`` with ``C-0`` on ``SNK`` and ``C-1`` on ``ERB`` (on ``ET`` for ``two_way`` and ``two_lane``: two-way
+    aisles, those of ``two_lane`` with aisle nodes of capacity 2 and arcs along the aisles that are passing), pallets on
+    ``P(1,3)`` and ``P(1,2)``, a sink ``drain`` on ``ST``, a lane monitor except for ``two_lane`` (its reference has
+    every node of capacity 1). Activated."""
     env = Environment(debug=True)
     replay = FullReplay(env)
     w = lane_world(
@@ -810,10 +810,11 @@ def preempted_world(
 
 
 def run_preempted(w: LaneWorld, from_top: bool) -> tuple[Any, Any, list[str]]:
-    """The script of I1: ``C-0`` assigned the pallet of ``P(1,3)`` at 0, to the drain on ``ST`` (where it stays idle,
-    off the way of ``C-1``), ``C-1`` sent to rest at 3.5 (5.6 with two-way aisles) and assigned the pallet of ``P(1,2)``
-    at 9.2, to the sink; runs to 300 within a bound of steps. Returns both missions and what the view predicted at 9.2:
-    ``view.node`` of ``C-1``, with ``pick_up`` the position of ``P(1,2)`` and with ``pick_up`` a source position."""
+    """The script of the pre-emption tests: ``C-0`` assigned the pallet of ``P(1,3)`` at 0, to the drain on ``ST``
+    (where it stays idle, off the way of ``C-1``), ``C-1`` sent to rest at 3.5 (5.6 with two-way aisles) and assigned
+    the pallet of ``P(1,2)`` at 9.2, to the sink; runs to 300 within a bound of steps. Returns both missions and what
+    the view predicted at 9.2: ``view.node`` of ``C-1``, with ``pick_up`` the position of ``P(1,2)`` and with
+    ``pick_up`` a source position."""
     env, fleet, view = w.env, w.fleets["C"], w.coordinator.view
     c1 = w.vehicles["C-1"]
     first = fleet.assign(position_pallet(w, 1, 3), holder(w, "drain").positions[0], w.vehicles["C-0"])
@@ -848,13 +849,12 @@ def position_pallet(w: LaneWorld, row: int, column: int) -> Any:
 def test_a_mission_that_preempts_a_rest_move_does_not_start_on_the_junction_of_its_row(
     aisles: Literal["loop", "crossing", "two_way", "two_lane"], policy: str
 ) -> None:
-    """``C-0`` is assigned the pallet of ``P(1,3)`` at 0 and picks it up from 8 to 9; ``C-1``
-    is sent to rest at 3.5 (to ``ET`` up the one-way aisle, passing ``EJ0`` at 7.5; with two-way aisles, single-lane
-    or with two lanes, from ``ET`` down to ``EB`` at 5.6, passing ``EJ2`` at 7.6) and is assigned the pallet of
-    ``P(1,2)`` at 9.2, on its way to ``EJ1``, the junction of row 1. Its move does not come to rest there but one node
-    further on its route (``EJ2``; ``EJ0`` with two-way aisles), where its mission starts, as ``view.node`` with
-    ``pick_up`` predicts: no deadlock, both missions conclude, and no vehicle waits for a row on its access node or
-    junction."""
+    """``C-0`` is assigned the pallet of ``P(1,3)`` at 0 and picks it up from 8 to 9; ``C-1`` is sent to rest at 3.5 (to
+    ``ET`` up the one-way aisle, passing ``EJ0`` at 7.5; with two-way aisles, single-lane or with two lanes, from ``ET``
+    down to ``EB`` at 5.6, passing ``EJ2`` at 7.6) and is assigned the pallet of ``P(1,2)`` at 9.2, on its way to
+    ``EJ1``, the junction of row 1. Its move does not come to rest there but one node further on its route (``EJ2``;
+    ``EJ0`` with two-way aisles), where its mission starts, as ``view.node`` with ``pick_up`` predicts: no deadlock,
+    both missions conclude, and no vehicle waits for a row on its access node or junction."""
     w, replay, monitor = preempted_world(aisles, WaitOnly() if policy == "wait_only" else StandardTrafficPolicy())
     env = w.env
     two_way = aisles in ("two_way", "two_lane")
@@ -971,13 +971,13 @@ class VictimFirst(StandardTrafficPolicy):
 
 @pytest.mark.parametrize("kind", ["give_up", "reroute", "step_aside"])
 def test_a_move_announced_to_go_on_past_a_junction_refuses_a_reaction_before_the_interrupt_arrives(kind: str) -> None:
-    """Two-way aisles; ``B-0`` drops a pallet off at ``P(1,0)`` and is sent at 20 to rest on
-    ``ST``; from 22 it waits on ``SJ1``, a junction of row 1, for ``SJ2``, where ``D-0`` stands idle. At 25, in one
-    instant, ``D-0`` is sent down to ``SB`` and ``B-0`` is assigned the pallet of ``P(1,3)``: ``D-0``'s travel
-    starts before ``B-0``'s interrupt arrives, and its first wait, for ``SJ1``, closes a deadlock with ``B-0``, which
-    the policy offers ``B-0`` first. ``B-0``'s move is already announced to go on to ``SJ2``, so it refuses; ``D-0`` is
-    rerouted, and ``B-0``'s mission starts on ``SJ2``, as validated. (Before the fix a give-up ended the move on
-    ``SJ1``, and a reroute or a step aside stopped it on ``SJ0``, the stop's index read on the new route.)"""
+    """Two-way aisles; ``B-0`` drops a pallet off at ``P(1,0)`` and is sent at 20 to rest on ``ST``; from 22 it waits on
+    ``SJ1``, a junction of row 1, for ``SJ2``, where ``D-0`` stands idle. At 25, in one instant, ``D-0`` is sent down to
+    ``SB`` and ``B-0`` is assigned the pallet of ``P(1,3)``: ``D-0``'s travel starts before ``B-0``'s interrupt arrives,
+    and its first wait, for ``SJ1``, closes a deadlock with ``B-0``, which the policy offers ``B-0`` first. ``B-0``'s
+    move is already announced to go on to ``SJ2``, so it refuses; ``D-0`` is rerouted, and ``B-0``'s mission starts on
+    ``SJ2``, as validated. (A give-up would end the move on ``SJ1``, and a reroute or a step aside stop it on ``SJ0``,
+    the stop's index read on the new route.)"""
     env = Environment(debug=True)
     replay = FullReplay(env)
     w = lane_world(env, aisles="two_way", policy=VictimFirst(kind), fleets={"B": ("SRC",), "D": ("SJ2",)})
@@ -1003,14 +1003,13 @@ def test_a_move_announced_to_go_on_past_a_junction_refuses_a_reaction_before_the
 
 @pytest.mark.parametrize("kind", ["give_up", "reroute", "step_aside"])
 def test_a_reaction_accepted_before_the_announcement_stops_the_move_where_it_stands(kind: str) -> None:
-    """The world of the previous test, in the reverse order. At 25 a process sends
-    ``D-0`` down to ``SB``, whose first wait closes a deadlock with ``B-0``; the policy offers ``B-0`` the reaction
-    first, and ``B-0``, not yet announced to go on, accepts it. In the same instant, after the deadlock and before the
-    reaction is carried out, the process assigns ``B-0`` the pallet of ``P(1,3)``. The travel's way on is decided
-    already: ``start_node`` with ``pick_up`` answers ``SJ1``, where ``B-0`` stands, and the interrupt stops the move
-    there at once, as predicted; the accepted reaction is not carried out. (Before the fix the prediction was ``SJ2``;
-    a give-up then started the mission on ``SJ1`` without ``agv.move_interrupted``, and a reroute or a step aside
-    stopped the move on ``SJ0``.)"""
+    """The world of the previous test, in the reverse order. At 25 a process sends ``D-0`` down to ``SB``, whose first
+    wait closes a deadlock with ``B-0``; the policy offers ``B-0`` the reaction first, and ``B-0``, not yet announced to
+    go on, accepts it. In the same instant, after the deadlock and before the reaction is carried out, the process
+    assigns ``B-0`` the pallet of ``P(1,3)``. The travel's way on is decided already: ``start_node`` with ``pick_up``
+    answers ``SJ1``, where ``B-0`` stands, and the interrupt stops the move there at once, as predicted; the accepted
+    reaction is not carried out. (With a prediction of ``SJ2`` a give-up would start the mission on ``SJ1`` without
+    ``agv.move_interrupted``, and a reroute or a step aside stop the move on ``SJ0``.)"""
     env = Environment(debug=True)
     replay = FullReplay(env)
     w = lane_world(env, aisles="two_way", policy=VictimFirst(kind), fleets={"B": ("SRC",), "D": ("SJ2",)})
@@ -1207,7 +1206,7 @@ def test_the_view_composes_the_costs_of_positions() -> None:
     assert view.route_cost(b, w.node("P1_0"), w.node("SNK")) == float("inf")  # on its head, but not its node
 
 
-# --- R3: the stock dispatch slots ask both checks --------------------------------------------------------------------
+# --- the stock dispatch slots ask both checks ------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("dispatch", [NearestIdle, RoundRobin])

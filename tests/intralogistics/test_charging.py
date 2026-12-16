@@ -271,8 +271,8 @@ def test_a_charge_through_the_fleet_holds_its_place_until_the_vehicle_leaves_and
     """One station of one place, two vehicles at 50 told to charge at once: ``vehicle-0`` takes the place (reserved at
     the decision), ``vehicle-1``'s request waits in the queue with the vehicle in ``CHARGING_WAIT``. The place is held
     after ``vehicle-0``'s level is reached, until the vehicle has left the node (told to move at 100.0); then
-    ``vehicle-1`` travels to the station and charges. The counters of the station
-    follow: two recharges, and as much occupied time as the two charges lasted."""
+    ``vehicle-1`` travels to the station and charges. The counters of the station follow: two recharges, and as much
+    occupied time as the two charges lasted."""
     w = line_world(
         vehicles={"vehicle-0": "N1", "vehicle-1": "N2"},
         levels={"vehicle-0": 50.0, "vehicle-1": 50.0},
@@ -326,8 +326,7 @@ def test_the_station_a_level_reaches_is_chosen_by_the_level_now() -> None:
     """``FAR`` costs less than ``NEAR`` in time (30 m at full speed against 10 m on an arc limited to 0.2 m/s) and more
     energy (30 against 10). At the decision, at 100.0, a vehicle accounted at 30 that idled at 0.1 is at 20 now: ``FAR``
     (30) is out of its reach and ``NEAR`` (10) is chosen; with no idle power it is at 30, covers both and takes the
-    station of least cost, ``FAR``: the level now,
-    not the accounted one, decides what a level reaches."""
+    station of least cost, ``FAR``: the level now, not the accounted one, decides what a level reaches."""
     for power, chosen in ((0.1, "CS-NEAR"), (0.0, "CS-FAR")):
         env = Environment()
         n1, far, near = Node("N1", 0.0, 0.0), Node("FAR", 30.0, 0.0), Node("NEAR", 0.0, 10.0)

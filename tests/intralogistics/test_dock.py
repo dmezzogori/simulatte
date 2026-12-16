@@ -253,7 +253,7 @@ def test_a_truck_with_a_battery_share_and_without() -> None:
 
 
 def test_a_profile_without_limits_is_asked_for_the_travel_time_of_half_the_bed() -> None:
-    """R6: a profile that is not a kinematic profile gives the phases through ``travel_time(length / 2, load_weight,
+    """A profile that is not a kinematic profile gives the phases through ``travel_time(length / 2, load_weight,
     level)``, loaded and unloaded, at the share of the battery; ``service_time`` asks it at a full battery."""
     w = DockWorld(profile=BedTimes())
     truck = w.truck()
@@ -398,7 +398,7 @@ def test_a_truck_leaves_with_its_pallets() -> None:
 
 
 def test_a_truck_cannot_depart_with_a_mission_or_a_vehicle_inside_or_a_request() -> None:
-    """Review Focus 4: nothing is removed, nothing is retired, nothing is emitted."""
+    """Nothing is removed, nothing is retired, nothing is emitted."""
     watching = Watching()
     w = DockWorld(vehicles=2, controller=watching)
     assert w.coordinator is not None and w.sink is not None
@@ -571,9 +571,9 @@ def test_the_direction_of_a_dock_is_away_from_the_network() -> None:
 
 
 def test_an_emptied_battery_at_a_truck_fails_the_run_as_battery_depleted() -> None:
-    """Design W8: the second vehicle waits for the truck's lock, its idle power overdraws the battery, and the service
-    that starts then accounts it as the travel does: the run fails ``battery_depleted``, not with a ``ValueError`` of
-    the speed profile (a level of 0 gives it a speed of 0)."""
+    """The second vehicle waits for the truck's lock, its idle power overdraws the battery, and the service that starts
+    then accounts it as the travel does: the run fails ``battery_depleted``, not with a ``ValueError`` of the speed
+    profile (a level of 0 gives it a speed of 0)."""
     w = DockWorld(
         vehicles=2,
         profile=TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0),

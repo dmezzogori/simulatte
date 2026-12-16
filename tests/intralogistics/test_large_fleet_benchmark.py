@@ -1,7 +1,7 @@
-"""`benchmarks/large_fleet.py` (spec §8.4): a small world runs under both controllers and concludes missions, one seed
-gives one fingerprint, the network is one-way along the lattice and two-way on the spurs, and the runner reports a run
-that fails with exit status 1, its kind and its diagnosis, and a run cut by its budget with exit status 2 (plan 1c,
-Review Focus 5). The 8-hour target run is a measurement, not a test (P9)."""
+"""`benchmarks/large_fleet.py`: a small world runs under both controllers and concludes missions, one seed gives one
+fingerprint, the network is one-way along the lattice and two-way on the spurs, and the runner reports a run that fails
+with exit status 1, its kind and its diagnosis, and a run cut by its budget with exit status 2. The 8-hour target run is
+a measurement, not a test."""
 
 from __future__ import annotations
 
@@ -135,8 +135,8 @@ def test_a_run_cut_by_its_budget_exits_two(capsys):
 
 
 def test_a_run_that_fails_exits_one_with_its_kind_and_diagnosis(capsys):
-    """Review Focus 5: batteries of 1.0 cannot drive a 3 m arc; the run fails with ``battery_depleted``, the runner
-    prints the kind and the diagnosis and exits 1, not 2 (a budget cut)."""
+    """Batteries of 1.0 cannot drive a 3 m arc; the run fails with ``battery_depleted``, the runner prints the kind and
+    the diagnosis and exits 1, not 2 (a budget cut)."""
     argv = ["--grid", "12", "--agvs", "10", "--until", "600", "--slice", "60", "--battery", "1.0", "--budget", "600"]
     assert large_fleet.main(argv) == 1
     out = capsys.readouterr().out
@@ -148,8 +148,8 @@ def test_a_run_that_fails_exits_one_with_its_kind_and_diagnosis(capsys):
 
 
 # The printed counts. A world of 30 AGVs on 12 x 12 at 80 orders per AGV per hour has traffic waits, deadlocks and a
-# pending queue that only grows; seed 35 ends at 241 with a deadlock reported unresolved, which fails the run (design
-# §5.7: the runner exits 1 and prints its summary up to the failure), seed 5 runs to its end with make-way moves. The
+# pending queue that only grows; seed 35 ends at 241 with a deadlock reported unresolved, which fails the run (the
+# runner exits 1 and prints its summary up to the failure), seed 5 runs to its end with make-way moves. The
 # runner's summary is compared with counts the test takes from the event stream and from its own stepping of an
 # identical world (the runner's `events` are the events processed plus those removed from the queue by
 # `env.unschedule`).

@@ -1,7 +1,6 @@
-"""The retry rule of the stock rest slots (W68; R3 of ``specs/research/2026-12-02-warehouse-retry-rule.md``): the rest
-decision is taken once, when a vehicle ends a mission or a charge; a vehicle that must move and has no way out is kept,
-and asked again only when another vehicle releases what blocks it (``WAY_FREED``) or a place is freed. No timer and no
-test of progress: the slots answer no ``Wait``."""
+"""The retry rule of the stock rest slots: the rest decision is taken once, when a vehicle ends a mission or a charge; a
+vehicle that must move and has no way out is kept, and asked again only when another vehicle releases what blocks it
+(``WAY_FREED``) or a place is freed. No timer and no test of progress: the slots answer no ``Wait``."""
 
 from __future__ import annotations
 
@@ -48,9 +47,9 @@ def test_a_vehicle_on_the_sink_is_asked_again_when_the_vehicle_on_its_way_out_le
     sink's node, and ``C-1`` on ``EB``, the only way out of ``SNK``; ``B-0`` drops a pallet in the row and rests. The
     rounds of ``B-0``'s ``VEHICLE_IDLE`` find no way out for ``C-0``, which is kept. At 30 a request asks for a pallet
     at the sink: ``C-1`` takes it and leaves ``EB``, a release that asks the slot again for ``C-0`` (``WAY_FREED``), and
-    ``C-0`` moves off; ``C-1`` delivers. Before, under ``WaitOnly``, nothing asked again (the round at 30 was raised by
-    ``REQUEST_OPENED``): ``C-0`` stayed on ``SNK`` to the horizon and ``C-1`` waited behind it, nothing delivered.
-    Under the standard policy a make-way request moved ``C-0`` either way."""
+    ``C-0`` moves off; ``C-1`` delivers. Under ``WaitOnly`` nothing else asks again (the round at 30 is raised by
+    ``REQUEST_OPENED``): without the release ``C-0`` would stay on ``SNK`` to the horizon and ``C-1`` wait behind it.
+    Under the standard policy a make-way request moves ``C-0`` either way."""
     env = Environment(debug=True)
     replay = FullReplay(env)
     w = lane_world(env, rows=1, columns=2, aisles="loop", policy=policy(), fleets={"B": ("SRC",), "C": ("SNK", "EB")})
@@ -75,7 +74,7 @@ def test_a_vehicle_on_the_sink_is_asked_again_when_the_vehicle_on_its_way_out_le
     assert not any(isinstance(answer, Wait) for _, answer, _ in rest.answers)
 
 
-# --- the delayed-vehicle gap (W66's open half) ------------------------------------------------------------------------
+# --- a vehicle in a retry delay counts --------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("slot", [StayInPlace, NearestParking])
@@ -89,9 +88,9 @@ def test_a_vehicle_kept_behind_a_vehicle_in_its_retry_delay_is_asked_again_when_
     ``S2``, off the way. At 10.0 ``vehicle-1`` goes on, moves off ``N3``, and that release asks the slot again for
     ``vehicle-0``, which goes to ``P``; ``vehicle-1`` delivers its pallet.
 
-    Before, a vehicle in a retry delay did not count for the retry and the end of its delay raised only
-    ``VEHICLE_READY``: ``vehicle-0`` stayed on the sink's node until a later ``VEHICLE_IDLE`` or ``PLACE_FREED`` (none
-    came), and ``vehicle-1`` waited behind it for good, nothing delivered."""
+    Did a vehicle in a retry delay not count for the retry, the end of its delay would raise only
+    ``VEHICLE_READY``: ``vehicle-0`` would stay on the sink's node until a later ``VEHICLE_IDLE`` or ``PLACE_FREED``
+    (none comes), and ``vehicle-1`` wait behind it for good, nothing delivered."""
     rest = Spy(slot())
 
     def assign(w: FleetWorld, c: Coordinator) -> None:
@@ -126,8 +125,8 @@ def test_a_vehicle_kept_behind_a_vehicle_in_its_retry_delay_is_asked_again_when_
 def test_a_vehicle_that_may_stay_is_not_sent_again_at_the_end_of_its_rest_move() -> None:
     """``vehicle-0``, idle on ``N1``, is sent to the parking area ``PA`` beyond ``N3``, where ``vehicle-1`` stands idle;
     ``GiveUpOnce`` gives the move up on ``N2``, which is not a service node. The rest decision was taken at the end of
-    the mission (here, at the start): ``vehicle-0`` stays on ``N2``. Before, its ``VEHICLE_IDLE`` at the end of the move
-    asked again, and it was sent to ``PA`` once more and waited behind ``vehicle-1`` for good."""
+    the mission (here, at the start): ``vehicle-0`` stays on ``N2``. Did its ``VEHICLE_IDLE`` at the end of the move
+    ask again, it would be sent to ``PA`` once more and wait behind ``vehicle-1`` for good."""
     rest = Spy(NearestParking())
     w, c = coordinated(
         Controller(rest=rest),

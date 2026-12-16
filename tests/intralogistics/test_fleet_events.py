@@ -1,5 +1,5 @@
-"""Fleet, vehicle, request and mission events: every mutation of the
-``agv``, ``fleet``, ``coordinator`` and ``buffer`` state has an event whose deltas carry it.
+"""Fleet, vehicle, request and mission events: every mutation of the ``agv``, ``fleet``, ``coordinator`` and ``buffer``
+state has an event whose deltas carry it.
 
 Mutation sites (functions of ``mission.py`` unless another file is named) and the event whose deltas carry each:
 

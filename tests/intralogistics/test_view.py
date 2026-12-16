@@ -1,5 +1,5 @@
-"""The view of the decision round (design §5.4, W6): each query on a hand-built world with known values, and no command
-or random stream among its attributes."""
+"""The view of the decision round: each query on a hand-built world with known values, and no command or random stream
+among its attributes."""
 
 from __future__ import annotations
 
@@ -116,8 +116,8 @@ def test_vehicles_idle_ready_and_moving_in_id_order() -> None:
 
 def test_the_vehicle_lists_answer_before_the_layout_is_prepared() -> None:
     """Before preparation a vehicle's node is pending and ``current_node`` raises ``LayoutNotReady``; the idle and ready
-    lists read no physical field, as in the base of I3, and leave out only a vehicle declared without a node (review
-    of fix session B, Important 2). They answer the same after activation."""
+    lists read no physical field and leave out only a vehicle declared without a node. They answer the same after
+    activation."""
     from simulatte.intralogistics.control import Controller
 
     from tests.intralogistics.test_fleet import SIMPLE, line, model
@@ -278,8 +278,8 @@ SPEED_PROFILE = TrapezoidalProfile(
 
 def speed_world() -> Any:
     """``A(0,0) -- B(10,0) -- C(20,0)``, two-way arcs of 10 m, ``B -- C`` limited to 1 m/s; one vehicle ``AGV-1`` on
-    ``A`` of :data:`SPEED_PROFILE` with a battery of 1000 whose depletion function is the distance times the speed
-    (review of plan 1, I4); a coordinator without slots, free flow."""
+    ``A`` of :data:`SPEED_PROFILE` with a battery of 1000 whose depletion function is the distance times the speed;
+    a coordinator without slots, free flow."""
     from simulatte.intralogistics.agv import AGVType
     from simulatte.intralogistics.control import Controller
     from simulatte.intralogistics.graph import Arc, LayoutGraph
@@ -313,7 +313,7 @@ def test_the_energy_of_a_route_is_drawn_at_each_arc_cap() -> None:
 
 def test_the_route_cost_asks_the_router_for_the_travel_of_the_vehicle() -> None:
     """The router is asked as for the travel the cost is for: the vehicle, the two nodes, the load weight, no node to
-    avoid and the purpose ``travel``, as 0.18.0's dispatch and repositioning contexts asked it."""
+    avoid and the purpose ``travel``."""
 
     class Spy:
         def __init__(self) -> None:
@@ -336,9 +336,8 @@ def test_the_route_cost_asks_the_router_for_the_travel_of_the_vehicle() -> None:
 
 def test_an_invalid_route_raises_naming_the_router_in_the_energy_estimate() -> None:
     """A router's answer that visits a node twice is refused by the energy estimate, which walks its arcs, with the
-    ``ValueError`` a travel's route raises (0.18.0's charger estimate refused it so); without the check the estimate
-    failed on an assertion. The route cost passes the answer on unchecked, as 0.18.0's rankings did: a travel checks
-    the route it follows."""
+    ``ValueError`` a travel's route raises, not an assertion. The route cost passes the answer on unchecked: a travel
+    checks the route it follows."""
 
     class Detour:
         def route(self, request: RouteRequest, view: Any) -> Route:

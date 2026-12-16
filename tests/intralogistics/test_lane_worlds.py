@@ -186,7 +186,7 @@ def test_the_monitor_reports_a_row_left_by_the_other_access_node() -> None:
 
 
 def test_the_monitor_counts_a_row_held_without_a_mission() -> None:
-    """R4: B-0 drops off at P(0,1), its mission concludes at 9 and nothing moves it (no rest slot): it holds row 0 with
+    """B-0 drops off at P(0,1), its mission concludes at 9 and nothing moves it (no rest slot): it holds row 0 with
     no mission to the end of the run, at 100. With a bound of 60 s the episode is counted, not in a retry delay; with a
     bound of 100 s it is not."""
     for bound, held in ((60.0, [("B-0", "lane:0", 9.0, 91.0, False)]), (100.0, [])):
@@ -215,10 +215,10 @@ def test_the_monitor_counts_a_row_held_without_a_mission() -> None:
 
 def test_with_no_corridor_through_a_row_no_row_is_held_under_wait_only() -> None:
     """R1's deciding case (seed 9940056 without its features, one area of 1 row by 5, ``loop``, ``WaitOnly``). With a
-    corridor derived over row 0, D-0 dropped off at P0_0 at 38.48 with nothing left to do and its way out,
-    P0_0 to SA0, was blocked by that corridor, which P-1 still held the other way while it waited on the junction EJ0;
-    it held the row to the horizon and 4 missions concluded. With no corridor through a row no row is held and 97
-    missions conclude, as the run with the test-only patch that stood for the rule gave."""
+    corridor derived over row 0, D-0 dropped off at P0_0 at 38.48 with nothing left to do and its way out, P0_0 to SA0,
+    was blocked by that corridor, which P-1 still held the other way while it waited on the junction EJ0; it held the
+    row to the horizon and 4 missions concluded. With no corridor through a row no row is held and 97 missions conclude,
+    as the run with the test-only patch that stood for the rule gave."""
     record = run_lane_world(without_features(lane_world_spec(9_940_056)), policy="wait_only")
     assert record.violations == ()
     assert (record.held, record.held_delayed, record.concluded) == (0, 0, 97)
@@ -226,8 +226,9 @@ def test_with_no_corridor_through_a_row_no_row_is_held_under_wait_only() -> None
 
 
 def test_the_monitor_finds_a_corridor_through_a_row() -> None:
-    """The monitor's reference applies R1 apart from the controller: given no rows, it derives the three corridors
-    through the rows of the 3 by 4 world, which the controller does not, and reports the difference."""
+    """The monitor's reference applies the rule that no corridor crosses a row apart from the controller: given no rows,
+    it derives the three corridors through the rows of the 3 by 4 world, which the controller does not, and reports the
+    difference."""
     env = Environment(debug=True)
     w = lane_world(env, fleets={"B": ("SRC",)})
     monitor = LaneMonitor(
@@ -316,10 +317,10 @@ def test_a_row_left_onto_a_shared_junction_is_checked_for_the_right_row() -> Non
 
 @pytest.mark.parametrize("own", [True, False])
 def test_a_trip_to_another_fleets_parking_node_is_counted_and_not_a_trip_to_park_without_a_place(own: bool) -> None:
-    """The make-way search may send a vehicle to the parking node of another fleet,
-    where it holds no place. In world 9940117 (a parking area per fleet) ``D-0`` is sent there at 0: the monitor counts
-    the trip and reports nothing. Without the monitor's knowledge of each vehicle's own area (`parking_of`), the
-    check of the random worlds reports it as a trip to park without a place."""
+    """The make-way search may send a vehicle to the parking node of another fleet, where it holds no place. In world
+    9940117 (a parking area per fleet) ``D-0`` is sent there at 0: the monitor counts the trip and reports nothing.
+    Without the monitor's knowledge of each vehicle's own area (`parking_of`), the check of the random worlds reports it
+    as a trip to park without a place."""
     spec = lane_world_spec(9_940_117)
     env = Environment(seed=spec.seed, log_level="CRITICAL")
     with env:

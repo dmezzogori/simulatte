@@ -1,5 +1,5 @@
-"""The lane world of the tests of staging areas and lanes: a staging area between a start
-aisle and an end aisle, a source below the start aisle, a sink below the end aisle, fleets under one coordinator.
+"""The lane world of the tests of staging areas and lanes: a staging area between a start aisle and an end aisle, a
+source below the start aisle, a sink below the end aisle, fleets under one coordinator.
 
 The geometry, with ``R`` rows, ``C`` columns and ``xe = C + 3``, in metres:
 
@@ -24,9 +24,8 @@ The geometry, with ``R`` rows, ``C`` columns and ``xe = C + 3``, in metres:
   waits on the feeder while through traffic passes the junction along the aisle.
 
 `zone`: ``"lane"`` declares, for each row, the zone ``lane:{r}`` of capacity 1 with hold-back over ``SA{r}``, the
-positions and ``EA{r}`` and the segments between them; ``"positions"`` the same zone over the positions and
-the segments between them only, without the access nodes, which the area refuses at activation; ``"none"`` no
-zone, also refused.
+positions and ``EA{r}`` and the segments between them; ``"positions"`` the same zone over the positions and the segments
+between them only, without the access nodes, which the area refuses at activation; ``"none"`` no zone, also refused.
 
 Every arc has its chord length, a whole number of metres, and every vehicle runs at a constant 1 m/s with load and
 unload times of 1 s and no battery, so every time is a whole number of seconds.

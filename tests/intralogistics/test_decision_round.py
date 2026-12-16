@@ -1,8 +1,8 @@
-"""The coordinator and its decision round: a round only at an instant
-with a raised trigger, the slots asked in a fixed order for the triggers they listen to, each decision applied before
-the next question, ``Wait``, requests, the end of the round, the rest rule, the hooks of a layer above, the wake-ups
-and the settle passes, and the rules of ``Coordinator.make_way`` for a vehicle with decided work
-(``test_idle_traffic`` holds the make-way tests of an idle vehicle).
+"""The coordinator and its decision round: a round only at an instant with a raised trigger, the slots asked in a fixed
+order for the triggers they listen to, each decision applied before the next question, ``Wait``, requests, the end of
+the round, the rest rule, the hooks of a layer above, the wake-ups and the settle passes, and the rules of
+``Coordinator.make_way`` for a vehicle with decided work (``test_idle_traffic`` holds the make-way tests of an idle
+vehicle).
 
 The worlds of the round are the builder's five-node line of ``pallet_support`` with a full replay and the pallet
 invariants after every event; the make-way worlds are built like those of ``test_idle_traffic``.
@@ -344,7 +344,7 @@ def test_a_wait_that_is_not_later_than_now_is_an_invalid_decision(until: float) 
 
 
 def test_a_slot_that_returns_an_applied_decision_again_fails_the_run_naming_the_slot_and_the_rule() -> None:
-    """Review Focus 2: a stale view in user code answers the same assignment twice; the second fails validation."""
+    """A stale view in user code answers the same assignment twice; the second fails validation."""
     dispatch = Scripted(Trigger.PALLET_CREATED)
     w, _ = coordinated(Controller(dispatch=dispatch))
     decision = Assign(pallets(w)[0], w.sink.positions[0], w.agvs["vehicle-0"])
@@ -576,10 +576,10 @@ class StayEveryIdle:
 
 
 def test_a_rest_slot_without_memory_that_answers_stay_stops_asking() -> None:
-    """A four-node line under free flow, one request, and a rest slot that answers ``Stay`` for
-    every idle vehicle not on a service node. The vehicle a ``Stay`` was applied for is not idle in the view until the
-    round ends, so the slot answers None once it has answered for every idle vehicle, and the round ends: one ``Stay``
-    at the conclusion, no ``stalled`` failure."""
+    """A four-node line under free flow, one request, and a rest slot that answers ``Stay`` for every idle vehicle not
+    on a service node. The vehicle a ``Stay`` was applied for is not idle in the view until the round ends, so the slot
+    answers None once it has answered for every idle vehicle, and the round ends: one ``Stay`` at the conclusion, no
+    ``stalled`` failure."""
     from simulatte.intralogistics.policies import NearestIdle
 
     from tests.intralogistics.test_fleet import line, model
@@ -1079,10 +1079,9 @@ def revoking_world(missions: int) -> tuple[FleetWorld, Coordinator, list[Mission
 
 
 def test_revoking_the_next_mission_of_a_ready_vehicle_raises_it_idle() -> None:
-    """Review I2: ``vehicle-0`` concludes ``mission-0`` on ``WH_B_IN`` and is ready for ``mission-1``, which the
-    dispatch slot revokes in that round. Its queue is empty and nothing is in progress: it is raised ``VEHICLE_IDLE``,
-    so the rest slot is asked in the same round and moves it off the sink's node (before, it stayed there with no
-    trigger)."""
+    """``vehicle-0`` concludes ``mission-0`` on ``WH_B_IN`` and is ready for ``mission-1``, which the dispatch slot
+    revokes in that round. Its queue is empty and nothing is in progress: it is raised ``VEHICLE_IDLE``, so the rest
+    slot is asked in the same round and moves it off the sink's node (with no trigger it would stay there)."""
     w, c, (first, second), rest = revoking_world(2)
     w.env.run()
     agv = w.agvs["vehicle-0"]
@@ -1107,9 +1106,9 @@ def test_revoking_the_next_mission_of_a_ready_vehicle_with_a_follower_raises_it_
 
 
 def test_a_replace_pallet_naming_a_pallet_with_an_open_request_fails() -> None:
-    """Review I5: ``ReplacePallet`` gets the refusal of ``Assign``: a pallet with an open request is refused with
-    ``request_mismatch`` and nothing changes (before, the replacement was applied and the sink's removal of the pallet
-    raised ``ValueError`` at the drop-off)."""
+    """``ReplacePallet`` gets the refusal of ``Assign``: a pallet with an open request is refused with
+    ``request_mismatch`` and nothing changes (were the replacement applied, the sink's removal of the pallet
+    would raise ``ValueError`` at the drop-off)."""
 
     class Script(Controller):
         def __init__(self) -> None:
@@ -1234,7 +1233,7 @@ def test_make_way_refuses_a_vehicle_of_no_fleet_of_the_coordinator() -> None:
 
 @dataclass
 class Ways:
-    """A world of make-way moves on the new layer: one fleet of all the vehicles and its coordinator."""
+    """A world of make-way moves: one fleet of all the vehicles and its coordinator."""
 
     env: Environment
     fleet: Fleet
@@ -1451,11 +1450,11 @@ def head_on(retry_after: float) -> tuple[FleetWorld, Coordinator, list[Mission]]
     ids=["move-outlasts", "delay-outlasts"],
 )
 def test_a_head_on_pair_is_resolved_by_moving_the_vehicle_that_gave_up(retry_after: float, after_move: Any) -> None:
-    """At the deadlock (9.0) the unloaded ``vehicle-1`` gives up on ``WH_B_IN``; standing out its delay, it blocks
-    the loaded ``vehicle-0`` and is made way to ``SIDE`` at once (the move ends at 16.0), as an idle
-    vehicle of a head-on pair is. The pair is resolved and both missions conclude, with no deadlock failure (a
-    vehicle that could not be moved would fail the run with ``deadlock``). The delay keeps running during the move; the
-    vehicle is ready, and restarts its mission, when both are over."""
+    """At the deadlock (9.0) the unloaded ``vehicle-1`` gives up on ``WH_B_IN``; standing out its delay, it blocks the
+    loaded ``vehicle-0`` and is made way to ``SIDE`` at once (the move ends at 16.0), as an idle vehicle of a head-on
+    pair is. The pair is resolved and both missions conclude, with no deadlock failure (a vehicle that could not be
+    moved would fail the run with ``deadlock``). The delay keeps running during the move; the vehicle is ready, and
+    restarts its mission, when both are over."""
     w, c, (loaded, unloaded) = head_on(retry_after)
     w.env.run()
     (returned,) = [e for e in w.of(MissionStateChanged) if e.reason == "gave_up"]

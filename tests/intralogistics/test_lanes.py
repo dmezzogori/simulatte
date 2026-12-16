@@ -240,7 +240,7 @@ def test_a_zone_over_the_positions_only_deadlocks_a_wait_for_the_row() -> None:
     the zone completes under either policy: ``second`` waits on X (its claim onto J holds the zone back) and the
     junction stays free for ``first``. Under the standard policy the positions-only deadlock is resolved, but by
     ``first`` stepping aside into the row's far end, after which the two vehicles meet on the row's nodes: only the
-    zone of D1 keeps a row to one vehicle."""
+    zone over the access nodes keeps a row to one vehicle."""
     run = run_row("positions", "wait_only")
     assert run.failure is not None and run.failure.kind == "deadlock"
     assert run.failure.diagnosis.vehicles == ("first", "second") and float(run.env.now) == 15.0
@@ -263,7 +263,7 @@ def test_a_zone_over_the_positions_only_deadlocks_a_wait_for_the_row() -> None:
 
 
 def test_a_travel_that_starts_on_the_junction_waits_on_it() -> None:
-    """D2: ``second`` picks its pallet up on the junction J (a buffer there), so its travel into the row starts on J:
+    """``second`` picks its pallet up on the junction J (a buffer there), so its travel into the row starts on J:
     its first leg J->A carries the zone, it waits on J, the row's way out, and under ``WaitOnly`` ``first`` cannot
     leave: ``RunFailure("deadlock")``. That is why a junction is a service node, where no vehicle rests or waits to
     enter: a travel from the node before it would have waited there instead (the previous test)."""
@@ -629,11 +629,10 @@ def test_through_traffic_passes_a_junction_while_a_vehicle_waits_for_its_row(pol
 def test_through_traffic_toward_a_waiter_on_a_two_way_aisle_closes_a_cycle(policy: str) -> None:
     """``aisles="two_way"``: B-0 is in row 1 (dropped off at P(1,1)); W-0 arrives for row 1 and waits on SJ0 from 26;
     T-0, sent at 26 from ST down the aisle, takes the junction SJ1 and arrives there at 30; B-0, sent out at 27, reaches
-    SA1 at 29 and waits for SJ1. T-0 then waits on SJ1 for SJ0, held by W-0, which waits for the row, held by B-0,
-    which waits for SJ1: a cycle. Under ``WaitOnly``: ``RunFailure("deadlock")`` at 30 with the three. Under the
-    standard policy the deadlock is resolved by T-0's reroute round the end aisle and every mission concludes. A
-    two-way aisle lets through traffic stop on a row's junction facing the waiter: a known limit
-    of lanes."""
+    SA1 at 29 and waits for SJ1. T-0 then waits on SJ1 for SJ0, held by W-0, which waits for the row, held by B-0, which
+    waits for SJ1: a cycle. Under ``WaitOnly``: ``RunFailure("deadlock")`` at 30 with the three. Under the standard
+    policy the deadlock is resolved by T-0's reroute round the end aisle and every mission concludes. A two-way aisle
+    lets through traffic stop on a row's junction facing the waiter: a known limit of lanes."""
     run = run_case(CASES["two_way"], policy)
     record = run.record
     clean(run)
@@ -665,11 +664,11 @@ def corridors(network: TrafficNetwork) -> dict[str, frozenset[str]]:
 
 @pytest.mark.parametrize("aisles", ["loop", "two_way", "crossing"])
 def test_no_corridor_is_derived_through_a_row(aisles: Aisles) -> None:
-    """The reservation controller derives no corridor with a node of a staging row among its
-    nodes. Without the rule each row would be a corridor from junction to junction (``corridor:EA0`` over EJ0, EA0,
-    P0_3 ... P0_0, SA0, SJ0, and so for rows 1 and 2), in every aisle style; with it those three are absent and the
-    corridors over no row are derived as before: in two-way aisles the road SJ2, ST, ET, EJ2 (``corridor:ET``), in the
-    other styles none (their aisles are one-way)."""
+    """The reservation controller derives no corridor with a node of a staging row among its nodes. Without the rule
+    each row would be a corridor from junction to junction (``corridor:EA0`` over EJ0, EA0, P0_3 ... P0_0, SA0, SJ0, and
+    so for rows 1 and 2), in every aisle style; with it those three are absent and the corridors over no row are derived
+    as before: in two-way aisles the road SJ2, ST, ET, EJ2 (``corridor:ET``), in the other styles none (their aisles are
+    one-way)."""
     env = Environment(debug=True)
     w = lane_world(env, aisles=aisles)
     env.activate()
@@ -819,7 +818,7 @@ def test_a_chain_through_a_row_is_dropped_whole(policy: str) -> None:
     JE, XE, QE outside the row get neither a corridor nor a zone. B-0 drops off at P(0,2) and is sent out to ``a`` at
     12; B-1, sent to P(0,1) at 10.5, meets it head-on on that stretch: under ``WaitOnly`` the run fails ``deadlock`` at
     16 with B-0 on JS and B-1 waiting on XS; the standard policy resolves it and both pallets arrive. (With the corridor
-    derived, before R1, the run under ``WaitOnly`` completed.) A refinement of the rule shows as a change here."""
+    derived the run under ``WaitOnly`` would complete.) A refinement of the rule shows as a change here."""
     w = stub_world(policy_of(policy))
     env = w.env
     env.activate()
@@ -860,9 +859,9 @@ def test_a_chain_through_a_row_is_dropped_whole(policy: str) -> None:
 def test_a_corridor_that_touches_a_row_at_a_port_is_not_derived(
     spur: bool, capacities: dict[str, int] | None, port_corridor: str, nodes: set[str]
 ) -> None:
-    """R1 counts the ports: a corridor whose only row node is its port (P0_1 joined to ``a`` by a spur, or the access
-    node SA given capacity 2) is not derived, unlike under the test-only patch that preceded the rule, which looked at
-    the interior nodes only. Every other corridor without a row node is."""
+    """The rule counts the ports: a corridor whose only row node is its port (P0_1 joined to ``a`` by a spur, or the
+    access node SA given capacity 2) is not derived: the rule does not look at the interior nodes only. Every other
+    corridor without a row node is."""
     w = stub_world(WaitOnly(), spur=spur, capacities=capacities)
     w.env.activate()
     assert isinstance(w.traffic, ReservationController)
@@ -887,10 +886,9 @@ def test_the_rule_does_not_depend_on_the_order_of_construction(controller_first:
 def test_a_step_aside_does_not_stop_a_vehicle_on_a_junction(seed: int) -> None:
     """Two of the ten lane worlds of the stress (``--first 9940000``) in which, under the standard policy, a pick-up
     vehicle that waited before a junction for its row was the victim of a deadlock and stepped aside onto the junction,
-    a service node that only an idle search leaves out; its resumed travel then waited on the junction for the row
-    (seed 9941020: P-0 at 143.271 onto ``a1_EJ0``, its wait at 144.417). A step aside of a travel with a tail chooses
-    neither junction of the row the tail enters, and in these runs no wait for a row starts on a junction
-    or an access node."""
+    a service node that only an idle search leaves out; its resumed travel then waited on the junction for the row (seed
+    9941020: P-0 at 143.271 onto ``a1_EJ0``, its wait at 144.417). A step aside of a travel with a tail chooses neither
+    junction of the row the tail enters, and in these runs no wait for a row starts on a junction or an access node."""
     record = run_lane_world(lane_world_spec(seed), policy="standard")
     assert record.violations == ()
     assert record.outcome in ("returned", "failed")

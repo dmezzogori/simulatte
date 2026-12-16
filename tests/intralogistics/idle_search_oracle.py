@@ -97,18 +97,17 @@ def oracle_standard_target(
 
     With `idle` (the AGV will be idle on arrival) the node of a parking area with a free slot is taken first, cheapest
     first; failing that, the node is not a service node, not the root of a dead-end branch (an idle AGV there stops
-    every vehicle that holds back for the branch; members stay valid) and not the node of a parking area that is full.
-    A node that a pending claim names is not taken either unless it keeps a free slot for each of those claims after
-    the move, and neither is a node whose route ends with a leg that needs a segment, zone or corridor named by a
-    pending claim: an idle AGV moved out of one wait's way must not fill what another wait needs. Nor is a node whose
-    route ends with a leg that needs a zone or corridor its holders make inadmissible for the AGV now: a node inside a
-    full zone is no free rest, and the AGV would stop short of it and block the way.
-    `purpose` and `load_weight` are those of the move the search is for; the router is asked with them, so that the
-    search and the move make the same request apart from the destination. Nodes in `exclude` are never
-    taken (a make-way move does not go back to a node the AGV made way from). With `roomy` (the fallback of a make-way
-    move) the candidates are the service nodes and roots of capacity above 1, under every other rule except
-    one: the segment of the last leg may be named by a pending claim, since the AGV comes to rest on a node with room,
-    where its trail clears.
+    every vehicle that holds back for the branch; members stay valid) and not the node of a parking area that is full. A
+    node that a pending claim names is not taken either unless it keeps a free slot for each of those claims after the
+    move, and neither is a node whose route ends with a leg that needs a segment, zone or corridor named by a pending
+    claim: an idle AGV moved out of one wait's way must not fill what another wait needs. Nor is a node whose route ends
+    with a leg that needs a zone or corridor its holders make inadmissible for the AGV now: a node inside a full zone is
+    no free rest, and the AGV would stop short of it and block the way. `purpose` and `load_weight` are those of the
+    move the search is for; the router is asked with them, so that the search and the move make the same request apart
+    from the destination. Nodes in `exclude` are never taken (a make-way move does not go back to a node the AGV made
+    way from). With `roomy` (the fallback of a make-way move) the candidates are the service nodes and roots of capacity
+    above 1, under every other rule except one: the segment of the last leg may be named by a pending claim, since the
+    AGV comes to rest on a node with room, where its trail clears.
     """
     controller = fleet.traffic_controller
     view = controller.view
@@ -227,12 +226,11 @@ class CheckedSearches:
     among those that pass only; read from the routes the router returns to the search under test), `raised` and
     `by_purpose`. `differences` keeps every message.
 
-    With `calls` (a list that the test's user callables append to), the calls made during the search under test must
-    be, as a multiset, among those made during the oracle's search: never an argument the oracle's search does not use.
-    The rule holds in a run where no user code raises: when such code raises, the search under test can go on to
-    candidates that the oracle's search, stopped by the exception, never reached. `observed` adds up
-    the calls of each side. With `pure`, the state of :func:`controller_state` is compared before
-    and after each of the two functions.
+    With `calls` (a list that the test's user callables append to), the calls made during the search under test must be,
+    as a multiset, among those made during the oracle's search: never an argument the oracle's search does not use. The
+    rule holds in a run where no user code raises: when such code raises, the search under test can go on to candidates
+    that the oracle's search, stopped by the exception, never reached. `observed` adds up the calls of each side. With
+    `pure`, the state of :func:`controller_state` is compared before and after each of the two functions.
     """
 
     def __init__(

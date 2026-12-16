@@ -67,8 +67,8 @@ def _system(
 ) -> tuple[Coordinator | None, Fleet, list[AGV], Buffer, Buffer, World]:
     """A line OUT - C1 - C2 - IN declared on the layout of `env`, with the source WH-A at OUT and the sink WH-B at IN
     (:func:`_buffers`); vehicles start at C1, C2, ...; one fleet and, unless `coordinated` is false, a coordinator with
-    the slots ``NearestIdle`` and ``StayInPlace``. Returns the coordinator (or None), the fleet, the
-    vehicles, the two buffers and the world."""
+    the slots ``NearestIdle`` and ``StayInPlace``. Returns the coordinator (or None), the fleet, the vehicles, the two
+    buffers and the world."""
     world = declare(env, _line_graph()[1])
     source, sink = _buffers(env, world, capacity=capacity)
     agv_type = dataclasses.replace(_agv_type(), length=1.0) if resource_traffic else _agv_type()

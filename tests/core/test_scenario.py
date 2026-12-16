@@ -31,8 +31,8 @@ def test_presets_select_shop_type() -> None:
 
 
 def test_derived_rate_uses_true_truncated_mean() -> None:
-    # The derivation now uses the TRUE truncated mean (≈0.989), not the nominal 1.0,
-    # so the classic literature constants (0.648 PJS, 1.111 PFS) shift by ≈1%.
+    # The derivation uses the TRUE truncated mean (≈0.989), not the nominal 1.0, so the classic literature constants
+    # (0.648 PJS, 1.111 PFS) shift by ≈1%.
     e_p = TruncatedErlang(rate=2.0, shape=2, max_value=4.0).mean
     expected_pjs = 3.5 * e_p / (0.9 * 6)
     expected_pfs = 6.0 * e_p / (0.9 * 6)
