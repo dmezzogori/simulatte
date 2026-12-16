@@ -779,7 +779,7 @@ class PlantView(View):
 
         Raises:
             InvalidDecision: The storage slot answered something that is not a free, unreserved rack slot, or a slot
-            twice.
+                twice.
         """
         plant = self._plant
         slot = getattr(plant.controller, "storage", None)
