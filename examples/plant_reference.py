@@ -1,6 +1,6 @@
 r"""The plant warehouse with its built-in demand generator and its named reference policies.
 
-SR-01 is the first reference scenario of the plant model: one production line, a rack block of 24 slots, a dock with two
+The plant is the small reference plant: one production line, a rack block of 24 slots, a dock with two
 staging areas, one vehicle in each of the three fleets. Its orders here are drawn, not listed: twelve SKUs in three
 classes, four profiles that are constructed from the shares of the classes, and orders of six pallets that arrive about
 every 600 s. Nothing in the script is a policy of yours: every slot is filled by a registry name.
@@ -62,7 +62,7 @@ from simulatte.intralogistics.plant import (
 
 
 def vehicle(*, lifts: bool) -> VehicleConfig:
-    """A vehicle of 1 m/s with the service times of SR-01; fleets A and B lift at 0.5 m/s, fleet C does not."""
+    """A vehicle of 1 m/s with the small reference plant's service times; fleets A and B lift at 0.5 m/s, C does not."""
     lift = dict.fromkeys(("v_lift_loaded", "v_lift_unloaded", "v_descent_loaded", "v_descent_unloaded"), 0.5)
     return VehicleConfig(
         v_loaded=1,
@@ -78,7 +78,7 @@ def vehicle(*, lifts: bool) -> VehicleConfig:
 
 
 def reference_plant() -> PlantConfig:
-    """SR-01's plant (every count given by hand) with orders drawn from automatic profiles.
+    """The small reference plant (every count given by hand) with orders drawn from automatic profiles.
 
     Twelve SKUs named "1" to "12" are ranked by share and split into classes A, B and C, by the shares of the classes in
     the SKU codes (0.2, 0.3 and 0.5) and in the pallets (0.5, 0.3 and 0.2). Four profiles are built over them, each SKU
@@ -150,10 +150,10 @@ REFERENCE_SET = {
     "traffic": "WaitOnly",
     "routing": "ShortestDistanceRouter",
 }
-"""The reference set: one registry name for each slot SR-01 needs; charging is left out because its battery is
+"""The reference set: one registry name for each slot this plant needs; charging is left out because its battery is
 inactive. ``AssignAtRetrievalStart`` gives an order its staging area when its retrieval must start, so that its pallets
-wait in the rack until then; SR-01 as the companion lists it names ``AssignAtRelease``, which gives the area at the
-order's release."""
+wait in the rack until then. ``AssignAtRelease``, the other named policy of the slot, gives the area at the order's
+release."""
 
 
 def controller(**slots: object) -> PlantController:
@@ -182,7 +182,7 @@ def show(rows: tuple[dict, ...], label: str, *, every_sku: bool = False) -> None
 
 def main() -> None:
     config = reference_plant()
-    print("SR-01 with the built-in demand generator")
+    print("The small reference plant with the built-in demand generator")
     named = sum(len(names) for names in REFERENCE_POLICIES.values())
     print(f"Registry: {named} policies in {len(REFERENCE_POLICIES)} slots")
 
@@ -210,13 +210,13 @@ def main() -> None:
     sizing = size(DemandSummary.from_config(base, pallet_shares=shares), Targets.from_config(base), base)
     assert sizing.ok and sizing.config is not None
     same = all(sizing.config.get(path) == config.get(path) for path in (*counts, "fleets.N_C"))
-    print(f"Sizer: the counts it computes equal SR-01's: {same}")
+    print(f"Sizer: the counts it computes equal the given ones: {same}")
 
     # No slot has a default: a controller that leaves one empty is refused before anything is built.
     try:
         build_plant(plant_environment(config), config, controller=controller(rest=None), demand=builtin_demand())
     except PreflightError as error:
-        print(f"Without a rest policy: {error}")
+        print(f"Without a rest policy: {type(error).__name__}, nothing was built")
 
     env = plant_environment(config)
     plant = build_plant(env, config, controller=controller(), demand=builtin_demand())

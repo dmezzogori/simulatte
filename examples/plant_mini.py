@@ -1,4 +1,4 @@
-"""A mini warehouse: SR-01's plant and orders, named policies, three hours, recorded for Studio."""
+"""A mini warehouse: the small reference plant and its orders, named policies, three hours, recorded for Studio."""
 
 from simulatte import TraceRecorder
 from simulatte.intralogistics.plant import (
@@ -11,8 +11,8 @@ from simulatte.intralogistics.plant import (
     sr01_config,
 )
 
-# SR-01: one line, 24 rack slots, one dock, one vehicle per fleet, an order of 6 pallets (4 of S1, 2 of S2) per arrival.
-# Two overrides: an order every 900 s, not 600 s (nominal staging utilisation 1.246), and a run of three hours.
+# The small reference plant: one line, 24 rack slots, one dock, one vehicle per fleet, and orders of 6 pallets
+# (4 of S1, 2 of S2). Two overrides: an order every 900 s, not 600 s, and a run of three hours.
 config = sr01_config().with_overrides(
     {"demand.order_interarrival_time": Dist.constant(900), "run.observation_duration": 3 * 3600}
 )

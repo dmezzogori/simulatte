@@ -130,7 +130,7 @@ def test_plant_warehouse_example_runs(capsys) -> None:
     example = Path(__file__).resolve().parents[2] / "examples" / "plant_warehouse.py"
     runpy.run_path(str(example), run_name="__main__")
     output = capsys.readouterr().out
-    assert "SR-01 plant warehouse" in output
+    assert "The small reference plant" in output
     assert "Sizer: the counts it computes equal the given ones: True; k_reference 484 s" in output
     assert (
         "Nominal utilisation: lines 0.19, A 0.31, B 0.45, C 0.51, docks 0.49, staging 1.25, "
@@ -168,22 +168,17 @@ def test_plant_warehouse_example_reports_a_failed_run(capsys) -> None:
     assert "Failures: stalled at t = 605.0 s" in output
 
 
-def test_the_plant_guide_builds_the_configuration_of_the_example() -> None:
-    """The guide's SR-01 dictionary (its first run block) and the example's ``sr01()`` are one configuration with its
-    defaults filled: they differ only in what the example states and the guide leaves to the defaults (the custom
-    composer, which a demand trace does not read, and ``replication_count``)."""
+def test_the_example_writes_out_the_small_reference_plant() -> None:
+    """The example's ``sr01()``, which its page shows in full, and the library's ``sr01_config()`` are one
+    configuration with their defaults filled, the pallet and rack sizes included, which the example leaves to the
+    defaults."""
+    from simulatte.intralogistics.plant import sr01_config
+
     root = Path(__file__).resolve().parents[2]
-    guide = (root / "docs" / "guides" / "plant.md").read_text(encoding="utf-8")
-    block = re.search(r"```python \{ \.run \}\n(.*?)\n```", guide, re.DOTALL)
-    assert block is not None
-    namespace: dict = {"__name__": "__main__"}
-    exec(compile(block.group(1), "plant.md:block-1", "exec"), namespace)
     example = runpy.run_path(str(root / "examples" / "plant_warehouse.py"), run_name="__headless__")["sr01"]()
-    forms = [config.with_defaults().to_dict() for config in (namespace["config"], example)]
+    forms = [config.with_defaults().to_dict() for config in (sr01_config(), example)]
     for form in forms:
         form.pop("origins")
-        form["demand"].pop("composition", None)
-        form["run"].pop("replication_count")
     assert forms[0] == forms[1]
 
 
@@ -194,16 +189,13 @@ def test_plant_reference_example_runs(capsys) -> None:
     example = Path(__file__).resolve().parents[2] / "examples" / "plant_reference.py"
     runpy.run_path(str(example), run_name="__main__")
     output = capsys.readouterr().out
-    assert "SR-01 with the built-in demand generator" in output
+    assert "The small reference plant with the built-in demand generator" in output
     assert "Registry: 18 policies in 9 slots" in output
     assert "Profiles: 4 constructed in " in output
     assert "Calibration: simplified mode, target mono-SKU share 0.450, expected 0.450" in output
     assert "Expected class shares: A 0.500, B 0.300, C 0.200" in output
-    assert "Sizer: the counts it computes equal SR-01's: True" in output
-    assert (
-        "Without a rest policy: build_plant: the controller leaves the required slots empty: rest (F-20); "
-        "nothing was built" in output
-    )
+    assert "Sizer: the counts it computes equal the given ones: True" in output
+    assert "Without a rest policy: PreflightError, nothing was built" in output
     assert "Demand, expected against observed over 2000 orders drawn alone:" in output
     assert "  orders of one SKU: 0.450 against " in output
     assert "Demand trace: " in output
@@ -237,7 +229,7 @@ def test_plant_user_policy_example_runs(capsys) -> None:
     example = Path(__file__).resolve().parents[2] / "examples" / "plant_user_policy.py"
     runpy.run_path(str(example), run_name="__main__")
     output = capsys.readouterr().out
-    assert "SR-01, retrieval by FifoPallet and by LowestLevelPallet, one demand" in output
+    assert "The small reference plant, retrieval by FifoPallet and by LowestLevelPallet, one demand" in output
     assert "First run, FifoPallet, built-in demand: " in output
     assert "Second run, LowestLevelPallet, the trace replayed: " in output
     assert output.count("failures: none") == 2

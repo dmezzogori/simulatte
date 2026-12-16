@@ -3,11 +3,11 @@ r"""The plant warehouse model: a configuration, the sizer, a policy of your own 
 The plant is the finished-goods warehouse of a production plant: production lines, a block of multi-level racks,
 staging areas of three rows, docks with trucks and three fleets of vehicles (A from the lines into the racks, B from the
 racks into the staging areas, C from the staging areas into the trucks). The library fixes the physical rules and the
-network; every decision they leave open belongs to a slot that you fill. This script is the first reference scenario,
-SR-01: one line, one dock with two staging areas, one vehicle in each fleet and five orders of six pallets.
+network; every decision they leave open belongs to a slot that you fill. This script is the small reference
+plant: one line, one dock with two staging areas, one vehicle in each fleet and five orders of six pallets.
 
 1. The configuration is written to a JSON file and read back, as an experiment declares it as an input file.
-2. The sizer computes the counts that the configuration gives by hand, from the demand, as a check on SR-01's.
+2. The sizer computes the counts that the configuration gives by hand, from the demand, as a check.
 3. The controller fills every slot: area assignment, storage, retrieval and the missions of fleets A and B and of fleet
    C are written here; rest and charging are the stock slots of the fleet layer; traffic is ``WaitOnly`` and routing
    ``ShortestDistanceRouter``. Charging is asked for only when the configuration has an active battery.
@@ -68,7 +68,7 @@ if TYPE_CHECKING:
 
 
 def vehicle(*, lifts: bool) -> VehicleConfig:
-    """A vehicle of 1 m/s with the service times of SR-01; fleets A and B lift at 0.5 m/s, fleet C does not."""
+    """A vehicle of 1 m/s with the small reference plant's service times; fleets A and B lift at 0.5 m/s, C does not."""
     lift = dict.fromkeys(("v_lift_loaded", "v_lift_unloaded", "v_descent_loaded", "v_descent_unloaded"), 0.5)
     return VehicleConfig(
         v_loaded=1,
@@ -84,7 +84,7 @@ def vehicle(*, lifts: bool) -> VehicleConfig:
 
 
 def sr01() -> PlantConfig:
-    """SR-01 (companion section 16.1): a longitudinal warehouse of 2 x 1 modules, every count given by hand."""
+    """The small reference plant, written out: a longitudinal warehouse of 2 x 1 modules, every count given by hand."""
     return PlantConfig(
         demand=DemandConfig(
             skus=(SkuRecord("S1"), SkuRecord("S2")),
@@ -132,7 +132,7 @@ def sr01() -> PlantConfig:
 
 
 def five_orders() -> DemandTrace:
-    """SR-01's orders: one every 600 s from 600 s, each of 4 pallets of S1 and 2 of S2, the truck due 1200 s after the
+    """The orders: one every 600 s from 600 s, each of 4 pallets of S1 and 2 of S2, the truck due 1200 s after the
     issue and the loading deadline 600 s after that."""
     return DemandTrace(
         ("S1", "S2"),
@@ -289,14 +289,14 @@ def main() -> None:
         sr01().write(path)
         config = PlantConfig.read(path)  # an experiment declares this file as an input
 
-        # The sizer computes, from the demand, the counts that SR-01 gives by hand (here the same ones).
+        # The sizer computes, from the demand, the counts that the configuration gives by hand (here the same ones).
         counts = ("production.N_lines", "docks.N_docks", "warehouse.N_x", "warehouse.N_y", "fleets.N_A", "fleets.N_B")
         base = config.with_overrides(dict.fromkeys((*counts, "fleets.N_C"), None))
         report = size(DemandSummary.from_config(base), Targets.from_config(base), base)
         assert report.ok and report.config is not None
         same = all(report.config.get(path) == config.get(path) for path in (*counts, "fleets.N_C"))
         utilization = ", ".join(f"{key} {float(value):.2f}" for key, value in report.utilizations.items())
-        print("SR-01 plant warehouse")
+        print("The small reference plant")
         print(
             f"Sizer: the counts it computes equal the given ones: {same}; k_reference {report.values['k_reference']} s"
         )
