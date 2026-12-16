@@ -52,7 +52,6 @@ The plant adds to `inputs`:
 | `residual`, `open_column`, `pick_column`, `drop_position`, `truck`, `dock` | what the view shows of that order |
 | `helpers` | each helper slot asked in the round, with its subject and its answers |
 | `dedication` | the truck that the decision's vehicle is dedicated to |
-| `rule_id` | an identifier of the rule, as text; read `rule`, the name, to act on the refusal |
 
 ### `battery_depleted`
 

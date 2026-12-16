@@ -32,7 +32,6 @@ from simulatte.intralogistics.pallet import Pallet, Position, create_pallet
 from simulatte.intralogistics.plant import (
     MISSIONS_AB_TRIGGERS,
     MISSIONS_C_TRIGGERS,
-    PLANT_RULE_IDS,
     DedicationEnded,
     DedicationStarted,
     Plant,
@@ -227,7 +226,7 @@ def test_a_dedicated_c_vehicle_serves_one_truck_until_it_leaves() -> None:
     mission for Y, queued, is refused ``dedicated_elsewhere``; C-2's mission for X is refused ``truck_dedicated``, its
     mission for Y is accepted and dedicates C-2 to Y; C-1's second mission for X is accepted. X's departure ends C-1's
     dedication with ``departed`` and raises ``DEDICATION_ENDED`` with X as subject; C-1, free of X, is still refused Y,
-    which C-2 holds. The refusals change nothing and carry the dedication rule's id in ``PLANT_RULE_IDS``."""
+    which C-2 holds. The refusals change nothing."""
     config = sr01_config().with_overrides(
         {
             "fleets.management_C": "dedicated",
@@ -256,10 +255,10 @@ def test_a_dedicated_c_vehicle_serves_one_truck_until_it_leaves() -> None:
     events: list[DomainEvent] = recorded(plant, DedicationStarted, DedicationEnded)
     found: dict[str, Any] = {}
 
-    def refused(call: Any) -> tuple[str, str | None]:
+    def refused(call: Any) -> str:
         with pytest.raises(InvalidDecision) as error:
             call()
-        return error.value.rule, PLANT_RULE_IDS.get(error.value.rule)
+        return error.value.rule
 
     def script() -> Iterator[simpy.Event]:
         yield env.timeout(660.0 - env.now)
@@ -294,11 +293,11 @@ def test_a_dedicated_c_vehicle_serves_one_truck_until_it_leaves() -> None:
     assert (x_id, y_id, x_dock, y_dock) == ("truck-order-1", "truck-order-2", "dock-D0", "dock-D1")
     assert found["before"] == (None, None)
     assert found["c1"] == (True, True) and found["c2"] == (True, True)
-    assert found["elsewhere"] == ("dedicated_elsewhere", "F-03")
-    assert found["dedicated"] == ("truck_dedicated", "F-03")
+    assert found["elsewhere"] == "dedicated_elsewhere"
+    assert found["dedicated"] == "truck_dedicated"
     assert found["unchanged"]
     assert found["after"] == (True, None, True)
-    assert found["still"] == ("truck_dedicated", "F-03")
+    assert found["still"] == "truck_dedicated"
     assert [(type(e).__name__, e.agv, e.truck, getattr(e, "reason", None)) for e in events] == [
         ("DedicationStarted", c1.id, x_id, None),
         ("DedicationStarted", c2.id, y_id, None),

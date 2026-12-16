@@ -33,7 +33,6 @@ from simulatte.intralogistics.mission import Mission, MissionState
 from simulatte.intralogistics.pallet import Pallet, PositionState, create_pallet
 from simulatte.intralogistics.plant import (
     MISSIONS_AB_TRIGGERS,
-    PLANT_RULE_IDS,
     AssignArea,
     ColumnOpened,
     CommitmentMade,
@@ -214,7 +213,7 @@ def test_order_1_of_the_small_plant_goes_to_staging() -> None:
 def test_a_pallet_is_committed_once() -> None:
     """(a) With two free B vehicles, a joint controller assigns O1 and O2 to the two
     areas and yields the B missions (P, O1) by B-1 and (P, O2) by B-2: the first is applied, the second fails with slot
-    ``controller``, rule ``pallet_taken`` and its ``rule_id``, the diagnosis naming P; one mission and one
+    ``controller``, rule ``pallet_taken``, the diagnosis naming P; one mission and one
     ``commitment.made``. (b) A missions slot answers (P, O1) and, asked again in the same round (the same instant),
     sees ``commitment(P)`` O1 and P out of ``stock(S1)``; no failure."""
     config = sr01_config().with_overrides({"fleets.N_B": 2, "network.parking_capacity.B": 2, "run.seed": SEED + 1})
@@ -253,7 +252,7 @@ def test_a_pallet_is_committed_once() -> None:
         approx(601.0),
     )
     inputs = dict(diagnosis.inputs or {})
-    assert (inputs["rule_id"], inputs["pallet"], inputs["type"], inputs["order"]) == ("C-03", pallet.id, "B", "order-2")
+    assert (inputs["pallet"], inputs["type"], inputs["order"]) == (pallet.id, "B", "order-2")
     assert inputs["vehicle"] == "B-2"
     assert pallet.id in (diagnosis.decision or "") and invariants.checked > 0
     assert [(e.pallet, e.destination) for e in confirmed] == [(pallet.id, "area-0.0/32")]
@@ -335,7 +334,7 @@ def test_retrieval_answers_reserve_nothing() -> None:
     diagnosis = failed.value.diagnosis
     assert (diagnosis.slot, diagnosis.rule, diagnosis.time) == ("missions_ab", "pallet_taken", approx(601.0))
     inputs = dict(diagnosis.inputs or {})
-    assert (inputs["rule_id"], inputs["pallet"], inputs["order"]) == ("C-03", p1.id, "order-1")
+    assert (inputs["pallet"], inputs["order"]) == (p1.id, "order-1")
     assert [asked_["slot"] for asked_ in inputs["helpers"]] == ["retrieval"] * 3
 
 
@@ -369,7 +368,6 @@ def test_retrieval_answers_are_checked() -> None:
         with pytest.raises(InvalidDecision, match=words) as caught:
             plant.coordinator.view.retrieval(order, plant.coordinator.skus["S1"])
         assert (caught.value.rule, caught.value.slot) == (rule, "retrieval")
-        assert PLANT_RULE_IDS[rule] == "C-05"
 
     plant = plant_of(config, retrieval=None, storage=None, uses_helpers=False, missions_ab=IdleSlot())
     s1 = plant.coordinator.skus["S1"]
@@ -388,7 +386,7 @@ def test_retrieval_answers_are_checked() -> None:
 
 def test_an_invalid_retrieval_answer_fails_the_round_as_the_retrieval_slots() -> None:
     """In the small reference plant's round at 600, ``AppointmentNearest`` asks the retrieval slot for order 1's S1 and
-    the slot answers an S2 pallet: the run fails with slot ``retrieval``, rule ``wrong_sku`` and its ``rule_id``, before
+    the slot answers an S2 pallet: the run fails with slot ``retrieval``, rule ``wrong_sku``, before
     any decision of the missions slot (the decision is None), with the helper's answer in the inputs; nothing is
     confirmed."""
     config = sr01_config().replace("run.seed", SEED + 14)
@@ -416,7 +414,6 @@ def test_an_invalid_retrieval_answer_fails_the_round_as_the_retrieval_slots() ->
         f"{other.id} of SKU S2 for SKU S1"
     )
     inputs = dict(diagnosis.inputs or {})
-    assert inputs["rule_id"] == "C-05"
     assert [dict(asked) for asked in inputs["helpers"]] == [
         {"slot": "retrieval", "subject": "order-1/S1", "answers": (other.id,)}
     ]
@@ -451,7 +448,7 @@ def test_an_ill_typed_assign_reaches_the_fleets_refusal() -> None:
     diagnosis = failed.value.diagnosis
     assert (diagnosis.slot, diagnosis.rule, diagnosis.time) == ("missions_ab", "pallet_taken", approx(600.0))
     inputs = dict(diagnosis.inputs or {})
-    assert (inputs["rule_id"], inputs["type"], inputs["pallet"]) == ("C-03", "B", pallet.id)
+    assert (inputs["type"], inputs["pallet"]) == ("B", pallet.id)
     assert "destination" not in inputs and "order" not in inputs
 
 
@@ -554,7 +551,7 @@ def test_a_started_b_mission_keeps_its_pallet(decision: str) -> None:
     diagnosis = failed.value.diagnosis
     assert (diagnosis.slot, diagnosis.rule, diagnosis.time) == ("missions_ab", "mission_started", approx(605.0))
     inputs = dict(diagnosis.inputs or {})
-    assert (inputs["rule_id"], inputs["type"]) == ("F-11", "B") and invariants.checked > 0
+    assert inputs["type"] == "B" and invariants.checked > 0
     # the order its pallet is committed to, as the view shows it
     assert (inputs["order"], dict(inputs["residual"]), inputs["area"]) == ("order-1", {"S1": 3, "S2": 2}, "area-0.0")
     mission = plant.fleets["B"].vehicles[0].mission
@@ -655,7 +652,7 @@ def test_a_direct_b_mission_to_a_closed_column_is_refused() -> None:
     env.bus.subscribe(confirmed.append, (MissionConfirmed,))
     with pytest.raises(InvalidDecision) as caught:
         fleet.assign(p1, area.position(2, 9), b)
-    assert caught.value.rule == "wrong_position" and PLANT_RULE_IDS["wrong_position"] == "A-31"
+    assert caught.value.rule == "wrong_position"
     assert env.entities.snapshot() == before and confirmed == []
     assert p1.holder.exit_reserved_by is None and area.position(2, 9).state is PositionState.FREE
     first = fleet.assign(p1, area.position(2, 10), b)
@@ -691,11 +688,6 @@ def test_b_mission_refusals() -> None:
     with pytest.raises(InvalidDecision) as caught:
         fleet.assign(p2, plant.areas[0].position(1, 10), b, after=first)
     assert caught.value.rule == "no_residual" and order.residual(p1.sku) == 0
-    assert (PLANT_RULE_IDS["not_a_staging_position"], PLANT_RULE_IDS["no_order"], PLANT_RULE_IDS["no_residual"]) == (
-        "F-08",
-        "F-08",
-        "C-04",
-    )
 
 
 # --- another pallet for a confirmed B mission ----------------------------------------------------------------------
@@ -767,11 +759,6 @@ def test_replacing_the_pallet_of_a_b_mission() -> None:
     ]
     assert first.pallet is p2 and p2.holder is area.position(2, 10) and later.pallet is p1
     assert order.committed(p1.sku) == 2 and view.commitment(p2) is order and view.commitment(p1) is order
-    assert (PLANT_RULE_IDS["not_b_mission"], PLANT_RULE_IDS["wrong_sku"], PLANT_RULE_IDS["pallet_committed"]) == (
-        "F-10",
-        "C-05",
-        "C-03",
-    )
 
 
 def test_the_b_phase_does_not_depend_on_observers() -> None:

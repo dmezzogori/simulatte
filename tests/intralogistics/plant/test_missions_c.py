@@ -32,7 +32,6 @@ from simulatte.intralogistics.mission import Mission
 from simulatte.intralogistics.pallet import Pallet, create_pallet
 from simulatte.intralogistics.plant import (
     MISSIONS_C_TRIGGERS,
-    PLANT_RULE_IDS,
     AssignArea,
     ColumnDone,
     OrderAssigned,
@@ -301,7 +300,7 @@ def test_a_b_vehicle_leaves_its_row_while_others_pass() -> None:
 def test_a_path_through_an_occupied_position_is_refused() -> None:
     """A B mission answered by the missions slot whose in-row path crosses an occupied position,
     to (3, 11) behind a pallet at (3, 10), fails the run with ``invalid_decision``, rule ``lane_blocked`` (the holder's
-    rule, before the plant's) with its id in ``PLANT_RULE_IDS``; nothing is reserved."""
+    rule, before the plant's); nothing is reserved."""
     config = sr01_config().replace("run.seed", SEED + 4)
     plant: Plant
     answered: list[Assign] = []
@@ -323,7 +322,6 @@ def test_a_path_through_an_occupied_position_is_refused() -> None:
         checked_run(plant, steps=STEPS, until=700.0)()
     diagnosis = failed.value.diagnosis
     assert (failed.value.kind, diagnosis.slot, diagnosis.rule) == ("invalid_decision", "missions_ab", "lane_blocked")
-    assert dict(diagnosis.inputs or {})["rule_id"] == PLANT_RULE_IDS["lane_blocked"] == "A-21"
     assert blocking.holder is plant.areas[0].position(2, 9)
     assert pallet.holder.exit_reserved_by is None and plant.areas[0].position(2, 10).reserved_by is None
 
@@ -639,7 +637,7 @@ def test_a_rest_slot_that_leaves_a_b_vehicle_on_a_junction_fails() -> None:
         checked_run(plant, steps=STEPS, until=900.0)()
     diagnosis = failed.value.diagnosis
     assert (failed.value.kind, diagnosis.slot, diagnosis.rule) == ("invalid_decision", "rest", "stay_on_service_node")
-    assert dict(diagnosis.inputs or {})["rule_id"] == "F-13" and invariants.checked > 0
+    assert invariants.checked > 0
     at, state, started_at = found["revoked"]
     assert state == "revoked" and started_at is None and diagnosis.time > at
     assert b.current_node.id == "B:2" and b.mission is None and not b.queue
@@ -655,7 +653,7 @@ def test_c_mission_refusals() -> None:
     staging position; ``column_not_current`` for order 2's pallet at (3, 10) while column 11 is not done (once (3, 11)
     is picked: before, its path crosses (3, 11) and the holder's ``lane_blocked`` comes first); and ``wrong_truck``, not
     ``column_not_current``, for that pallet outside the pick column sent to a staging position, since the truck rule is
-    checked first. Each has its id in ``PLANT_RULE_IDS``; order 2's pallet at (3, 11) is accepted."""
+    checked first. Order 2's pallet at (3, 11) is accepted."""
     config = sr01_config().with_overrides({"docks.N_docks": 2, "run.seed": SEED + 10})
     rows = [timed_order(1, 600.0, (("S1", 1),), arrival=2000.0), timed_order(2, 601.0, (("S1", 4),), arrival=650.0)]
     plant: Plant
@@ -707,12 +705,6 @@ def test_c_mission_refusals() -> None:
     rule, exit_reserved, reserved, queue = found["column_not_current"]
     assert (rule, exit_reserved, reserved, queue) == ("column_not_current", None, None, ())
     assert found["outside the column"] == ("wrong_truck", None, None, ())
-    assert [PLANT_RULE_IDS[name] for name in ("no_order", "truck_absent", "wrong_truck", "column_not_current")] == [
-        "F-08",
-        "F-08",
-        "T-04",
-        "A-33",
-    ]
     assert found["accepted"] == "truck-order-2/0"
 
 
@@ -748,5 +740,5 @@ def test_an_invalid_c_mission_fails_the_round() -> None:
         "column_not_current",
     )
     inputs = dict(diagnosis.inputs or {})
-    assert (inputs["rule_id"], inputs["type"]) == ("A-33", "C")
+    assert inputs["type"] == "C"
     assert order_by_id(plant, "order-1").pick_column == 11

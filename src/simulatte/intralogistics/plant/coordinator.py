@@ -26,7 +26,7 @@ from simulatte.intralogistics.dock import Truck
 from simulatte.intralogistics.mission import Mission
 from simulatte.intralogistics.pallet import Pallet, Position
 from simulatte.intralogistics.plant.config import TRUCK_CAPACITY
-from simulatte.intralogistics.plant.control import PERMITTED, PLANT_RULE_IDS, AssignArea, PlantTrigger
+from simulatte.intralogistics.plant.control import PERMITTED, AssignArea, PlantTrigger
 from simulatte.intralogistics.plant.demand import (
     TRACE_FILE,
     DemandError,
@@ -275,7 +275,6 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         self._production_times = production_times(config)
         self._entries: weakref.WeakKeyDictionary[Pallet, float] = weakref.WeakKeyDictionary()
         self._helpers: list[dict[str, Any]] = []  # the helper slots asked in the round running, with their answers
-        self._error: InvalidDecision | None = None  # the error of the invalid decision being diagnosed
         self._dedications: dict[AGV, Truck] = {}  # each dedicated C vehicle and its truck
         self._dedicated: dict[Truck, AGV] = {}  # each truck with a dedicated vehicle and that vehicle
         # The recorded state, changed only where its event is emitted, so that it equals the replay of the deltas
@@ -745,12 +744,11 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         return order
 
     def inputs(self, item: object) -> dict[str, Any]:
-        """The generic inputs of `item`, and the plant's: ``rule_id``, the identifier of the rule of the
-        invalid decision being diagnosed (:data:`~simulatte.intralogistics.plant.control.PLANT_RULE_IDS`); ``type``,
-        the type of a mission decided (A, B or C, from its pallet's holder); ``order``, the id of the order the
-        decision bears on: the order an area assignment names and the order held by the destination's area of a B
-        mission (None for none), and, only when there is one, the order the pallet of a C mission is committed to and
-        for a revocation or a replacement the order its mission's pallet is committed to, so that a decision
+        """The generic inputs of `item`, and the plant's: ``type``, the type of a mission decided (A, B or C, from
+        its pallet's holder); ``order``, the id of the order the decision bears on: the order an area assignment names
+        and the order held by the destination's area of a B mission (None for none), and, only when there is one, the
+        order the pallet of a C mission is committed to and for a revocation or a replacement the order its mission's
+        pallet is committed to, so that a decision
         about an A mission carries no ``order``; ``area`` of an area assignment; ``helpers``, each helper
         slot asked in the round with the subject it was asked about and its answers; and ``dedication``, the id of the
         truck the decision's vehicle of the plant is dedicated to, None for none.
@@ -761,9 +759,6 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         id of its truck at its dock, or None; ``dock``, the id of its dock, or None before its
         assignment; and, unless the decision is an area assignment, ``area``, the id of its area, or None."""
         found = super().inputs(item)
-        error = self._error
-        if error is not None:
-            found["rule_id"] = PLANT_RULE_IDS.get(error.rule)
         origin: Pallet | Position | None = None
         mission = getattr(item, "mission", None)
         if isinstance(item, (Revoke, ReplacePallet)) and isinstance(mission, Mission):
@@ -828,21 +823,15 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         return super()._answer(item, error)
 
     def _invalid(self, item: object, error: InvalidDecision) -> NoReturn:
-        """The generic failure of an invalid decision, with the error kept while :meth:`inputs` reads it. The round's
-        end check of the service-node rule names the slot ``rest``; under a joint controller, which decides rest itself,
-        the
-        diagnosis names ``controller`` instead."""
+        """The generic failure of an invalid decision. The round's end check of the service-node rule names the slot
+        ``rest``; under a joint controller, which decides rest itself, the diagnosis names ``controller`` instead."""
         if (
             error.slot == "rest"
             and error.rule == "stay_on_service_node"
             and cast("PlantController", self.controller).joint
         ):
             error = InvalidDecision(error.rule, error.message, slot="controller")
-        self._error = error
-        try:
-            super()._invalid(item, error)
-        finally:
-            self._error = None
+        super()._invalid(item, error)
 
     # The intake
 

@@ -565,7 +565,7 @@ from simulatte.intralogistics.plant import (
 )
 
 config = PlantConfig.read("plant.json")  # frozen tree; origins given / default / computed; JSON with decimal text
-problems = validate(config)  # every problem, with path, value, constraint, rule id, severity
+problems = validate(config)  # every problem, with path, value, constraint, rule name, severity
 env = plant_environment(config)  # Environment(seed=run.seed) with the KPI warm-up run.warm_up
 plant = build_plant(env, config, controller=controller, demand=trace)  # PreflightError lists the empty required slots
 collectors = plant.attach_kpis()  # before the run: PlantKPIs, FleetKPIs and TrafficKPIs per fleet
@@ -654,7 +654,7 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   vehicle's id. `WaitOnly` is the traffic policy of the reference plants as given; use `StandardTrafficPolicy` for fleets
   of more than two vehicles, fleets that charge and shared management of A and B
   (<https://simulatte.dev/plant/reference/known-limits/>).
-- **Failures.** `RunFailure` with the kinds above, diagnosis `inputs` with `rule_id`, `type`, `order`, `area`, `dedication` and
+- **Failures.** `RunFailure` with the kinds above, diagnosis `inputs` with `type`, `order`, `area`, `dedication` and
   the order's `residual`, columns, `drop_position`, `truck`, `dock`. KPIs of a failed run cover the window up to the failure
   (`observed_duration` absent before the warm-up); experiments keep it out of means (`failures()`, `missing()`,
   `removed_by_failure`). An exception in a slot has no kind.

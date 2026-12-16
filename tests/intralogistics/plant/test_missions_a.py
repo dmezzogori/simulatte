@@ -342,7 +342,6 @@ def test_a_storage_answer_reserved_in_the_same_round_fails_as_the_storage_slots(
         "rack-W0/0, which is reserved"
     )
     inputs = dict(diagnosis.inputs or {})
-    assert inputs["rule_id"] == "F-24"
     assert [dict(asked) for asked in inputs["helpers"]] == [
         {"slot": "storage", "subject": "pallet-0", "answers": ("rack-W0/0",)},
         {"slot": "storage", "subject": "pallet-0", "answers": ("rack-W0/0",)},

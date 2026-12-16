@@ -379,7 +379,7 @@ def test_a_b_mission_to_a_closed_column_carries_the_plant_inputs() -> None:
         approx(600.0),
     )
     inputs = dict(diagnosis.inputs or {})
-    assert (inputs["rule_id"], inputs["type"], inputs["pallet"], inputs["vehicle"]) == ("A-31", "B", pallet.id, "B-1")
+    assert (inputs["type"], inputs["pallet"], inputs["vehicle"]) == ("B", pallet.id, "B-1")
     assert inputs["destination"] == area.position(2, 9).id
     assert (inputs["order"], dict(inputs["residual"])) == ("order-1", {"S1": 4, "S2": 2})
     assert (inputs["open_column"], inputs["pick_column"]) == (11, 11)
@@ -419,7 +419,7 @@ def test_a_c_mission_out_of_turn_names_the_truck_and_the_dedication() -> None:
     inputs = dict(diagnosis.inputs or {})
     order = order_by_id(plant, "order-1")
     assert order.truck is not None and order.truck.id == "truck-order-1"
-    assert (inputs["rule_id"], inputs["type"], inputs["vehicle"]) == ("A-33", "C", "C-1")
+    assert (inputs["type"], inputs["vehicle"]) == ("C", "C-1")
     assert (inputs["order"], dict(inputs["residual"]), inputs["pick_column"]) == ("order-1", {"S1": 0}, 11)
     assert (inputs["open_column"], inputs["drop_position"]) == (10, None)
     assert (inputs["area"], inputs["dock"], inputs["truck"]) == ("area-0.0", plant.docks[0].id, "truck-order-1")

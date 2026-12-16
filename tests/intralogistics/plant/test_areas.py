@@ -184,17 +184,17 @@ def test_eligible_orders_and_the_release_wait() -> None:
 
 
 @pytest.mark.parametrize(
-    ("case", "rule", "rule_id"),
+    ("case", "rule"),
     [
-        ("twice", "order_assigned_once", "A-11"),
-        ("held", "area_not_free", "A-01"),
-        ("unknown_order", "unknown_order", "A-11"),
-        ("unknown_area", "unknown_area", "A-01"),
-        ("no_order", "unknown_order", "A-11"),
-        ("no_area", "unknown_area", "A-01"),
+        ("twice", "order_assigned_once"),
+        ("held", "area_not_free"),
+        ("unknown_order", "unknown_order"),
+        ("unknown_area", "unknown_area"),
+        ("no_order", "unknown_order"),
+        ("no_area", "unknown_area"),
     ],
 )
-def test_area_assignment_refusals(case: str, rule: str, rule_id: str) -> None:
+def test_area_assignment_refusals(case: str, rule: str) -> None:
     """An area assignment of an order assigned before (to the other, free area) fails
     ``order_assigned_once``; one to an area that holds an order fails ``area_not_free``; an order or an area that is
     not the plant's, None included (an ill-typed answer), fails ``unknown_order`` or ``unknown_area``. Each fails the
@@ -253,7 +253,7 @@ def test_area_assignment_refusals(case: str, rule: str, rule_id: str) -> None:
         approx(601.0),
     )
     inputs = dict(diagnosis.inputs or {})
-    assert inputs["rule_id"] == rule_id and "order" in inputs and "area" in inputs
+    assert "order" in inputs and "area" in inputs
     if case == "no_order":
         assert (inputs["order"], inputs["area"]) == (None, "area-0.1")
         assert diagnosis.decision == "AssignArea(order=None, area='area-0.1')"

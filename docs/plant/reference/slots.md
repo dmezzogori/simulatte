@@ -225,9 +225,7 @@ The plant's decisions also meet these rules of the generic components below it:
 | `level_reached` | a charge whose `until` is not above the vehicle's present level |
 | `wait_not_later` | a `Wait` whose time is not later than now |
 
-The diagnosis of an invalid plant decision also carries an identifier of the rule, as text, in
-`inputs["rule_id"]`; `PLANT_RULE_IDS` maps each name of the plant's rules to it. Read `rule`, the name, to act on
-a refusal:
+A program that handles a refusal reads `rule`:
 
 ```python
 try:

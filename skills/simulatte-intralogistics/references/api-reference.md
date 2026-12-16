@@ -1060,8 +1060,7 @@ answer; a missions slot answers its own mission types only (`not_permitted`). Tr
 `ORDER_RELEASED`, `LINE_FREED`, `PALLET_READY`, `PALLET_STORED`, `MISSION_REVOKED`, `AREA_ASSIGNED`, `COLUMN_OPENED`,
 `PALLET_STAGED`, `ROW_LEFT`, `AISLE_LEFT`, `COLUMN_DONE`, `AREA_FREED`, `TRUCK_IN_YARD`, `TRUCK_ADMITTED`, `DOCK_FREED`,
 `ORDER_COMPLETED`, `DEDICATION_ENDED` (`ROW_LEFT` and `AISLE_LEFT` come from `PlantRules.departed`). `PLANT_RULES` holds the plant's
-rule names, `PLANT_RULE_IDS` the id of every rule name it can meet (the diagnosis' `inputs["rule_id"]`, for example
-`"F-08"` for `not_a_rack_slot`; compare the ids as given).
+rule names; the diagnosis' `rule` is the name, to compare as given.
 
 `PlantView` (the generic `View` and): `k`, `config`, `orders()`, `releasable()`, `eligible()`, `lines()`, `batches()`,
 `ready_pallets()`, `ready_at(pallet)`, `racks()`, `free_slots()`, `level_height(slot)`, `entered_at(pallet)`, `aisle_of(slot)`,

@@ -321,7 +321,6 @@ def test_an_order_is_assigned_once(moment: str | None, rule: str | None) -> None
         run()
     diagnosis = failed.value.diagnosis
     assert (failed.value.kind, diagnosis.slot, diagnosis.rule) == ("invalid_decision", "area_assignment", rule)
-    assert dict(diagnosis.inputs or {})["rule_id"] == "A-11"
     first, second = plant.orders()
     assert [(e.order, e.area, e.sequence) for e in assigned] == [("order-1", "area-0.0", 1)]
     assert (first.area, first.assignment, first.dock) == (plant.areas[0], 1, dock)
@@ -500,9 +499,9 @@ def test_the_area_check_finds_an_area_freed_for_another_order() -> None:
     invariants(OrderAssigned(order="order-1", area="area-0.0", dock="dock-D0", sequence=1, deltas=Deltas.EMPTY))
     invariants(AreaFreed(area="area-0.0", order="order-1", deltas=Deltas.EMPTY))
     invariants(OrderAssigned(order="order-2", area="area-0.0", dock="dock-D0", sequence=2, deltas=Deltas.EMPTY))
-    with pytest.raises(AssertionError, match="A-13"):
+    with pytest.raises(AssertionError, match="areas: freed an area its order does not hold"):
         invariants(AreaFreed(area="area-0.0", order="order-1", deltas=Deltas.EMPTY))
-    with pytest.raises(AssertionError, match="A-13"):
+    with pytest.raises(AssertionError, match="areas: freed an area its order does not hold"):
         invariants(AreaFreed(area="area-0.1", order="order-2", deltas=Deltas.EMPTY))
 
 
@@ -531,6 +530,6 @@ def test_the_truck_check_finds_a_pallet_of_another_order() -> None:
         plant.fleets["C"].assign(pallet, view.truck_position(first), c)
 
     env.process(script())
-    with pytest.raises(AssertionError, match="T-04: a pallet of another order"):
+    with pytest.raises(AssertionError, match="trucks: a pallet of another order"):
         checked_run(plant, steps=STEPS, until=900.0)()
     assert plant.docks[0].truck is not None and plant.docks[0].truck.positions[0].pallet is pallet

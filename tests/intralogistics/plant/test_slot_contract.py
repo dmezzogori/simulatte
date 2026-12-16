@@ -43,7 +43,6 @@ from simulatte.intralogistics.plant import (
     CHARGING_TRIGGERS,
     MISSIONS_AB_TRIGGERS,
     MISSIONS_C_TRIGGERS,
-    PLANT_RULE_IDS,
     REFERENCE_POLICIES,
     REST_TRIGGERS,
     AssignArea,
@@ -424,7 +423,7 @@ def test_a_decision_naming_what_is_not_the_plants_fails(
         checked_run(plant, steps=STEPS, until=700.0)()
     diagnosis = failed.value.diagnosis
     assert (failed.value.kind, diagnosis.slot, diagnosis.rule) == ("invalid_decision", slot, rule)
-    assert diagnosis.time == approx(605.0) and (diagnosis.inputs or {})["rule_id"] == PLANT_RULE_IDS[rule]
+    assert diagnosis.time == approx(605.0) and "rule_id" not in (diagnosis.inputs or {})
     assert [e for e in applied if e.slot == slot] == []
 
 

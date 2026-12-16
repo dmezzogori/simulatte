@@ -489,7 +489,7 @@ class PlantInvariants:
             self.holding[event.area] = event.order
         elif isinstance(event, AreaFreed):
             assert self.holding.pop(event.area, None) == event.order, (
-                "A-13: freed an area its order does not hold",  # test_trucks.py matches the text
+                "areas: freed an area its order does not hold",  # test_trucks.py matches the text
                 event,
             )
         elif isinstance(event, TruckAdmitted):
@@ -587,7 +587,7 @@ class PlantInvariants:
                 pallet = position.pallet
                 if pallet is not None:
                     assert self.committed.get(pallet.id) == order, (
-                        "T-04: a pallet of another order",  # test_trucks.py matches the text
+                        "trucks: a pallet of another order",  # test_trucks.py matches the text
                         truck.id,
                         pallet.id,
                     )

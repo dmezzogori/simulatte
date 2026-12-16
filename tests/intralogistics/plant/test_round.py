@@ -4,7 +4,6 @@ answer, the rule id of each refusal, and the view's queries."""
 from __future__ import annotations
 
 import random
-import re
 from collections.abc import Callable, Iterator
 from enum import StrEnum
 from typing import Any, cast
@@ -28,7 +27,6 @@ from simulatte.intralogistics.plant import (
     MISSIONS_AB_TRIGGERS,
     MISSIONS_C_TRIGGERS,
     PERMITTED,
-    PLANT_RULE_IDS,
     PLANT_RULES,
     REST_TRIGGERS,
     AssignArea,
@@ -100,7 +98,7 @@ class Scripted:
 def test_the_preflight_names_an_empty_slot_and_an_incompatible_destination_fails_the_run() -> None:
     """The preflight: a controller without a missions slot builds nothing and names the slot. Then a missions slot
     answers an A mission of the first pallet ready to a staging position: the run fails ``invalid_decision`` with slot
-    ``missions_ab``, rule ``not_a_rack_slot`` and its ``rule_id``, the inputs naming what bears on the decision; nothing
+    ``missions_ab``, rule ``not_a_rack_slot``, the inputs naming what bears on the decision; nothing
     was confirmed or reserved and the state replayed from the events is the state before the answer."""
     config = sr01_config().replace("run.seed", SEED)
     env = plant_environment(config)
@@ -131,7 +129,7 @@ def test_the_preflight_names_an_empty_slot_and_an_incompatible_destination_fails
         "Assign(pallet='pallet-0', destination='area-0.0/32', agv='A-1', after=None, request=None)"
     )
     inputs = dict(diagnosis.inputs or {})
-    assert inputs["rule_id"] == "F-08" and inputs["type"] == "A"
+    assert inputs["type"] == "A"
     assert (inputs["pallet"], inputs["position"]) == ("pallet-0", "stand-L1/0")
     assert (inputs["destination"], inputs["destination_state"]) == ("area-0.0/32", "free")
     assert (inputs["vehicle"], inputs["node"], inputs["state"], tuple(inputs["queue"])) == ("A-1", "PA", "IDLE", ())
@@ -275,7 +273,7 @@ def test_a_slot_is_asked_only_for_the_triggers_it_listens_to() -> None:
 )
 def test_an_answer_outside_its_slot_is_not_permitted(slot: str, answer: Callable[[Plant, Any], Any]) -> None:
     """A rest slot that answers ``Assign`` and an area slot that answers ``Charge`` fail the run with their slot and
-    rule ``not_permitted`` (with its ``rule_id``), before anything is applied. The missions slot decides nothing,
+    rule ``not_permitted``, before anything is applied. The missions slot decides nothing,
     so that no B mission of the stored pallet is confirmed before."""
     config = sr01_config().replace("run.seed", SEED + 3)
     scripted = Scripted(frozenset({PlantTrigger.ORDER_ISSUED}), lambda view: answer(plant, stored))
@@ -288,7 +286,6 @@ def test_an_answer_outside_its_slot_is_not_permitted(slot: str, answer: Callable
     diagnosis = failed.value.diagnosis
     assert (failed.value.kind, diagnosis.slot, diagnosis.rule) == ("invalid_decision", slot, "not_permitted")
     inputs = dict(diagnosis.inputs or {})
-    assert inputs["rule_id"] == "F-24"
     if slot == "missions_c":
         assert (inputs["order"], inputs["area"]) == ("order-1", "area-0.0")
     assert confirmed == [] and not plant.fleets["C"].charging(plant.fleets["C"].vehicles[0])
@@ -296,7 +293,7 @@ def test_an_answer_outside_its_slot_is_not_permitted(slot: str, answer: Callable
 
 def test_revoking_a_started_mission_names_its_type() -> None:
     """A missions A and B slot that revokes the A mission in progress fails ``mission_started``; the diagnosis
-    carries the rule's ``rule_id`` and the mission's type. The slot decides as the test policy and, at a pallet
+    carries the mission's type. The slot decides as the test policy and, at a pallet
     ready while A-1's mission is in progress, revokes it."""
     config = sr01_config().replace("run.seed", SEED + 12)
 
@@ -312,7 +309,7 @@ def test_revoking_a_started_mission_names_its_type() -> None:
     diagnosis = failed.value.diagnosis
     inputs = dict(diagnosis.inputs or {})
     assert (diagnosis.slot, diagnosis.rule, diagnosis.time) == ("missions_ab", "mission_started", approx(625.3))
-    assert (inputs["rule_id"], inputs["type"], inputs["mission"]) == ("F-11", "A", "mission-0")
+    assert (inputs["type"], inputs["mission"]) == ("A", "mission-0")
     assert "order" not in inputs and "residual" not in inputs  # an A mission's pallet is committed to no order
 
 
@@ -329,9 +326,9 @@ def test_permitted_decisions_by_slot() -> None:
     }
 
 
-def test_the_rule_ids_cover_every_rule_the_plant_can_meet() -> None:
-    """The plant's rules are registered, and every rule the plant can meet, its own and the generic layer's, has a
-    rule id in ``PLANT_RULE_IDS``, which a failed run's diagnosis carries as ``rule_id``."""
+def test_every_rule_the_plant_can_meet_is_registered() -> None:
+    """The plant's rules are registered, and so is every rule of the generic layer the plant can meet: a failed run's
+    diagnosis names the rule by its registered name."""
     assert PLANT_RULES == {
         "wrong_fleet",
         "not_a_rack_slot",
@@ -367,27 +364,19 @@ def test_the_rule_ids_cover_every_rule_the_plant_can_meet() -> None:
         *("no_lift", "no_pick_up", "lane_blocked", "lane_conflict"),  # the holders' rules
     }
     assert generic <= control.RULES
-    missing = sorted(name for name in PLANT_RULES | generic if name not in PLANT_RULE_IDS)
-    assert missing == []
-    assert set(PLANT_RULE_IDS) == PLANT_RULES | generic
-    assert all(re.fullmatch(r"[A-Z]-\d\d", rule_id) for rule_id in PLANT_RULE_IDS.values())
-    assert (PLANT_RULE_IDS["not_a_rack_slot"], PLANT_RULE_IDS["pallet_taken"]) == ("F-08", "C-03")
-    assert (PLANT_RULE_IDS["stay_on_service_node"], PLANT_RULE_IDS["wait_not_later"]) == ("F-13", "F-23")
+    assert {"stay_on_service_node", "wait_not_later", "pallet_taken"} <= generic
 
 
-def test_a_wait_not_later_than_now_carries_its_rule_id() -> None:
-    """A ``Wait`` at the current time is an invalid decision whose diagnosis carries ``rule_id``."""
+def test_a_wait_not_later_than_now_is_an_invalid_decision() -> None:
+    """A ``Wait`` at the current time is an invalid decision whose diagnosis names the rule ``wait_not_later``."""
     config = sr01_config().replace("run.seed", SEED + 4)
     area = Scripted(AREA_ASSIGNMENT_TRIGGERS, lambda view: Wait(until=view.now))
     plant = plant_of(config, orders_of(config, SR01_ROWS[0]), area_assignment=area)
     with pytest.raises(RunFailure) as failed:
         checked_run(plant, steps=STEPS, until=700.0)()
     diagnosis = failed.value.diagnosis
-    assert (diagnosis.slot, diagnosis.rule, dict(diagnosis.inputs or {})["rule_id"]) == (
-        "area_assignment",
-        "wait_not_later",
-        "F-23",
-    )
+    assert (diagnosis.slot, diagnosis.rule) == ("area_assignment", "wait_not_later")
+    assert "rule_id" not in (diagnosis.inputs or {})
 
 
 def test_attach_receives_the_slots_own_stream() -> None:
@@ -777,7 +766,7 @@ def test_a_joint_controller_that_leaves_a_vehicle_on_a_service_node_fails() -> N
     vehicle is left on a service node. The small reference plant's first order under a joint controller that
     decides as the test policies and never moves an idle vehicle: A-1 is left idle on the rack service node ``W0:2``
     after an A drop-off, and the run fails ``invalid_decision`` with slot ``controller``, rule
-    ``stay_on_service_node`` and its ``rule_id``. Were ``decides_rest`` false for such a controller, A-1 would stand
+    ``stay_on_service_node``. Were ``decides_rest`` false for such a controller, A-1 would stand
     there to the horizon with no failure."""
     config = sr01_config().replace("run.seed", SEED + 19)
     slots = vars(test_controller(config))
@@ -796,7 +785,7 @@ def test_a_joint_controller_that_leaves_a_vehicle_on_a_service_node_fails() -> N
         "controller",
         "stay_on_service_node",
     )
-    assert dict(diagnosis.inputs or {})["rule_id"] == "F-13" and diagnosis.vehicles == ("A-1",)
+    assert diagnosis.vehicles == ("A-1",)
     assert diagnosis.time == approx(756.9) and invariants.checked > 0  # the sixth A mission concluded
     (a1,) = plant.fleets["A"].vehicles
     assert a1.current_node.id == "W0:2" and a1.mission is None and not a1.queue
@@ -806,7 +795,7 @@ def test_a_joint_controller_that_leaves_a_vehicle_on_a_service_node_fails() -> N
 def test_a_missions_slot_may_not_decide_the_other_slots_missions(slot: str) -> None:
     """Missions A and B decides A and B missions, missions C decides C missions. A ``missions_ab`` answer that
     assigns a pallet in staging (a C mission), and a ``missions_c`` answer that assigns a pallet in a rack (a B
-    mission), fail the run with their slot, rule ``not_permitted`` and its ``rule_id``, before anything is applied;
+    mission), fail the run with their slot, rule ``not_permitted``, before anything is applied;
     the inputs name the mission's type."""
     config = sr01_config().replace("run.seed", SEED + 20)
 
@@ -828,7 +817,7 @@ def test_a_missions_slot_may_not_decide_the_other_slots_missions(slot: str) -> N
     assert (failed.value.kind, diagnosis.slot, diagnosis.rule) == ("invalid_decision", slot, "not_permitted")
     assert diagnosis.time == approx(600.0)
     inputs = dict(diagnosis.inputs or {})
-    assert (inputs["rule_id"], inputs["type"]) == ("F-24", "C" if slot == "missions_ab" else "B")
+    assert inputs["type"] == ("C" if slot == "missions_ab" else "B")
     assert confirmed == []
 
 

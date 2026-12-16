@@ -9,9 +9,7 @@ the plant's round asks them by; the view they receive is the plant's read-only v
 
 The round asks area assignment, charging, missions A and B, missions C and rest, in this order, each by its own
 ``listens``; a slot may answer only the decisions :data:`PERMITTED` gives it. Every refusal of a plant decision
-names a rule of :data:`PLANT_RULES` or of the generic layer's, and :data:`PLANT_RULE_IDS` gives a short identifier of
-the
-rule behind each name the plant can meet.
+names a rule of :data:`PLANT_RULES` or of the generic layer's.
 """
 
 from __future__ import annotations
@@ -56,7 +54,6 @@ __all__ = [
     "MISSIONS_C_TRIGGERS",
     "PERMITTED",
     "PLANT_RULES",
-    "PLANT_RULE_IDS",
     "REST_TRIGGERS",
     "AreaAssignment",
     "AssignArea",
@@ -248,73 +245,6 @@ vehicle. The retrieval slot's answers:
 ``pallet_not_available`` and ``wrong_sku``. Registered with ``register_rules`` at import."""
 
 register_rules(sorted(PLANT_RULES))
-
-PLANT_RULE_IDS: Mapping[str, str] = MappingProxyType(
-    {
-        # the plant's own rules
-        "wrong_fleet": "F-02",
-        "not_a_rack_slot": "F-08",
-        "not_permitted": "F-24",
-        "not_a_free_slot": "F-24",
-        "unknown_order": "A-11",
-        "unknown_area": "A-01",
-        "order_completed": "A-11",
-        "order_assigned_once": "A-11",
-        "area_not_free": "A-01",
-        "not_a_staging_position": "F-08",
-        "no_order": "F-08",
-        "no_residual": "C-04",
-        "wrong_position": "A-31",
-        "not_b_mission": "F-10",
-        "wrong_sku": "C-05",
-        "pallet_committed": "C-03",
-        "pallet_not_available": "C-05",
-        "truck_absent": "F-08",
-        "wrong_truck": "T-04",
-        "column_not_current": "A-33",
-        "dedicated_elsewhere": "F-03",
-        "truck_dedicated": "F-03",
-        # the fleet's commands
-        "unknown_vehicle": "F-02",
-        "pallet_not_at_position": "F-08",
-        "pallet_taken": "C-03",
-        "same_position": "F-06",
-        "holder_retired": "T-07",
-        "destination_not_free": "F-08",
-        "incompatible": "F-04",
-        "vehicle_charging": "F-15",
-        "vehicle_busy": "F-09",
-        "queue_order": "F-09",
-        "unreachable": "F-08",
-        "unknown_mission": "F-10",
-        "mission_started": "F-11",
-        "same_node": "F-13",
-        "parking_full": "F-16",
-        "target_is_service_node": "F-13",
-        "no_battery": "E-01",
-        "unknown_station": "E-09",
-        "invalid_level": "E-05",
-        "level_reached": "E-05",
-        # the decision round; the plant opens no transport request
-        "stay_on_service_node": "F-13",
-        "wait_not_later": "F-23",
-        "request_closed": "F-24",
-        "request_mismatch": "F-24",
-        "not_idle": "F-13",
-        # the holders
-        "no_lift": "F-04",
-        "no_pick_up": "C-03",
-        "lane_blocked": "A-21",
-        "lane_conflict": "A-21",
-    }
-)
-"""A short identifier of the rule behind every rule name the plant can meet: its own (:data:`PLANT_RULES`) and the
-generic layer's, of the fleet's commands, the decision round and the holders. The diagnosis of an invalid plant
-decision carries it as ``inputs["rule_id"]``.
-
-Rule names that enforce the same rule share an identifier, so it groups refusals: the checks of a mission's
-confirmation (``unreachable``, ``destination_not_free``, ``truck_absent`` and the like) have one, the rest slot's
-refusals another. It is a label to compare and group by; the rule name says what was refused."""
 
 
 class AreaAssignment(Protocol):
