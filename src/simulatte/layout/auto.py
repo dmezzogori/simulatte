@@ -84,7 +84,7 @@ class TargetMetadata:
                 raise LayoutError("size requires an agv target and a (length, width) pair")
             object.__setattr__(self, "size", tuple(number(value, "size", positive=True) for value in self.size))
         if self.node_ids is not None:
-            if self.kind == "warehouse":  # 0.18.0's warehouse bound to its nodes, which 0.19.0 replaced with buffers
+            if self.kind == "warehouse":  # a kind that only an older version wrote; this one does not read it
                 raise LayoutError(
                     "a target of kind 'warehouse' was written by simulatte 0.18.0; this version does not read it "
                     "(0.19.0 replaced warehouses with buffers). simulatte 0.18.0 reads it, and Studio opens a trace "
@@ -582,7 +582,7 @@ def auto_layout(
         diagnostics.append(LayoutDiagnostic(code, "warning", path or ("placements", key), None, key, message))
 
     explicit = explicit_values.explicit_data.get("placements", {})
-    facing = []  # the facilities the rule of §6.3 places at their node, in id order
+    facing = []  # the facilities placed at their node, in id order
     outlined = {}  # the targets placed at the centre of their outline: key -> exact padded bounds
     for key, target in ordered.items():
         defaults = placement_defaults(target.kind, explicitly_placed=target.explicitly_placed)
@@ -599,7 +599,7 @@ def auto_layout(
             centre, rotation, default_footprint["width"], default_footprint["depth"] = _outline_frame(target.outline)
             default_footprint["height"] = 0.0
         if target.node_ids is not None:
-            # layered-v2: placed from its node, which the network must hold (studio map spec §6.3), unless its
+            # layered-v2: placed from its node, which the network must hold, unless its
             # position is explicit or explicitly unset; only a station the rule places gets the 3 m by 3 m default
             if network is None or any(node not in network.positions for node in target.node_ids):
                 raise LayoutError(f"node_ids of {key} name a node that is not in the network")
@@ -646,7 +646,7 @@ def auto_layout(
     occupancy = {**pinned, **outlined}
     if facing:
         # Placed before the grid, which then avoids them as it avoids explicit placements. Without such
-        # facilities (every layered-v1 bundle) the occupancy is the explicit placements alone, as before. The
+        # facilities (every layered-v1 bundle) the occupancy is the explicit placements alone. The
         # outlined targets are obstacles of the rule, as explicit placements are.
         assert network is not None
         obstacles = {**unpadded, **{key: (b[0] + 1, b[1] + 1, b[2] - 1, b[3] - 1) for key, b in outlined.items()}}

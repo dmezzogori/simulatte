@@ -482,7 +482,7 @@ class Layout:
         required = []
         metadata = {}
         facilities: dict[str, list[NodeRef | PortRef]] = {}
-        components: dict[str, tuple[Any, Any, dict[str, list[NodeRef | PortRef]]]] = {}  # the kinds of 0.19.0
+        components: dict[str, tuple[Any, Any, dict[str, list[NodeRef | PortRef]]]] = {}  # of the warehouse kinds
         for entity in self.env.entities.live():
             if entity.id not in coordinator.values.targets:
                 continue
@@ -504,7 +504,7 @@ class Layout:
                 # network has checked the nodes
                 components[entity.id] = (entity, spec, by_field)
                 continue
-            # A vehicle's size comes from its type (studio map spec §6.1); the layout reads it without importing
+            # A vehicle's size comes from its type; the layout reads it without importing
             # the intralogistics package.
             size = getattr(getattr(entity, "agv_type", None), "size", None) if entity.kind == "agv" else None
             metadata[entity.id] = TargetMetadata(entity.kind, entity.id in self._placed, node_id=node_id, size=size)

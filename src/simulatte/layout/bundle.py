@@ -82,7 +82,7 @@ def _validate(data: Mapping[str, Any]) -> None:
         if type(target["explicitly_named"]) is not bool:
             raise LayoutError("layout target name eligibility must be bool")
         TargetMetadata.from_dict({k: v for k, v in target.items() if k != "explicitly_named"})
-    # 1.2 exactly when a target is of a kind of 0.19.0 (design W36)
+    # 1.2 exactly when a target is of a warehouse kind (KINDS_1_2)
     if (data["schema_version"] == "1.2") != any(target["kind"] in KINDS_1_2 for target in data["targets"].values()):
         raise LayoutError(
             f"layout schema {data['schema_version']} disagrees with the targets: 1.2 is exactly the schema of a bundle "
@@ -204,8 +204,8 @@ def _validate_details(data: Mapping[str, Any]) -> None:
         TargetMetadata.from_dict({k: v for k, v in target.items() if k != "explicitly_named"})
         for target in data["targets"].values()
     ]
-    # layered-v3 exactly when a target is of a kind of 0.19.0, else layered-v2 exactly when a target carries one of its
-    # inputs (studio map spec §6.5)
+    # layered-v3 exactly when a target is of a warehouse kind (KINDS_1_2), else layered-v2 exactly when a target
+    # carries `size` or `node_ids`
     if not name == data["algorithms"]["auto"] == auto_algorithm(auto_targets) == auto_algorithm(saved_targets):
         raise LayoutError("auto algorithm disagrees with the bundle's algorithms or its targets")
     for point in data["auto"]["derived_positions"].values():
@@ -496,8 +496,8 @@ def _network(network: Any, traffic: bool) -> dict[str, Any]:
             }
         )
     graph = network.graph
-    # An arc whose length was declared (explicit arcs, spec 5.2) records it; every other length follows from the
-    # nodes and the block length, and its bundle stays as it was.
+    # An arc whose length was declared (explicit arcs) records it; every other length follows from the nodes and the
+    # block length, and is not recorded.
     recorded = {
         (definitions.nodes[source].id, definitions.nodes[target].id)
         for source, edges in definitions.adjacency.items()
@@ -805,7 +805,7 @@ def reresolve_presentation(bundle: LayoutBundle, file_patch: Mapping[str, Any]) 
     if _version(explicit, targets.values()) != bundle.schema_version:
         # The version is part of every hash, and a field of a stale override is no physical read.
         return PresentationResult(True, (("schema_version",),), None, bundle.physical_hash)
-    # The facility rule reads the network's nodes and arcs, which the bundle saves (studio map spec §6.3).
+    # The facility rule reads the network's nodes and arcs, which the bundle saves.
     geometry = None if data["network"] is None else NetworkGeometry.from_record(data["network"]["graph"])
     auto = auto_layout(targets, StaticTopology.from_dict(data["topology"]), explicit, network=geometry)
     values = resolve_layers(stages, file_layer, targets=kinds, final=True, auto_layer=auto.data)
