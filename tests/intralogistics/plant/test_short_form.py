@@ -1,5 +1,4 @@
-"""W98: the short form of the built-in demand (``Profiles.automatic``) and the default of ``concentration_mode``
-(G1)."""
+"""The short form of the built-in demand (``Profiles.automatic``) and the default of ``concentration_mode``."""
 
 from __future__ import annotations
 
@@ -33,7 +32,8 @@ SIX = (
 
 
 def short_plant(**fields: Any) -> PlantConfig:
-    """SR-01 with twelve SKUs drawn from ``Profiles.automatic(**fields)``, orders about every 600 s."""
+    """The small reference plant with twelve SKUs drawn from ``Profiles.automatic(**fields)``, orders about every 600
+    s."""
     return plant.sr01_config().replace(
         "demand",
         DemandConfig(
@@ -49,7 +49,7 @@ def short_plant(**fields: Any) -> PlantConfig:
 
 
 def test_the_short_form_writes_the_documented_values() -> None:
-    """W98: the six values of ``examples/plant_reference.py``, the automatic mode, and nothing else."""
+    """The six values of ``examples/plant_reference.py``, the automatic mode, and nothing else."""
     composition = Profiles.automatic()
     assert composition == Profiles(
         profile_count=4,
@@ -69,7 +69,7 @@ def test_the_short_form_writes_the_documented_values() -> None:
 
 
 def test_the_short_form_names_itself_in_its_errors() -> None:
-    """W98, W109: a keyword that is no field of :class:`Profiles` is refused by ``Profiles.automatic``, which names
+    """A keyword that is no field of :class:`Profiles` is refused by ``Profiles.automatic``, which names
     itself and not the constructor it calls (``Profiles.__init__``)."""
     unexpected = r"^Profiles\.automatic\(\) got an unexpected keyword argument 'profile_cuont'"
     with pytest.raises(TypeError, match=unexpected + r"; did you mean 'profile_count'\?$"):
@@ -79,7 +79,7 @@ def test_the_short_form_names_itself_in_its_errors() -> None:
 
 
 def test_the_short_form_is_given_and_the_rest_default() -> None:
-    """X-10: the values the constructor writes are given; ``concentration_mode`` (G1), ``mono_sku_percentage`` and the
+    """The values the constructor writes have origin ``given``; ``concentration_mode``, ``mono_sku_percentage`` and the
     technical parameters are filled by ``with_defaults`` with origin ``default``; the file form keeps both."""
     config = short_plant()
     assert validate(config) == ()
@@ -94,7 +94,7 @@ def test_the_short_form_is_given_and_the_rest_default() -> None:
 
 
 def test_the_short_form_prepares_as_its_long_form() -> None:
-    """W98: ``prepare_demand`` constructs and calibrates the short form to 45 % in simplified mode, with the profiles
+    """``prepare_demand`` constructs and calibrates the short form to 45 % in simplified mode, with the profiles
     and the calibration of the same values written out in full."""
     prepared = prepare_demand(short_plant())
     calibration = prepared.report.calibration
@@ -119,8 +119,8 @@ def test_the_short_form_prepares_as_its_long_form() -> None:
 
 
 def test_concentration_mode_defaults_to_simplified() -> None:
-    """G1, W98: ``concentration_mode`` defaults to ``simplified``, a mode of the demand's construction and not a policy
-    (X-04); the other five values that automatic mode requires stay required."""
+    """``concentration_mode`` defaults to ``simplified``: it is a mode of the demand's construction and not a policy,
+    so it may have a default. The other five values that automatic mode requires have none and are listed as missing."""
     bare = plant.sr01_config().replace("demand.composition", Profiles(profile_mode="automatic", profile_count=4))
     assert [p.path for p in validate(bare)] == [
         "demand.composition.code_shares",
@@ -136,7 +136,8 @@ def test_concentration_mode_defaults_to_simplified() -> None:
 
 
 def manual(*alphas: Any, **fields: Any) -> PlantConfig:
-    """SR-01 with two manual profiles over S1 and S2, the first with `alphas[0]`, the second with `alphas[1]`."""
+    """The small reference plant with two manual profiles over S1 and S2, the first with `alphas[0]`, the second with
+    `alphas[1]`."""
     specs = (
         ProfileSpec("p1", ("S1", "S2"), (2, 1), "0.5", alpha=alphas[0]),
         ProfileSpec("p2", ("S2",), (1,), "0.5", alpha=alphas[1]),
@@ -146,7 +147,7 @@ def manual(*alphas: Any, **fields: Any) -> PlantConfig:
 
 
 def test_a_given_alpha_needs_the_mode_named() -> None:
-    """X-04 as amended by W98: manual profiles that give ``alpha`` with no ``concentration_mode`` are refused, since
+    """Manual profiles that give ``alpha`` with no ``concentration_mode`` are refused, since
     the default (simplified) would calibrate them away; the message says how to name the mode."""
     config = manual(3, None)
     problems = validate(config)
@@ -158,7 +159,7 @@ def test_a_given_alpha_needs_the_mode_named() -> None:
 
 
 def test_a_named_mode_or_a_computed_alpha_is_accepted() -> None:
-    """W98: with the mode named the given alphas are accepted as before (simplified calibrates them, advanced uses
+    """With the mode named the given alphas are accepted (simplified calibrates them, advanced uses
     them); the alphas ``prepare_demand`` computes under the default mode are not the user's, so the prepared
     configuration validates, also from its file form; the short form is not concerned."""
     assert validate(manual(3, 1, concentration_mode="simplified")) == ()
