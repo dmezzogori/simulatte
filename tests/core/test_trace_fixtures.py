@@ -123,8 +123,9 @@ def test_a_trace_of_0_18_0_with_warehouses_is_refused_naming_the_kind(tmp_path: 
     with pytest.raises(TraceCorrupted) as refused:
         Trace.open(legacy)
     assert str(refused.value) == (
-        "the trace was written by simulatte 0.18.0 with a warehouse in its layout; this version does not read it "
-        "(0.19.0 replaced warehouses with buffers). Studio or simulatte 0.18.0 opens it"
+        "the trace was written by an older version of simulatte, with a warehouse in its layout; this version does not "
+        "read it. Studio opens it; run the model again with this version, which records buffers where the older one "
+        "recorded warehouses"
     )
     cause = refused.value.__cause__
     assert isinstance(cause, LayoutError) and "kind 'warehouse'" in str(cause)

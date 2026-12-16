@@ -313,8 +313,9 @@ def test_a_bundle_of_0_18_0_with_a_warehouse_bound_to_its_nodes_is_refused_namin
     data = env.layout.prepare().bundle.to_dict()
     assert LayoutBundle.from_dict(data)["targets"]["Store"]["node_ids"] == ("Y",)
     legacy = (
-        "a target of kind 'warehouse' was written by simulatte 0.18.0; this version does not read it (0.19.0 "
-        "replaced warehouses with buffers). simulatte 0.18.0 reads it, and Studio opens a trace that holds it"
+        "a target of kind 'warehouse' was written by an older version of simulatte; this version does not read it. "
+        "Studio opens a trace that holds it; run the model again with this version, which places buffers where the "
+        "older one placed warehouses"
     )
     data["targets"]["Store"]["kind"] = "warehouse"
     with pytest.raises(LayoutError) as refused:
@@ -325,7 +326,11 @@ def test_a_bundle_of_0_18_0_with_a_warehouse_bound_to_its_nodes_is_refused_namin
         TargetMetadata("warehouse", node_ids=("Y",))
     assert str(refused.value) == legacy
     data["targets"]["Store"]["kind"] = "server"
-    with pytest.raises(LayoutError, match="node_ids requires a buffer, parking_area or charging_station") as other:
+    with pytest.raises(
+        LayoutError,
+        match="node_ids requires a buffer, parking_area, charging_station, stand, rack, staging_area, dock or "
+        "production_line target",
+    ) as other:
         LayoutBundle.from_dict(data)
     assert "got a target of kind 'server'" in str(other.value)
     assert [diagnostic.code for diagnostic in other.value.diagnostics] == ["invalid-layout"]

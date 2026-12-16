@@ -390,8 +390,9 @@ class Trace:
         except _MALFORMED as exc:
             if any(getattr(found, "code", None) == "legacy-warehouse" for found in getattr(exc, "diagnostics", ())):
                 raise TraceCorrupted(
-                    "the trace was written by simulatte 0.18.0 with a warehouse in its layout; this version does not "
-                    "read it (0.19.0 replaced warehouses with buffers). Studio or simulatte 0.18.0 opens it"
+                    "the trace was written by an older version of simulatte, with a warehouse in its layout; this "
+                    "version does not read it. Studio opens it; run the model again with this version, which records "
+                    "buffers where the older one recorded warehouses"
                 ) from exc
             raise TraceCorrupted(f"malformed header or initial record: {exc!r}") from exc
         unknown = required - set(REQUIRED_FEATURES)

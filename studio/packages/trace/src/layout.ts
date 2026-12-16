@@ -58,7 +58,7 @@ export function layoutOf(value: unknown): LayoutBundle {
   }
   const named = Object.values(map(data["targets"])).map((value) => target(value, true));
   if (algorithmOf(named) !== algorithms["auto"]) throw new TypeError("layout algorithm disagrees with its targets");
-  if ((version === "1.2") !== named.some((item) => item.component)) throw new TypeError("layout schema 1.2 is exactly a bundle with a target of a kind of 0.19.0");
+  if ((version === "1.2") !== named.some((item) => item.component)) throw new TypeError("layout schema 1.2 is exactly a bundle with a target of kind stand, rack, staging_area, dock or production_line");
   const closure = map(data["dependencies"]);
   if (closure["sealed"] !== true) throw new TypeError("layout dependency closure must be sealed");
   map(closure["bindings"]);
@@ -133,7 +133,7 @@ function target(value: Wire | undefined, named: boolean): TargetInfo {
     ids.forEach((id) => validateLayoutDefinition(id, "id"));
   }
   const kind = t["kind"] as string, component = KINDS_1_2.includes(kind);
-  if (component && t["node_ids"] === undefined) throw new TypeError("a target of a kind of 0.19.0 requires node_ids");
+  if (component && t["node_ids"] === undefined) throw new TypeError("a target of kind stand, rack, staging_area, dock or production_line requires node_ids");
   if (t["outline"] !== undefined) {
     if (!OUTLINED_KINDS.includes(kind)) throw new TypeError("outline requires a rack, staging_area or dock target");
     const outline = array(t["outline"]);

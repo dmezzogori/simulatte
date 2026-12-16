@@ -86,15 +86,15 @@ class TargetMetadata:
         if self.node_ids is not None:
             if self.kind == "warehouse":  # a kind that only an older version wrote; this one does not read it
                 raise LayoutError(
-                    "a target of kind 'warehouse' was written by simulatte 0.18.0; this version does not read it "
-                    "(0.19.0 replaced warehouses with buffers). simulatte 0.18.0 reads it, and Studio opens a trace "
-                    "that holds it",
+                    "a target of kind 'warehouse' was written by an older version of simulatte; this version does not "
+                    "read it. Studio opens a trace that holds it; run the model again with this version, which places "
+                    "buffers where the older one placed warehouses",
                     code="legacy-warehouse",
                 )
             if self.kind not in _BOUND_KINDS or not isinstance(self.node_ids, tuple) or not self.node_ids:
                 raise LayoutError(
-                    f"node_ids requires a buffer, parking_area or charging_station target (or a kind of 0.19.0) and "
-                    f"ids, got a target of kind {self.kind!r}"
+                    "node_ids requires a buffer, parking_area, charging_station, stand, rack, staging_area, dock or "
+                    f"production_line target and ids, got a target of kind {self.kind!r}"
                 )
             for node in self.node_ids:
                 id_key(node)

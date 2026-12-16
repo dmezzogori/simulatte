@@ -86,7 +86,7 @@ def _validate(data: Mapping[str, Any]) -> None:
     if (data["schema_version"] == "1.2") != any(target["kind"] in KINDS_1_2 for target in data["targets"].values()):
         raise LayoutError(
             f"layout schema {data['schema_version']} disagrees with the targets: 1.2 is exactly the schema of a bundle "
-            "with a target of a kind of 0.19.0"
+            "with a target of kind stand, rack, staging_area, dock or production_line"
         )
     closure = data["dependencies"]
     if closure["sealed"] is not True or not isinstance(closure["bindings"], Mapping):

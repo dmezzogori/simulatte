@@ -308,7 +308,7 @@ export function legendSections(map: boolean): LegendSection[] {
         {
           id: "stranded",
           title: "Stranded",
-          text: "red, a cross (recordings made before 0.19.0).",
+          text: "red, a cross (recordings made by an older version).",
           swatch: stateSwatch("stranded"),
         },
         { id: "loaded", title: "Carrying a pallet", text: "a brown square on its deck.", swatch: stateSwatch("idle", { loaded: true }) },
