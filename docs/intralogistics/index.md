@@ -14,20 +14,7 @@ start from the [plant warehouse](../plant/index.md), which is built on this pack
 
 ## The parts
 
-```mermaid
-flowchart LR
-    request["Transport request<br>a pallet and a destination"]
-    subgraph coordinator["Coordinator"]
-        slots["Decision slots<br>dispatch · rest · charging"]
-    end
-    mission["Mission<br>one pallet, one vehicle"]
-    fleet["Fleet<br>vehicles on the network"]
-    holders["Holders<br>positions that hold pallets"]
-    request --> coordinator
-    slots -- "a decision" --> mission
-    mission --> fleet
-    fleet -- "pick-up and drop-off" --> holders
-```
+![Five boxes joined by arrows from left to right: a transport request, a pallet and a destination; the coordinator, which asks its decision slots for dispatch, rest and charging; a mission, one pallet and one vehicle, reached by an arrow marked "a decision"; a fleet, vehicles on the network; and holders, positions that hold pallets, reached by an arrow marked "pick-up, drop-off"](../assets/intralogistics/parts.svg)
 
 - A **pallet** is one unit of stock. It lies in a **position** of a holder, or stands on a vehicle.
 - A **holder** owns positions and says how a vehicle serves them. The plain one is a buffer; the others are a
@@ -56,18 +43,21 @@ from simulatte import Environment
 from simulatte.intralogistics import build_simple_system
 
 env = Environment(seed=42)
-system = build_simple_system(env)  # two buffers, two vehicles, a parking area and a charging station on a 20 m line
+# two buffers, two vehicles, a parking area and a charging station on a line of 20 m
+system = build_simple_system(env)
 
-requests = [system.transfer() for _ in range(4)]  # four pallets from the source buffer to the sink buffer
+# four pallets from the source buffer to the sink buffer
+requests = [system.transfer() for _ in range(4)]
 env.run(until=120)
 
 for request in requests:
     mission = request.mission
-    print(
-        f"{request.pallet.id}: {mission.agv.id} picked up at {mission.picked_up_at:4.1f} s, dropped off at {mission.dropped_off_at:4.1f} s"
-    )
+    picked, dropped = mission.picked_up_at, mission.dropped_off_at
+    print(f"{request.pallet.id}: {mission.agv.id}", end=" ")
+    print(f"picked up at {picked:4.1f} s, dropped off at {dropped:4.1f} s")
 for agv in system.agvs:
-    print(f"{agv.id}: {agv.state.name} at {agv.current_node.id}, utilization {agv.utilization():.0%}")
+    where = agv.current_node.id
+    print(f"{agv.id}: {agv.state.name} at {where}, utilization {agv.utilization():.0%}")
 ```
 
 ```text
@@ -81,7 +71,8 @@ vehicle-1: CHARGING at N2, utilization 63%
 
 The builder puts a source buffer and a sink buffer at the ends of a line of 20 m, with a parking area and a
 charging station between them, two vehicles, and a coordinator with stock slots. `system.transfer()` opens a
-transport request from the source to the sink.
+transport request from the source to the sink. The source holds pallets of two products in turn, and
+`transfer()` asks for the first product, so the pallets carried have even numbers.
 
 The two vehicles carry two pallets each. After their second mission their batteries are at 25 %, and the charging
 slot sends them to the station at `N2`, where the run ends at 120 s. They have the same times because, by

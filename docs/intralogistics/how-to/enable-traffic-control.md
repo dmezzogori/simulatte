@@ -81,11 +81,7 @@ Use `WaitOnly` to find out whether a layout is free of deadlocks by itself.
 Two vehicles carry pallets in both directions along a two-way corridor. Between `C` and `D` a siding gives a
 second way, and the parking area is on it.
 
-```mermaid
-graph LR
-    W["W<br>West, West-In"] --- C --- D --- E["E<br>East, East-In"]
-    C --- S["S<br>parking"] --- D
-```
+![A corridor of four nodes in a line, W, C, D and E, 15 m apart, with a fifth node S above the middle joined to C and to D; the buffers West and West-In are at W, East and East-In at E, both nodes of capacity 2, and the parking area Siding is at S](../../assets/intralogistics/siding-network.svg)
 
 ```python { .run }
 from simulatte import Environment

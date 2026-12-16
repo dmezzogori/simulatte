@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 856 150" width="856" height="150" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker></defs><rect width="856" height="150" rx="8" fill="#f8fafc"/>
+<rect x="20" y="34" width="136" height="84" rx="6" fill="#fff" stroke="#0f172a" stroke-width="1.5"/>
+<text x="88.0" y="60" text-anchor="middle" fill="#0f172a" font-weight="600">Transport request</text>
+<text x="88.0" y="82" text-anchor="middle" fill="#475569">a pallet and</text>
+<text x="88.0" y="99" text-anchor="middle" fill="#475569">a destination</text>
+<rect x="190" y="34" width="136" height="84" rx="6" fill="#fff" stroke="#0f172a" stroke-width="1.5"/>
+<text x="258.0" y="60" text-anchor="middle" fill="#0f172a" font-weight="600">Coordinator</text>
+<text x="258.0" y="82" text-anchor="middle" fill="#475569">asks its decision slots:</text>
+<text x="258.0" y="99" text-anchor="middle" fill="#475569">dispatch, rest, charging</text>
+<line x1="159" y1="76.0" x2="187" y2="76.0" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="360" y="34" width="136" height="84" rx="6" fill="#fff" stroke="#0f172a" stroke-width="1.5"/>
+<text x="428.0" y="60" text-anchor="middle" fill="#0f172a" font-weight="600">Mission</text>
+<text x="428.0" y="82" text-anchor="middle" fill="#475569">one pallet,</text>
+<text x="428.0" y="99" text-anchor="middle" fill="#475569">one vehicle</text>
+<line x1="329" y1="76.0" x2="357" y2="76.0" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="530" y="34" width="136" height="84" rx="6" fill="#fff" stroke="#0f172a" stroke-width="1.5"/>
+<text x="598.0" y="60" text-anchor="middle" fill="#0f172a" font-weight="600">Fleet</text>
+<text x="598.0" y="82" text-anchor="middle" fill="#475569">vehicles on</text>
+<text x="598.0" y="99" text-anchor="middle" fill="#475569">the network</text>
+<line x1="499" y1="76.0" x2="527" y2="76.0" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="700" y="34" width="136" height="84" rx="6" fill="#fff" stroke="#0f172a" stroke-width="1.5"/>
+<text x="768.0" y="60" text-anchor="middle" fill="#0f172a" font-weight="600">Holders</text>
+<text x="768.0" y="82" text-anchor="middle" fill="#475569">positions that</text>
+<text x="768.0" y="99" text-anchor="middle" fill="#475569">hold pallets</text>
+<line x1="669" y1="76.0" x2="697" y2="76.0" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="343.0" y="24" text-anchor="middle" fill="#64748b">a decision</text>
+<text x="683.0" y="24" text-anchor="middle" fill="#64748b">pick-up, drop-off</text>
+</svg>

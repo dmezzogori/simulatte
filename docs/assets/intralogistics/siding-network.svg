@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 795 250" width="795" height="250" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker></defs><rect width="795" height="250" rx="8" fill="#f8fafc"/>
+<line x1="60" y1="150" x2="285" y2="150" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+<line x1="285" y1="150" x2="510" y2="150" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+<line x1="510" y1="150" x2="735" y2="150" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+<line x1="285" y1="150" x2="397.5" y2="60" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+<line x1="397.5" y1="60" x2="510" y2="150" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+<circle cx="60" cy="150" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/><text x="60" y="172" text-anchor="middle" fill="#0f172a">W</text>
+<circle cx="285" cy="150" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/><text x="285" y="172" text-anchor="middle" fill="#0f172a">C</text>
+<circle cx="510" cy="150" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/><text x="510" y="172" text-anchor="middle" fill="#0f172a">D</text>
+<circle cx="735" cy="150" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/><text x="735" y="172" text-anchor="middle" fill="#0f172a">E</text>
+<circle cx="397.5" cy="60" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/><text x="397.5" y="48" text-anchor="middle" fill="#0f172a">S</text>
+<rect x="37.0" y="184" width="46.0" height="22" rx="4" fill="#92400e"/><text x="60" y="199" text-anchor="middle" fill="#fff" font-weight="600">West</text><rect x="25.75" y="210" width="68.5" height="22" rx="4" fill="#92400e"/><text x="60" y="225" text-anchor="middle" fill="#fff" font-weight="600">West-In</text>
+<rect x="712.0" y="184" width="46.0" height="22" rx="4" fill="#92400e"/><text x="735" y="199" text-anchor="middle" fill="#fff" font-weight="600">East</text><rect x="700.75" y="210" width="68.5" height="22" rx="4" fill="#92400e"/><text x="735" y="225" text-anchor="middle" fill="#fff" font-weight="600">East-In</text>
+<rect x="367.0" y="10" width="61.0" height="22" rx="4" fill="#475569"/><text x="397.5" y="25" text-anchor="middle" fill="#fff" font-weight="600">Siding</text>
+<text x="172.5" y="140" text-anchor="middle" fill="#64748b">15 m</text>
+<text x="60" y="136" text-anchor="middle" fill="#64748b">capacity 2</text><text x="735" y="136" text-anchor="middle" fill="#64748b">capacity 2</text>
+</svg>

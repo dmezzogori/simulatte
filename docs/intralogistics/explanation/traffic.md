@@ -25,20 +25,7 @@ vehicles are kept apart only by what they hold.
 
 The controller derives its resources from the network when the run starts.
 
-```mermaid
-flowchart LR
-    subgraph branch["dead-end branch with root J"]
-        BAY --- X
-    end
-    X --- J
-    J --- PARK["PARK, capacity 2"]
-    J --- C1
-    subgraph corridor["corridor between J and K"]
-        C1 --- C2
-    end
-    C2 --- K["K, capacity 2"]
-    K --- OUT
-```
+![Seven nodes in a line, BAY, X, J, C1, C2, K and OUT, with PARK above J; BAY and X are tinted as a dead-end branch whose root is J, C1 and C2 as a corridor between J and K; PARK and K have capacity 2](../../assets/intralogistics/traffic-resources.svg)
 
 *A small network. `J` has three neighbours and `K` has room for two vehicles, so the chain of arcs between them
 is a corridor, and `BAY` and `X` form a dead-end branch.*

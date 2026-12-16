@@ -6,6 +6,10 @@ step 3, and the whole network with the charger's spur of step 5. One is the netw
 (docs/intralogistics/how-to/use-the-holders.md). The coordinates are those of the pages' programs, in metres, with y
 upwards as Studio draws them. Two are schematic drawings of the holders reference
 (docs/intralogistics/reference/holders.md): the slots of a rack, and the rows of a staging area with their nodes.
+Two are networks of the pages on traffic: the corridor with a siding of
+docs/intralogistics/how-to/enable-traffic-control.md, and the network with a corridor and a dead-end branch of
+docs/intralogistics/explanation/traffic.md, drawn bare and with what two vehicles hold on it. The last is the
+diagram of the parts on the overview, docs/intralogistics/index.md.
 """
 
 import sys
@@ -233,6 +237,97 @@ def staging() -> str:
     return "\n".join(out) + "\n"
 
 
+def label_box(x: float, y: float, label: str, colour: str) -> str:
+    """A filled label centred on `x`, with its top at `y`."""
+    width = 7.5 * len(label) + 16
+    return f'<rect x="{x - width / 2}" y="{y}" width="{width}" height="22" rx="4" fill="{colour}"/>' + text(
+        x, y + 15, label, fill="#fff", bold=True
+    )
+
+
+def segment(a: tuple[float, float], b: tuple[float, float], *, colour: str = ARROW, width: float = 2) -> str:
+    return (
+        f'<line x1="{a[0]}" y1="{a[1]}" x2="{b[0]}" y2="{b[1]}" stroke="{colour}" stroke-width="{width}" '
+        'stroke-linecap="round"/>'
+    )
+
+
+def siding() -> str:
+    """The SVG of the network of the how-to on traffic control: a two-way corridor of four nodes with a siding."""
+    scale, left, base = 15, 60, 150  # pixels per metre, the x of W, the y of the corridor
+    at = {"W": (0, 0), "C": (15, 0), "D": (30, 0), "E": (45, 0), "S": (22.5, 6)}
+    xy = {name: (left + x * scale, base - y * scale) for name, (x, y) in at.items()}
+    width, height = left * 2 + 45 * scale, 250
+    out = [HEAD.format(w=width, h=height)]
+    out += [segment(xy[a], xy[b]) for a, b in (("W", "C"), ("C", "D"), ("D", "E"), ("C", "S"), ("S", "D"))]
+    out += [node(*xy[name], name, below=name != "S") for name in at]
+    out.append(label_box(xy["W"][0], base + 34, "West", BUFFER) + label_box(xy["W"][0], base + 60, "West-In", BUFFER))
+    out.append(label_box(xy["E"][0], base + 34, "East", BUFFER) + label_box(xy["E"][0], base + 60, "East-In", BUFFER))
+    out.append(label_box(xy["S"][0], xy["S"][1] - 50, "Siding", PARKING))
+    out.append(text((xy["W"][0] + xy["C"][0]) / 2, base - 10, "15 m", fill=MUTED))
+    out.append(
+        text(xy["W"][0], base - 14, "capacity 2", fill=MUTED) + text(xy["E"][0], base - 14, "capacity 2", fill=MUTED)
+    )
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def resources() -> str:
+    """The SVG of the network of the explanation of traffic: a dead-end branch, a junction with a parking spur and a
+    corridor."""
+    scale, left, base = 11, 60, 190  # pixels per metre, the x of BAY, the y of the line
+    line = ["BAY", "X", "J", "C1", "C2", "K", "OUT"]
+    xy = {name: (left + 10 * i * scale, base) for i, name in enumerate(line)}
+    xy["PARK"] = (xy["J"][0], base - 10 * scale)
+    width, height = left * 2 + 60 * scale, 270
+    out = [HEAD.format(w=width, h=height)]
+    for first, last, colour, label in (("BAY", "X", "#fde68a", "dead-end branch"), ("C1", "C2", ZONE, "corridor")):
+        x0, x1 = xy[first][0] - 26, xy[last][0] + 26
+        out.append(f'<rect x="{x0}" y="{base - 30}" width="{x1 - x0}" height="72" rx="10" fill="{colour}"/>')
+        out.append(text((x0 + x1) / 2, base + 62, label, fill=MUTED))
+    out += [segment(xy[a], xy[b]) for a, b in zip(line, line[1:])]
+    out.append(segment(xy["J"], xy["PARK"]))
+    out += [node(*xy[name], name) for name in line]
+    out.append(node(*xy["PARK"], "PARK", below=False))
+    out.append(text(xy["PARK"][0] + 16, xy["PARK"][1] + 4, "capacity 2", anchor="start", fill=MUTED))
+    out.append(text(xy["K"][0], base - 14, "capacity 2", fill=MUTED))
+    out.append(text(xy["J"][0] + 12, base - 14, "root", anchor="start", fill=MUTED))
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def parts() -> str:
+    """The SVG of the overview's diagram: a request goes to the coordinator, whose slots decide a mission, which a
+    fleet executes on the holders."""
+    boxes = [
+        ("Transport request", ["a pallet and", "a destination"]),
+        ("Coordinator", ["asks its decision slots:", "dispatch, rest, charging"]),
+        ("Mission", ["one pallet,", "one vehicle"]),
+        ("Fleet", ["vehicles on", "the network"]),
+        ("Holders", ["positions that", "hold pallets"]),
+    ]
+    box, gap, top, tall = 136, 34, 34, 84
+    width, height = 20 * 2 + len(boxes) * box + (len(boxes) - 1) * gap, 150
+    out = [HEAD.format(w=width, h=height).replace('font-size="12"', 'font-size="13"')]
+    for i, (title, lines) in enumerate(boxes):
+        x = 20 + i * (box + gap)
+        out.append(
+            f'<rect x="{x}" y="{top}" width="{box}" height="{tall}" rx="6" fill="#fff" stroke="{INK}" '
+            'stroke-width="1.5"/>'
+        )
+        out.append(text(x + box / 2, top + 26, title, bold=True))
+        out += [text(x + box / 2, top + 48 + 17 * k, row, fill=ARROW) for k, row in enumerate(lines)]
+        if i:
+            out.append(
+                f'<line x1="{x - gap + 3}" y1="{top + tall / 2}" x2="{x - 3}" y2="{top + tall / 2}" stroke="{ARROW}" '
+                'stroke-width="2" marker-end="url(#arrow)"/>'
+            )
+    for i, label in ((2, "a decision"), (4, "pick-up, drop-off")):
+        out.append(text(20 + i * (box + gap) - gap / 2, top - 10, label, fill=MUTED))
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
 target = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[2] / "docs/assets/intralogistics"
 target.mkdir(parents=True, exist_ok=True)
 buffers = [("STORE", "Storage", BUFFER), ("LINE", "Assembly", BUFFER)]
@@ -245,3 +340,6 @@ parking = ("PARK", "Parking", PARKING)
 (target / "holders-network.svg").write_text(holders(), encoding="utf-8")
 (target / "rack-slots.svg").write_text(rack(), encoding="utf-8")
 (target / "staging-rows.svg").write_text(staging(), encoding="utf-8")
+(target / "siding-network.svg").write_text(siding(), encoding="utf-8")
+(target / "traffic-resources.svg").write_text(resources(), encoding="utf-8")
+(target / "parts.svg").write_text(parts(), encoding="utf-8")
