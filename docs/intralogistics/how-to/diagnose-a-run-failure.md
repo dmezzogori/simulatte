@@ -54,8 +54,8 @@ for a travel, `idle` for idle power, `service` for the travel inside a holder, `
 level of exactly 0. Charge earlier: see [Add charging](add-charging.md#4-size-the-rule).
 
 **`stalled`.** A slot kept answering at one instant without the model moving on: more than 10,000 decisions in a
-round, or more than 1,000 passes at one time. Usually a slot answers the same `Stay` or `Wait` again and again,
-or two slots undo each other. `detail` holds the count.
+round, or more than 1,000 passes at one time. Usually a slot answers the same decision again and again, or
+two slots undo each other. `detail` holds the count.
 
 ## 4. Look at the instant in Studio
 

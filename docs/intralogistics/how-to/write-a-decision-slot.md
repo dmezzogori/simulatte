@@ -47,8 +47,8 @@ Every decision is checked before it is applied. One that breaks a rule ends the 
 ## 3. Ask to be woken with `Wait`
 
 A slot is asked only when one of its triggers is raised. To act at a time when nothing else happens, answer
-`Wait(until)` with a time later than `view.now`, and listen to `Trigger.TIMER`: the slot is asked again then. A
-slot has one pending `Wait` at a time, and an earlier one replaces a later one.
+`Wait(until)` with a time later than `view.now`: the slot is asked again then, whatever it listens to. A slot
+has one pending `Wait` at a time, and an earlier one replaces a later one.
 
 ## 4. Start a rest slot from a stock one
 
@@ -97,7 +97,7 @@ from simulatte.layout import Explicit
 class Batch:
     """Dispatch slot: serve requests two at a time, or one alone once it has waited `patience` seconds."""
 
-    listens = frozenset({Trigger.REQUEST_OPENED, Trigger.VEHICLE_IDLE, Trigger.TIMER})
+    listens = frozenset({Trigger.REQUEST_OPENED, Trigger.VEHICLE_IDLE})
 
     def __init__(self, patience):
         self.patience = patience
