@@ -7,8 +7,7 @@ loops. Subclasses implement six abstract methods (`setup`, `get_observation`, `a
 `compute_reward`, `is_terminated`, `is_truncated`); the base class handles the
 `reset`/`step`/`close` lifecycle and state guards. Two optional hooks — `teardown()` and
 `get_info()` — are also available.
-See the [Reinforcement Learning guide](../guides/reinforcement-learning.md) and the
-[Gymnasium wrapper tutorial](../tutorials/gymnasium-wrapper.md) for worked examples.
+See [Reinforcement learning](../guides/reinforcement-learning.md) for a worked example.
 
 ::: simulatte.experimental.SimulatteEnv
     options:

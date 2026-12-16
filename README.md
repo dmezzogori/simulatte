@@ -69,7 +69,7 @@ Simulatte is a Python library for discrete-event simulation of production planni
 - Window-aware KPIs (`ShopFloorKPIs`, `FleetKPIs`, `TrafficKPIs`) with a configurable warm-up
 
 ### Reinforcement Learning Integration *(experimental)*
-- **Gymnasium wrapper** ([`SimulatteEnv`](https://simulatte.dev/tutorials/gymnasium-wrapper/)): subclass a single ABC to turn any simulation into a Gymnasium environment (`from simulatte.experimental.gymnasium import SimulatteEnv`)
+- **Gymnasium wrapper** ([`SimulatteEnv`](https://simulatte.dev/guides/reinforcement-learning/)): subclass a single ABC to turn any simulation into a Gymnasium environment (`from simulatte.experimental.gymnasium import SimulatteEnv`)
 - Can be used with Stable-Baselines3, CleanRL, and other Gymnasium-compatible RL libraries
 - Built-in lifecycle guards, seeding support, and resource cleanup
 

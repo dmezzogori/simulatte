@@ -2,7 +2,7 @@
 
 This section is auto-generated from docstrings using [mkdocstrings](https://mkdocstrings.github.io/).
 For narrative walkthroughs of how the pieces fit together, see the
-[Tutorials](../tutorials/index.md) and [Guides](../guides/index.md).
+sections of this site, starting from the [home page](../index.md).
 
 - [**Core**](core.md) — Core simulation objects: `Environment`, `ShopFloor`, `Server`, `ProductionJob`, `Router`, `PreShopPool`, `Runner`, and the `ShopFloor` extension points.
 - [**Release Policies**](release-policies.md) — Release policies that control when jobs are admitted to the shop floor: `LumsCor`, `Slar`, `SlarLimit`, `Draco`, `ConWIP`, `ContinuousRelease`, starvation avoidance, and event triggers.

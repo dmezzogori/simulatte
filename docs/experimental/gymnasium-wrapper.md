@@ -1,4 +1,4 @@
 ---
 template: redirect.html
-location: /tutorials/gymnasium-wrapper/
+location: /guides/reinforcement-learning/
 ---
