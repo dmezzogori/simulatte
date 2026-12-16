@@ -1,16 +1,15 @@
-# Experimental API
+# Experimental
 
-This module contains unstable APIs that may change or be removed without prior notice.
-`SimulatteEnv` is an abstract base class (ABC) that wraps a Simulatte simulation as a
-[Gymnasium](https://gymnasium.farama.org/) `Env`, enabling reinforcement-learning training
-loops. Subclasses implement six abstract methods (`setup`, `get_observation`, `apply_action`,
-`compute_reward`, `is_terminated`, `is_truncated`); the base class handles the
-`reset`/`step`/`close` lifecycle and state guards. Two optional hooks — `teardown()` and
-`get_info()` — are also available.
-See [Reinforcement learning](../guides/reinforcement-learning.md) for a worked example.
+This page lists the experimental modules. At present there is one, the Gymnasium wrapper.
+
+`SimulatteEnv` wraps a simulation as a [Gymnasium](https://gymnasium.farama.org/) environment for reinforcement
+learning. You subclass it and implement six methods; the base class handles `reset`, `step` and `close`.
+[Reinforcement learning](../guides/reinforcement-learning.md) and the
+[Gymnasium wrapper tutorial](../tutorials/gymnasium-wrapper.md) show how.
+
+!!! warning "Experimental modules change without notice"
+    A release may change or remove anything under `simulatte.experimental`.
+
+## Gymnasium wrapper
 
 ::: simulatte.experimental.SimulatteEnv
-    options:
-      heading_level: 2
-      members: null
-      filters: ["!^_"]

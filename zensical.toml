@@ -128,12 +128,24 @@ nav = [
     { "API" = [
       { "Overview" = "api/index.md" },
       { "Core" = "api/core.md" },
-      { "Release Policies" = "api/release-policies.md" },
-      { "Dispatching Rules" = "api/dispatching-rules.md" },
-      { "Intralogistics" = "api/intralogistics.md" },
+      { "KPIs and collectors" = "api/kpis-and-collectors.md" },
+      { "Events and traces" = "api/events-and-traces.md" },
+      { "Release policies" = "api/release-policies.md" },
+      { "Dispatching rules" = "api/dispatching-rules.md" },
+      { "Builders and utilities" = "api/utilities.md" },
+      { "Experiments and statistics" = "api/experiments.md" },
+      { "Execution" = "api/execution.md" },
       { "Layout" = "api/layout.md" },
-      { "Events & Traces" = "api/events-and-traces.md" },
-      { "Utilities" = "api/utilities.md" },
+      { "Intralogistics" = [
+        { "Overview" = "api/intralogistics.md" },
+        { "Fleet and missions" = "api/intralogistics/fleet-and-missions.md" },
+        { "Holders" = "api/intralogistics/holders.md" },
+        { "Coordinator and decisions" = "api/intralogistics/coordinator-and-decisions.md" },
+        { "Traffic" = "api/intralogistics/traffic.md" },
+        { "Routing" = "api/intralogistics/routing.md" },
+        { "Metrics and events" = "api/intralogistics/metrics-and-events.md" },
+        { "Plant warehouse" = "api/intralogistics/plant.md" },
+      ]},
       { "Experimental" = "api/experimental.md" },
     ]},
     { "Event catalogue" = "reference/events.md" },
@@ -173,6 +185,17 @@ enabled = true
 paths = ["src"]
 
 [project.plugins.mkdocstrings.handlers.python.options]
+# Renders the Sphinx roles of the docstrings (:class:`...`, :meth:`...`) as links or code.
+extensions = ["scripts/docs/griffe_roles.py"]
+# The API pages show every public member that has a docstring. `members` is left unset on purpose: unset, the
+# filters apply; `true` would show private names too, and `false` hides the members.
+docstring_style = "google"
+docstring_section_style = "table"
+filters = ["!^_"]
+merge_init_into_class = true
+members_order = "source"
+show_if_no_docstring = false
+show_bases = true
 show_source = false
 show_root_heading = true
 show_root_full_path = false
@@ -180,8 +203,10 @@ show_root_toc_entry = true
 show_signature = true
 separate_signature = true
 show_signature_annotations = true
-heading_level = 2
-members = false
+signature_crossrefs = true
+show_symbol_type_heading = true
+show_symbol_type_toc = true
+heading_level = 3
 
 [project.theme]
 custom_dir = "overrides"

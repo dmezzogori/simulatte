@@ -1,148 +1,111 @@
-# Core API
+# Core
 
-The core of Simulatte is a small set of cooperating objects: `Environment` drives the SimPy
-clock and carries the event bus and the log sinks; `ShopFloor` is the central orchestrator that tracks WIP, routes
-jobs, and fires hooks; `ProductionJob` represents a unit of work that moves through a sequence
-of `Server` resources via the `Router`; `PreShopPool` holds jobs before they are released to
-the floor; and `Runner` repeats multiple simulation replications with independent random seeds.
-See the [architecture diagram](../introduction/architecture.md) for how these objects interact.
+This page lists the objects every model uses: the environment, the parts of a shop floor, the runner, run
+failures, stopping conditions and the `@model` decorator. Use it to look up a constructor, a method or an
+attribute.
 
-## Core objects
+To learn how these objects work together, read [Concepts](../introduction/concepts.md) and the
+[quickstart](../introduction/quickstart.md).
+
+## Environment and runner
+
+`Environment` is the simulation clock. It also carries the event bus, the entity registry, the random streams,
+the layout, the KPI collectors and the log sinks. `Runner` repeats a model over several seeds.
 
 ::: simulatte.environment.Environment
-    options:
-      heading_level: 3
-      members: null
-      filters: ["!^_"]
-
-::: simulatte.shopfloor.ShopFloor
-    options:
-      heading_level: 3
-      members: null
-      filters: ["!^_"]
-
-::: simulatte.server.Server
-    options:
-      heading_level: 3
-      members: null
-      filters: ["!^_"]
-
-::: simulatte.job.ProductionJob
-    options:
-      heading_level: 3
-      members: null
-      filters: ["!^_"]
-
-::: simulatte.router.Router
-    options:
-      heading_level: 3
-      members: null
-      filters: ["!^_"]
-
-::: simulatte.psp.PreShopPool
-    options:
-      heading_level: 3
-      members: null
-      filters: ["!^_"]
 
 ::: simulatte.runner.Runner
+
+
+## Shop floor
+
+The parts of a production system. The [builders](utilities.md#builders) wire them together in one call;
+[Production control](../guides/production-planning.md) describes the model.
+
+::: simulatte.shopfloor.ShopFloor
+
+::: simulatte.server.Server
+
+::: simulatte.job.ProductionJob
+
+::: simulatte.job.BaseJob
+
+::: simulatte.job.JobType
     options:
-      heading_level: 3
-      members: null
-      filters: ["!^_"]
+      show_if_no_docstring: true
 
-## Run failures
+::: simulatte.router.Router
 
-A model ends a run it cannot continue with `fail(env, kind, message, diagnosis)` (exported as `simulatte.fail`), which
-raises a `RunFailure` (exported as `simulatte.RunFailure`) with one of four kinds: `invalid_decision`, `deadlock`,
-`battery_depleted` or `stalled`. The `Diagnosis` names the instant and the vehicles, missions, positions and resources
-involved; `fail` emits `run.failed` with it when a subscriber wants the event, and trace recorders report the run as
-`failed`. A failure raised inside a SimPy process reaches `env.run()` with the same kind, message and diagnosis. After
-the failure nothing more happens: every later `env.step()` or `env.run()` raises it again, and no settle pass runs,
-even if the code that reported it caught it. A `RunFailure` raised without `fail` is reported by the step it reaches,
-under `env.run()`, manual stepping and managed runs alike, but only then: the cleanup code it passes on its way there
-runs first, as for any other error. Raise failures with `fail`.
+::: simulatte.psp.PreShopPool
 
-`env.at_settle(callback, *, describe=None)` runs `callback` once the events of each instant are processed, before time
-advances. A callback that schedules an event at the current instant gets another pass after it; more than
-`env.settle_limit` (default 1000, settable until activation) passes at one instant fail the run as `stalled`, whether or
-not the state changed between them. `describe` returns a map that the `stalled` diagnosis adds to its detail. A stop
-event of `env.run(until=t)` ends the run before the pass at `t`; the pass runs when the run continues, which needs
-`simpy>=4.1.2`. Without a callback, stepping costs what it did before. The intralogistics `Coordinator` registers one
-callback, its decision round (see [Decision slots](../intralogistics/explanation/decision-round.md)); `env.failure` holds the `RunFailure` that
-ended a run.
-
-::: simulatte.failures.RunFailure
-    options:
-      heading_level: 3
-      members: false
-
-::: simulatte.failures.Diagnosis
-    options:
-      heading_level: 3
-      members: null
-      filters: ["!^_"]
-
-::: simulatte.failures.fail
-    options:
-      heading_level: 3
 
 ## Extension points
 
+What you pass to a `ShopFloor` to change how it counts work in process, what happens around an operation and
+how materials are supplied.
+
 ::: simulatte.shopfloor.OperationHook
-    options:
-      heading_level: 3
-      members: false
-
-::: simulatte.shopfloor.WIPStrategy
-    options:
-      heading_level: 3
-      members: false
-
-::: simulatte.shopfloor.StandardWIPStrategy
-    options:
-      heading_level: 3
-      members: false
-
-::: simulatte.shopfloor.CorrectedWIPStrategy
-    options:
-      heading_level: 3
-      members: false
 
 ::: simulatte.shopfloor.Dispatcher
-    options:
-      heading_level: 3
-      members: false
 
-## Collectors
+::: simulatte.shopfloor.WIPStrategy
 
-Built-in collectors on the event bus (`simulatte.collectors`). Each is bound to its owner (a shop floor or a server) and
-attached with `collector.attach(env)`; every `ShopFloor` attaches an `EMACollector` as `shopfloor.metrics` unless built
-with `default_metrics=False`.
+::: simulatte.shopfloor.StandardWIPStrategy
 
-::: simulatte.collectors.EMACollector
-    options:
-      heading_level: 3
-      members: false
+::: simulatte.shopfloor.CorrectedWIPStrategy
 
-::: simulatte.collectors.ShopFloorTimeSeries
-    options:
-      heading_level: 3
-      members: null
-      filters: ["!^_"]
+::: simulatte.shopfloor.MaterialCoordinator
 
-::: simulatte.collectors.CurrentWorkloadCollector
-    options:
-      heading_level: 3
-      members: false
 
-::: simulatte.collectors.ServerTimeSeries
-    options:
-      heading_level: 3
-      members: null
-      filters: ["!^_"]
+## Run failures
 
-::: simulatte.collectors.ShopFloorKPIs
-    options:
-      heading_level: 3
-      members: false
+A model ends a run it cannot continue by calling `fail`, which raises a `RunFailure` of one of four kinds:
+`invalid_decision`, `deadlock`, `battery_depleted` or `stalled`. After a failure every later `env.step()` or
+`env.run()` raises it again, and `env.failure` holds it.
+
+::: simulatte.failures.RunFailure
+
+::: simulatte.failures.Diagnosis
+
+::: simulatte.failures.fail
+
+::: simulatte.failures.FailureKind
+
+
+## Stopping conditions
+
+A run ends at a time horizon or when a finite population of jobs has been served. A stopping condition is
+given to [`@model`](#model-declarations) and applied by `simulatte run` and Studio; a script that calls
+`env.run(until=...)` does not need one.
+
+::: simulatte.stopping.Horizon
+
+::: simulatte.stopping.FinitePopulation
+
+::: simulatte.stopping.Population
+
+::: simulatte.stopping.StopResult
+
+::: simulatte.stopping.StoppingError
+
+
+## Model declarations
+
+`@model` declares a build function as a model that the command line and Studio can run: its parameters, its
+horizon and its input files. [Running a model](../studio/running-a-model.md) shows how to use it.
+
+::: simulatte.model.model
+
+::: simulatte.model.Range
+
+::: simulatte.model.Length
+
+::: simulatte.model.Description
+
+::: simulatte.model.get_model_spec
+
+::: simulatte.model.ModelSpec
+
+::: simulatte.model.ParameterSchema
+
+::: simulatte.model.ParameterField
