@@ -23,6 +23,10 @@ The pre-commit hooks run Ruff, `ty` and, when a Python file is staged, the whole
 - All CI checks must pass (tests across Python 3.12–3.15, linting, type checking, docs build)
 - At least one approving review is required
 - If your change adds or modifies functionality, update the documentation in `docs/` accordingly
+- Documentation (pages under `docs/`, docstrings of public names, the README sections that mirror the site) follows
+  `.claude/skills/simulatte-docs/SKILL.md`: read it first. `tests/test_docs_internal.py` checks part of it
+- Design notes and plans under `specs/` and `plans/` belong to the feature branch: commit them there and remove them
+  before the merge to `main`
 
 ## Merging
 
