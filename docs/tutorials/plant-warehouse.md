@@ -4,7 +4,7 @@ This tutorial takes the finished-goods warehouse of a production plant from a co
 
 The plant model is a first version of a benchmark and its APIs are unstable. The tutorial says where it is known to fail or has not been tested, in the steps where you will meet it and in the last one. A code such as `W88` is a row of the design's decision table (`specs/2026-12-02-warehouse-design.md`, section 4) and one such as `F-20` a rule of the companion specification (`specs/2026-12-02-plant-warehouse-model.md`); the [guide](../guides/plant.md) gives each in words where it matters, and the tutorial does not depend on them.
 
-See also: [The plant warehouse model](../guides/plant.md) (every rule, KPI and known limit) · [Decision slots](../guides/decisions.md) · [Experiments](../observe/experiments.md) · [Plant examples](../examples/intralogistics.md#plant-reference) · [Intralogistics API](../api/intralogistics.md#plant-warehouse)
+See also: [The plant warehouse model](../guides/plant.md) (every rule, KPI and known limit) · [Decision slots](../intralogistics/explanation/decision-round.md) · [Experiments](../observe/experiments.md) · [Plant examples](../examples/intralogistics.md#plant-reference) · [Intralogistics API](../api/intralogistics.md#plant-warehouse)
 
 ---
 

@@ -2,7 +2,7 @@
 
 All intralogistics symbols are exported from the single `simulatte.intralogistics` namespace.
 For a conceptual overview and worked examples, see the
-[Intralogistics guide](../guides/intralogistics.md) and the
+[Intralogistics guide](../intralogistics/index.md) and the
 [Intralogistics example gallery](../examples/intralogistics.md).
 
 ## Layout
@@ -26,7 +26,7 @@ For a conceptual overview and worked examples, see the
 
 ## Routing
 
-A router finds the routes of a fleet's travels and its cost ranks the candidates of the slots' decisions. A cost is in the router's own unit and is comparable only within one router. See the [routing section of the guide](../guides/intralogistics.md#routing).
+A router finds the routes of a fleet's travels and its cost ranks the candidates of the slots' decisions. A cost is in the router's own unit and is comparable only within one router. See the [routing section of the guide](../intralogistics/reference/routing.md).
 
 ::: simulatte.intralogistics.Router
     options:
@@ -60,7 +60,7 @@ A router finds the routes of a fleet's travels and its cost ranks the candidates
 
 ## Traffic
 
-A traffic controller grants each AGV the resources it needs to move. `FreeFlowController` is the default; `ReservationController` enforces the occupancy of nodes, segments, zones and corridors. Node capacities and zones are declared with the network on the layout, not on the controller (see the [layout guide](../guides/layout.md#traffic-fields-schema-11)); `Zone` is the value the controller takes from it. See the [traffic section of the guide](../guides/intralogistics.md#traffic-control).
+A traffic controller grants each AGV the resources it needs to move. `FreeFlowController` is the default; `ReservationController` enforces the occupancy of nodes, segments, zones and corridors. Node capacities and zones are declared with the network on the layout, not on the controller (see the [layout guide](../intralogistics/reference/network-declarations.md#traffic-fields)); `Zone` is the value the controller takes from it. See the [traffic section of the guide](../intralogistics/explanation/traffic.md).
 
 A custom controller that emits `traffic.wait_started`, `traffic.wait_stuck` or `traffic.deadlock` must also keep the fleets' traffic counters: at each such event, whether or not anything subscribes, it calls `count_traffic(counter, agvs)` from `simulatte.intralogistics.traffic` (`counter` is a `TrafficCounter`: `"waits"`, `"stuck_waits"` or `"deadlocks"`), and adds `counter_deltas(build, counter, counted)` to the event's deltas, as `ReservationController` does. The AGVs' `fleet` must be `Fleet` objects (or None, which counts nowhere).
 
@@ -205,7 +205,7 @@ The values a controller and a policy exchange with the travel executor. Custom c
 
 ## Products, pallets and holders
 
-A stock is individual pallets in the positions of holders; see [Pallets, positions and missions](../guides/pallets-and-missions.md).
+A stock is individual pallets in the positions of holders; see [Pallets, positions and missions](../intralogistics/explanation/pallets-holders-missions.md).
 
 ::: simulatte.intralogistics.SKU
     options:
@@ -253,7 +253,7 @@ A pallet's documented fields are `id`, `sku`, `created_at` (the simulated time a
 
 ### Stands, racks, staging areas, docks and trucks
 
-These holders build on `Holder`; the guide describes each in [Pallets, positions and missions](../guides/pallets-and-missions.md#stands). A rack's slot is addressed by a `RackSlot(span, place, side, level)`, whose `side` is a `RackSide` (`"left"` or `"right"`); a staging area's rows are `Lane`s, whose methods `access` and `path` take a `side`, a `Side` (`"start"` or `"end"`). The rules `no_lift`, `lane_blocked`, `lane_conflict` and `no_pick_up` are returned by their holder's `check_reachable`. `simulatte.intralogistics.lanes.lane_route` composes a route with the rows' paths; every router call of the fleet layer goes through it, and its names are not part of the interface.
+These holders build on `Holder`; the guide describes each in [Pallets, positions and missions](../intralogistics/reference/holders.md#stand). A rack's slot is addressed by a `RackSlot(span, place, side, level)`, whose `side` is a `RackSide` (`"left"` or `"right"`); a staging area's rows are `Lane`s, whose methods `access` and `path` take a `side`, a `Side` (`"start"` or `"end"`). The rules `no_lift`, `lane_blocked`, `lane_conflict` and `no_pick_up` are returned by their holder's `check_reachable`. `simulatte.intralogistics.lanes.lane_route` composes a route with the rows' paths; every router call of the fleet layer goes through it, and its names are not part of the interface.
 
 ::: simulatte.intralogistics.Stand
     options:
@@ -309,7 +309,7 @@ These holders build on `Holder`; the guide describes each in [Pallets, positions
       heading_level: 3
       members: false
 
-The entity state of an AGV also holds `pallet`, `mission` and `queue`, `wait` and `route` (the traffic wait and the travel under way, or null) and `battery_capacity` (null without a battery); a parking area's state holds `parked`, `reserved` and `capacity`, a charging station's `slots_in_use`, `reserved`, `queue` and `slots` and a fleet's `waits`, `stuck_waits` and `deadlocks`. They are described in the [intralogistics guide](../guides/intralogistics.md#state-recorded-for-the-map).
+The entity state of an AGV also holds `pallet`, `mission` and `queue`, `wait` and `route` (the traffic wait and the travel under way, or null) and `battery_capacity` (null without a battery); a parking area's state holds `parked`, `reserved` and `capacity`, a charging station's `slots_in_use`, `reserved`, `queue` and `slots` and a fleet's `waits`, `stuck_waits` and `deadlocks`. They are described in the [intralogistics guide](../intralogistics/reference/recorded-state.md).
 
 ::: simulatte.intralogistics.LiftSpeeds
     options:
@@ -357,7 +357,7 @@ The entity state of an AGV also holds `pallet`, `mission` and `queue`, `wait` an
 
 ## Missions and the fleet
 
-A `Fleet` owns vehicles of one type and the commands that change their missions; it takes no decision. See [Pallets, positions and missions](../guides/pallets-and-missions.md).
+A `Fleet` owns vehicles of one type and the commands that change their missions; it takes no decision. See [Pallets, positions and missions](../intralogistics/explanation/pallets-holders-missions.md).
 
 ::: simulatte.intralogistics.Fleet
     options:
@@ -388,7 +388,7 @@ A `Fleet` owns vehicles of one type and the commands that change their missions;
 
 ## Coordinator, controller and slots
 
-The coordinator runs the decision round; the controller bundles the slots it asks. See [Decision slots, the coordinator and the controller](../guides/decisions.md).
+The coordinator runs the decision round; the controller bundles the slots it asks. See [Decision slots, the coordinator and the controller](../intralogistics/explanation/decision-round.md).
 
 ::: simulatte.intralogistics.Coordinator
     options:
@@ -515,7 +515,7 @@ A slot has a `listens` attribute, a `frozenset` of triggers, and a `decide(view)
 
 ## Metrics
 
-Built-in fleet collectors on the event bus. Each is bound to its fleet and attached with `collector.attach(env)`; a fleet attaches none by default. Their counts are 0, not absent, for a window that was observed; `TrafficKPIs` reports 0 for each KPI of a fleet under `FreeFlowController`. The KPIs are defined in the [intralogistics guide](../guides/intralogistics.md#fleet-kpis).
+Built-in fleet collectors on the event bus. Each is bound to its fleet and attached with `collector.attach(env)`; a fleet attaches none by default. Their counts are 0, not absent, for a window that was observed; `TrafficKPIs` reports 0 for each KPI of a fleet under `FreeFlowController`. The KPIs are defined in the [intralogistics guide](../intralogistics/reference/kpis.md#fleetkpis).
 
 ::: simulatte.intralogistics.FleetTimeSeries
     options:

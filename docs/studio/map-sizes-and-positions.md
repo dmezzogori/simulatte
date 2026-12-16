@@ -30,7 +30,7 @@ cart = AGVType(
   length.
 - `width` only describes the vehicle. `length` is also read by the simulation when traffic is controlled by
   `ReservationController`, which keeps vehicles apart by their length; see the
-  [intralogistics guide](../guides/intralogistics.md).
+  [intralogistics guide](../intralogistics/index.md).
 
 With `build_simple_system`, pass `agv_length` and `agv_width`.
 
@@ -61,7 +61,7 @@ the size along x and y.
 
 A rack, a staging area and a dock take their place and size from their own nodes and dimensions and need
 nothing here. The full rule is in
-[Placement of facilities](../guides/intralogistics.md#placement-of-facilities).
+[Placement of facilities](../intralogistics/reference/placement.md).
 
 ## A complete program
 

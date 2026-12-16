@@ -91,7 +91,7 @@ graph LR
 
 A vehicle travels the route that a router finds on the layout's network. By default vehicles pass through one
 another; a `ReservationController` makes them wait for the nodes and segments they need. Start at
-[Intralogistics](../guides/intralogistics.md).
+[Intralogistics](../intralogistics/index.md).
 
 The [plant warehouse](../guides/plant.md) is a complete model built from these parts, with a decision slot for
 every choice in the plant.
@@ -100,7 +100,7 @@ every choice in the plant.
 
 Every environment has one layout, `env.layout`. It positions the components and holds the transport network of
 an intralogistics model. A production-only model needs no layout code. The layout is saved in every trace, which
-is how Studio knows where to draw things. [Layouts and networks](../guides/layout.md) covers it.
+is how Studio knows where to draw things. [Layouts and networks](../intralogistics/explanation/layouts.md) covers it.
 
 ## Events and traces
 

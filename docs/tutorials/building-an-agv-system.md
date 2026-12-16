@@ -6,7 +6,7 @@ This tutorial assembles a complete intralogistics simulation from scratch — la
 
 For quick setups consider `build_simple_system()` from the [Intralogistics examples](../examples/intralogistics.md); this tutorial builds everything manually so you can see how the pieces fit together.
 
-See also: [Intralogistics guide](../guides/intralogistics.md) · [Pallets, positions and missions](../guides/pallets-and-missions.md) · [Decision slots](../guides/decisions.md) · [Intralogistics API](../api/intralogistics.md) · [Examples gallery](../examples/index.md)
+See also: [Intralogistics guide](../intralogistics/index.md) · [Pallets, positions and missions](../intralogistics/explanation/pallets-holders-missions.md) · [Decision slots](../intralogistics/explanation/decision-round.md) · [Intralogistics API](../api/intralogistics.md) · [Examples gallery](../examples/index.md)
 
 ---
 
@@ -145,10 +145,10 @@ coordinator = Coordinator(env=env, fleets=[fleet], controller=Controller(dispatc
 
 - `NearestIdle` gives each open request to the idle AGV with the least route cost to the pallet's position.
 - `NearestParking` sends idle AGVs to the parking area with the least route cost, to keep the main corridor clear.
-- `FreeFlowController` (the default) lets AGVs share nodes and lanes without waiting for one another. Swap in a `ReservationController` to model congestion: it requires a `length` on the AGV type (see [traffic control](../guides/intralogistics.md#traffic-control)).
-- `ShortestDistanceRouter` (the default) routes by distance, with `algorithm="astar"` for A*; `FastestRouter` routes by travel time (see [routing](../guides/intralogistics.md#routing)).
+- `FreeFlowController` (the default) lets AGVs share nodes and lanes without waiting for one another. Swap in a `ReservationController` to model congestion: it requires a `length` on the AGV type (see [traffic control](../intralogistics/explanation/traffic.md)).
+- `ShortestDistanceRouter` (the default) routes by distance, with `algorithm="astar"` for A*; `FastestRouter` routes by travel time (see [routing](../intralogistics/reference/routing.md)).
 
-The slots are the library's only decision makers: the fleet never chooses a vehicle or a moment. To write your own, see [Decision slots](../guides/decisions.md).
+The slots are the library's only decision makers: the fleet never chooses a vehicle or a moment. To write your own, see [Decision slots](../intralogistics/explanation/decision-round.md).
 
 ---
 
@@ -186,7 +186,7 @@ for agv in agvs:
     print(f"  {agv.id}: state={agv.state.name}, utilization={agv.utilization():.1%}, battery={level / 1000.0:.0%}")
 ```
 
-For window-aware KPIs, attach `FleetKPIs(fleet).attach(env)` before the run (see [Fleet KPIs](../guides/intralogistics.md#fleet-kpis)).
+For window-aware KPIs, attach `FleetKPIs(fleet).attach(env)` before the run (see [Fleet KPIs](../intralogistics/reference/kpis.md#fleetkpis)).
 
 ---
 
@@ -246,4 +246,4 @@ This example deliberately uses a generous `battery_capacity` (1000.0) and omits 
 - Add a `ChargingStation` to the fleet's `charging_stations` and a `ThresholdThenFull` charging slot to the controller, and lower `battery_capacity`, to see automatic recharging in action (see the [advanced intralogistics example](../examples/intralogistics.md#advanced)); an undersized battery fails the run with `RunFailure(battery_depleted)`
 - Call `FleetTimeSeries(fleet).attach(env)` before the run to record time series, then `plot_fleet_utilization()` after it for a visual breakdown
 - Swap `NearestIdle` for `RoundRobin` to compare fleet balance
-- Write your own dispatch slot (see [Decision slots](../guides/decisions.md#the-controller))
+- Write your own dispatch slot (see [Decision slots](../intralogistics/reference/decisions-and-rules.md#the-controller-and-its-slots))

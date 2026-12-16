@@ -224,7 +224,7 @@ timeline.
 
 - **More on shops.** [Production control](../guides/production-planning.md) covers release policies, dispatching
   rules and your own extensions.
-- **Moving pallets with vehicles.** The [intralogistics overview](../guides/intralogistics.md) models buffers,
+- **Moving pallets with vehicles.** The [intralogistics overview](../intralogistics/index.md) models buffers,
   AGV fleets, charging and traffic.
 - **A whole warehouse.** The [plant warehouse overview](../guides/plant.md) runs a complete plant, from
   production lines to trucks, and compares the policies that control it.

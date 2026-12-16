@@ -69,7 +69,7 @@ advances. A callback that schedules an event at the current instant gets another
 not the state changed between them. `describe` returns a map that the `stalled` diagnosis adds to its detail. A stop
 event of `env.run(until=t)` ends the run before the pass at `t`; the pass runs when the run continues, which needs
 `simpy>=4.1.2`. Without a callback, stepping costs what it did before. The intralogistics `Coordinator` registers one
-callback, its decision round (see [Decision slots](../guides/decisions.md)); `env.failure` holds the `RunFailure` that
+callback, its decision round (see [Decision slots](../intralogistics/explanation/decision-round.md)); `env.failure` holds the `RunFailure` that
 ended a run.
 
 ::: simulatte.failures.RunFailure

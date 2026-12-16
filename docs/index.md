@@ -80,9 +80,9 @@ seeds, and opens a recorded run in Studio.
 | understand how the parts fit together | [Concepts](introduction/concepts.md) |
 | model a job shop with release control and dispatching rules | [Production control](guides/production-planning.md) |
 | compare release policies | [Comparing release policies](tutorials/comparing-release-policies.md) |
-| move pallets with a fleet of AGVs | [Intralogistics](guides/intralogistics.md) |
-| write my own dispatching, rest or charging decisions | [Decision slots and the coordinator](guides/decisions.md) |
-| draw a transport network and place facilities on it | [Layouts and networks](guides/layout.md) |
+| move pallets with a fleet of AGVs | [Intralogistics](intralogistics/index.md) |
+| write my own dispatching, rest or charging decisions | [Decision slots and the coordinator](intralogistics/explanation/decision-round.md) |
+| draw a transport network and place facilities on it | [Layouts and networks](intralogistics/explanation/layouts.md) |
 | benchmark warehouse policies on a complete plant | [The plant warehouse](guides/plant.md) |
 | record a run, replay it and read its KPIs | [Record and replay a trace](observe/traces.md) |
 | read the map that Studio draws | [The Studio map](guides/studio-map.md) |
