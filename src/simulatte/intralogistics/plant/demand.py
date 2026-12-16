@@ -104,9 +104,11 @@ raising ``ConfigError`` for a configuration it cannot serve; ``build_plant`` cal
 
 
 class DemandError(ValueError):
-    """An order that breaks D-01 or D-02: `generator` names the generator, `order` the order's sequence (None
-    for an output that is not an order), `output` is the ``repr`` of what the generator gave, `constraint` the
-    violated constraint in words. Not a ``RunFailure``: the replication ends in error.
+    """An order that breaks a constraint of :func:`check_order`.
+
+    `generator` names the generator, `order` the order's sequence (None for an output that is not an order), `output`
+    is the ``repr`` of what the generator gave, `constraint` the violated constraint in words. Nothing is corrected,
+    resampled, split or merged. Not a ``RunFailure``: the replication ends in error.
 
     ``args`` holds the four fields, so the copy SimPy makes when it re-raises a failed process,
     ``type(exc)(*exc.args)``, keeps them."""
@@ -154,8 +156,10 @@ def _utf8(text: object) -> bool:
 
 
 def issue_problem(order: Order, previous: Order | None) -> str | None:
-    """The violated constraint of D-02 on the issue time, or None: a finite issue, ``issue_1 > 0``, and each issue
-    strictly later than the previous one. The plant checks it before it waits for the issue."""
+    """The violated constraint on the issue time of `order`, in words, or None.
+
+    The issue is finite, the first issue is above 0 and each issue is strictly later than the previous one. The
+    plant checks it before it waits for the issue."""
     if not _time(order.issue):
         return f"the times are finite numbers (issue {order.issue!r})"
     if previous is None:
@@ -167,20 +171,30 @@ def issue_problem(order: Order, previous: Order | None) -> str | None:
 
 
 def check_order(order: Order, *, previous: Order | None, skus: Collection[str], k: float, Q: int | None) -> str | None:
-    """The first constraint of D-01 and D-02 that `order` violates, in words, or None.
+    """Check `order` against the constraints every order of a plant must satisfy.
 
-    `previous` is the order issued before it, None for the first; `skus` the known SKU ids; `k` the production lead;
-    `Q` the size every order must have, for a generator that declares one (the built-in generator), else None. In
-    order: the issue (:func:`issue_problem`); the sequence numbers 1, 2, ...; finite times; the composition a tuple of
-    ``(SKU, quantity)`` pairs; SKUs known and distinct; quantities positive integers; the profile None or a
-    non-negative integer index; ``1 <= q <= 33``; ``q = Q``; ``appointment >= issue + k``;
-    ``actual_arrival >= issue``; ``deadline >= appointment``.
+    The constraints, in the order they are checked: the issue (finite, the first above 0, each later than the
+    previous one); the sequence numbers 1, 2, ...; finite times; the composition a tuple of ``(SKU, quantity)``
+    pairs; SKUs known and distinct; quantities positive integers; the profile None or a non-negative integer index;
+    ``1 <= q <= 33``; ``q = Q``; ``appointment >= issue + k``; ``actual_arrival >= issue``;
+    ``deadline >= appointment``.
 
-    The two time constraints are tested in the form in which a generator computes the time, since a float sum is
-    monotone in each operand: ``issue + k`` is at most ``fl(issue + L)`` for every lead time ``L >= k``, and
-    ``issue - deviation`` is at most ``fl(issue + L)`` for every deviation ``>= -L``. The difference
-    ``appointment - issue`` and the sum ``appointment + deviation`` can fall short of ``k`` and of ``issue``, by at most
-    half a unit in the last place of the appointment, for an order that D-11's own formula yields."""
+    Args:
+        order: The order to check.
+        previous: The order issued before it, None for the first.
+        skus: The known SKU ids.
+        k: The production lead, in seconds.
+        Q: The size every order must have, for a generator that declares one (the built-in generator), else None.
+
+    Returns:
+        The first violated constraint, in words, or None when the order satisfies them all.
+    """
+    # The two time constraints are tested in the form in which a generator computes the time
+    # (``appointment = issue + L``), since a float sum is monotone in each operand: ``issue + k`` is at most
+    # ``fl(issue + L)`` for every lead time ``L >= k``, and ``issue - deviation`` is at most ``fl(issue + L)`` for
+    # every deviation ``>= -L``. The difference ``appointment - issue`` and the sum ``appointment + deviation`` can
+    # fall short of ``k`` and of ``issue`` by half a unit in the last place of the appointment, and would refuse
+    # orders the built-in generator yields.
     problem = issue_problem(order, previous)
     if problem is not None:
         return problem
@@ -319,8 +333,8 @@ class DemandTrace:
 
     The orders are made canonical when the trace is made (:func:`canonical_order`); their sequence numbers must be 1,
     2, ... without gaps and the SKUs a sequence (not a string) of distinct strings that UTF-8 can encode
-    (``ValueError``). Whether the orders satisfy D-02 is checked by
-    the plant that issues them."""
+    (``ValueError``). Whether the orders satisfy the constraints of :func:`check_order` is checked by the plant
+    that issues them."""
 
     skus: tuple[str, ...]
     orders: tuple[Order, ...]

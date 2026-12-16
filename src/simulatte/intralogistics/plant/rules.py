@@ -89,9 +89,10 @@ class PlantRules(MissionRules):
     commitment in one step (``commitment.released``, ``replaced``, then ``commitment.made``; the order's count does not
     change); ``concluded`` of a mission into a truck lets the coordinator check the truck's departure
     (``coordinator.loaded``), the vehicle being out of the truck then; ``departed`` raises ``ROW_LEFT`` with the
-    area as subject when the node left is an access node of a staging row, in either direction (W59, F-34: the
-    executor keeps the direction, ``fleet.executor.head(agv)``), and ``AISLE_LEFT`` with the aisle zone's id as subject
-    when the node left is a node of an aisle zone and the vehicle's motion goes to a node outside that zone (the motion is set before the departure is told).
+    area as subject when the node left is an access node of a staging row, in either direction (the executor keeps
+    the direction, ``fleet.executor.head(agv)``), and ``AISLE_LEFT`` with the aisle zone's id as subject when the
+    node left is a node of an aisle zone and the vehicle's motion goes to a node outside that zone (the motion is
+    set before the departure is told).
 
     Dedication: under dedicated management, ``confirmed`` of a vehicle's first C mission for a truck dedicates
     the vehicle to it (``dedication.started``). ``charging``, called by ``Fleet.charge`` after its validation
@@ -192,7 +193,7 @@ class PlantRules(MissionRules):
             coordinator.raise_trigger(PlantTrigger.MISSION_REVOKED, mission)
 
     def replaced(self, mission: Mission, previous: Pallet) -> None:
-        """C-05: the B mission `mission` took another pallet; the commitment moves from `previous` to it in one step
+        """The B mission `mission` took another pallet; the commitment moves from `previous` to it in one step
         (``commitment.released``, ``replaced``, then ``commitment.made``; the order's count does not change).
 
         `previous` is available again in its rack (no exit reservation, no commitment), and no trigger is raised for
@@ -212,7 +213,7 @@ class PlantRules(MissionRules):
             return
         fleet = coordinator.fleet_of("C")
         if agv.fleet is not fleet:
-            return  # E-08: an A or B vehicle keeps its queue
+            return  # an A or B vehicle sent to charge keeps its queued missions; only a C vehicle's are revoked
         for mission in reversed(agv.queue):  # the last first: no follower's legs to check again
             if mission_type(mission.origin) == "C":
                 fleet.revoke(mission)

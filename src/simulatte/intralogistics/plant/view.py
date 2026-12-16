@@ -53,7 +53,7 @@ CommitmentState = Literal["in_rack", "to_staging", "in_staging", "to_truck", "de
 board towards the truck, delivered (in its truck, or gone with it)."""
 
 COMMITMENT_STATES: tuple[CommitmentState, ...] = ("in_rack", "to_staging", "in_staging", "to_truck", "delivered")
-"""The five states of C-04, in the order a committed pallet passes through them."""
+"""The five states of a committed pallet, in the order it passes through them."""
 
 
 class PlantView(View):
@@ -96,7 +96,7 @@ class PlantView(View):
         with :func:`~simulatte.intralogistics.plant.exact.exact`.
 
         The whole configuration is known to policies, the demand's parameters included: the arrival law, its deviation
-        (``demand.arrival_deviation``) and the composition parameters. D-72 hides each order's own deviation until its
+        (``demand.arrival_deviation``) and the composition parameters. The view hides each order's own deviation until its
         truck arrives, not the law it is drawn from, so under a constant deviation a policy can infer an arrival before
         it happens."""
         return self._plant.config
@@ -196,7 +196,7 @@ class PlantView(View):
         return None if node is None else self._plant.aisle_at(node)
 
     def held_aisles(self, agv: AGV) -> frozenset[str]:
-        """The aisles held for `agv` (W72's second half: a rule of the reference policies, not of the plant): an
+        """The aisles held for `agv` (a rule of the reference policies, not of the plant): an
         aisle is held for it while another vehicle of the plant is in it (:meth:`vehicle_aisle`), or while another
         vehicle's confirmed mission, in progress or queued, has its rack service still to do there: an A mission, into a
         slot of the aisle, until it is concluded; a B mission, from a slot of the aisle, until its pallet is picked up.
@@ -252,7 +252,7 @@ class PlantView(View):
         return None if node is None else self._plant.row_at(node)
 
     def held_rows(self, agv: AGV) -> frozenset[str]:
-        """The rows held for `agv` (W83: a rule of the reference policies, not of the plant): a row is held
+        """The rows held for `agv` (a rule of the reference policies, not of the plant): a row is held
         for it while another vehicle of the plant is in it (:meth:`vehicle_row`), or while another vehicle's mission,
         confirmed and not concluded, in progress or queued, has its staging-side position there: the destination of a B
         mission, the origin of a C mission (a C mission holds its row through its loaded travel to the truck). A policy
@@ -429,7 +429,8 @@ class PlantView(View):
     def free_vehicles(self, fleet: Fleet) -> tuple[AGV, ...]:
         """The free vehicles of `fleet`: no mission in progress and none queued, not destined to charge (a
         charge from its decision until the vehicle leaves the station), and idle or on a rest or make-way move;
-        in the fleet's order, the order of the vehicles' indices (§15 breaks ties by the smaller index). A
+        in the fleet's order, the order of the vehicles' indices (the reference policies break ties by the smaller
+        index). A
         vehicle without a node is left out, as from ``idle_vehicles``."""
         return tuple(
             agv
@@ -601,8 +602,9 @@ _REFLECTION = frozenset({"vars", "attrgetter", "methodcaller", "__import__", "ev
 
 
 def forbidden_reads(source: str) -> list[str]:
-    """The reads in `source`, the Python text of a policy module, that W80 puts outside the benchmark, each as
-    ``"line <n>: <what>"``: an attribute ``env`` or ``coordinator`` (every holder the view returns has a public
+    """The reads in `source`, the Python text of a policy module, that are outside the benchmark, each as
+    ``"line <n>: <what>"``. A policy may read the view's listed queries and the documented fields of what they
+    return, and nothing else. The reads reported: an attribute ``env`` or ``coordinator`` (every holder the view returns has a public
     ``env``, and ``view.areas()[0].env.rng("demand.deviation")`` is the stream of the arrival deviations); an
     attribute whose name starts with ``_``, but on ``self``, ``super()`` or ``type(self)``; a ``getattr`` of such a
     name or of a computed one; and a name that reads attributes by a computed name (``vars``, ``attrgetter``,

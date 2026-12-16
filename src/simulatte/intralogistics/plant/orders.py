@@ -100,8 +100,8 @@ class ShippingOrder:
 
     def _assign(self, area: StagingArea, dock: Dock, sequence: int, at: float) -> None:
         """The coordinator's: the order gets `area`, its `dock`, the assignment `sequence` and its instant `at`. An
-        order is assigned once, so its history of drop-offs is empty here: the area's position memory starts
-        empty for it, which is the reset of A-32."""
+        order is assigned once, so its history of drop-offs is empty here: the area's memory of the positions used
+        by drop-offs starts empty for each order it is assigned to."""
         self._area, self._dock, self._assignment, self._assigned_at = area, dock, sequence, at
 
     # Commitment

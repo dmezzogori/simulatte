@@ -306,7 +306,8 @@ class Production:
         return tuple(self._batches)
 
     def release(self, order: ShippingOrder) -> None:
-        """P-01, P-02: `order` is releasable; its batches are pending, one for each pair of its composition."""
+        """Take `order`, now releasable: its batches are pending, one indivisible batch for each (SKU, quantity)
+        pair of its composition. Releasable orders are served by appointment, ties by sequence number."""
         batches = [
             Batch(f"{order.id}/{sku.id}", order, sku, quantity, "pending", None, 0, 0)
             for sku, quantity in order.composition
@@ -316,7 +317,9 @@ class Production:
         bisect.insort(self._queue, entry, key=lambda queued: queued.key)
 
     def assign(self) -> None:
-        """P-03, P-04: while some line is free and some released order has a pending batch, the first such order by
+        """Assign pending batches to free lines.
+
+        While some line is free and some released order has a pending batch, the first such order by
         (appointment, sequence) gives its first pending batch in composition order to a free line drawn by
         :func:`choose_line`, which starts its first pallet."""
         queue = self._queue
