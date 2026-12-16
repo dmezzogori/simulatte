@@ -149,9 +149,10 @@ are in [its own page](../../plant/reference/known-limits.md).
 
 - **What you meet.** A slow run under `ReservationController` on a large network.
 - **When.** Every rest move off a service node, make-way move and step aside asks the router about every
-  candidate node. On a network of 2,562 nodes with 100 vehicles it takes about two thirds of the run time.
+  candidate node. On a large network with many vehicles these searches can take most of the run time.
 - **What to do.** Keep the built-in routers where you can: they answer the candidates of one origin from one
-  search. `benchmarks/large_fleet.py` measures it.
+  search. `benchmarks/large_fleet.py` runs 100 vehicles on a network of 2,562 nodes and prints the wall time
+  for each simulated second: run it to compare a router of your own with the built-in ones.
 
 ### The congestion-aware router is a heuristic
 

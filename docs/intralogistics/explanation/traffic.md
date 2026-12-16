@@ -37,7 +37,7 @@ is a corridor, and `BAY` and `X` form a dead-end branch.*
   vehicles may hold any of them. An intersection that admits one vehicle at a time is a zone.
 - A **corridor** is derived for you: a chain of segments without `passing` between two nodes where vehicles can get
   out of each other's way. Vehicles in a corridor all travel in the same direction, and a vehicle going the
-  other way waits at its end until the corridor is empty of oncoming traffic.
+  other way waits before its end until the corridor is empty of oncoming traffic.
 - A **dead-end branch** is derived too: the nodes from a leaf of the network up to the first node with a way
   round. A vehicle claims the whole of its way into a branch before it leaves that node, so a vehicle that
   cannot get in waits where it does not block the way out.

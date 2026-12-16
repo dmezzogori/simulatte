@@ -28,8 +28,13 @@ ReservationController(
 )
 ```
 
-- Pass it as `Fleet(traffic_controller=controller)`. Every fleet of an environment uses the same one.
-- The controller and its fleets are built before activation; a later one raises `RuntimeError`.
+- Pass it as `Fleet(traffic_controller=controller)` to every fleet it controls. A fleet built without it
+  moves in free flow.
+- An environment takes one `ReservationController`: a second raises `LayoutError`.
+- The controller is built before the layout is prepared; a later one raises `LayoutError` with the code
+  `lifecycle-error`. A fleet that takes it is built before activation; a later one raises `RuntimeError`.
+- `node_capacity` below 1 raises `ValueError` at activation, and `no_corridor` given as one string raises
+  `TypeError`.
 - Every vehicle type of its fleets needs a `length`; otherwise `ValueError` naming the type.
 - `priority_fn` must be a pure function of the model's state. How many times it is called is not specified.
 - An id in `no_corridor` that is not a node of the graph raises `ValueError` at activation.
@@ -79,13 +84,14 @@ with the network: `zones={id: {"capacity": 1, "hold_back": False, "members": [..
 
 Derived when `derive_corridors` is true. A corridor is a maximal chain of at least two two-way segments
 without `passing`, whose interior nodes have exactly two neighbours and capacity 1. It runs between two
-**ends**: nodes with three or more neighbours, or capacity above 1.
+**ends**: nodes with three or more neighbours, or capacity above 1. A chain that leaves an end and comes back
+to it is a corridor too.
 
-- Vehicles in a corridor all travel in the same direction. A vehicle going the other way waits at its end
-  until the corridor is empty of oncoming traffic.
+- Vehicles in a corridor all travel in the same direction. A vehicle going the other way waits one node
+  before its end until the corridor is empty of oncoming traffic, or on the end when its route starts there.
 - Its id is `"corridor:<smallest interior node id>"`.
 - No corridor is derived over a node of a staging row, or over a node in `no_corridor`, the ends included.
-- A cycle with no such end is not a corridor; the controller logs it once at activation.
+- A cycle with no end is not a corridor; the controller logs it once at activation.
 
 ### Dead-end branches
 
@@ -93,8 +99,8 @@ From every leaf, a node with one neighbour, the controller walks through nodes w
 capacity 1 to the first node with three or more neighbours or capacity above 1: the **root**. The walked nodes
 are a branch.
 
-- A vehicle that enters a branch claims everything down to the end of its route in it before it leaves the
-  root.
+- A vehicle whose route enters a branch claims the root together with the rest of its route, so it waits
+  before the root and not on it.
 - `hold_back_dead_ends=False` turns the rule off.
 - A line whose two ends are both leaves of capacity 1 has no branch.
 
@@ -168,7 +174,7 @@ While a vehicle waits, the controller asks its `TrafficPolicy`. A policy has thr
 | `reviews` | the reviews of this wait so far |
 | `route` | the remaining route |
 | `loaded` | whether a pallet is on board |
-| `resolutions` | the reactions already staged for this travel |
+| `resolutions` | the reroutes and step-asides already staged for this vehicle and goal. A give-up is not counted and does not reset it; arriving at the goal does |
 | `priority` | the vehicle's priority when the claim was made |
 | `give_ups` | the give-ups that count against the policy's bound |
 
@@ -188,16 +194,32 @@ StandardTrafficPolicy(reroute_after=30.0, max_detour=1.5, max_resolutions=8, max
 | Argument | Meaning |
 |---|---|
 | `reroute_after` | the time between reviews of a wait; `None` for no review |
-| `max_detour` | a reroute may cost at most this many times the remaining route |
-| `max_resolutions` | a travel is rerouted or stepped aside at most this many times |
-| `max_give_ups` | a give-up is offered only while the wait's `give_ups` is below it; 0 offers none |
-| `retry_after` | the delay of a give-up |
+| `max_detour` | a reroute of a review may cost at most this many times the router's route from the vehicle's node to its goal. A reroute out of a deadlock has no bound |
+| `max_resolutions` | a travel is rerouted or stepped aside at most this many times, in reviews and deadlocks together |
+| `max_give_ups` | a give-up is offered only in a deadlock, to a travel that has used up `max_resolutions`, while the wait's `give_ups` is below it; 0 offers none |
+| `retry_after` | the delay of a give-up, positive and finite; otherwise `ValueError` |
 
 - When a wait starts, it keeps waiting. At each review it tries a reroute around what blocks the vehicle.
 - A review is scheduled only while the network changes, so a run with a standing wait still ends.
-- In a deadlock it moves the least important member first: lowest priority, without a pallet before with
-  one, latest to wait.
 - It answers `None` to `make_way_target`: the standard search chooses.
+
+**In a deadlock** it orders the members, the least important first: lowest priority, without a pallet before
+with one, latest to wait, then by vehicle id. It proposes, in this order:
+
+1. a give-up, for each member without a pallet that has used up `max_resolutions` and whose `give_ups` is
+   below `max_give_ups`;
+2. a reroute around what its blockers block, with no bound on the detour, for each member that has not used
+   up `max_resolutions`;
+3. a step aside to the node of the [standard search](#the-standard-search), for each of those same members.
+
+The controller stages the first proposal that can be carried out and looks for a deadlock again. A member with
+a pallet that has used up `max_resolutions` gets no proposal, and neither does one whose give-ups reached
+`max_give_ups`. When no proposal can be carried out the deadlock is unresolved and the run fails; see
+[Deadlocks and stuck waits](#deadlocks-and-stuck-waits).
+
+So `max_give_ups` is not a bound on the reactions of a travel: it matters only after `max_resolutions`
+reroutes and step-asides. A give-up does not reset that count, so the travel that starts again after one is
+offered a give-up again at its next deadlock.
 
 ### WaitOnly
 
@@ -232,7 +254,9 @@ A traffic controller implements the `TrafficController` protocol. One that enfor
 
 - sets `controls_occupancy` to true, which turns on the [service-node rule](decisions-and-rules.md#the-service-node-rule);
 - registers with the layout, `layout.register_resource_owner(controller, owner=..., graph=layout.graph(),
-  binder=name)`, so that the layout knows which component holds the network's resources;
+  binder=name)`, so that the layout knows which component holds the network's resources. `binder` is the name
+  of a hook registered with `layout.on_bind(name, callback, reads=...)`; without the hook preparation raises
+  `LayoutError`;
 - calls `Coordinator.of(env).released(agv, resources)` whenever it frees floor that `agv` held; see
   [Rest](decisions-and-rules.md#rest).
 
@@ -274,7 +298,12 @@ It returns the nearest node, by router cost, that has a free place and passes th
 - it is not a service node, nor the root of a dead-end branch, unless it is a parking node;
 - no pending claim needs its place;
 - it is not inside a zone or corridor that is closed to the vehicle now;
-- its first claim is admissible now.
+- its first claim is admissible now;
+- it is not the node of a parking area with no place left;
+- the last leg of the route to it needs no segment, zone or corridor that a pending claim names.
+
+Ties are broken by node id. The search of a step aside is shorter: a free place, the routes of the waiting
+vehicles and an admissible first claim.
 
 When nothing qualifies for a make-way move, a service node or a root with room to spare is taken. When every
 way out of the vehicle's node is blocked, the search answers `None` at once.

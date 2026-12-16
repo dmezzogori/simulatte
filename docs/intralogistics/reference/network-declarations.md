@@ -11,8 +11,10 @@ look up an argument or the id of a generated node.
 
 `env.layout.set_network(declaration)` declares the network.
 
-- An environment has one network. Disconnected regions are declared together, in one call.
-- A second `set_network` before preparation replaces the first. After preparation it raises `LayoutError`.
+- An environment has one network. Disconnected regions are declared together, in one call; preparation then
+  gives the warning `disconnected-network`.
+- Call `set_network` once. A second call before preparation does not start afresh: a field it leaves out
+  keeps the value of the first. After preparation it raises `LayoutError`.
 - A declared network is generated even when no component uses it.
 
 ## The graph you write: Node, Arc, LayoutGraph
@@ -88,7 +90,7 @@ Lanes(lanes, clearance=0, blocked=..., capacity=None, block_length=None, zones=N
 ```
 
 `lanes` maps a lane id to `{"vertices": [{"id": ..., "position": [x, y, z]}, ...]}` and, optionally, the
-edge fields `passing`, `direction` and `speed_limit`.
+edge fields `enabled`, `passing`, `direction` and `speed_limit`.
 
 - Where two lanes cross or meet in a T, a node is made and the lanes are joined.
 - Two lanes that overlap along a stretch raise an error.
@@ -218,7 +220,17 @@ generated network, addressed by its logical identity.
 | `speed_limit` | metres per time unit |
 | `passing` | true or false |
 
-An override whose target no longer exists stays saved and has no effect.
+An override whose target no longer exists stays saved, has no effect and gives the warning `stale-override`.
+
+A target, and a member of a zone, is an address or one of four selectors:
+
+| Selector | Matches |
+|---|---|
+| `{"kind": "row", "j": j}`, `{"kind": "column", "i": i}` | the nodes of a row or a column of a lattice, and the edges between them |
+| `{"kind": "rectangle", "bounds": [x_min, y_min, x_max, y_max]}` | the nodes inside the rectangle, and the edges between them |
+| `{"kind": "lane", "id": lane_id}` | the edges of a lane and their nodes |
+
+A node id and a pair of node ids are members of a zone of `Explicit` only.
 
 ## Limits
 
@@ -233,7 +245,8 @@ An override whose target no longer exists stays saved and has no effect.
 | `max_file_bytes` | 16 MiB |
 | `max_nesting` | 64 |
 
-Every entity created before activation counts towards `max_placements`, also one that is never placed,
-such as a job.
+`max_placements` counts the layout's targets: every node of the network, every entity created before
+activation of a kind the layout knows, also one that is never placed, such as a job, and every placement of a
+layout file.
 Entities created during the run are not placed. `max_nodes` and `max_directed_arcs` apply after
 `block_length` has cut the edges.

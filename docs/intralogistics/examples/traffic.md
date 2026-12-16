@@ -18,7 +18,7 @@ The layout is made for this traffic:
 
 - **A one-way loop at each bay**, so that vehicles never meet head-on where they are served.
 - **A corridor with no room to pass** on each side. Vehicles in it all travel one way, and a vehicle going the other way
-  waits at its end.
+  waits before its end.
 - **A siding in the middle**, between `C` and `D`: a second way where two vehicles pass. It is also the parking
   area. Its speed limit is 1 m/s, so `FastestRouter` prefers the main way.
 
