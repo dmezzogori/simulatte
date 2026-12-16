@@ -259,7 +259,10 @@ class Odd(Exception):
 
 @pytest.mark.parametrize(
     "error",
-    [ConfigError([Problem("demand.composition", "missing", "a composition", "D-60", "error")]), Odd("one", "two")],
+    [
+        ConfigError([Problem("demand.composition", "missing", "a composition", "custom_composer", "error")]),
+        Odd("one", "two"),
+    ],
     ids=["ConfigError", "odd"],
 )
 def test_what_a_factory_raises_comes_out_unchanged(error: Exception) -> None:
@@ -384,7 +387,7 @@ def test_a_factory_whose_check_raises_builds_nothing() -> None:
 
     def refuse(config: Any) -> None:
         seen.append(config)
-        raise ConfigError([Problem("demand.composition", "missing", "a composition", "D-60", "error")])
+        raise ConfigError([Problem("demand.composition", "missing", "a composition", "custom_composer", "error")])
 
     demand = fixed_demand([])
     demand.check = refuse  # type: ignore[attr-defined]

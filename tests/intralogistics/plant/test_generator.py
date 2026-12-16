@@ -141,9 +141,6 @@ def automatic_profiles_config() -> PlantConfig:
     )
 
 
-ac31_config = automatic_profiles_config  # the name test_examples.py and test_named_scenarios.py import it under
-
-
 def traced(plant: Plant) -> tuple[Order, ...]:
     return plant.demand_trace.orders
 
@@ -382,23 +379,23 @@ def test_check_accepts_what_it_can_serve() -> None:
 def test_check_refuses_each_case() -> None:
     """Each refusal of the factory's ``check``, listed with its path and rule."""
     base = "demand.composition"
-    assert problems_of(SR01.replace(base, None)) == [(base, "P3-D6")]
-    assert problems_of(SR01) == [(base, "D-60")]  # a custom record and no composer
-    assert problems_of(SR01, Returning("other", None)) == [(f"{base}.identity", "D-60")]
-    assert problems_of(SR01, Returning("fixed", None, version="2")) == [(f"{base}.version", "D-60")]
+    assert problems_of(SR01.replace(base, None)) == [(base, "missing_composition")]
+    assert problems_of(SR01) == [(base, "custom_composer")]  # a custom record and no composer
+    assert problems_of(SR01, Returning("other", None)) == [(f"{base}.identity", "custom_composer")]
+    assert problems_of(SR01, Returning("fixed", None, version="2")) == [(f"{base}.version", "custom_composer")]
     assert problems_of(SR01, Returning("other", None, version="2")) == [
-        (f"{base}.identity", "D-60"),
-        (f"{base}.version", "D-60"),
+        (f"{base}.identity", "custom_composer"),
+        (f"{base}.version", "custom_composer"),
     ]
     prepared = prepare_demand(automatic_profiles_config()).config
-    assert problems_of(prepared, FixedComposer()) == [(base, "D-60")]  # profiles and a composer
+    assert problems_of(prepared, FixedComposer()) == [(base, "custom_composer")]  # profiles and a composer
     # automatic mode, unsaved: the profiles are constructed once and saved, not at each run
-    assert problems_of(automatic_profiles_config()) == [(f"{base}.construction", "D-49")]
+    assert problems_of(automatic_profiles_config()) == [(f"{base}.construction", "stale_construction")]
     # simplified mode, no calibration and a profile without alpha
     no_alpha = ProfileSpec("P1", ("S1", "S2"), (Decimal(1), Decimal(1)), Decimal(1))
     assert problems_of(manual(no_alpha, mode="simplified")) == [
-        (f"{base}.calibration", "D-48"),
-        (f"{base}.profiles.0.alpha", "D-50"),
+        (f"{base}.calibration", "stale_calibration"),
+        (f"{base}.profiles.0.alpha", "missing_alpha"),
     ]
     # automatic and advanced mode: the saved profiles hold their alpha, and no calibration is needed
     BuiltinDemand().check(prepared.replace(f"{base}.concentration_mode", "advanced"))
@@ -406,33 +403,41 @@ def test_check_refuses_each_case() -> None:
     # stale (validate reports the weight)
     calibrated = prepare_demand(manual(no_alpha, mode="simplified")).config
     BuiltinDemand().check(calibrated)
-    assert problems_of(calibrated.replace(f"{base}.profiles.0.weights.1", True)) == [(f"{base}.calibration", "D-48")]
+    assert problems_of(calibrated.replace(f"{base}.profiles.0.weights.1", True)) == [
+        (f"{base}.calibration", "stale_calibration")
+    ]
     # simplified mode, a stale calibration
     weight = prepared.get(f"{base}.profiles.0.weights.0")
     stale = prepared.replace(f"{base}.profiles.0.weights.0", weight * 3)
-    assert problems_of(stale) == [(f"{base}.calibration", "D-48")]
+    assert problems_of(stale) == [(f"{base}.calibration", "stale_calibration")]
     # simplified mode, a target that is not the calibration's: the run would draw demand calibrated to 45 %
     assert problems_of(prepared.replace(f"{base}.mono_sku_percentage", Decimal(80))) == [
-        (f"{base}.calibration", "D-48")
+        (f"{base}.calibration", "stale_calibration")
     ]
     BuiltinDemand().check(prepared.replace(f"{base}.mono_sku_percentage", Decimal("45.0")))  # the same target
     # simplified mode, concentrations that are not the calibration's
     negative = prepared
     for i in range(4):
         negative = negative.replace(f"{base}.profiles.{i}.alpha", Decimal(-1))
-    assert problems_of(negative) == [(f"{base}.profiles.{i}.alpha", "D-48") for i in range(4)]
+    assert problems_of(negative) == [(f"{base}.profiles.{i}.alpha", "stale_calibration") for i in range(4)]
     # values that are not numbers, and a record whose bases are not one per profile, are stale too
-    assert problems_of(prepared.replace(f"{base}.mono_sku_percentage", True)) == [(f"{base}.calibration", "D-48")]
-    assert problems_of(prepared.replace(f"{base}.profiles.1.alpha", True)) == [(f"{base}.profiles.1.alpha", "D-48")]
+    assert problems_of(prepared.replace(f"{base}.mono_sku_percentage", True)) == [
+        (f"{base}.calibration", "stale_calibration")
+    ]
+    assert problems_of(prepared.replace(f"{base}.profiles.1.alpha", True)) == [
+        (f"{base}.profiles.1.alpha", "stale_calibration")
+    ]
     bases = prepared.get(f"{base}.calibration.bases")
     assert problems_of(prepared.replace(f"{base}.calibration.bases", bases[:-1])) == [
-        (f"{base}.profiles.{i}.alpha", "D-48") for i in range(4)
+        (f"{base}.profiles.{i}.alpha", "stale_calibration") for i in range(4)
     ]
     # an absent alpha is reported once, as a missing concentration
-    assert problems_of(prepared.replace(f"{base}.profiles.3.alpha", None)) == [(f"{base}.profiles.3.alpha", "D-50")]
+    assert problems_of(prepared.replace(f"{base}.profiles.3.alpha", None)) == [
+        (f"{base}.profiles.3.alpha", "missing_alpha")
+    ]
     alpha = prepared.get(f"{base}.profiles.2.alpha")
     assert problems_of(prepared.replace(f"{base}.profiles.2.alpha", alpha * 2)) == [
-        (f"{base}.profiles.2.alpha", "D-48")
+        (f"{base}.profiles.2.alpha", "stale_calibration")
     ]
 
 
@@ -449,17 +454,20 @@ def test_check_validates_the_saved_profiles_of_automatic_mode() -> None:
         .replace(f"{base}.2.probability", Decimal("0.9"))
     )
     found = problems_of(broken)
-    assert (f"{base}.0.skus", "D-20") in found
-    assert (f"{base}.1.weights.0", "D-20") in found
-    assert (base, "X-06") in found
-    assert ("demand.composition.calibration", "D-48") in found  # every problem, the stale calibration with them
+    assert (f"{base}.0.skus", "profile_record") in found
+    assert (f"{base}.1.weights.0", "profile_record") in found
+    assert (base, "shares_sum") in found
+    assert (
+        "demand.composition.calibration",
+        "stale_calibration",
+    ) in found  # every problem, the stale calibration with them
     with pytest.raises(ConfigError) as caught:
         BuiltinDemand().check(broken)
     assert any("13" in problem.constraint for problem in caught.value.problems)
     with pytest.raises(ConfigError) as caught:
         prepare_demand(broken)  # the saved profiles are checked before they are used
     assert {(p.path, p.rule) for p in caught.value.problems} == set(found) - {
-        ("demand.composition.calibration", "D-48")
+        ("demand.composition.calibration", "stale_calibration")
     }
 
 
@@ -467,7 +475,7 @@ def test_saved_profiles_without_their_record_are_refused_not_rebuilt(monkeypatch
     """Saved profiles without their construction record are refused by ``check`` and by ``prepare_demand``
     alike; ``prepare_demand`` neither constructs again nor discards them."""
     config = prepare_demand(automatic_profiles_config()).config.replace("demand.composition.construction", None)
-    assert problems_of(config) == [("demand.composition.construction", "D-49")]
+    assert problems_of(config) == [("demand.composition.construction", "stale_construction")]
 
     def refuse(config: PlantConfig) -> Any:
         raise AssertionError("profiles constructed again")
@@ -475,7 +483,9 @@ def test_saved_profiles_without_their_record_are_refused_not_rebuilt(monkeypatch
     monkeypatch.setattr(generator_module, "construct_profiles", refuse)
     with pytest.raises(ConfigError) as caught:
         prepare_demand(config)
-    assert [(p.path, p.rule) for p in caught.value.problems] == [("demand.composition.construction", "D-49")]
+    assert [(p.path, p.rule) for p in caught.value.problems] == [
+        ("demand.composition.construction", "stale_construction")
+    ]
 
 
 @pytest.mark.parametrize(
@@ -494,7 +504,7 @@ def test_check_refuses_a_calibration_made_under_other_parameters(name: str, valu
     calibration stale, since its fingerprint covers them; ``prepare_demand`` calibrates again under the edit."""
     base = "demand.composition"
     edited = prepare_demand(automatic_profiles_config()).config.replace(f"{base}.{name}", value)
-    assert problems_of(edited) == [(f"{base}.calibration", "D-48")]
+    assert problems_of(edited) == [(f"{base}.calibration", "stale_calibration")]
     BuiltinDemand().check(prepare_demand(edited).config)
 
 
@@ -504,7 +514,7 @@ def test_the_reported_edit_of_base_alpha_min_changes_the_concentrations() -> Non
     path = "demand.composition.base_alpha_min"
     prepared = prepare_demand(automatic_profiles_config()).config
     edited = prepared.replace(path, Decimal(3))
-    assert problems_of(edited) == [("demand.composition.calibration", "D-48")]
+    assert problems_of(edited) == [("demand.composition.calibration", "stale_calibration")]
     again = prepare_demand(edited).config
     before, after = (c.demand.composition.profiles for c in (prepared, again))  # type: ignore[union-attr]
     assert before is not None and after is not None
@@ -550,7 +560,7 @@ def test_check_refuses_a_construction_made_under_other_parameters() -> None:
     recorded and so not checked: ``share_split_concentration``, and bounds per SKU that keep every degree."""
     prepared = prepare_demand(automatic_profiles_config()).config
     for config, path in stale_cases(prepared):
-        assert problems_of(config) == [(path, "D-49")], path
+        assert problems_of(config) == [(path, "stale_construction")], path
     base = "demand.composition"
     BuiltinDemand().check(prepared.replace(f"{base}.share_split_concentration", Decimal(5)))
     BuiltinDemand().check(prepared.replace(f"{base}.profiles_per_sku_max", 4))
@@ -581,7 +591,7 @@ def test_prepare_demand_refuses_a_stale_construction(monkeypatch: pytest.MonkeyP
     for config, path in stale_cases(prepared):
         with pytest.raises(ConfigError) as caught:
             prepare_demand(config)
-        assert [(p.path, p.rule) for p in caught.value.problems] == [(path, "D-49")], path
+        assert [(p.path, p.rule) for p in caught.value.problems] == [(path, "stale_construction")], path
         assert "replace demand.composition.profiles" in caught.value.problems[0].constraint
     monkeypatch.setattr(generator_module, "construct_profiles", real)
     shares = {"A": Decimal("0.4"), "B": Decimal("0.4"), "C": Decimal("0.2")}
@@ -609,9 +619,9 @@ def test_a_tie_of_the_targets_stays_a_tie() -> None:
             ("0.25", "0.25", "0.5"), ("0.3", "0.3", "0.4"), profile_count=4, lo=1, hi=2, seed=seed, ratio="1"
         )
         construction = construct_profiles(config)
-        assert [p.rule for p in construction.notices if p.rule == "D-47"] and "class A" in construction.notices[
-            0
-        ].constraint
+        assert [
+            p.rule for p in construction.notices if p.rule == "class_share_order"
+        ] and "class A" in construction.notices[0].constraint
         shares = exact_shares(construction.profiles)
         classes = construction.record.classes
         low_a = min(shares.get(sku, Fraction(0)) for sku, c in classes.items() if c == "A")
@@ -621,7 +631,7 @@ def test_a_tie_of_the_targets_stays_a_tie() -> None:
             break
     if found is None:
         pytest.skip("no seed of 9960700 to 9960799 rounds the saved weights so that the tie breaks upwards here")
-    notices = [p for p in prepare_demand(found).report.notices if p.rule == "D-47"]
+    notices = [p for p in prepare_demand(found).report.notices if p.rule == "class_share_order"]
     assert any("class A" in p.constraint and "class B" in p.constraint for p in notices)
 
 
@@ -652,14 +662,14 @@ def test_prepare_demand_in_advanced_mode_needs_every_alpha() -> None:
     with pytest.raises(ConfigError) as caught:
         prepare_demand(config)
     assert [(p.path, p.rule) for p in caught.value.problems] == [
-        (f"demand.composition.profiles.{z}.alpha", "D-50") for z in range(4)
+        (f"demand.composition.profiles.{z}.alpha", "missing_alpha") for z in range(4)
     ]
 
 
 def test_build_plant_calls_the_check_and_builds_nothing() -> None:
     config = automatic_profiles_config()
     env = plant_environment(config)
-    with pytest.raises(ConfigError, match=r"D-49"):
+    with pytest.raises(ConfigError, match=r"stale_construction"):
         build_plant(env, config, controller=idle_controller(), demand=builtin_demand())
     assert Coordinator.of(env) is None and env.entities.live() == ()
 
@@ -798,7 +808,9 @@ def test_constructed_shares_replications_and_an_edit() -> None:
     edited = config.replace(path, old * 3)
     with pytest.raises(ConfigError) as caught:
         BuiltinDemand().check(edited)
-    assert [(p.path, p.rule) for p in caught.value.problems] == [("demand.composition.calibration", "D-48")]
+    assert [(p.path, p.rule) for p in caught.value.problems] == [
+        ("demand.composition.calibration", "stale_calibration")
+    ]
     again = prepare_demand(edited)
     after = again.config.demand.composition
     assert isinstance(after, Profiles) and after.profiles is not None and after.calibration is not None
@@ -847,7 +859,7 @@ def test_a_lost_share_is_a_warning() -> None:
     classes = config.demand.composition.construction.classes  # type: ignore[union-attr]
     lost_classes = {f"class:{c}" for c in "ABC" if all(sku in lost for sku, of in classes.items() if of == c)}
     assert {d.key for d in report.deviations if d.lost and d.key.startswith("class:")} == lost_classes
-    assert {(p.rule, p.severity) for p in report.warnings} == {("D-48", "warning")}
+    assert {(p.rule, p.severity) for p in report.warnings} == {("lost_share", "warning")}
     assert len(report.warnings) == len(lost)
     assert all(d.current == 0 for d in report.deviations if d.key in lost)
 

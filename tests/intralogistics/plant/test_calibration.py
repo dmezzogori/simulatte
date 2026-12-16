@@ -118,7 +118,7 @@ def test_unreachable_and_degenerate_targets() -> None:
     with pytest.raises(ConfigError) as caught:
         calibrate(a_specs, 1, a_settings)
     [problem] = caught.value.problems
-    assert problem.rule == "D-53"
+    assert problem.rule == "mono_target_degenerate"
     assert problem.path == "demand.composition.mono_sku_percentage"
     assert problem.value == "45"
     assert "0.45" in problem.constraint and "[1, 1]" in problem.constraint
@@ -142,7 +142,7 @@ def test_unreachable_and_degenerate_targets() -> None:
     with pytest.raises(ConfigError) as caught:
         calibrate(c_specs, 6, c_settings)
     [problem] = caught.value.problems
-    assert problem.rule == "D-52"
+    assert problem.rule == "mono_target_unreachable"
     assert problem.value == "3"
     text = problem.constraint
     assert "the target is 0.03;" in text
@@ -171,7 +171,7 @@ def test_a_target_above_the_lower_end_is_unreachable() -> None:
     with pytest.raises(ConfigError) as caught:
         calibrate(TWO, 6, settings(percentage="100"))
     [problem] = caught.value.problems
-    assert problem.rule == "D-52"
+    assert problem.rule == "mono_target_unreachable"
     assert "0.9999996575" in problem.constraint
 
 
@@ -180,7 +180,7 @@ def test_a_search_that_does_not_converge_names_its_steps() -> None:
     with pytest.raises(ConfigError) as caught:
         calibrate(TWO, 2, settings(percentage="75", max_iterations_alpha=3))
     [problem] = caught.value.problems
-    assert problem.rule == "D-54"
+    assert problem.rule == "mono_search_failed"
     text = problem.constraint
     assert "3 steps" in text
     lo, hi = 1e-6, 1e6

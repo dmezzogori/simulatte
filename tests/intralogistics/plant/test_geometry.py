@@ -316,7 +316,7 @@ def test_pallet_formats_set_the_staging_grid_and_the_rack() -> None:
 
     with pytest.raises(ConfigError) as caught:
         plant_geometry(pallet(sr01_config(), 0.9, 1.2, 0.9))
-    assert [p.rule for p in caught.value.problems] == ["G-10"]
+    assert [p.rule for p in caught.value.problems] == ["pallet_format"]
 
     # pallet_front turns the pallet in the rack (l_x, the verticals) but not on the staging grid.
     turned = plant_geometry(pallet(sr01_config(), 0.8, 1.2, 1.2))
@@ -459,7 +459,8 @@ def test_no_plant_source_names_a_reference_plant() -> None:
     data = Path(plant.__file__).with_name("scenarios.py")
     init = Path(plant.__file__).with_name("__init__.py")
     assert data in sources
-    assert [str(path) for path in sources if path != data and "SR-0" in path.read_text(encoding="utf-8")] == []
+    old_code = re.compile(r"\bSR-\d")  # the code a reference plant had before it had a name
+    assert [str(path) for path in sources if path != data and old_code.search(path.read_text(encoding="utf-8"))] == []
 
     def scenario_names(path: Path) -> set[str]:
         names = _names(ast.parse(path.read_text(encoding="utf-8")))

@@ -329,10 +329,11 @@ corrects a value.
 | `value` | the value, as text |
 | `constraint` | the violated constraint, in words |
 | `severity` | `"error"`, `"warning"` or `"notice"` |
-| `rule` | an identifier of the rule, as text; two problems with the same `rule` break the same rule |
+| `rule` | the name of the violated rule, from the [table of problem rules](#problem-rules); two problems with the same `rule` break the same rule |
 
 Read `path` and `constraint` to see what is wrong, as the [example above](#reading-and-changing-values) prints
-them. `rule` is for a program that groups or filters problems, not for a reader.
+them. `rule` is for a program that groups or filters problems. `str(problem)` prints the problem on one line, its
+`rule` at the end in brackets.
 
 `build_plant`, `plant_geometry`, `DemandSummary.from_config` and `Targets.from_config` raise `ConfigError` when a
 problem is an error; `error.problems` holds them. Besides the ranges of the tables above, validation checks:
@@ -348,6 +349,51 @@ problem is an error; `error.problems` holds them. Besides the ranges of the tabl
 `validate` returns one warning: a transverse warehouse under congestion with `cross_aisle_capacity` 1, which can
 [deadlock at the end aisles](known-limits.md#a-transverse-warehouse-needs-two-lane-cross-aisles). The
 configuration is accepted. The sizer adds [warnings of its own](sizing.md#warnings) to its report.
+
+### Problem rules
+
+The `rule` of a `Problem` is one of these names. Validation, the sizer and the preparation of the demand each
+report their own; severity is `error` unless the table says otherwise.
+
+| Rule | Reported by | The problem |
+|---|---|---|
+| `missing_value` | `validate`, `size` | a required value is absent, or alphas are given and no concentration mode is named |
+| `wrong_type` | `validate` | a count that is not an integer, a number that is not finite, a flag that is not a boolean |
+| `invalid_value` | `validate`, `size` | a value outside its range or not one of its choices, a malformed record, or two values in the wrong order |
+| `shares_sum` | `validate` | shares or probabilities that do not sum to 1 within 10⁻¹² |
+| `distribution_form` | `validate` | a distribution that is not one, has an unknown form or the wrong parameters |
+| `distribution_parameters` | `validate` | a distribution whose parameters break its form's constraints, such as `min < max` |
+| `distribution_not_allowed` | `validate` | a form the parameter does not allow, or an interarrival time without a positive lower bound |
+| `lead_time_bounds` | `validate` | `L_min >= k >= 0` or `L_min + deviation_min >= 0` is broken |
+| `profile_record` | `validate` | a malformed manual profile: no SKUs, unknown or repeated SKUs, missing or non-positive weights |
+| `pallet_format` | `validate` | the 3 × 11 pallet grid does not fit the staging area or the truck bed |
+| `shared_fleet_vehicles` | `validate` | fleets A and B under shared management with different vehicle parameters |
+| `backbone_spacing` | `validate` | `d_1`, `d_2` or `d_3` not above 2 m |
+| `parking_capacity` | `validate` | a parking capacity below the number of vehicles that start in that area |
+| `end_aisle_deadlock` | `validate` | warning: a transverse warehouse under congestion with `cross_aisle_capacity` 1 |
+| `sizing_input` | `size`, `DemandSummary.from_config` | a demand the sizer cannot use: `Q`, `T` or `t_prod` not positive, unusable pallet shares, a `Q` other than the configuration's |
+| `warehouse_pair` | `size` | one of `N_x` and `N_y` given without the other |
+| `zero_capacity` | `size` | a required capacity of 0 with the warehouse left to the sizer |
+| `no_admissible_warehouse` | `size` | no pair `N_x`, `N_y` within `search_radius` holds the required capacity |
+| `k_above_lead_time` | `size` | the computed `k` is above `L_min` |
+| `k_not_converged` | `size` | the iteration of `k` stops, revisits a value or does not converge |
+| `below_nominal` | `size` | warning: a given count, capacity or `k` below what the sizer computes; it is kept |
+| `high_utilization` | `size` | warning: a nominal utilisation at or above its threshold |
+| `empty_class` | `construct_profiles` | a class with a positive pallet share and no SKU |
+| `class_mismatch` | `construct_profiles` | a SKU given a class other than the one the construction derives |
+| `profile_supports` | `construct_profiles` | no active SKU, too few for the profiles, or every attempt leaves a profile empty |
+| `profile_weights` | `construct_profiles` | a weight that is not a positive finite number, or weights that do not sum to 1 |
+| `class_share_order` | `construct_profiles`, `prepare_demand` | notice: a class's smallest share is not above the next class's largest |
+| `mono_target_degenerate` | `calibrate` | a mono-SKU target other than 100 % when every order is mono-SKU |
+| `mono_target_unreachable` | `calibrate` | a mono-SKU target outside what the search interval reaches |
+| `mono_search_failed` | `calibrate` | the search for the target does not converge in `max_iterations_alpha` steps |
+| `missing_composition` | `prepare_demand`, `BuiltinDemand.check` | no composition |
+| `custom_composer` | `prepare_demand`, `BuiltinDemand.check` | a custom composition without its composer, a composer whose identity or version differs, or a composer for a composition by profiles |
+| `stale_calibration` | `prepare_demand`, `BuiltinDemand.check` | simplified mode without a calibration, or with one made for other profiles, `Q`, parameters or target |
+| `stale_construction` | `prepare_demand`, `BuiltinDemand.check` | automatic mode without saved profiles or their record, or with a record that no longer matches the configuration |
+| `missing_alpha` | `prepare_demand`, `BuiltinDemand.check` | a profile without its concentration alpha where one is needed |
+| `lost_share` | `prepare_demand` | warning: edited profiles give 0 to a SKU that had a positive target share |
+| `absent_sku` | `prepare_demand` | notice: a SKU in no active profile or no order, or a custom composer whose report has no expected values |
 
 ## The JSON form
 

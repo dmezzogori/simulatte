@@ -158,8 +158,8 @@ def test_zero_and_one_weights_exactly() -> None:
     assert summary.mono_share == 1.0
     assert summary.class_shares == {"A": 1.0, "B": 0.0, "C": 0.0}
     assert [(n.path, n.rule, n.severity) for n in summary.notices] == [
-        ("demand.skus.0", "D-32", "notice"),
-        ("demand.skus.2", "D-32", "notice"),
+        ("demand.skus.0", "absent_sku", "notice"),
+        ("demand.skus.2", "absent_sku", "notice"),
     ]
     assert "S0" in summary.notices[0].constraint and "S4" in summary.notices[1].constraint
 
@@ -410,7 +410,7 @@ def test_observed_summary_counts_the_orders() -> None:
     assert summary.mono_share == pytest.approx(1 / 3, **X06)
     assert summary.class_shares == pytest.approx({"A": 5 / 18, "B": 13 / 18}, **X06)
     [notice] = summary.notices
-    assert (notice.path, notice.rule, notice.severity) == ("demand.skus.2", "D-32", "notice")
+    assert (notice.path, notice.rule, notice.severity) == ("demand.skus.2", "absent_sku", "notice")
     assert "S3" in notice.constraint
 
 

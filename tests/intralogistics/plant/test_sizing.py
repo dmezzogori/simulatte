@@ -1,7 +1,7 @@
 """The sizer of the plant, in exact fractions, and its report.
 
-The sizer's problems carry rule labels (``S-20``, ``S-42``, ...) in ``Problem.rule``, which these tests compare as
-values."""
+The sizer's problems carry rule names (``zero_capacity``, ``high_utilization``, ...) in ``Problem.rule``, which these
+tests compare as values."""
 
 from __future__ import annotations
 
@@ -175,7 +175,7 @@ def test_sizing_carries_the_non_errors_of_validate_into_its_warnings() -> None:
     )
     report = run(base)
     assert report.ok
-    (warning,) = [p for p in report.warnings if p.rule == "G-36"]
+    (warning,) = [p for p in report.warnings if p.rule == "end_aisle_deadlock"]
     assert (warning.path, warning.severity) == ("network.cross_aisle_capacity", "warning")
     assert run(sr01_sizing_base()).warnings == ()
 
@@ -269,7 +269,7 @@ def test_k_zero_k_below_its_reference_and_a_cycling_iteration() -> None:
     assert zero.config is None
     assert not zero.ok
     [error] = zero.errors
-    assert error.rule == "S-20"
+    assert error.rule == "zero_capacity"
     assert "N_x" in error.constraint and "N_y" in error.constraint
 
     # (b) k given below k_reference: a warning only, the configuration produced with k as given.
@@ -277,7 +277,7 @@ def test_k_zero_k_below_its_reference_and_a_cycling_iteration() -> None:
     assert low.ok
     assert low.k_mode == "given"
     [warning] = low.warnings
-    assert warning.rule == "S-40"
+    assert warning.rule == "below_nominal"
     assert warning.severity == "warning"
     assert "k below k_reference 484" in warning.constraint
     assert low.config is not None
@@ -295,7 +295,7 @@ def test_k_zero_k_below_its_reference_and_a_cycling_iteration() -> None:
     ]
     assert all(type(it.k_current) is Fraction for it in cycling.iterations)
     [error] = cycling.errors
-    assert error.rule == "S-32"
+    assert error.rule == "k_not_converged"
     assert "revisits 926" in error.constraint
     assert cycling.config is None
     assert k_names(cycling) == set()
@@ -322,7 +322,7 @@ def test_an_iteration_stops_at_its_limit() -> None:
     report = run(sr01_cycling_base().replace("production.max_iterations_k", 2))
     assert [it.k_current for it in report.iterations] == [86400, 1702]
     [error] = report.errors
-    assert error.rule == "S-32"
+    assert error.rule == "k_not_converged"
     assert "max_iterations_k = 2" in error.constraint
     assert report.config is None
 
@@ -332,7 +332,7 @@ def test_an_iteration_that_finds_no_warehouse_fails() -> None:
     report = run(sr01_cycling_base().replace("warehouse.n_cross_aisles", 3))
     assert report.config is None
     assert [(it.k_current, it.new_k, it.counts["N_x"]) for it in report.iterations] == [(86400, 1260, 18)]
-    assert [p.rule for p in report.errors] == ["S-21", "S-32"]
+    assert [p.rule for p in report.errors] == ["no_admissible_warehouse", "k_not_converged"]
     assert "stopped at k = 1260: no admissible warehouse" in report.errors[1].constraint
     assert "86400 -> 1260" in report.errors[1].constraint
     assert k_names(report) == set()
@@ -350,7 +350,7 @@ def test_a_count_given_by_hand_below_its_estimate_is_kept_and_warned() -> None:
     assert report.ok
     # The nominal utilisations of this demand are above the threshold too (tested below); these are the warnings of the
     # counts.
-    warned = {p.path: p for p in report.warnings if p.rule == "S-40"}
+    warned = {p.path: p for p in report.warnings if p.rule == "below_nominal"}
     assert set(warned) == {
         "docks.N_docks",
         "production.N_lines",
@@ -378,7 +378,7 @@ def test_a_utilisation_at_or_above_the_threshold_is_warned_with_its_value_and_th
     assert report.ok and report.config is not None
     assert sizing.UTILIZATION_WARNING_THRESHOLD == F(17, 20)
     warning = next(p for p in report.warnings if p.path == "utilizations.aisles")
-    assert (warning.rule, warning.severity, warning.value) == ("S-42", "warning", "1.101")
+    assert (warning.rule, warning.severity, warning.value) == ("high_utilization", "warning", "1.101")
     assert "the rack aisles is 1.101" in warning.constraint
     assert "at or above 0.85" in warning.constraint
     assert "from its confirmation to its end and by each B mission until its pick-up" in warning.constraint
@@ -408,7 +408,7 @@ def test_one_warning_for_each_utilisation_at_or_above_the_threshold_in_the_repor
         ("utilizations.staging_from_retrieval", "0.87"),
         ("utilizations.aisles", "2"),
     ]
-    assert all(p.rule == "S-42" and p.severity == "warning" for p in warnings)
+    assert all(p.rule == "high_utilization" and p.severity == "warning" for p in warnings)
     assert "fleet C is 0.98" in warnings[0].constraint and "the docks is 0.9," in warnings[1].constraint
     # Only the two values with an assumption of their own say it.
     assert "the staging areas from the retrieval start is 0.87" in warnings[2].constraint
@@ -484,7 +484,7 @@ def test_no_reference_configuration_is_warned_of_a_utilisation(config: Any) -> N
     plant have their staging areas from the release above 1 (1.246, 1.246, 1.238), a value that is never warned on."""
     report = run(config())
     assert report.ok
-    assert [p for p in report.warnings if p.rule == "S-42"] == []
+    assert [p for p in report.warnings if p.rule == "high_utilization"] == []
     assert report.utilizations["staging"] >= 1 or config in (sr03b_config, sr04_config)
 
 
@@ -507,7 +507,9 @@ def test_a_plant_with_too_few_rack_aisles_is_warned_on_them() -> None:
     about 2.471, and warned; its staging areas, from the release or from the retrieval start, are below 0.85. The plant
     as given (seven aisles) is at 13431/14000, about 0.959."""
     given = run(realistic_base())
-    assert [(p.path, p.value) for p in given.warnings if p.rule == "S-42"] == [("utilizations.aisles", "13431/14000")]
+    assert [(p.path, p.value) for p in given.warnings if p.rule == "high_utilization"] == [
+        ("utilizations.aisles", "13431/14000")
+    ]
     variant = run(realistic_base().replace("production.k", None))
     assert variant.ok
     assert variant.config is not None
@@ -520,7 +522,9 @@ def test_a_plant_with_too_few_rack_aisles_is_warned_on_them() -> None:
     assert variant.utilizations["aisles"] == values["lambda_p"] * (values["t_mission_A"] + values["t_aisle_B"]) / 2
     assert variant.utilizations["staging"] == F(16433, 36000)
     assert variant.utilizations["staging_from_retrieval"] == F(73843, 216000)
-    assert [(p.rule, p.path, p.value) for p in variant.warnings] == [("S-42", "utilizations.aisles", "2.470875")]
+    assert [(p.rule, p.path, p.value) for p in variant.warnings] == [
+        ("high_utilization", "utilizations.aisles", "2.470875")
+    ]
     assert "the rack aisles is 2.470875, at or above 0.85" in variant.warnings[0].constraint
 
 
@@ -538,7 +542,7 @@ def test_staging_from_the_retrieval_start_counts_the_lesser_of_k_and_t_b() -> No
     value = sized.utilizations["staging_from_retrieval"]
     assert value == (min(F(1200), sized.values["T_B"]) + 6 * sized.values["t_cycle_C"]) / 600
     warning = next(p for p in sized.warnings if p.path == "utilizations.staging_from_retrieval")
-    assert warning.rule == "S-42"
+    assert warning.rule == "high_utilization"
     assert "a lower bound of the time an order holds an area" in warning.constraint
 
 
@@ -547,7 +551,7 @@ def test_k_above_l_min_after_sizing_is_an_error() -> None:
     report = run(config)
     assert report.values["k"] == 484
     [error] = report.errors
-    assert error.rule == "S-33"
+    assert error.rule == "k_above_lead_time"
     assert "L_min" in error.constraint and "300" in error.constraint
     assert report.config is None
 
@@ -556,7 +560,7 @@ def test_no_admissible_pair_lists_both_intervals() -> None:
     # Radius 0 keeps N_x in {2, 3}, and three cross aisles need N_x > 3: no pair is admissible.
     report = run(sr01_sizing_base().replace("warehouse.n_cross_aisles", 3))
     [error] = report.errors
-    assert error.rule == "S-21"
+    assert error.rule == "no_admissible_warehouse"
     assert "N_x in [2, 3]" in error.constraint
     assert "N_y in [1, 1]" in error.constraint
     assert report.candidates == (Candidate(2, 1, 24, False), Candidate(3, 1, 36, False))
@@ -608,7 +612,7 @@ def test_the_warehouse_search_needs_a_radius() -> None:
     for base in (sr01_sizing_base(), sr01_cycling_base()):
         report = run(base.replace("warehouse.search_radius", None))
         [error] = report.errors
-        assert (error.path, error.rule) == ("warehouse.search_radius", "X-04")
+        assert (error.path, error.rule) == ("warehouse.search_radius", "missing_value")
         assert report.iterations == ()
         assert report.values == {}
     # A given warehouse needs no radius.
@@ -618,16 +622,18 @@ def test_the_warehouse_search_needs_a_radius() -> None:
 def test_an_iteration_from_k_initial_zero_fails_with_the_rule_of_k_zero() -> None:
     report = run(sr01_cycling_base().replace("production.k_initial", 0))
     assert report.iterations == ()
-    assert [p.rule for p in report.errors] == ["S-20", "S-32"]
-    assert "stopped at k = 0: the required capacity is 0" in report.errors[1].constraint
-    assert "(S-20)" in report.errors[1].constraint
+    assert [p.rule for p in report.errors] == ["zero_capacity", "k_not_converged"]
+    assert (
+        "stopped at k = 0: the required capacity is 0, so the warehouse cannot be computed; iterations: none"
+        in report.errors[1].constraint
+    )
     assert "no admissible warehouse" not in report.errors[1].constraint
 
 
 def test_n_x_and_n_y_are_given_or_computed_together() -> None:
     report = run(sr01_sizing_base().replace("warehouse.N_x", 2))
     [error] = report.errors
-    assert (error.path, error.rule) == ("warehouse.N_y", "S-01")
+    assert (error.path, error.rule) == ("warehouse.N_y", "warehouse_pair")
     assert report.config is None
     assert report.values == {}
 
@@ -674,11 +680,11 @@ def test_a_demand_whose_q_differs_from_the_configuration_is_an_error() -> None:
     )
     report = size(twelve, targets, base)
     assert report.config is None
-    assert [(p.path, p.value, p.rule) for p in report.errors] == [("demand.Q", "12", "S-04")]
+    assert [(p.path, p.value, p.rule) for p in report.errors] == [("demand.Q", "12", "sizing_input")]
     assert "Q (12)" in report.errors[0].constraint and "demand.Q (6, given by hand)" in report.errors[0].constraint
     defaulted = base.replace("demand.Q", None)
     report = size(twelve, targets, defaulted)
-    assert [(p.path, p.rule) for p in report.errors] == [("demand.Q", "S-04")]
+    assert [(p.path, p.rule) for p in report.errors] == [("demand.Q", "sizing_input")]
     assert "demand.Q (33, a default)" in report.errors[0].constraint
     assert size(demand, targets, base).config is not None
 
@@ -735,7 +741,7 @@ def test_a_sized_configuration_sized_again_names_the_origin_of_what_it_keeps() -
     )
     report = run(again)
     assert report.k_mode == "given"
-    warned = {p.path: p.constraint for p in report.warnings if p.rule == "S-40"}
+    warned = {p.path: p.constraint for p in report.warnings if p.rule == "below_nominal"}
     assert {"production.k", "warehouse.N_x", "docks.N_docks", "fleets.N_A"} <= set(warned)
     for path, text in warned.items():
         assert "computed by an earlier sizing" in text, path
@@ -851,7 +857,7 @@ def test_distinct_parameters_per_fleet_with_mixed_counts() -> None:
     assert counts == {"N_docks": 3, "N_x": 2, "N_y": 1, "N_lines": 1, "N_A": 2, "N_B": 1, "N_C": 3}
     origins = {name: report.config.origin(path) for name, path in COUNT_PATHS.items()}
     assert {n for n, o in origins.items() if o == "computed"} == {"N_docks", "N_A", "N_C"}
-    assert {p.path for p in report.warnings if p.rule == "S-40"} == {"fleets.N_B", "warehouse.N_x"}
+    assert {p.path for p in report.warnings if p.rule == "below_nominal"} == {"fleets.N_B", "warehouse.N_x"}
 
 
 def test_targets_and_demand_read_floats_through_exact() -> None:
@@ -884,7 +890,7 @@ def test_t_prod_needs_shares_when_the_times_differ() -> None:
     with pytest.raises(ConfigError) as caught:
         DemandSummary.from_config(two_times())
     [problem] = caught.value.problems
-    assert problem.rule == "S-04"
+    assert problem.rule == "sizing_input"
     assert DemandSummary.from_config(two_times(), pallet_shares={"S1": "0.6", "S2": "0.4"}).t_prod == F(29, 5)
     assert DemandSummary.from_config(two_times(), pallet_shares={"S1": "1", "S2": "1"}).t_prod == 6
     # A SKU with share 0 is not active.
@@ -903,7 +909,7 @@ def test_t_prod_needs_shares_when_the_times_differ() -> None:
 def test_shares_that_cannot_be_used_are_errors(shares: dict[str, Any], text: str) -> None:
     with pytest.raises(ConfigError) as caught:
         DemandSummary.from_config(two_times(), pallet_shares=shares)
-    assert all(p.rule == "S-04" for p in caught.value.problems)
+    assert all(p.rule == "sizing_input" for p in caught.value.problems)
     assert text in str(caught.value)
 
 
@@ -919,7 +925,7 @@ def test_demand_summary_and_targets_refuse_an_unusable_configuration() -> None:
     assert [p.path for p in caught.value.problems] == ["demand.order_lead_time"]
     with pytest.raises(ConfigError) as caught:
         DemandSummary.from_config(sr01_config().replace("demand.skus", ()))
-    assert [(p.path, p.value, p.rule) for p in caught.value.problems] == [("demand.skus", "[]", "X-12")]
+    assert [(p.path, p.value, p.rule) for p in caught.value.problems] == [("demand.skus", "[]", "invalid_value")]
     with pytest.raises(ConfigError) as caught:
         Targets.from_config(sr01_config().replace("fleets.fleet_availability.C", 2))
     assert [p.path for p in caught.value.problems] == ["fleets.fleet_availability.C"]
@@ -971,7 +977,7 @@ def test_report_to_dict_is_json() -> None:
         "Y_warehouse": "28",
         "new_k": 1702,
     }
-    assert cycling["errors"][0]["rule"] == "S-32"
+    assert cycling["errors"][0]["rule"] == "k_not_converged"
     json.dumps(cycling)
 
 

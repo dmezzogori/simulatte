@@ -57,7 +57,7 @@ def test_zero_and_absent_skus() -> None:
         assert (lines[sku].share, lines[sku].presence, lines[sku].mean_when_present) == (0.0, 0.0, None)
     assert lines["S3"].share > 0 and lines["S3"].presence > 0 and lines["S3"].mean_when_present is not None
     assert lines["S1"].share == 0.5 and lines["S1"].presence == 0.5 and lines["S1"].mean_when_present == 6.0
-    inactive = [problem for problem in report.notices if problem.rule == "D-32"]
+    inactive = [problem for problem in report.notices if problem.rule == "absent_sku"]
     assert [(problem.path, problem.severity) for problem in inactive] == [
         ("demand.skus.0", "notice"),
         ("demand.skus.4", "notice"),
@@ -65,7 +65,7 @@ def test_zero_and_absent_skus() -> None:
     assert {line.sku: line.sku_class for line in report.expected.skus} == CLASSES
     assert [sku for sku, _, _ in report.ranking] == ["S1", "S2", "S3", "S0", "S4"]
     assert [(sku, c) for sku, c, _ in report.ranking] == [(sku, CLASSES[sku]) for sku in ("S1", "S2", "S3", "S0", "S4")]
-    overlaps = [problem for problem in report.notices if problem.rule == "D-47"]
+    overlaps = [problem for problem in report.notices if problem.rule == "class_share_order"]
     assert len(overlaps) == 2 and "class A" in overlaps[0].constraint and "class B" in overlaps[0].constraint
     assert "class C" in overlaps[1].constraint
     assert report.deviations == () and report.warnings == () and report.construction is None
@@ -111,7 +111,7 @@ def test_a_report_for_a_composer_carries_only_observed_values() -> None:
     assert prepared.config == config
     report = prepared.report
     assert report.expected.skus == () and report.ranking == () and report.deviations == ()
-    assert [(problem.rule, problem.severity) for problem in report.notices] == [("D-32", "notice")]
+    assert [(problem.rule, problem.severity) for problem in report.notices] == [("absent_sku", "notice")]
     assert math.isnan(report.expected.mono_share)
     skus = config.demand.skus
     assert skus is not None
@@ -157,7 +157,7 @@ def test_shares_within_the_tolerance_are_tied_for_the_notice() -> None:
         config = sr01_config().with_overrides({"demand.skus": skus, "demand.composition": composition})
         report = prepare_demand(config).report
         assert report.expected.skus[0].share > report.expected.skus[1].share
-        assert [p.rule for p in report.notices] == ["D-47"] * notices
+        assert [p.rule for p in report.notices] == ["class_share_order"] * notices
 
 
 def test_the_ranking_orders_a_tie_by_master_order() -> None:
@@ -181,12 +181,14 @@ def test_prepare_demand_refuses_what_it_cannot_prepare() -> None:
     from simulatte.intralogistics.plant import ConfigError
 
     config = sr01_config()
-    with pytest.raises(ConfigError, match="D-60"):
+    with pytest.raises(ConfigError, match="custom_composer"):
         prepare_demand(config)  # a custom record and no composer
-    with pytest.raises(ConfigError, match="D-60"):
+    with pytest.raises(ConfigError, match="custom_composer"):
         prepare_demand(zero_and_absent_config(), composer=FixedComposer())
-    with pytest.raises(ConfigError, match="P3-D6"):
+    with pytest.raises(ConfigError, match="missing_composition"):
         prepare_demand(config.replace("demand.composition", None))
     no_alpha = zero_and_absent_config().replace("demand.composition.profiles.0.alpha", None)
-    with pytest.raises(ConfigError, match="X-04"):  # validate's own error for an advanced profile without alpha
+    with pytest.raises(
+        ConfigError, match="missing_value"
+    ):  # validate's own error for an advanced profile without alpha
         prepare_demand(no_alpha)

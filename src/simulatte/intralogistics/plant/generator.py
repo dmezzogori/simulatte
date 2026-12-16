@@ -63,7 +63,7 @@ __all__ = [
 _BASE = "demand.composition"
 _CLASSES = ("A", "B", "C")
 _PAIRS = (("A", "B"), ("B", "C"), ("A", "C"))
-_X06 = Fraction(1, 10**12)
+_SUM_TOLERANCE = Fraction(1, 10**12)
 """The absolute and the relative tolerance within which two shares are tied."""
 _OUTPUT_FORM = "a sequence of (SKU, quantity) pairs or a mapping"
 _PREPARED_PATHS = ("demand.composition", "demand.skus", "demand.sku_count", "demand.Q")
@@ -244,7 +244,7 @@ def _composer_problems(composition: CustomComposer, composer: Composer | None) -
                 repr(_name(composition)),
                 f"the composition is the custom composer {_name(composition)}: pass the composer to "
                 "builtin_demand(composer=...); there is no registry of composers",
-                "D-60",
+                "custom_composer",
             )
         ]
     problems = []
@@ -256,7 +256,7 @@ def _composer_problems(composition: CustomComposer, composer: Composer | None) -
                     f"{_BASE}.{name}",
                     repr(recorded),
                     f"the composer's {name} {given!r} must equal the configuration's {recorded!r}",
-                    "D-60",
+                    "custom_composer",
                 )
             )
     return problems
@@ -275,7 +275,7 @@ def _calibration_problems(composition: Profiles, specs: tuple[ProfileSpec, ...],
                 path,
                 "missing",
                 "simplified mode needs the calibration of the current profiles; prepare_demand calibrates",
-                "D-48",
+                "stale_calibration",
             )
         ]
     try:
@@ -291,7 +291,7 @@ def _calibration_problems(composition: Profiles, specs: tuple[ProfileSpec, ...],
                 f"{calibration.fingerprint} (mode {calibration.mode}), and the current ones have {current}; an edit of "
                 "the supports, weights, probabilities, Q, base_alpha_min, base_alpha_max, scale_alpha_min, "
                 "scale_alpha_max, max_iterations_alpha or mono_tolerance requires a new calibration (prepare_demand)",
-                "D-48",
+                "stale_calibration",
             )
         ]
     problems: list[Problem] = []
@@ -309,7 +309,7 @@ def _calibration_problems(composition: Profiles, specs: tuple[ProfileSpec, ...],
                 f"the calibration is stale: it was made for the target {shown}, and mono_sku_percentage "
                 f"{percentage} gives {'no target' if target is None else decimal_text(target)}; a new target requires "
                 "a new calibration (prepare_demand)",
-                "D-48",
+                "stale_calibration",
             )
         )
         return problems
@@ -327,7 +327,7 @@ def _calibration_problems(composition: Profiles, specs: tuple[ProfileSpec, ...],
                     f"the concentration of the profile {spec.id!r} is not the one its calibration gives "
                     f"({'none' if alpha is None else format(alpha, 'f')}): in simplified mode the concentrations are "
                     "computed by the calibration (prepare_demand), never given",
-                    "D-48",
+                    "stale_calibration",
                 )
             )
     return problems
@@ -360,7 +360,7 @@ def _construction_problems(
     problems: list[Problem] = []
 
     def stale(path: str, value: str, what: str) -> None:
-        problems.append(_problem(path, value, f"the construction is stale: {what}; {_REMOVE}", "D-49"))
+        problems.append(_problem(path, value, f"the construction is stale: {what}; {_REMOVE}", "stale_construction"))
 
     seed, count = composition.profile_seed, composition.profile_count
     if isinstance(seed, int) and record.seed != seed:
@@ -403,7 +403,7 @@ def _construction_problems(
         stale(
             "demand.skus",
             f"{len(skus)} SKUs",
-            f"its classes are not those that D-40 and D-43 give the current master order of {len(skus)} SKUs: the "
+            f"its classes are not those that the code shares give the current master order of {len(skus)} SKUs: the "
             "SKUs or their number changed",
         )
         return problems
@@ -424,7 +424,7 @@ def _construction_problems(
         stale(
             f"{_BASE}.class_share_ratio",
             repr(ratio),
-            "its initial targets are not those of D-42 for the current pallet shares and class_share_ratio",
+            "its initial targets are not those that the current pallet shares and class_share_ratio give",
         )
     return problems
 
@@ -455,7 +455,7 @@ def _profiles_problems(config: PlantConfig, composition: Profiles) -> list[Probl
                 f"automatic mode needs the saved profiles and their construction record ({' and '.join(missing)} "
                 "missing): prepare_demand constructs them, and replications use the saved profiles and do not "
                 "rebuild them",
-                "D-49",
+                "stale_construction",
             )
         )
     if not isinstance(specs, tuple):
@@ -474,7 +474,7 @@ def _profiles_problems(config: PlantConfig, composition: Profiles) -> list[Probl
                         "missing",
                         f"the profile {spec.id!r} has no concentration alpha: it is given in advanced mode and "
                         "computed by prepare_demand's calibration in simplified mode",
-                        "D-50",
+                        "missing_alpha",
                     )
                 )
         if composition.construction is not None and isinstance(demand.skus, tuple):
@@ -496,7 +496,7 @@ def _problems(config: PlantConfig, composer: Composer | None) -> list[Problem]:
                 _BASE,
                 "missing",
                 "the built-in generator needs a composition, by profiles or by a custom composer",
-                "P3-D6",
+                "missing_composition",
             )
         )
     elif isinstance(composition, CustomComposer):
@@ -509,7 +509,7 @@ def _problems(config: PlantConfig, composer: Composer | None) -> list[Problem]:
                     "profiles",
                     f"a composer ({getattr(composer, 'identity', None)!r}) is given, but the composition is by "
                     "profiles; a composer serves a custom composition only",
-                    "D-60",
+                    "custom_composer",
                 )
             )
         problems.extend(_profiles_problems(c, composition))
@@ -724,7 +724,7 @@ def _overlaps(lines: Sequence[SkuSummary], shares: Mapping[str, Fraction]) -> li
                     f"the minimum expected share {format(float(low[1]), '.10g')} of class {first} (SKU {low[0]!r}) is "
                     f"not greater than the maximum expected share {format(float(high[1]), '.10g')} of class {second} "
                     f"(SKU {high[0]!r}); classes are not reassigned from shares and nothing is corrected",
-                    "D-47",
+                    "class_share_order",
                     "notice",
                 )
             )
@@ -740,7 +740,7 @@ def _not_greater(low: Fraction, high: Fraction) -> bool:
 
 def _tied(a: Fraction, b: Fraction) -> bool:
     """Whether `a` and `b` are within the tolerance (1e-12, absolute and relative) of each other."""
-    return abs(a - b) <= max(_X06 * max(abs(a), abs(b)), _X06)
+    return abs(a - b) <= max(_SUM_TOLERANCE * max(abs(a), abs(b)), _SUM_TOLERANCE)
 
 
 def _ranking(lines: Sequence[SkuSummary], shares: Mapping[str, Fraction]) -> tuple[tuple[str, str | None, float], ...]:
@@ -783,7 +783,7 @@ def _deviations(
                     repr(sku),
                     f"the SKU {sku!r} had the initial target share {decimal_text(target)} and the edited profiles give "
                     "it an expected share of 0; nothing is rebalanced",
-                    "D-48",
+                    "lost_share",
                     "warning",
                 )
             )
@@ -803,7 +803,7 @@ def _custom_report(composition: CustomComposer) -> DemandReport:
         repr(_name(composition)),
         f"the custom composer {_name(composition)} declares no theoretical probabilities: the report gives no expected "
         "values, and only the observed absence of a SKU is reported; nothing is inferred about its probability",
-        "D-32",
+        "absent_sku",
         "notice",
     )
     empty = Summary((), math.nan, {}, None, (notice,))
@@ -858,7 +858,7 @@ def prepare_demand(config: PlantConfig, *, composer: Composer | None = None) -> 
         assert isinstance(composition, CustomComposer)
         return PreparedDemand(config, _custom_report(composition))
     if composer is not None:
-        raise ConfigError([problem for problem in _problems(config, composer) if problem.rule == "D-60"])
+        raise ConfigError([problem for problem in _problems(config, composer) if problem.rule == "custom_composer"])
     records = c.demand.skus
     Q = c.demand.Q
     assert records is not None and Q is not None
@@ -873,7 +873,7 @@ def prepare_demand(config: PlantConfig, *, composer: Composer | None = None) -> 
                         "missing",
                         "automatic mode needs the saved profiles with their construction record; the profiles "
                         "are saved and the record is not, so nothing is constructed again and nothing is discarded",
-                        "D-49",
+                        "stale_construction",
                     )
                 ]
             )
@@ -901,7 +901,7 @@ def prepare_demand(config: PlantConfig, *, composer: Composer | None = None) -> 
                 f"advanced mode needs the concentration alpha of every profile, and {spec.id!r} has none; the "
                 "constructed profiles are construct_profiles(config).profiles, to be saved with their alpha and the "
                 "record as construction",
-                "D-50",
+                "missing_alpha",
             )
             for i, spec in enumerate(specs)
             if spec.alpha is None

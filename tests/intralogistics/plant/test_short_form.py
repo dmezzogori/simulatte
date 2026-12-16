@@ -129,7 +129,7 @@ def test_concentration_mode_defaults_to_simplified() -> None:
         "demand.composition.profiles_per_sku_max",
         "demand.composition.profiles_per_sku_min",
     ]
-    assert all(p.rule == "X-04" for p in validate(bare))
+    assert all(p.rule == "missing_value" for p in validate(bare))
     advanced = short_plant(concentration_mode="advanced").with_defaults()
     assert advanced.origin("demand.composition.concentration_mode") == "given"
     assert advanced.get("demand.composition.mono_sku_percentage") is None
@@ -151,11 +151,11 @@ def test_a_given_alpha_needs_the_mode_named() -> None:
     the default (simplified) would calibrate them away; the message says how to name the mode."""
     config = manual(3, None)
     problems = validate(config)
-    assert [(p.path, p.rule) for p in problems] == [("demand.composition.concentration_mode", "X-04")]
+    assert [(p.path, p.rule) for p in problems] == [("demand.composition.concentration_mode", "missing_value")]
     assert "'p1'" in problems[0].constraint and "'advanced'" in problems[0].constraint
     with pytest.raises(ConfigError) as refused:
         prepare_demand(config)
-    assert [p.rule for p in refused.value.problems] == ["X-04"]
+    assert [p.rule for p in refused.value.problems] == ["missing_value"]
 
 
 def test_a_named_mode_or_a_computed_alpha_is_accepted() -> None:

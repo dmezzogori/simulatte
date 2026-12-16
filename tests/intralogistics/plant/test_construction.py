@@ -165,7 +165,7 @@ def test_class_counts_and_their_failures(monkeypatch: pytest.MonkeyPatch) -> Non
 
     no_draw(monkeypatch)
     error = failure(automatic(3, ("0.1", "0.3", "0.6"), ("0.2", "0.3", "0.5"), profile_count=2))
-    assert rules(error) == ["D-41"]
+    assert rules(error) == ["empty_class"]
     (problem,) = error.problems
     assert isinstance(problem, Problem)
     assert problem.severity == "error"
@@ -180,7 +180,7 @@ def test_class_counts_and_their_failures(monkeypatch: pytest.MonkeyPatch) -> Non
 
     overlap = construct_profiles(automatic(pallet=("0.2", "0.5", "0.3")))
     (notice,) = overlap.notices
-    assert notice.rule == "D-47"
+    assert notice.rule == "class_share_order"
     assert notice.severity == "notice"
     assert "class A" in notice.constraint and "class B" in notice.constraint
     assert "minimum target share 0.2" in notice.constraint
@@ -242,7 +242,7 @@ def test_a_class_of_pallet_share_zero_stays_inactive() -> None:
     inactive = ["4", "5", "6", "7"]
     assert all(sku not in spec.skus for spec in built.profiles for sku in inactive)
     assert [(n.rule, n.path, n.severity) for n in built.notices] == [
-        ("D-32", f"demand.skus.{int(sku) - 1}", "notice") for sku in inactive
+        ("absent_sku", f"demand.skus.{int(sku) - 1}", "notice") for sku in inactive
     ]
     assert {sku: built.record.targets[sku] for sku in inactive} == dict.fromkeys(inactive, "0")
     assert set(built.record.degrees) == {"1", "2", "3"}
@@ -260,7 +260,7 @@ def test_classes_given_in_the_master_data(monkeypatch: pytest.MonkeyPatch) -> No
     records = tuple(SkuRecord(s, sku_class="C" if s == "2" else None) for s in ids(7))
     error = failure(automatic(skus=records))
     (problem,) = error.problems
-    assert (problem.rule, problem.path, problem.value) == ("D-43", "demand.skus.1.sku_class", "'C'")
+    assert (problem.rule, problem.path, problem.value) == ("class_mismatch", "demand.skus.1.sku_class", "'C'")
     assert "given class C" in problem.constraint
     assert "makes it class B" in problem.constraint
     assert "nothing is reassigned" in problem.constraint
@@ -284,18 +284,22 @@ def test_the_preconditions_of_the_draw_are_listed_before_any_draw(monkeypatch: p
     no_draw(monkeypatch)
     # No active SKU: A has a pallet share and no SKU, and C, which has every SKU, has pallet share 0.
     error = failure(automatic(3, ("0", "0", "1"), ("1", "0", "0"), profile_count=2))
-    assert rules(error) == ["D-41", "D-44"]
+    assert rules(error) == ["empty_class", "profile_supports"]
     assert error.problems[1].path == "demand.composition.pallet_shares"
     assert "no SKU is active" in error.problems[1].constraint
     # Two active SKUs (A's) with at most 2 profiles each cannot fill 5 profiles.
     error = failure(automatic(4, ("0.5", "0.5", "0"), ("1", "0", "0"), profile_count=5, lo=1, hi=2))
     (problem,) = error.problems
-    assert (problem.rule, problem.path, problem.value) == ("D-44", "demand.composition.profiles_per_sku_max", "2")
+    assert (problem.rule, problem.path, problem.value) == (
+        "profile_supports",
+        "demand.composition.profiles_per_sku_max",
+        "2",
+    )
     assert "2 active SKUs x profiles_per_sku_max 2 = 4 is less than profile_count 5" in problem.constraint
     # Every problem found before a draw is listed at once.
     records = tuple(SkuRecord(s, sku_class="A") for s in ids(3))
     error = failure(automatic(skus=records, code=("0", "0", "1"), pallet=("1", "0", "0"), profile_count=2))
-    assert rules(error) == ["D-41", "D-43", "D-43", "D-43", "D-44"]
+    assert rules(error) == ["empty_class", "class_mismatch", "class_mismatch", "class_mismatch", "profile_supports"]
 
 
 def test_the_attempts_of_the_draw_exhausted(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -307,7 +311,7 @@ def test_the_attempts_of_the_draw_exhausted(monkeypatch: pytest.MonkeyPatch) -> 
     def config_of(seed: int) -> PlantConfig:
         return automatic(3, ("1", "0", "0"), ("1", "0", "0"), profile_count=3, lo=1, hi=1, seed=seed, attempts=1)
 
-    seed, error = search(config_of, 9960610, "D-44")
+    seed, error = search(config_of, 9960610, "profile_supports")
     assert made[-1].calls == {"randint": 0, "sample": 3, "gammavariate": 0}
     (problem,) = error.problems
     assert (problem.path, problem.value) == ("demand.composition.max_profile_attempts", "1")
@@ -362,7 +366,7 @@ def test_a_split_that_underflows_to_zero_fails() -> None:
             2, ("0.5", "0.5", "0"), ("0.5", "0.5", "0"), profile_count=2, lo=2, hi=2, seed=seed, split="0.001"
         )
 
-    seed, error = search(config_of, 9960650, "D-45")
+    seed, error = search(config_of, 9960650, "profile_weights")
     (problem,) = error.problems
     assert (problem.path, problem.value) == ("demand.composition.share_split_concentration", "0.001")
     assert "the SKU '1'" in problem.constraint or "the SKU '2'" in problem.constraint
@@ -406,20 +410,20 @@ def test_the_probabilities_of_the_profiles_must_sum_to_one(monkeypatch: pytest.M
     """On a configuration that does not validate, pallet shares 0.5, 0.3, 0.1 give targets and so probabilities that
     sum to 0.9; the construction fails with one problem after its draws."""
     config = automatic(pallet=("0.5", "0.3", "0.1"))
-    assert [p.rule for p in validate(config)] == ["X-06"]
+    assert [p.rule for p in validate(config)] == ["shares_sum"]
     made = counting(monkeypatch)
     error = failure(config)
     assert len(made) == 1
     (problem,) = error.problems
     assert (problem.rule, problem.path, problem.value) == (
-        "D-45",
+        "profile_weights",
         "demand.composition.pallet_shares",
         "A 0.5, B 0.3, C 0.1",
     )
     assert "the probabilities w_z of the profiles" in problem.constraint
     (total,) = re.findall(r"sum to (\S+), not to 1", problem.constraint)
     assert float(total) == pytest.approx(0.9, abs=1e-12)  # the float sum depends on the draws
-    assert "not to 1 within the tolerance 1e-12 of X-06" in problem.constraint
+    assert "not to 1 within the tolerance 1e-12; nothing is rebalanced" in problem.constraint
 
 
 def test_weights_are_the_decimal_text_of_the_floats() -> None:

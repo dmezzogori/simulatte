@@ -56,7 +56,7 @@ _VEHICLE_FIELDS = (
     "min_gap",
 )
 _LIFT_FIELDS = frozenset(("v_lift_loaded", "v_lift_unloaded", "v_descent_loaded", "v_descent_unloaded"))
-_X06_TOLERANCE = Fraction(1, 10**12)
+_SUM_TOLERANCE = Fraction(1, 10**12)
 """The absolute and the relative tolerance of a sum that must be 1."""
 
 
@@ -68,8 +68,8 @@ class Problem:
         path: The dotted path of the parameter, or of the first of several.
         value: The value as given: decimal text, a distribution as ``uniform(5, 5)``, ``missing`` for an absent one.
         constraint: The violated constraint in words, naming every parameter involved.
-        rule: A short identifier of the rule, shown in brackets by ``str()``. Problems of one rule share it; it is a
-            label to group and filter by.
+        rule: The name of the violated rule, such as ``invalid_value`` or ``parking_capacity``, shown in brackets by
+            ``str()``. Problems of one rule share it; it is a label to group and filter by.
         severity: ``error`` (the plant cannot be built), ``warning`` or ``notice``.
     """
 
@@ -130,7 +130,7 @@ def _is_real(value: Any) -> bool:
 
 def _sum_is_one(total: Fraction) -> bool:
     """Whether `total` is 1 within an absolute and a relative tolerance of 10^-12, each."""
-    return abs(total - 1) <= max(_X06_TOLERANCE * max(abs(total), 1), _X06_TOLERANCE)
+    return abs(total - 1) <= max(_SUM_TOLERANCE * max(abs(total), 1), _SUM_TOLERANCE)
 
 
 class _Checker:
@@ -164,19 +164,21 @@ class _Checker:
         ge: Any = None,
         le: Any = None,
         required: bool = False,
-        rule: str = "X-12",
+        rule: str = "invalid_value",
     ) -> Fraction | None:
         """Check a number; returns its exact value when it is of the kind and in range."""
         if value is None:
             if required:
-                self.add(path, None, f"{path} is required and has no default", "X-04")
+                self.add(path, None, f"{path} is required and has no default", "missing_value")
             return None
         if kind == "count":
             if not _is_count(value):
-                self.add(path, value, f"{path} must be an integer; a boolean, a decimal or text is not one", "X-02")
+                self.add(
+                    path, value, f"{path} must be an integer; a boolean, a decimal or text is not one", "wrong_type"
+                )
                 return None
         elif not _is_real(value):
-            self.add(path, value, f"{path} must be a finite number; a boolean or text is not one", "X-02")
+            self.add(path, value, f"{path} must be a finite number; a boolean or text is not one", "wrong_type")
             return None
         x = exact(value)
         outside = (gt is not None and x <= gt) or (ge is not None and x < ge) or (le is not None and x > le)
@@ -188,25 +190,25 @@ class _Checker:
     def one_of(self, path: str, value: Any, options: tuple[Any, ...]) -> Any:
         """Check a choice; returns the value when it is one of ``options``."""
         if value is None:
-            self.add(path, None, f"{path} is required and has no default", "X-04")
+            self.add(path, None, f"{path} is required and has no default", "missing_value")
             return None
         if value not in options:
-            self.add(path, value, f"{path} must be one of {', '.join(repr(o) for o in options)}", "X-12")
+            self.add(path, value, f"{path} must be one of {', '.join(repr(o) for o in options)}", "invalid_value")
             return None
         return value
 
     def shares(self, path: str, value: Any) -> None:
         """Three shares or probabilities, each in [0, 1], that sum to 1."""
         if value is None:
-            self.add(path, None, f"{path} is required and has no default", "X-04")
+            self.add(path, None, f"{path} is required and has no default", "missing_value")
             return
         if not isinstance(value, Mapping):
-            self.add(path, value, f"{path} must give the shares of A, B and C", "X-12")
+            self.add(path, value, f"{path} must give the shares of A, B and C", "invalid_value")
             return
         missing = [f for f in _FLEETS if value.get(f) is None]
         if missing:
             shown = ", ".join(f"{f}={_show(value.get(f))}" for f in _FLEETS)
-            self.add(path, None, f"{path} is missing the share of {', '.join(missing)}", "X-04", text=shown)
+            self.add(path, None, f"{path} is missing the share of {', '.join(missing)}", "missing_value", text=shown)
         items = value
         # The shares that are present are checked whether or not another is missing; no sum without all three.
         parts = [self.num(f"{path}.{f}", items[f], "real", ge=0, le=1) for f in _FLEETS if f not in missing]
@@ -219,7 +221,7 @@ class _Checker:
         """A value kept per fleet must be a mapping; anything else is listed and read as empty."""
         if isinstance(value, Mapping):
             return value
-        self.add(path, value, f"{path} must give a value for each of A, B and C", "X-12")
+        self.add(path, value, f"{path} must give a value for each of A, B and C", "invalid_value")
         return {}
 
     def check_sum(self, path: str, parts: Sequence[Fraction], shown: str, what: str) -> None:
@@ -227,7 +229,11 @@ class _Checker:
         total = sum(parts, Fraction(0))
         if not _sum_is_one(total):
             self.add(
-                path, None, f"{what} must sum to 1 within 10^-12 (the sum is {decimal_text(total)})", "X-06", text=shown
+                path,
+                None,
+                f"{what} must sum to 1 within 10^-12 (the sum is {decimal_text(total)})",
+                "shares_sum",
+                text=shown,
             )
 
     # -- distributions -----------------------------------------------------------------------------
@@ -236,28 +242,41 @@ class _Checker:
         """Check one distribution: its form, its parameters and the forms `allowed` for this parameter; returns it when
         valid."""
         if not isinstance(value, Dist):
-            self.add(path, value, f"{path} must be a distribution given by its form and parameters", "X-20")
+            self.add(
+                path, value, f"{path} must be a distribution given by its form and parameters", "distribution_form"
+            )
             return None
         form = value.form
         if not isinstance(form, str) or form not in _DIST_PARAMS:
             self.add(
-                path, value, f"{path} has the unknown form {form!r}; the forms are {', '.join(_DIST_PARAMS)}", "X-20"
+                path,
+                value,
+                f"{path} has the unknown form {form!r}; the forms are {', '.join(_DIST_PARAMS)}",
+                "distribution_form",
             )
             return None
         if form not in forms:
-            self.add(path, value, f"{form} is not allowed for {path}; allowed: {', '.join(forms)}", "X-22")
+            self.add(
+                path,
+                value,
+                f"{form} is not allowed for {path}; allowed: {', '.join(forms)}",
+                "distribution_not_allowed",
+            )
             return None
         names = _DIST_PARAMS[form]
         params = value.params if isinstance(value.params, Mapping) else {}
         if set(params) != set(names) or not all(_is_real(params[n]) for n in names):
             self.add(
-                path, value, f"{form} takes exactly the parameters {', '.join(names)}, each a finite number", "X-20"
+                path,
+                value,
+                f"{form} takes exactly the parameters {', '.join(names)}, each a finite number",
+                "distribution_form",
             )
             return None
         p = {n: exact(params[n]) for n in names}
         faults = _form_faults(form, p)
         for fault in faults:
-            self.add(path, value, f"{path}: {fault}", "X-21")
+            self.add(path, value, f"{path}: {fault}", "distribution_parameters")
         return None if faults else value
 
 
@@ -312,7 +331,7 @@ class _Validator(_Checker):
                 "demand.sku_count",
                 d.sku_count,
                 f"sku_count ({count}) must equal the number of SKU records in skus ({len(d.skus)})",
-                "X-12",
+                "invalid_value",
             )
         composition = d.composition
         if composition is None:
@@ -322,7 +341,7 @@ class _Validator(_Checker):
         elif isinstance(composition, CustomComposer):
             self.custom(composition)
         else:
-            self.add("demand.composition", composition, "composition must be profiles or custom", "X-12")
+            self.add("demand.composition", composition, "composition must be profiles or custom", "invalid_value")
 
     def sku_records(self, skus: Any) -> set[str] | None:
         """Check the SKU records (at least one, unique ids, optional class and production time); the ids when all are
@@ -330,29 +349,29 @@ class _Validator(_Checker):
         if skus is None:
             return None
         if not isinstance(skus, tuple):
-            self.add("demand.skus", skus, "skus must be an ordered list of SKU records", "X-12")
+            self.add("demand.skus", skus, "skus must be an ordered list of SKU records", "invalid_value")
             return None
         if not skus:
-            self.add("demand.skus", None, "skus must hold at least one SKU record", "X-12", text="[]")
+            self.add("demand.skus", None, "skus must hold at least one SKU record", "invalid_value", text="[]")
             return None
         ids: list[str] = []
         usable = True
         for i, sku in enumerate(skus):
             path = f"demand.skus.{i}"
             if not isinstance(sku, SkuRecord):
-                self.add(path, sku, "an entry of skus must be an SKU record", "X-12")
+                self.add(path, sku, "an entry of skus must be an SKU record", "invalid_value")
                 usable = False
                 continue
             if not isinstance(sku.id, str) or not sku.id:
-                self.add(f"{path}.id", sku.id, "a SKU id must be non-empty text", "X-12")
+                self.add(f"{path}.id", sku.id, "a SKU id must be non-empty text", "invalid_value")
                 usable = False
             elif sku.id in ids:
-                self.add(f"{path}.id", sku.id, f"SKU ids must be unique; {sku.id!r} appears twice", "X-12")
+                self.add(f"{path}.id", sku.id, f"SKU ids must be unique; {sku.id!r} appears twice", "invalid_value")
                 usable = False
             else:
                 ids.append(sku.id)
             if sku.sku_class is not None and sku.sku_class not in _FLEETS:
-                self.add(f"{path}.sku_class", sku.sku_class, "a SKU class must be 'A', 'B' or 'C'", "X-12")
+                self.add(f"{path}.sku_class", sku.sku_class, "a SKU class must be 'A', 'B' or 'C'", "invalid_value")
             self.num(f"{path}.pallet_production_time", sku.pallet_production_time, "real", gt=0)
         return set(ids) if usable else None
 
@@ -362,9 +381,11 @@ class _Validator(_Checker):
         for name in ("identity", "version"):
             value = getattr(composer, name)
             if not isinstance(value, str) or not value:
-                self.add(f"{base}.{name}", value, f"the composer's {name} must be non-empty text", "X-12")
+                self.add(f"{base}.{name}", value, f"the composer's {name} must be non-empty text", "invalid_value")
         if not isinstance(composer.parameters, Mapping):
-            self.add(f"{base}.parameters", composer.parameters, "the composer's parameters must be a record", "X-12")
+            self.add(
+                f"{base}.parameters", composer.parameters, "the composer's parameters must be a record", "invalid_value"
+            )
 
     def profiles(self, p: Profiles, known: set[str] | None) -> None:
         """Composition by profiles: what each mode requires; a mode not chosen is not read."""
@@ -409,7 +430,7 @@ class _Validator(_Checker):
                 f"the profiles {', '.join(repr(g) for g in given)} give alpha and no concentration mode is named: "
                 "name concentration_mode 'advanced' to use these alphas, or 'simplified' to have them calibrated "
                 "(the default, simplified, would replace them)",
-                "X-04",
+                "missing_value",
                 text="absent (default 'simplified')",
             )
 
@@ -417,21 +438,21 @@ class _Validator(_Checker):
         """The profiles of the manual mode, their support, probabilities and alpha."""
         base = "demand.composition.profiles"
         if profiles is None:
-            self.add(base, None, f"{base} is required with manual profiles and has no default", "X-04")
+            self.add(base, None, f"{base} is required with manual profiles and has no default", "missing_value")
             return
         if not isinstance(profiles, tuple):
-            self.add(base, profiles, "profiles must be an ordered list of profile records", "D-20")
+            self.add(base, profiles, "profiles must be an ordered list of profile records", "profile_record")
             return
         ids: list[str] = []
         probabilities: list[Fraction | None] = []
         for i, spec in enumerate(profiles):
             path = f"{base}.{i}"
             if not isinstance(spec, ProfileSpec):
-                self.add(path, spec, "an entry of profiles must be a profile record", "D-20")
+                self.add(path, spec, "an entry of profiles must be a profile record", "profile_record")
                 probabilities.append(None)
                 continue
             if not isinstance(spec.id, str) or not spec.id or spec.id in ids:
-                self.add(f"{path}.id", spec.id, "a profile id must be non-empty text and unique", "D-20")
+                self.add(f"{path}.id", spec.id, "a profile id must be non-empty text and unique", "profile_record")
             else:
                 ids.append(spec.id)
             self.profile_support(path, spec, known)
@@ -447,24 +468,37 @@ class _Validator(_Checker):
         """A profile's support: a non-empty ordered list of distinct known SKUs with one positive weight each."""
         skus, weights = spec.skus, spec.weights
         if not isinstance(skus, tuple) or not skus:
-            self.add(f"{path}.skus", skus, "a profile needs a non-empty list of SKUs", "D-20")
+            self.add(f"{path}.skus", skus, "a profile needs a non-empty list of SKUs", "profile_record")
             return
         ids = [s for s in skus if isinstance(s, str)]
         if len(ids) != len(skus):
-            self.add(f"{path}.skus", skus, "the SKUs of a profile must be given by their ids, which are text", "D-20")
+            self.add(
+                f"{path}.skus",
+                skus,
+                "the SKUs of a profile must be given by their ids, which are text",
+                "profile_record",
+            )
         if len(set(ids)) != len(ids):
-            self.add(f"{path}.skus", skus, "the SKUs of a profile must be distinct", "D-20")
+            self.add(f"{path}.skus", skus, "the SKUs of a profile must be distinct", "profile_record")
         if known is not None:
             unknown = [s for s in ids if s not in known]
             if unknown:
                 self.add(
-                    f"{path}.skus", skus, f"the SKUs of a profile must be known; unknown: {', '.join(unknown)}", "D-20"
+                    f"{path}.skus",
+                    skus,
+                    f"the SKUs of a profile must be known; unknown: {', '.join(unknown)}",
+                    "profile_record",
                 )
         if not isinstance(weights, tuple) or len(weights) != len(skus):
-            self.add(f"{path}.weights", weights, f"a profile needs one weight for each of its {len(skus)} SKUs", "D-20")
+            self.add(
+                f"{path}.weights",
+                weights,
+                f"a profile needs one weight for each of its {len(skus)} SKUs",
+                "profile_record",
+            )
             return
         for j, weight in enumerate(weights):
-            self.num(f"{path}.weights.{j}", weight, "real", gt=0, rule="D-20")
+            self.num(f"{path}.weights.{j}", weight, "real", gt=0, rule="profile_record")
 
     def per_sku_limits(self, p: Profiles, count: Fraction | None) -> None:
         """``1 <= profiles_per_sku_min <= profiles_per_sku_max <= profile_count`` (automatic mode)."""
@@ -476,14 +510,14 @@ class _Validator(_Checker):
                 f"{base}.profiles_per_sku_min",
                 p.profiles_per_sku_min,
                 f"profiles_per_sku_min ({lo}) must be at most profiles_per_sku_max ({hi})",
-                "X-12",
+                "invalid_value",
             )
         if hi is not None and count is not None and hi > count:
             self.add(
                 f"{base}.profiles_per_sku_max",
                 p.profiles_per_sku_max,
                 f"profiles_per_sku_max ({hi}) must be at most profile_count ({count})",
-                "X-12",
+                "invalid_value",
             )
 
     def alpha_search(self, p: Profiles) -> None:
@@ -495,14 +529,17 @@ class _Validator(_Checker):
         s_hi = self.num(f"{base}.scale_alpha_max", p.scale_alpha_max, "real", gt=0)
         if b_lo is not None and b_hi is not None and b_lo > b_hi:
             self.add(
-                f"{base}.base_alpha_min", p.base_alpha_min, "base_alpha_min must be at most base_alpha_max", "X-12"
+                f"{base}.base_alpha_min",
+                p.base_alpha_min,
+                "base_alpha_min must be at most base_alpha_max",
+                "invalid_value",
             )
         if s_lo is not None and s_hi is not None and s_lo >= s_hi:
             self.add(
                 f"{base}.scale_alpha_min",
                 p.scale_alpha_min,
                 "scale_alpha_min must be less than scale_alpha_max",
-                "X-12",
+                "invalid_value",
             )
         self.num(f"{base}.max_iterations_alpha", p.max_iterations_alpha, "count", gt=0)
         self.num(f"{base}.mono_tolerance", p.mono_tolerance, "real", gt=0)
@@ -533,7 +570,7 @@ class _Validator(_Checker):
                 "demand.order_interarrival_time",
                 d.order_interarrival_time,
                 f"the support of order_interarrival_time needs a positive lower bound, not {decimal_text(lower)}",
-                "X-22",
+                "distribution_not_allowed",
             )
         forms = ("constant", "uniform", "triangular")
         lead = self.dist("demand.order_lead_time", d.order_lead_time, forms)
@@ -547,19 +584,19 @@ class _Validator(_Checker):
             self.add(
                 "demand.order_lead_time",
                 d.order_lead_time,
-                f"L_min >= k >= 0 (D-12, S-33): the lower bound of order_lead_time {_show(d.order_lead_time)} is "
+                f"L_min >= k >= 0: the lower bound of order_lead_time {_show(d.order_lead_time)} is "
                 f"L_min = {decimal_text(lead_min)}, which is below {decimal_text(floor)} ({given})",
-                "D-12",
+                "lead_time_bounds",
             )
         dev_min = _lower(deviation)
         if dev_min is not None and lead_min + dev_min < 0:
             self.add(
                 "demand.order_lead_time",
                 d.order_lead_time,
-                f"L_min + deviation_min >= 0 (D-12): order_lead_time {_show(d.order_lead_time)} has L_min = "
+                f"L_min + deviation_min >= 0: order_lead_time {_show(d.order_lead_time)} has L_min = "
                 f"{decimal_text(lead_min)} and arrival_deviation {_show(d.arrival_deviation)} has deviation_min = "
                 f"{decimal_text(dev_min)}; the sum is {decimal_text(lead_min + dev_min)}",
-                "D-12",
+                "lead_time_bounds",
             )
 
     # -- docks, warehouse -----------------------------------------------------------------------------------------
@@ -617,7 +654,7 @@ class _Validator(_Checker):
                 getattr(w, long_path),
                 f"{STAGING_COLUMNS} x pallet_longitudinal_side (the longer of pallet_side_1 and pallet_side_2) = "
                 f"{decimal_text(along)} must be at most min(L_staging, truck_bed_length) = {decimal_text(length)}",
-                "G-10",
+                "pallet_format",
             )
         if across > width:
             self.add(
@@ -625,7 +662,7 @@ class _Validator(_Checker):
                 getattr(w, short_path),
                 f"{STAGING_ROWS} x pallet_transverse_side (the shorter of pallet_side_1 and pallet_side_2) = "
                 f"{decimal_text(across)} must be at most min(staging_width, truck_bed_width) = {decimal_text(width)}",
-                "G-10",
+                "pallet_format",
             )
         if front is not None and front not in (side_1, side_2):
             self.add(
@@ -633,7 +670,7 @@ class _Validator(_Checker):
                 w.pallet_front,
                 f"pallet_front must equal pallet_side_1 ({decimal_text(side_1)}) "
                 f"or pallet_side_2 ({decimal_text(side_2)})",
-                "X-12",
+                "invalid_value",
             )
 
     def cross_aisles(self, layout: Any, crosses: Fraction, n_x: Fraction | None, n_y: Fraction | None) -> None:
@@ -645,7 +682,7 @@ class _Validator(_Checker):
                 f"warehouse.{name}",
                 getattr(w, name),
                 f"{name} must be greater than n_cross_aisles ({crosses}) for a {layout} warehouse",
-                "X-12",
+                "invalid_value",
             )
 
     # -- fleets, network, energy, run
@@ -696,7 +733,7 @@ class _Validator(_Checker):
                     None,
                     f"fleets.A.{name} ({_show(x)}) and fleets.B.{name} ({_show(y)}) must be equal under "
                     "management_AB = shared",
-                    "F-02",
+                    "shared_fleet_vehicles",
                     text=f"A={_show(x)}, B={_show(y)}",
                 )
 
@@ -706,20 +743,20 @@ class _Validator(_Checker):
         N_f`` for the vehicles placed in each parking area at the start."""
         n = self.config.network
         for name in ("d_1", "d_2", "d_3"):
-            self.num(f"network.{name}", getattr(n, name), "real", gt=2, rule="G-31")
+            self.num(f"network.{name}", getattr(n, name), "real", gt=2, rule="backbone_spacing")
         self.one_of("network.interface_movements", n.interface_movements, ("orthogonal",))
         self.num("network.node_capacity", n.node_capacity, "count", gt=0)
         cross = self.num("network.cross_aisle_capacity", n.cross_aisle_capacity, "count", gt=0)
         if n.congestion is not None and not isinstance(n.congestion, bool):
-            self.add("network.congestion", n.congestion, "congestion must be a boolean", "X-02")
+            self.add("network.congestion", n.congestion, "congestion must be a boolean", "wrong_type")
         if cross == 1 and n.congestion is True and self.config.warehouse.warehouse_layout == "transverse":
             self.add(
                 "network.cross_aisle_capacity",
                 n.cross_aisle_capacity,
                 "a transverse warehouse under congestion needs cross_aisle_capacity 2: with 1 the end aisles hold one "
-                "vehicle, a vehicle held out of a rack aisle waits on a node of capacity 1, and the deadlock of "
-                "G-36 at the end aisles reopens under WaitOnly; the configuration is accepted",
-                "G-36",
+                "vehicle, a vehicle held out of a rack aisle waits on a node of capacity 1, and a deadlock "
+                "at the end aisles is possible again under WaitOnly; the configuration is accepted",
+                "end_aisle_deadlock",
                 "warning",
             )
         parking = self.table("network.parking_capacity", n.parking_capacity)
@@ -731,8 +768,8 @@ class _Validator(_Checker):
                     f"network.parking_capacity.{name}",
                     parking[name],
                     f"parking_capacity.{name} must be at least N_{name} ({placed}), the vehicles placed there at "
-                    "the start (F-05)",
-                    "G-35",
+                    "the start",
+                    "parking_capacity",
                 )
 
     def energy(self) -> None:

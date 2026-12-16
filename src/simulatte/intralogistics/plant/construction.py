@@ -30,7 +30,7 @@ _CLASSES = ("A", "B", "C")
 _PAIRS = (("A", "B"), ("B", "C"), ("A", "C"))
 _BASE = "demand.composition"
 _STREAM = "demand.profiles"
-_X06 = 1e-12
+_SUM_TOLERANCE = 1e-12
 """The absolute and the relative tolerance of a sum that must be 1."""
 _REQUIRED = (
     "profile_count",
@@ -211,7 +211,7 @@ def _checks(
                     f"{len(records)} SKUs split by the code shares ({_shares_text(code)}) give the counts "
                     f"{_counts_text(counts)}, and a class with a positive pallet share needs at least one SKU; no SKU "
                     "is moved between classes and no share changed",
-                    "D-41",
+                    "empty_class",
                     "error",
                 )
             )
@@ -225,7 +225,7 @@ def _checks(
                     f"the SKU {record.id!r} is given class {given}, but the automatic construction makes it class "
                     f"{derived}: in master order the first SKUs are class A, the next class B and the rest class C, "
                     f"with the counts {_counts_text(counts)}; nothing is reassigned",
-                    "D-43",
+                    "class_mismatch",
                     "error",
                 )
             )
@@ -239,7 +239,7 @@ def _checks(
                 f"no SKU is active: with the pallet shares {_shares_text(pallet)} and the counts "
                 f"{_counts_text(counts)} every SKU has target share 0, and the construction needs at least one "
                 "active SKU",
-                "D-44",
+                "profile_supports",
                 "error",
             )
         )
@@ -250,7 +250,7 @@ def _checks(
                 str(most),
                 f"{len(active)} active SKUs x profiles_per_sku_max {most} = {len(active) * most} is less than "
                 f"profile_count {profile_count}: some profile would hold no SKU in every attempt",
-                "D-44",
+                "profile_supports",
                 "error",
             )
         )
@@ -284,7 +284,7 @@ def _supports(rng: random.Random, active: Sequence[str], settings: Profiles) -> 
                 f"{limit} attempt{'' if limit == 1 else 's'} made (max_profile_attempts), and each left a profile "
                 f"without SKUs (the last: {', '.join(f'P{z}' for z in empty)}), with profile_seed "
                 f"{settings.profile_seed}; this is not a proof that no construction exists",
-                "D-44",
+                "profile_supports",
                 "error",
             )
         ]
@@ -293,7 +293,7 @@ def _supports(rng: random.Random, active: Sequence[str], settings: Profiles) -> 
 
 def _fail(path: str, value: str, constraint: str) -> ConfigError:
     """The one problem of a failed check of the weights."""
-    return ConfigError([Problem(path, value, constraint, "D-45", "error")])
+    return ConfigError([Problem(path, value, constraint, "profile_weights", "error")])
 
 
 def _positive(value: float, what: str, skus: str, z: int, settings: Profiles) -> float:
@@ -315,11 +315,9 @@ def _sums_to_one(values: Sequence[float], what: str, path: str, shown: str) -> N
     """Check that the ``fsum`` of ``values`` is 1 within an absolute and a relative tolerance of 1e-12 each; else
     the construction fails naming what does not sum to 1 and its sum."""
     total = math.fsum(values)
-    if math.isclose(total, 1.0, rel_tol=_X06, abs_tol=_X06):
+    if math.isclose(total, 1.0, rel_tol=_SUM_TOLERANCE, abs_tol=_SUM_TOLERANCE):
         return
-    raise _fail(
-        path, shown, f"{what} sum to {total!r}, not to 1 within the tolerance 1e-12 of X-06; nothing is rebalanced"
-    )
+    raise _fail(path, shown, f"{what} sum to {total!r}, not to 1 within the tolerance 1e-12; nothing is rebalanced")
 
 
 def _weights(
@@ -405,7 +403,7 @@ def _overlaps(ranking: Sequence[tuple[str, str, Fraction]], pallet: Mapping[str,
                     f"the minimum target share {decimal_text(low[1])} of class {first} (SKU {low[0]!r}) is not "
                     f"greater than the maximum target share {decimal_text(high[1])} of class {second} (SKU "
                     f"{high[0]!r}); classes are not reassigned from shares and nothing is corrected",
-                    "D-47",
+                    "class_share_order",
                     "notice",
                 )
             )

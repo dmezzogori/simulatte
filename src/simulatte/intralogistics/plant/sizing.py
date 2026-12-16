@@ -170,7 +170,11 @@ class DemandSummary:
 
 def _share_problem(sku: str, value: Any, constraint: str) -> Problem:
     return Problem(
-        f"pallet_shares.{sku}", _text(value) if not isinstance(value, str) else repr(value), constraint, "S-04", "error"
+        f"pallet_shares.{sku}",
+        _text(value) if not isinstance(value, str) else repr(value),
+        constraint,
+        "sizing_input",
+        "error",
     )
 
 
@@ -192,7 +196,7 @@ def _production_time(config: PlantConfig, shares: Mapping[str, Exact] | None) ->
                     shown,
                     "the SKUs' production times differ, so t_prod = sum of p_s x pallet_production_time[s] needs the "
                     "pallet share p_s of each SKU as decimal text; equal shares are never assumed",
-                    "S-04",
+                    "sizing_input",
                     "error",
                 )
             ]
@@ -215,7 +219,9 @@ def _production_time(config: PlantConfig, shares: Mapping[str, Exact] | None) ->
         read[sku] = share
     total = sum(read.values(), Fraction(0))
     if not problems and total <= 0:
-        problems.append(Problem("pallet_shares", "0", "the pallet shares must have a positive sum", "S-04", "error"))
+        problems.append(
+            Problem("pallet_shares", "0", "the pallet shares must have a positive sum", "sizing_input", "error")
+        )
     if problems:
         raise ConfigError(problems)
     return sum((share / total * times[sku] for sku, share in read.items()), Fraction(0))
@@ -453,7 +459,7 @@ class _Sizer:
                     str(given),
                     f"{name} = {given} ({self.origin(path)}) is below its nominal estimate {name}_auto = {auto}; "
                     "it is kept",
-                    "S-40",
+                    "below_nominal",
                     "warning",
                 )
             )
@@ -603,7 +609,7 @@ class _Sizer:
                         f"N_x={N_x}, N_y={N_y}",
                         f"the capacity N_x x N_y x unit_module_capacity = {N_x * N_y * umc} (N_x and N_y "
                         f"{self.origin('warehouse.N_x')}) is below required_capacity {required}; it is kept",
-                        "S-40",
+                        "below_nominal",
                         "warning",
                     )
                 )
@@ -614,7 +620,7 @@ class _Sizer:
                     "warehouse.N_x",
                     "missing",
                     "k = 0 gives a required capacity of 0, but the warehouse is mandatory: give N_x and N_y by hand",
-                    "S-20",
+                    "zero_capacity",
                     "error",
                 )
             )
@@ -654,7 +660,7 @@ class _Sizer:
                     f"(search_radius {r}): a pair needs N_x x N_y x unit_module_capacity ({umc}) >= "
                     f"required_capacity ({required}) and {span} > n_cross_aisles ({w.n_cross_aisles}); the search "
                     "is not widened",
-                    "S-21",
+                    "no_admissible_warehouse",
                     "error",
                 )
             )
@@ -689,11 +695,11 @@ the threshold in plants that collapse, so no threshold on it separates them."""
 
 _UTILIZATION_ASSUMPTIONS = {
     "staging_from_retrieval": (
-        "it counts an area from min(k, T_B) before the appointment, with S-30's nominal T_B, to the end of loading, a "
-        "lower bound of the time an order holds an area under an area-assignment policy that stages it by its "
-        "appointment; AssignAtRetrievalStart starts at its own T_B(q) plus its margin, one more T_B(q) by default, "
-        "and its T_B(q) is 1.47 to 1.93 times this T_B in the reference scenarios measured and the realistic example, "
-        "so it holds an area longer"
+        "it counts an area from min(k, T_B) before the appointment, with the nominal T_B of the sizing, to the end "
+        "of loading, a lower bound of the time an order holds an area under an area-assignment policy that stages it "
+        "by its appointment; AssignAtRetrievalStart starts at its own T_B(q) plus its margin, one more T_B(q) by "
+        "default, and its T_B(q) is 1.47 to 1.93 times this T_B in the reference scenarios measured and the realistic "
+        "example, so it holds an area longer"
     ),
     "aisles": (
         "it counts an aisle as held by each A mission from its confirmation to its end and by each B mission until its "
@@ -722,7 +728,7 @@ def _utilization_warnings(utilizations: Mapping[str, Fraction]) -> list[Problem]
                 f"the nominal utilisation of {_UTILIZATION_NAMES[name]} is {shown}, at or above {threshold}, the "
                 f"threshold of this warning{assumption}; the formulas are nominal and guarantee neither punctuality "
                 "nor the absence of queues; the configuration is not changed",
-                "S-42",
+                "high_utilization",
                 "warning",
             )
         )
@@ -738,14 +744,16 @@ def _input_errors(demand: DemandSummary, targets: Targets) -> list[Problem]:
     target in (0, 1] and writable as decimal text."""
     problems: list[Problem] = []
     if not isinstance(demand.Q, int) or isinstance(demand.Q, bool) or demand.Q < 1:
-        problems.append(_problem("demand.Q", demand.Q, "Q must be a positive count", "S-04"))
+        problems.append(_problem("demand.Q", demand.Q, "Q must be a positive count", "sizing_input"))
     for name in ("T", "t_prod"):
         if getattr(demand, name) <= 0:
-            problems.append(_problem(f"demand.{name}", getattr(demand, name), f"{name} must be positive", "S-04"))
+            problems.append(
+                _problem(f"demand.{name}", getattr(demand, name), f"{name} must be positive", "sizing_input")
+            )
     for path, value in targets.by_path().items():
         if value is None or not 0 < value <= 1 or "/" in decimal_text(value):
             constraint = f"the target {path} must be a decimal number in (0, 1]"
-            problems.append(_problem(path, "missing" if value is None else value, constraint, "X-12"))
+            problems.append(_problem(path, "missing" if value is None else value, constraint, "invalid_value"))
     return problems
 
 
@@ -761,7 +769,7 @@ def _q_mismatch(demand: DemandSummary, base: PlantConfig) -> list[Problem]:
         f"the demand's Q ({demand.Q}) must equal the configuration's demand.Q ({q}, "
         f"{_ORIGIN_TEXT[config.origin('demand.Q')]}): the sizing and the run read the same Q"
     )
-    return [_problem("demand.Q", demand.Q, constraint, "S-04")]
+    return [_problem("demand.Q", demand.Q, constraint, "sizing_input")]
 
 
 def _log(iterations: list[Iteration]) -> str:
@@ -815,10 +823,10 @@ def size(demand: DemandSummary, targets: Targets, base: PlantConfig) -> SizingRe
     errors += _q_mismatch(demand, base)
     if (base.warehouse.N_x is None) != (base.warehouse.N_y is None):
         missing = "warehouse.N_x" if base.warehouse.N_x is None else "warehouse.N_y"
-        errors.append(_problem(missing, None, "N_x and N_y are given by hand or computed together", "S-01"))
+        errors.append(_problem(missing, None, "N_x and N_y are given by hand or computed together", "warehouse_pair"))
     elif base.warehouse.N_x is None and base.warehouse.search_radius is None:
-        constraint = "warehouse.search_radius is required when the sizer computes N_x and N_y (S-21)"
-        errors.append(_problem("warehouse.search_radius", None, constraint, "X-04"))
+        constraint = "warehouse.search_radius is required when the sizer computes N_x and N_y"
+        errors.append(_problem("warehouse.search_radius", None, constraint, "missing_value"))
     if errors:
         return SizingReport(None, {}, {}, (), (), mode, {}, tuple(notes), tuple(errors))
 
@@ -864,7 +872,7 @@ def size(demand: DemandSummary, targets: Targets, base: PlantConfig) -> SizingRe
                 decimal_text(k),
                 f"k below k_reference {decimal_text(k_reference)}: k = {decimal_text(k)} "
                 f"({sizer.origin('production.k')}) is kept",
-                "S-40",
+                "below_nominal",
                 "warning",
             )
         )
@@ -873,9 +881,9 @@ def size(demand: DemandSummary, targets: Targets, base: PlantConfig) -> SizingRe
             _problem(
                 "production.k",
                 k,
-                f"L_min >= k (S-33, D-12): k = {decimal_text(k)} is above L_min = {decimal_text(demand.L_min)}, the "
+                f"L_min >= k: k = {decimal_text(k)} is above L_min = {decimal_text(demand.L_min)}, the "
                 "lower bound of order_lead_time; k is not truncated",
-                "S-33",
+                "k_above_lead_time",
             )
         )
     # the utilisations of the staging areas from the retrieval start and of the rack aisles
@@ -905,8 +913,8 @@ def size(demand: DemandSummary, targets: Targets, base: PlantConfig) -> SizingRe
 
 
 _PASS_FAILURES = {
-    "S-20": "the required capacity is 0, so the warehouse cannot be computed",
-    "S-21": "no admissible warehouse",
+    "zero_capacity": "the required capacity is 0, so the warehouse cannot be computed",
+    "no_admissible_warehouse": "no admissible warehouse",
 }
 """The errors that stop a pass of the sizer, as an iteration's failure names them."""
 
@@ -922,12 +930,12 @@ def _iterate(sizer: _Sizer, iterations: list[Iteration]) -> tuple[_Pass, Fractio
     for _ in range(limit):
         out = sizer.size_with(k_current)
         if out.errors:
-            causes = "; ".join(f"{_PASS_FAILURES[p.rule]} ({p.rule})" for p in out.errors)
+            causes = "; ".join(_PASS_FAILURES[p.rule] for p in out.errors)
             failure = (
                 f"the iteration of k stopped at k = {decimal_text(k_current)}: {causes}; "
                 f"iterations: {_log(iterations) or 'none'}; give k by hand or change the parameters"
             )
-            out.errors.append(_problem("production.k", None, failure, "S-32"))
+            out.errors.append(_problem("production.k", None, failure, "k_not_converged"))
             return out, None
         new_k = out.k_estimated()
         X_warehouse, Y_warehouse = out.values["X_warehouse"], out.values["Y_warehouse"]
@@ -940,14 +948,14 @@ def _iterate(sizer: _Sizer, iterations: list[Iteration]) -> tuple[_Pass, Fractio
                 f"the iteration of k revisits {new_k}: {_log(iterations)}; it does not converge, give k by hand or "
                 "change the parameters"
             )
-            out.errors.append(_problem("production.k", None, failure, "S-32"))
+            out.errors.append(_problem("production.k", None, failure, "k_not_converged"))
             return out, None
         k_current = Fraction(new_k)
     failure = (
         f"the iteration of k did not converge in max_iterations_k = {limit} iterations: {_log(iterations)}; give k by "
         "hand or change the parameters"
     )
-    out.errors.append(_problem("production.k", None, failure, "S-32"))
+    out.errors.append(_problem("production.k", None, failure, "k_not_converged"))
     return out, None
 
 

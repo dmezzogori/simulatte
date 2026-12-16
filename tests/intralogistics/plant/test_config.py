@@ -485,7 +485,7 @@ def test_a_dependent_default_follows_a_changed_vehicle_count() -> None:
 
     by_hand = read.with_overrides({"network__parking_capacity__A": 1, "fleets__N_A": 2})
     assert by_hand.get("network.parking_capacity.A") == 1
-    assert [(p.path, p.rule) for p in validate(by_hand)] == [("network.parking_capacity.A", "G-35")]
+    assert [(p.path, p.rule) for p in validate(by_hand)] == [("network.parking_capacity.A", "parking_capacity")]
 
 
 def test_a_dependent_default_follows_a_changed_layout() -> None:
