@@ -46,7 +46,9 @@ nav = [
     { "Troubleshooting" = "guides/troubleshooting.md" },
   ]},
   { "Intralogistics" = [
-    { "Overview" = "intralogistics/index.md" },
+    { "Overview" = [
+      { "Intralogistics" = "intralogistics/index.md" },
+    ]},
     { "Tutorial" = [
       { "1. A network and two buffers" = "intralogistics/tutorial/network-and-buffers.md" },
       { "2. A fleet and dispatch" = "intralogistics/tutorial/fleet-and-dispatch.md" },
