@@ -27,9 +27,19 @@ Discrete-event simulation framework for production planning and control and intr
 
 ## What is Simulatte?
 
-Simulatte is a Python library for simulating manufacturing job-shops with integrated intralogistics. It models production servers, pallets and buffers, AGVs, and material flow in a unified framework. Use it to evaluate scheduling policies, analyze bottlenecks, and study system performance under stochastic conditions.
+Simulatte is a Python library for discrete-event simulation of production planning and control and of intralogistics. You use it to compare the policies that run a factory, on the same demand and the same seeds:
 
-The library provides ready-to-use components for common manufacturing scenarios while remaining extensible for custom requirements. Whether you're researching release control policies, optimizing storage and transport layouts, or teaching discrete-event simulation, Simulatte offers a clean API built on proven SimPy foundations.
+- **Production control.** Job shops and flow shops with stochastic arrivals, release policies that hold jobs in a pre-shop pool, and dispatching rules at the machines.
+- **Intralogistics.** Pallets moved between buffers, racks, staging areas and docks by fleets of AGVs (automated guided vehicles), with dispatching, charging and traffic control that you choose or write.
+- **The plant warehouse.** A complete finished-goods warehouse, from production lines to trucks, made to compare policies as a benchmark.
+- **Studio.** A viewer in your browser that replays a recorded run on a map, with its events and KPIs.
+- **Experiments.** Replications of several configurations, on your machine or on remote workers, reported with confidence intervals and paired differences.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/dmezzogori/simulatte/main/docs/assets/studio-plant-mini.png" alt="Studio showing a small plant warehouse: the map with a rack, two staging areas and a truck at the dock, and the Overview panel listing vehicles, orders and facilities" width="800">
+  <br>
+  <em>A small plant warehouse (<code>examples/plant_mini.py</code>), replayed in Studio.</em>
+</p>
 
 ---
 
@@ -115,41 +125,38 @@ pip install "simulatte[all]"     # All three integrations
 ```
 
 With uv, use `uv add "simulatte[plot]"`, `uv add "simulatte[rl]"`, `uv add "simulatte[studio]"`, or `uv add "simulatte[all]"`.
-Starting in 0.13, existing applications that plot or use `SimulatteEnv` must select the corresponding extra.
 Collecting time series and KPIs does not require plotting dependencies.
 
 ---
 
 ## Quick Start
 
+A shop of six machines with stochastic arrivals, run for 1,000 time units:
+
 ```python
-from simulatte.environment import Environment
-from simulatte.server import Server
-from simulatte.shopfloor import ShopFloor
-from simulatte.job import ProductionJob
+from simulatte import Environment
+from simulatte.builders import build_immediate_release_system
 
-# Create simulation environment
-env = Environment()
-shopfloor = ShopFloor(env=env)
-server = Server(env=env, capacity=1, shopfloor=shopfloor)
+env = Environment(seed=7)
+system = build_immediate_release_system(env=env)
+env.run(until=1000)
 
-# Create a job with routing through the server
-job = ProductionJob(
-    env=env,
-    sku="A",
-    servers=[server],
-    processing_times=[5.0],
-    due_date=100,
-)
-
-# Run simulation
-shopfloor.add(job)
-env.run()
-
-# Analyze results
-print(f"Makespan: {job.makespan}")
-print(f"Server utilization: {server.utilization_rate:.1%}")
+print(f"jobs completed: {len(system.shop_floor.jobs_done)}")
+for server in system.servers:
+    print(f"{server.id}: utilization {server.utilization_rate:.1%}")
 ```
+
+```text
+jobs completed: 1552
+wc-0: utilization 89.8%
+wc-1: utilization 87.5%
+wc-2: utilization 92.3%
+wc-3: utilization 92.3%
+wc-4: utilization 88.3%
+wc-5: utilization 89.6%
+```
+
+The [Quickstart](https://simulatte.dev/introduction/quickstart/) builds on this: it adds a release policy and KPIs, runs several seeds, and opens a recorded run in Studio.
 
 ---
 
@@ -175,14 +182,14 @@ Full documentation is available at [simulatte.dev](https://simulatte.dev).
 
 ## Citation
 
-If you use Simulatte in your research, please cite it via its [Zenodo record](https://doi.org/10.5281/zenodo.21027366). The concept DOI [`10.5281/zenodo.21027366`](https://doi.org/10.5281/zenodo.21027366) always resolves to the latest version; cite the version DOI [`10.5281/zenodo.21027367`](https://doi.org/10.5281/zenodo.21027367) to pin v0.12.0.
+If you use Simulatte in your research, cite it through its [Zenodo record](https://doi.org/10.5281/zenodo.21027366). The DOI [`10.5281/zenodo.21027366`](https://doi.org/10.5281/zenodo.21027366) always resolves to the latest version. Each release also has a DOI of its own, listed on the record: cite that one to pin the version you ran.
 
 ```bibtex
 @software{Mezzogori2026Simulatte,
   author  = {Mezzogori, Davide and Mercogliano, Nicola},
   title   = {{Simulatte}: A discrete-event simulation framework for production planning and control and intralogistics},
   year    = {2026},
-  version = {0.14.0},
+  version = {0.19.0},
   doi     = {10.5281/zenodo.21027366},
   url     = {https://doi.org/10.5281/zenodo.21027366}
 }

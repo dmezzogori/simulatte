@@ -27,5 +27,12 @@
     "simulatte/studio": 2,
     "simulatte/trace": 13
   },
-  "migrated": []
+  "migrated": [
+    "index.md",
+    "introduction/concepts.md",
+    "introduction/installation.md",
+    "introduction/quickstart.md",
+    "running-on-pypy.md",
+    "running-on-windows.md"
+  ]
 }
