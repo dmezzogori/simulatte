@@ -77,8 +77,8 @@ asks for the slot to be asked again at `t`. After `None` or `Wait` the slot stil
 of traffic is a normal wait, not an invalid decision.
 
 !!! warning "List every trigger that can change your answer"
-    A slot is asked only when a trigger of its `listens` was raised. A slot that answers `None` and is never
-    asked again leaves its work undone, with no failure.
+    A slot is asked only when a trigger of its `listens` was raised, or at the time of its own `Wait`. A slot that
+    answers `None` and is never asked again leaves its work undone, with no failure.
 
 ## The slots
 
@@ -118,8 +118,9 @@ The plant exports the set of triggers that each slot of the round is expected to
 | `REST_TRIGGERS` | `VEHICLE_IDLE`, `PLACE_FREED`, `WAY_FREED` |
 | `CHARGING_TRIGGERS` | `VEHICLE_IDLE`, `VEHICLE_READY`, `TIMER` |
 
-A slot that answers `Wait` must list `TIMER`. `REST_TRIGGERS` has none because the stock rest slots answer no
-`Wait`; add it to the `listens` of a rest slot of your own that does.
+A slot that answers `Wait(until=t)` is asked again at `t` whether or not it lists `TIMER`. A slot that lists
+`TIMER` is also asked at the time of every other slot's `Wait`. `REST_TRIGGERS` leaves it out, so the stock rest
+slots are not asked at those times.
 
 ### The plant's triggers
 

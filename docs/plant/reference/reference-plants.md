@@ -28,7 +28,7 @@ Each function returns a new `PlantConfig` with every count given. Change one lik
   [reference set](policies.md#the-reference-set).
 - **Fixed compositions.** Every order has the same composition, made by `FixedComposer`, so build the plant with
   `demand=builtin_demand(composer=FixedComposer())`. To draw compositions from profiles instead, replace
-  `demand` as [automatic profiles](demand.md#automatic-profiles) shows.
+  `demand` as [automatic profiles](profiles.md#automatic-profiles) shows.
 - **Point vehicles.** Every vehicle has a `vehicle_length` and a `min_gap` of 0.
 - **The same vehicles.** Speeds of 1 m/s loaded and unloaded, accelerations of 0.5 m/s², pick-ups and drop-offs
   of 4 s, lifting and descent at 0.5 m/s.
@@ -137,16 +137,16 @@ first: it says whether the demand was the same.
 **The results.** Each row is one run, in the script's order, with each plant under its plain name. The script
 prints these figures among others, in two wider tables.
 
-| Plant | Area assignment | Orders due / completed | Mission time A / B / C (s) | Rack stock mean / max (pallets) | Utilization by fleet | Traffic waits |
-| --- | --- | ---: | --- | ---: | --- | ---: |
-| small | AssignAtRelease | 2 / 2 | 26.0 / 56.8 / 42.1 | 1.6 / 6 | A 0.267 / B 0.516 / C 0.220 | 0 |
-| small | AssignAtRetrievalStart | 2 / 2 | 26.3 / 56.0 / 42.1 | 3.6 / 6 | A 0.265 / B 0.461 / C 0.220 | 0 |
-| with batteries | AssignAtRelease | 2 / 2 | 26.1 / 56.8 / 42.1 | 1.6 / 6 | A 0.272 / B 0.523 / C 0.227 | 0 |
-| with batteries | AssignAtRetrievalStart | 2 / 2 | 26.5 / 56.0 / 42.1 | 3.2 / 6 | A 0.270 / B 0.468 / C 0.227 | 0 |
-| transverse | AssignAtRelease | 5 / 5 | 52.1 / 56.3 / 58.1 | 9.6 / 18 | AB 0.563 / C 0.378 | 49 |
-| transverse | AssignAtRetrievalStart | 5 / 5 | 51.8 / 60.8 / 58.1 | 11.2 / 18 | AB 0.582 / C 0.378 | 51 |
-| load | AssignAtRelease | 181 / 181 | 36.2 / 102.0 / 56.7 | 16.5 / 99 | A 0.206 / B 0.542 / C 0.287 | 2823 |
-| load | AssignAtRetrievalStart | 181 / 181 | 36.2 / 101.5 / 56.7 | 21.4 / 103 | A 0.206 / B 0.539 / C 0.287 | 2906 |
+| Plant | Area assignment | Orders due / completed | Mission time A / B / C (s) | Rack stock mean / max (pallets) | Traffic waits |
+| --- | --- | ---: | --- | ---: | ---: |
+| small | AssignAtRelease | 2 / 2 | 26.0 / 56.8 / 42.1 | 1.6 / 6 | 0 |
+| small | AssignAtRetrievalStart | 2 / 2 | 26.3 / 56.0 / 42.1 | 3.6 / 6 | 0 |
+| with batteries | AssignAtRelease | 2 / 2 | 26.1 / 56.8 / 42.1 | 1.6 / 6 | 0 |
+| with batteries | AssignAtRetrievalStart | 2 / 2 | 26.5 / 56.0 / 42.1 | 3.2 / 6 | 0 |
+| transverse | AssignAtRelease | 5 / 5 | 52.1 / 56.3 / 58.1 | 9.6 / 18 | 49 |
+| transverse | AssignAtRetrievalStart | 5 / 5 | 51.8 / 60.8 / 58.1 | 11.2 / 18 | 51 |
+| load | AssignAtRelease | 181 / 181 | 36.2 / 102.0 / 56.7 | 16.5 / 99 | 2823 |
+| load | AssignAtRetrievalStart | 181 / 181 | 36.2 / 101.5 / 56.7 | 21.4 / 103 | 2906 |
 
 No run has a late order, a stuck wait or a deadlock.
 

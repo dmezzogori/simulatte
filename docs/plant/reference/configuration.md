@@ -5,8 +5,9 @@ batteries and run. This page is the reference for every field, with its unit, ra
 that each value carries, for validation and for the JSON file form.
 
 Read the [plant warehouse overview](../index.md) first if you have not run a plant yet. The
-[reference plants](reference-plants.md) are complete configurations to start from, and
-[Size a plant](../how-to/size-a-plant.md) computes the counts of one from its demand.
+[reference plants](reference-plants.md) are complete configurations to start from,
+[Size a plant](../how-to/size-a-plant.md) computes the counts of one from its demand, and
+[Building and running a plant](building-a-plant.md) says what `build_plant` does with a configuration.
 
 ## The tree
 
@@ -79,7 +80,7 @@ Each value has an origin, kept in `config.origins`:
 |---|---|
 | `given` | set by you; also the answer for a path with no entry, a field that was never set included |
 | `default` | filled by `with_defaults()` |
-| `computed` | filled by the [sizer](sizing.md) or by [`prepare_demand`](demand.md#automatic-profiles) |
+| `computed` | filled by the [sizer](sizing.md) or by [`prepare_demand`](profiles.md#automatic-profiles) |
 
 `origin(path)` answers `given` for an absent field too, so read `config.get(path)` with it: a `given` origin with
 a value of `None` means the field is absent.
@@ -167,7 +168,7 @@ Fields of `Profiles`, at `demand.composition.<name>`.
 | `construction`, `calibration` | records | | written by `prepare_demand`, origin `computed` |
 
 Shares and probabilities that must sum to 1 are accepted within 10⁻¹². `Profiles.automatic()` is a short form
-with the required values of automatic mode filled in; see [automatic profiles](demand.md#automatic-profiles).
+with the required values of automatic mode filled in; see [automatic profiles](profiles.md#automatic-profiles).
 
 ### Custom composer
 
@@ -311,7 +312,7 @@ Fields of `RunConfig`, at `run.<name>`.
 | `warm_up` | real, s | ≥ 0 | 604800 (7 days) |
 | `observation_duration` | real, s | > 0 | 2592000 (30 days) |
 | `replication_count` | int | > 0 | 10 |
-| `seed` | int | | required |
+| `seed` | int | 0 to 2⁶³ − 1 | required |
 
 A run lasts from 0 to `warm_up + observation_duration`. `plant_environment(config)` makes an environment with the
 seed `run.seed` and the KPI warm-up `run.warm_up`. The plant itself draws from the environment's seed and never
@@ -347,49 +348,6 @@ problem is an error; `error.problems` holds them. Besides the ranges of the tabl
 `validate` returns one warning: a transverse warehouse under congestion with `cross_aisle_capacity` 1, which can
 [deadlock at the end aisles](known-limits.md#a-transverse-warehouse-needs-two-lane-cross-aisles). The
 configuration is accepted. The sizer adds [warnings of its own](sizing.md#warnings) to its report.
-
-## From a configuration to a plant
-
-```python
-env = plant_environment(config)  # the seed run.seed, the KPI warm-up run.warm_up
-plant = build_plant(env, config, controller=controller, demand=demand)
-collectors = plant.attach_kpis()
-plant.run()  # to plant.horizon = warm_up + observation_duration
-```
-
-The excerpt assumes a `controller` ([slots](slots.md#the-controller)) and a `demand`
-([demand](demand.md#passing-a-demand)). `plant_environment(config, **kwargs)` passes its keyword arguments to
-`Environment`.
-
-`build_plant` checks everything before it declares or creates anything:
-
-| Raises | When |
-|---|---|
-| `ConfigError` | the configuration has an error |
-| `TypeError`, `PreflightError` | a slot of the wrong kind, or a required slot left empty; see [preflight](slots.md#the-controller) |
-| `ValueError` | the environment already has a coordinator; its KPI warm-up differs from `run.warm_up`; an entity of it has a name that the plant gives to a component, a node or a zone; a demand trace has other SKUs than the configuration |
-| `RuntimeError` | the environment is already activated |
-| `LayoutError` | the environment's layout already declares a network |
-
-It then declares the network on `env.layout`, builds every component and returns a `Plant`:
-
-| Member of `Plant` | Holds |
-|---|---|
-| `env`, `config`, `geometry`, `network` | the environment, the configuration and what [geometry](geometry.md) describes |
-| `coordinator` | the plant's coordinator |
-| `lines`, `stands`, `racks`, `areas`, `docks` | the components, in index order |
-| `fleets` | the fleets by key: `A`, `B`, `C`, or `AB` and `C` |
-| `parking`, `stations` | the parking areas and charging stations, by interface |
-| `traffic_controller`, `router` | what the traffic and routing slots were built into |
-| `horizon` | `warm_up + observation_duration` |
-| `orders()` | the orders issued so far, by sequence |
-| `fleet_of(role)` | the fleet that serves `"A"`, `"B"` or `"C"` |
-| `demand_trace` | the [demand trace](demand.md#the-demand-trace) of the orders issued so far |
-| `attach_kpis()` | attaches the [KPI collectors](kpis.md) |
-| `run()` | runs the environment to the horizon |
-
-To record the run for Studio, add a `TraceRecorder` to the environment before `build_plant` and close the
-environment after `plant.run()`.
 
 ## The JSON form
 
@@ -454,23 +412,3 @@ of four groups:
   "version": 1
 }
 ```
-
-## A plant in an experiment
-
-An [experiment](../../observe/experiments.md) runs a model function over configurations and replications. For a
-plant these rules hold:
-
-| Rule | Why |
-|---|---|
-| The configuration is a file, declared as an input: `@simulatte.model(..., inputs=("plant.json",))` | the file becomes part of every run, so a result records exactly which plant it ran |
-| A parameter of the model that overrides a field is named by the field's path with `__` for each `.`: `energy__E_max` | a parameter name cannot hold a dot; `with_overrides` accepts both forms |
-| The decorator's `warmup` equals `run.warm_up` | `build_plant` refuses an environment whose KPI warm-up differs from `run.warm_up` |
-| The decorator's `horizon` equals `run.warm_up + run.observation_duration` | the plant's KPI window ends at that time |
-| The model builds the plant in the environment it is given, attaches the KPIs and does not call `plant.run()` | the experiment runs the environment |
-| `run.seed` is not read: replication `i` runs with the seed `base_seed + i` in every configuration | the configurations face the same demand at each index |
-| Each successful replication publishes its demand trace, `demand-trace.jsonl`, and the results list its [hash](demand.md#the-demand-trace) | equal hashes show that two configurations faced the same orders |
-
-A parameter's default is applied in every run, as an override of the file. Give a field a parameter only when the
-experiment varies it.
-
-[Run a plant experiment](../how-to/run-an-experiment.md) builds such a project step by step.

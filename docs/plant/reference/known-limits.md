@@ -60,8 +60,8 @@ A replication that fails is reported apart by an experiment and never averaged.
 
 ## A policy that sends several vehicles to one row or aisle
 
-**What you can meet.** The plant admits one vehicle in a staging row and in a rack aisle, and makes the others
-wait outside. It does not stop a policy from sending several vehicles to the same row or aisle. The waiters then
+**What you can meet.** The plant admits [one vehicle](fixed-rules.md#traffic) in a staging row and in a rack
+aisle. It does not stop a policy from sending several vehicles to the same row or aisle. The waiters then
 stand on the node that the vehicle inside needs to leave by, and under `WaitOnly` the run deadlocks.
 
 Two cases are known:
@@ -108,8 +108,8 @@ warning. Its KPIs are those of a plant that stopped. The known causes:
 ended. A vehicle that rests in a rack aisle holds it in `view.held_aisles` for good. A missions policy that keeps
 one active mission in an aisle then stops serving that aisle.
 
-In the small reference plant, with one aisle, the whole plant stops: storage fills the rack's 24 slots, no
-retrieval or loading mission is given, and no order completes. The run ends at its horizon with no failure.
+In the small reference plant, with one aisle, the whole plant stops: once a vehicle rests in the aisle, no
+further mission into the aisle is given and no order completes. The run ends at its horizon with no failure.
 
 **What to do.** Use `NearestParking` under free flow too. Do not answer `Stay` for a vehicle on a service node,
 whether or not the rule is checked.

@@ -113,6 +113,7 @@ nav = [
     ]},
     { "Reference" = [
       { "Configuration" = "plant/reference/configuration.md" },
+      { "Building and running a plant" = "plant/reference/building-a-plant.md" },
       { "Sizing" = "plant/reference/sizing.md" },
       { "Geometry and node ids" = "plant/reference/geometry.md" },
       { "Fixed rules" = "plant/reference/fixed-rules.md" },
@@ -120,6 +121,7 @@ nav = [
       { "The plant view" = "plant/reference/view.md" },
       { "Reference policies" = "plant/reference/policies.md" },
       { "Demand" = "plant/reference/demand.md" },
+      { "Demand profiles" = "plant/reference/profiles.md" },
       { "KPIs" = "plant/reference/kpis.md" },
       { "Recorded state" = "plant/reference/recorded-state.md" },
       { "Failures" = "plant/reference/failures.md" },

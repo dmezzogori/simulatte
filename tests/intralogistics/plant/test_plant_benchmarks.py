@@ -523,11 +523,9 @@ def test_plant_reference_table_runs_two_scenarios(tmp_path: Path, capsys: pytest
     for order_row, fleet_row in zip(orders, fleets, strict=True):
         plant, seed, area, due, completed, late, _, _, missions, _, stock, _ = order_row
         assert fleet_row[:3] == [plant, seed, area] and late == "0.000"
-        utilization, waits, stuck, deadlocks = fleet_row[3:7]
+        waits, stuck, deadlocks = fleet_row[4:7]
         assert (stuck, deadlocks) == ("0", "0 / 0")
-        shown.append(
-            f"| {names[plant]} | {area} | {due} / {completed} | {missions} | {stock} | {utilization} | {waits} |"
-        )
+        shown.append(f"| {names[plant]} | {area} | {due} / {completed} | {missions} | {stock} | {waits} |")
     assert all(row in page for row in shown) and "No run has a late order, a stuck wait or a deadlock" in page
     assert all(f"`{row['demand_trace']}`" in page for row in rows)
     assert [row[2] for row in kpi_rows] == ["AssignAtRelease", "AssignAtRetrievalStart"] * 4

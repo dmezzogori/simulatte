@@ -74,7 +74,7 @@ back to absent with `config.with_overrides(dict.fromkeys(paths, None))`, `produc
 `t_prod` is the sum over the SKUs of their share of the pallets times their production time. When every SKU has
 the same production time no share is needed. Otherwise give the shares:
 `DemandSummary.from_config(base, pallet_shares=demand_shares(config))` takes them from the
-[saved profiles](demand.md#pallet-shares-for-the-sizer). Equal shares are never assumed.
+[saved profiles](profiles.md#pallet-shares-for-the-sizer). Equal shares are never assumed.
 
 **`Targets`**, usually `Targets.from_config(base)`: `line_utilization`, `dock_utilization`, `target_occupancy`,
 and `fleet_utilization` and `fleet_availability` for each fleet, all 1 by default except `target_occupancy`,
@@ -208,13 +208,21 @@ production; when an order gets a staging area is a decision of the
 |---|---|
 | `ok` | whether the sizing succeeded |
 | `config` | the completed configuration, with origin `computed` on what the sizer filled and its defaults filled; `None` after an error |
-| `inputs` | every input, by its configuration path |
-| `values` | every intermediate value, by the names of the formulas above (`t_cycle_C`, `module_count`, `d_A`, `t_mission_B`, `k_reference`, ...); the estimates of counts are `N_docks_auto`, `N_lines_auto`, `N_A_auto`, `N_B_auto`, `N_C_auto` |
+| `inputs` | every input: the fields read from `base` by their configuration path, and the five of the demand summary as `demand.Q`, `demand.T`, `demand.L_min`, `demand.deviation_min` and `demand.t_prod` |
+| `values` | every intermediate value, by the names of the formulas above (`t_cycle_C`, `module_count`, `d_A`, `t_mission_B`, `k_reference`, ...), with the exceptions listed under the table |
 | `candidates` | the warehouse pairs examined, each with `N_x`, `N_y`, `capacity` and `admissible` |
 | `iterations` | the steps of an iterated `k`, each with `k_current`, `counts`, `X_warehouse`, `Y_warehouse` and `new_k` |
 | `k_mode` | `given`, `estimated_once` or `iterated` |
 | `utilizations` | the nominal utilisations on the final counts |
 | `warnings`, `errors` | `Problem`s, as [validation](configuration.md#validation) returns them: read `path`, `value` and `constraint` |
+
+Some keys of `values` are not the names of the formulas:
+
+| Key | Holds |
+|---|---|
+| `N_docks_auto`, `N_lines_auto`, `N_A_auto`, `N_B_auto`, `N_C_auto` | the estimates of the counts, before a count that `base` holds replaces them |
+| `estimate_N_x_squared`, `estimate_N_x_floor`, `estimate_N_x_ceil`, and the same for `N_y` | the square of each warehouse estimate, and the floor and ceiling of its root; the root itself is not stored |
+| `level_height_0`, `level_height_1`, ... | the height of each level |
 
 `report.to_dict()` gives the report as data that JSON can hold, with exact values as text.
 
@@ -253,7 +261,7 @@ sizing still succeeds.
 | a count below its estimate | a count that `base` holds is below the sizer's nominal estimate; the count is kept |
 | `k` below `k_reference` | a given `k` is below the nominal time of one order |
 | a high utilisation | a nominal utilisation is 0.85 or more; one warning for each, with path `utilizations.<key>` |
-| validation's warning | a transverse warehouse with `cross_aisle_capacity` 1, carried from [validation](configuration.md#validation) |
+| validation's warning | the one warning of [validation](configuration.md#validation), carried into the report |
 
 The threshold is `sizing.UTILIZATION_WARNING_THRESHOLD`. Treat a utilisation warning as a reason to simulate the
 plant, or to lower the target utilisations so that the sizer adds capacity. It is not a boundary between plants

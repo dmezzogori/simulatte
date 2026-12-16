@@ -9,6 +9,33 @@ run. It assumes you have run a plant; the [overview](../index.md) does that. The
 stated in [fixed rules](../reference/fixed-rules.md#traffic), and the conditions and remedies, one by one, in
 [known limits](../reference/known-limits.md).
 
+## The floor in brief
+
+The deadlocks of this page are named after places of the plant's network, which the
+[overview](../index.md) does not name. This is the network of the small reference plant, `sr01_config()`:
+
+![The network of the small reference plant with its parts named: a production line, interface A, two racks either side of a rack aisle, interface B with its backbone, two staging areas of three rows each, interface C and a dock; below each backbone its base, a parking area and a charging station](../../assets/plant/network-terms.svg)
+
+<!-- Drawn by scripts/docs/plant_figures.py from plant_geometry and plant_network of sr01_config(). -->
+
+*Blue nodes hold two vehicles, grey nodes one.*
+
+- An **interface** is the strip of floor between two parts of the plant: interface A between the lines and the
+  warehouse, B between the warehouse and the staging areas, C between the staging areas and the docks.
+- A **backbone** is the vertical line of nodes in the middle of an interface. Everything on either side of the
+  interface connects to it, so every vehicle that crosses the interface travels on it. At its foot, the **base**
+  leads to the interface's parking area on one side and its charging station on the other.
+- A **rack aisle** is the lane between two racks, from which a vehicle reaches their slots. A **staging row** is
+  one of the three lanes of a staging area. The backbone node that a row joins is the row's **junction**.
+- In a **longitudinal** warehouse, as in the figure, the rack aisles run in the direction of the flow, from
+  interface A to interface B. In a **transverse** warehouse they run across it, between two **end aisles**, and
+  **internal cross aisles** may cut them. The end aisles and the cross aisles are then the ways in and out.
+- Fleets A and B are **separate** when each has its own vehicles: fleet A works on interface A and fleet B on
+  interface B, and both enter the rack aisles. They are **shared** when `fleets.management_AB` makes them one
+  fleet, whose vehicles serve both legs and travel on both interfaces.
+
+[Geometry and node ids](../reference/geometry.md) draws both kinds of warehouse and names every node.
+
 ## How vehicles share the floor
 
 Under congestion every node of the network holds a fixed number of vehicles, and a vehicle advances only when

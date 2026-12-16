@@ -179,8 +179,8 @@ failure, that instant included.
 
 ## A standstill is not a failure
 
-A run can stand still to its horizon and end as a completed run: no `RunFailure` is raised, and an experiment
-averages its KPIs with those of the good replications. [Standstills](known-limits.md#standstills) lists the known
+A plant that stops working without a deadlock raises no `RunFailure`: the run ends at its horizon as a
+completed run, and an experiment averages its KPIs with those of the good replications. [Standstills](known-limits.md#standstills) lists the known
 causes, and [Standstill](kpis.md#standstill) the KPIs that point to one.
 
 Read a replication that these KPIs flag before you average it: open its recording and decide whether it measures

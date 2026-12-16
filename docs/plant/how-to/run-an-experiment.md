@@ -224,7 +224,7 @@ with the others. [Detect a standstill](detect-a-standstill.md) shows how to find
 so the configurations face the same orders at each index. The environment's seed is that seed: `run.seed` of
 the file is not read. The results list the hash of each replication's demand trace, and end that list with
 `demand-trace.jsonl: the same in every configuration at each index` when the demand was the same. Publish
-those hashes with a comparison. [A plant in an experiment](../reference/configuration.md#a-plant-in-an-experiment)
+those hashes with a comparison. [A plant in an experiment](../reference/building-a-plant.md#a-plant-in-an-experiment)
 states these rules in one place.
 
 ## The same from Python

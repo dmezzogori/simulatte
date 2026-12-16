@@ -64,13 +64,23 @@ Demand trace: 5 orders, sha256:99395afec5c2f53c48c7f63e6e84db599c3d78c92a5fa6803
 Failures: none
 ```
 
+Two lines report the preparation:
+
+- **`Calibration: simplified mode`.** In simplified mode you give the share of orders that hold one SKU, here
+  0.450, and `prepare_demand` sets the concentration of every profile to reach it. The line gives the target and
+  the share that the calibrated profiles are expected to give.
+  [The share of one-SKU orders](../reference/profiles.md#the-share-of-one-sku-orders) describes both modes.
+- **`Sizer: ...`.** The script takes the counts of lines, docks, rack modules and vehicles out of the
+  configuration and has the [sizer](../reference/sizing.md) compute them from this demand. `True` says that the
+  sizer returns the counts of the small reference plant.
+
 The five orders of the run say little about the demand: class B has 0.300 of the expected pallets and 0.033 of
 the observed ones. Over 2,000 orders drawn from the generator alone, each share is within a few hundredths of
 the expected one.
 
 The figures that depend on the orders can differ on another platform, where the maths library rounds
 differently; the lines about the profiles, the calibration and the sizer do not.
-[Profiles](../reference/demand.md#profiles) describes profiles, their construction and the report.
+[Profiles](../reference/profiles.md) describes profiles, their construction and the report.
 
 ## The script
 

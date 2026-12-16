@@ -85,7 +85,21 @@ loaded at 2324 s, before the deadline, so the order is not late.
 ## 2. Read the KPIs
 
 Counting orders by hand does not go far. `plant.attach_kpis()` attaches the plant's collectors, which measure
-over the observed window. Add the marked lines and replace the prints:
+over the observed window. Attach them before `plant.run()` and replace the prints, so that the end of the program
+becomes:
+
+```python
+collectors = plant.attach_kpis()  # new: before the run
+plant.run()
+
+kpis = collectors.plant.scalars()  # new
+for name in ("orders_due", "orders_due_completed", "late_share", "b_mission_time_mean", "rack_occupancy_mean"):
+    print(f"{name}: {kpis[f'coordinator/{name}']:.2f}")
+for key, fleet in collectors.fleets.items():
+    print(f"fleet {key} utilization: {fleet.scalars()[f'fleet-{key}/utilization']:.2f}")
+```
+
+The whole program is now:
 
 ```python { .run }
 from simulatte.intralogistics.plant import (
@@ -232,7 +246,33 @@ the pallet that entered the rack first. A policy of your own is a class with one
 `choose(view, order, sku)`, that returns the candidate pallets, best first.
 
 The policy below prefers a pallet on the lowest level, which needs no lift, and among those the one nearest to
-the order's staging area. Add the class above `run`, and change the last line:
+the order's staging area. Add the class above `run`:
+
+```python
+class LowestThenNearest:
+    """Retrieval: the pallets of a SKU, lowest rack level first, then nearest to the order's staging area."""
+
+    def choose(self, view, order, sku):
+        destination = view.drop_position(order)  # where the order's next pallet goes
+        if destination is None:
+            return []
+        return sorted(
+            view.stock(sku),
+            key=lambda pallet: (
+                view.level_height(pallet.holder),
+                view.distance(pallet.holder, destination, loaded=True),
+                view.ordinal(pallet),
+            ),
+        )
+```
+
+Then change the last line, to compare the named policy with yours:
+
+```python
+compare(run(), run(retrieval=LowestThenNearest()))
+```
+
+The whole program is now:
 
 ```python { .run }
 from simulatte.intralogistics.plant import (

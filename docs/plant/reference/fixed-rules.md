@@ -15,7 +15,7 @@ places these rules refer to.
 | Batch | an order and one of its SKUs: the production of that quantity, on one line |
 | Pallet | an identified object of one SKU, not a stock counter |
 | Available pallet | at its position, with no commitment and no exit reservation |
-| Commitment | membership of a pallet in an order, from the confirmation of its B mission until it is loaded |
+| Commitment | membership of a pallet in an order, from the confirmation of its B mission; it holds through the delivery |
 | Reservation | an exclusive claim, by a confirmed mission, on a pallet's exit or on a destination position |
 | Mission | one pallet from its position to a destination with one vehicle: type A (line to rack), B (rack to staging) or C (staging to truck) |
 | Mission start | the start of the unloaded travel to the pallet, or of the pick-up when the vehicle is already there; a confirmation is not a start |
@@ -137,6 +137,14 @@ When an order gets an area, and which, is decided by the [area assignment slot](
 The **expected positions** of an order of `q` pallets are the first `q` of this sequence: columns 11, 10, ..., 1,
 and in each column rows 3, 2, 1. Column 11 is on the truck side. The last column used may be partial.
 
+![A staging area of three rows and eleven columns that serves an order of 14 pallets. The expected positions are numbered 1 to 14 from column 11, on the truck side, back to column 7. Column 11 is the pick column: one of its pallets is already picked up. Column 10 is the open column: two pallets stand in it and its third position is reserved. Fleet B enters the rows on the warehouse side and fleet C on the truck side](../../assets/plant/staging-columns.svg)
+
+<!-- Drawn by scripts/docs/plant_figures.py; a schematic, not a recorded frame. -->
+
+*An area that serves an order of 14 pallets, with the expected positions numbered in their sequence. Column 10 is
+still the open column, because the drop-off at position 6 is only reserved. Column 11 is still the pick column,
+because two of its pallets are not picked up.*
+
 - **The open column**, for drop-offs, is column 11 from the assignment. The next column opens when every drop-off
   expected in the previous one has happened. That is judged by the order's history, not by what stands in the
   area: a position that is only reserved does not count, and a pallet that fleet C has already picked up does.
@@ -178,8 +186,8 @@ Each row is a lane that admits one vehicle at a time.
 - **Departure.** When the last pallet of its order is in the truck and the vehicle has left it, the truck leaves.
   At that instant, with no manoeuvring time, the order is complete, its `loading_end` is set and the dock is free.
 
-The deadline, `appointment + loading_time_allowance`, stays anchored to the appointment whatever the truck's
-actual arrival.
+The deadline is part of the order and does not move with the truck's actual arrival. The built-in generator sets
+it to `appointment + loading_time_allowance`.
 
 ## Fleets
 
@@ -276,9 +284,8 @@ so the row's way out stays free.
 the aisle held waits outside it, on the node before the aisle's junction. The plant enforces this whatever your
 policies decide, so no policy can put two vehicles inside an aisle.
 
-!!! warning "Keep `cross_aisle_capacity` at 2 in a transverse warehouse"
-    A vehicle held out of an aisle waits on an end aisle or a backbone. With a capacity of 1 the waiting vehicles
-    can deadlock under `WaitOnly`. Validation warns about the value and does not refuse it.
+In a transverse warehouse that vehicle waits on an end aisle, which is why
+[those aisles need two lanes](known-limits.md#a-transverse-warehouse-needs-two-lane-cross-aisles).
 
 **Routes.** A route uses existing arcs and never crosses an occupied staging position. Inside a staging row the
 route is the row's own path.

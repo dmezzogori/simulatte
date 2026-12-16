@@ -49,7 +49,7 @@ policy: the slot 'rest' has no policy 'StayInPlace'; its policies are NearestPar
 |---|---|
 | `REFERENCE_POLICIES` | the read-only registry: for each slot, its policies by name. A name is the policy's class name, with no alias |
 | `policy(slot, name, **params)` | builds one policy, with its parameters; `KeyError` for an unknown slot or name |
-| `plant_controller(area_assignment=, storage=, retrieval=, missions_ab=, missions_c=, rest=, charging=, traffic=, routing=)` | builds a `PlantController`; each argument is a name, built without parameters, or a policy object |
+| `plant_controller(area_assignment=, storage=, retrieval=, missions_ab=, missions_c=, rest=, charging=, traffic=, routing=, uses_helpers=True)` | builds a `PlantController`; each slot's argument is a name, built without parameters, or a policy object, and `uses_helpers` is [the controller's](slots.md#the-controller) |
 
 To replace one slot by a policy of your own and keep the others as names, merge the dictionaries:
 `plant_controller(**(names | {"retrieval": LowestLevelPallet()}))`.

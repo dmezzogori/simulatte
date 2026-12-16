@@ -54,9 +54,10 @@ def test_the_gallery_pages_show_the_output_of_their_scripts(doc_name: str, capsy
     assert_same_output(capsys.readouterr().out, shown, f"{doc_name} no longer shows what {PAIRS[doc_name]} prints")
 
 
-# The plant overview's first plant and the plant mini example page are `examples/plant_mini.py`, written as plain
-# `python` blocks: the script records a trace, which needs the thread that the browser's Python cannot start, so neither
-# block has a Run button. Both are equal to the file, and the overview's block runs here in a directory of its own.
+# The plant overview's first plant is `examples/plant_mini.py`, written as a plain `python` block: the script records a
+# trace, which needs the thread that the browser's Python cannot start, so the block has no Run button. It is equal to
+# the file and runs here in a directory of its own. The example page of the script links the overview and repeats
+# neither the script nor its output.
 PLAIN_BLOCK = re.compile(r"```python\n(.*?)\n```", re.DOTALL)
 PLANT = ROOT / "docs" / "plant"
 MINI_PAGES = (PLANT / "index.md", PLANT / "examples" / "plant-mini.md")
@@ -66,12 +67,13 @@ def mini_blocks(page: Path) -> list[str]:
     return [block for block in PLAIN_BLOCK.findall(page.read_text(encoding="utf-8")) if block.startswith('"""A mini')]
 
 
-def test_the_plant_mini_example_is_equal_in_the_overview_and_on_its_example_page() -> None:
+def test_the_plant_mini_example_is_shown_in_the_overview_and_linked_from_its_example_page() -> None:
     script = (EXAMPLES / "plant_mini.py").read_text(encoding="utf-8")
-    for page in MINI_PAGES:
-        blocks = mini_blocks(page)
-        assert len(blocks) == 1, f"{page.name}: expected one plant mini block, found {len(blocks)}"
-        assert blocks[0].strip("\n") == script.strip("\n"), f"{page.name}: the block has drifted from plant_mini.py"
+    overview, example = MINI_PAGES
+    blocks = mini_blocks(overview)
+    assert len(blocks) == 1, f"{overview.name}: expected one plant mini block, found {len(blocks)}"
+    assert blocks[0].strip("\n") == script.strip("\n"), f"{overview.name}: the block has drifted from plant_mini.py"
+    assert not mini_blocks(example) and "(../index.md#a-first-plant)" in example.read_text(encoding="utf-8")
 
 
 def test_the_plant_overviews_first_plant_runs_and_records_its_trace(
@@ -87,10 +89,9 @@ def test_the_plant_overviews_first_plant_runs_and_records_its_trace(
     assert re.fullmatch(r"orders_due_completed \d+ of \d+ due in the window, orders_completed \d+", output[1])
     assert output[2].startswith("late share ")
     assert [line.split(":")[0] for line in output[3:]] == ["fleet A", "fleet B", "fleet C"]
-    # The orders come at a fixed interval, so the output that both pages show is the script's, line for line.
-    for page in MINI_PAGES:
-        shown = page.read_text(encoding="utf-8").splitlines()
-        assert all(line in shown for line in output), f"{page.name} shows the output of the script"
+    # The orders come at a fixed interval, so the output that the overview shows is the script's, line for line.
+    shown = MINI_PAGES[0].read_text(encoding="utf-8").splitlines()
+    assert all(line in shown for line in output), "the overview shows the output of the script"
     trace = tmp_path / "plant_mini.simtrace"
     assert trace.is_file(), "the script writes its trace to the current directory"
     recorded = Trace.open(trace)
@@ -337,6 +338,20 @@ def test_the_plant_pages_run_blocks_print_the_output_they_show(page: Path, capsy
         assert capsys.readouterr().out == output, f"{page.name}: block {index + 1} no longer prints what the page shows"
 
 
+def test_the_plant_tutorials_added_lines_are_lines_of_the_program_that_follows() -> None:
+    """Steps 2 and 4 show the lines they add in plain blocks before the whole program: each such block is a run of
+    consecutive lines of the next run block."""
+    page = (PLANT / "tutorial.md").read_text(encoding="utf-8")
+    added = [
+        (match.group(1), RUN_BLOCK.search(page, match.end()))
+        for match in PLAIN_BLOCK.finditer(page)
+        if not match.group(1).startswith("# file:")
+    ]
+    assert len(added) == 3
+    for block, program in added:
+        assert program is not None and block in program.group(1), f"not in the next program:\n{block}"
+
+
 def test_the_demand_how_tos_program_records_and_replays_a_trace(tmp_path: Path) -> None:
     """The program writes a file, so it is a plain block, run here as a script in a directory of its own."""
     from simulatte.intralogistics.plant import DemandTrace
@@ -418,7 +433,8 @@ PLANT_REFERENCE_BLOCKS = {
     "geometry.md": 1,
     "view.md": 1,
     "policies.md": 1,
-    "demand.md": 3,
+    "profiles.md": 1,
+    "demand.md": 2,
     "failures.md": 1,
     "recorded-state.md": 1,
 }

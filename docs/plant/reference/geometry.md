@@ -32,6 +32,23 @@ and to check a layout by hand. `plant_geometry(config)` returns the coordinates,
 Pallets flow in the direction of x: fleet A carries them across interface A into the racks, fleet B across
 interface B into the staging areas, and fleet C across interface C into the trucks.
 
+The small reference plant has a longitudinal warehouse: its rack aisle runs along x. In a transverse warehouse the
+rack aisles run along y:
+
+![The network of the transverse reference plant: three production lines on the left, a warehouse of two vertical rack aisles between a lower and an upper end aisle with one internal cross aisle between them, two staging areas and two docks on the right](../../assets/plant/network-transverse.svg)
+
+<!-- Drawn by scripts/docs/plant_figures.py from plant_geometry and plant_network of sr03a_config(). -->
+
+*The network of the transverse reference plant, `sr03a_config()`.*
+
+1. The **lower end aisle**, horizontal aisle `H0`: its ends `H0:in` and `H0:out`, and its crossings `H0:0` and
+   `H0:1` with the two rack aisles.
+2. The **internal cross aisle**, horizontal aisle `H1`: its crossings with the rack aisles are `X0:0` and `X0:1`.
+3. The **upper end aisle**, horizontal aisle `H2`.
+4. A **rack aisle**, `W0`, from the lower end aisle to the upper one, with the nodes `W0:0` to `W0:5`.
+5. A **warehouse access**, `H1:in`: the ends of the three horizontal aisles are the ways into the warehouse.
+6. Two **racks** back to back, one served from each rack aisle.
+
 ## Coordinates
 
 The origin is the bottom-left corner of the smallest rectangle that encloses the lines, the warehouse, the
@@ -234,9 +251,8 @@ the node `SA0.0:1.1` and `(2, 10)` the node `SA0.0:3.11`.
 A connection admits one vehicle at a time, shared by both directions. The arcs between consecutive backbone
 nodes and along a cross or end aisle allow passing.
 
-A **staging row** and a **rack aisle** are zones of capacity 1: one vehicle is in a row, or in an aisle, at a
-time. A vehicle that finds the zone held waits outside it, on the node before the junction it would enter by.
-[Fixed rules](fixed-rules.md#traffic) states the traffic rules, and
+A staging row and a rack aisle are also [zones](#node-ids) of capacity 1.
+[Fixed rules](fixed-rules.md#traffic) states what that means for the vehicles, with the other traffic rules, and
 [the explanation of traffic](../explanation/traffic.md) says why the network is built this way.
 
 Capacities are part of the plant, not of a policy: they are the same for every policy you compare.
@@ -251,7 +267,7 @@ are:
 - every node of an aisle zone: the slot nodes and, in a longitudinal warehouse, `W<k>:in` and `W<k>:out`;
 - staging positions, the access nodes of the rows, and the rows' junctions on the backbones;
 - dock nodes;
-- charging stations.
+- charging stations: for a vehicle, those that admit its fleet.
 
 Parking areas, the other backbone nodes, the base and path nodes and the nodes of cross and end aisles are not
 service nodes.

@@ -119,8 +119,8 @@ carries a pallet on that leg: it leaves an origin position after a pick-up and r
 drop off.
 
 !!! warning "A route query about a vehicle with an empty battery fails the run"
-    `route_length` and `route_cost` fail the run with `battery_depleted` when the vehicle's battery is empty.
-    `distance` takes no vehicle and never does.
+    `route_length` and `route_cost` fail the run with `battery_depleted` when the vehicle's battery is empty,
+    unless the vehicle stands on a charging station of its fleet. `distance` takes no vehicle and never does.
 
 `start_node` matters for a vehicle on a rest or make-way move, which is free and can be given a mission: its
 next travel starts where the move would come to rest if it were interrupted now, not at its last node.
@@ -143,7 +143,7 @@ These come from the generic `View` and are the ones a plant policy most often ne
 | `idle_vehicles(fleet=None)` | the idle vehicles, of one fleet or of all; a vehicle that has charged and still stands on its station is not among them |
 | `node(agv)` | the node a vehicle is on |
 | `charging(agv)` | whether a vehicle is sent to charge: true from the charge decision until the vehicle leaves the station |
-| `level(agv)` | a vehicle's battery level |
+| `level(agv)` | a vehicle's battery level; `None` for a vehicle without a battery |
 | `stations(fleet)`, `parking(fleet)` | the charging stations and the parking areas of a fleet |
 | `parking_free(area)` | the places of a parking area that are neither taken nor reserved |
 | `on_service_node(agv)` | whether a vehicle stands on a service node; always false under free flow |
