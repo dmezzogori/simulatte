@@ -497,11 +497,11 @@ class TestRouters:
         by = {node.id: node for node in nodes}
         links = [("X", "P"), ("X", "Q"), ("X", "T"), ("P", "FAR"), ("X", "Z")]  # those of `fan`, and X to Z
         w.controller.view = OtherGraph(w.controller.view, LayoutGraph(nodes, [Arc(by[a], by[b]) for a, b in links]))
-        with pytest.raises(ValueError) as today:
+        with pytest.raises(ValueError) as plain:
             oracle_standard_target(w.fleet.executor, w.agvs["M"])
         with pytest.raises(ValueError) as ranked:
             standard_target(w.fleet.executor, w.agvs["M"])
-        assert str(ranked.value) == str(today.value)
+        assert str(ranked.value) == str(plain.value)
 
     @pytest.mark.parametrize(
         "make",
@@ -523,13 +523,13 @@ class TestRouters:
     def test_an_invalid_route_of_a_custom_router_raises_as_in_the_oracle_wherever_it_ranks(self, odd: str) -> None:
         router = Forwarding(ShortestDistanceRouter(), odd, lambda found: Route(found.nodes[:1], found.cost))
         w = fan_world({"B": "FAR"}, router=router, **FULL_ZONE)
-        with pytest.raises(ValueError) as today:
+        with pytest.raises(ValueError) as plain:
             oracle_standard_target(w.fleet.executor, w.agvs["M"])
         with pytest.raises(ValueError) as ranked:
             standard_target(w.fleet.executor, w.agvs["M"])
         assert (
             str(ranked.value)
-            == str(today.value)
+            == str(plain.value)
             == (f"Forwarding returned an invalid route from X to {odd}: it does not end at {odd}")
         )
 
@@ -580,13 +580,13 @@ class TestRouters:
                 pass  # raised by both: a cost that does not order compared with another among those that pass
         assert (checked.searches, checked.unordered, checked.differences) == (1, int(unordered), [])
         examined = sum(1 for call in calls if call[0] == "admissible")
-        today = 3  # P, Q and T
+        plain = 3  # P, Q and T
         if unordered:
             assert checked.observed["ranked"] == checked.observed["oracle"]
-            assert examined == 2 * today
+            assert examined == 2 * plain
         else:
             assert checked.observed["ranked"] < checked.observed["oracle"]
-            assert examined < 2 * today
+            assert examined < 2 * plain
 
 
 class TestUserCallables:
@@ -659,14 +659,14 @@ class TestUserCallables:
         for P, first in node order. The plain loop raises at P and never reads T's last leg; the ranked search reads it,
         takes T and never reaches P."""
         m = mission_world(fan, {"M": "X"}, parking={"PA": ("T", 1)}, controller_options={"derive_corridors": False})
-        view, today, ranked = m.controller.view, [], []
-        monkeypatch.setattr(m.controller, "view", RecordingView(view, today, ("X", "P")))
+        view, plain, ranked = m.controller.view, [], []
+        monkeypatch.setattr(m.controller, "view", RecordingView(view, plain, ("X", "P")))
         with pytest.raises(LookupError):
             oracle_standard_target(m.fleet.executor, m.agvs["M"], idle=True)
         monkeypatch.setattr(m.controller, "view", RecordingView(view, ranked, ("X", "P")))
         assert standard_target(m.fleet.executor, m.agvs["M"], idle=True) is m.nodes["T"]
-        assert ("blockers", "M", "X", "T") in ranked and ("blockers", "M", "X", "T") not in today
-        assert ("blockers", "M", "X", "P") in today and ("blockers", "M", "X", "P") not in ranked
+        assert ("blockers", "M", "X", "T") in ranked and ("blockers", "M", "X", "T") not in plain
+        assert ("blockers", "M", "X", "P") in plain and ("blockers", "M", "X", "P") not in ranked
 
     @pytest.mark.pause_coverage  # world runs: see TestWorlds
     @pytest.mark.parametrize("seed", PRIORITY[:2])

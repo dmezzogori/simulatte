@@ -24,7 +24,7 @@ from simulatte.layout import GraphRef, LayoutError, LayoutLimits
 from simulatte.layout.lifecycle import PreparationState
 from simulatte.server import Server
 from simulatte.trace import Trace
-from tests.core.test_g1_acceptance import _GOLDEN_PLATFORM, GOLDEN_REFERENCE, HORIZON, SEED, build_reference_shop
+from tests.core.test_reference_shop import _GOLDEN_PLATFORM, GOLDEN_REFERENCE, HORIZON, SEED, build_reference_shop
 
 
 def test_a_fresh_environment_has_a_layout_created_on_first_access() -> None:
@@ -102,7 +102,7 @@ def _reference_values() -> dict:
 
 
 def test_a_production_model_keeps_its_ids_events_and_fingerprint() -> None:
-    """The reference shop of ``tests/core/test_g1_acceptance.py``: the layout that activation creates changes no id,
+    """The reference shop of ``tests/core/test_reference_shop.py``: the layout that activation creates changes no id,
     no event and no fingerprint of a production model."""
     values = _reference_values()
     assert values["initial"] == ["lathe", "psp", "router", "shopfloor", "wc-0", "wc-1", "wc-2", "wc-3"]

@@ -189,7 +189,7 @@ def test_reference_shop_records_seeks_replays_and_digests(tmp_path: Path) -> Non
     # ... and across PYTHONHASHSEED values in fresh processes.
     script = (
         f"import sys; sys.path.insert(0, {str(Path(__file__).parent)!r}); "
-        "from test_g1_acceptance import run_digest; print(run_digest())"
+        "from test_reference_shop import run_digest; print(run_digest())"
     )
     for hash_seed in ("0", "1", "123"):
         completed = subprocess.run(
