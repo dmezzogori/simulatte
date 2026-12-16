@@ -93,6 +93,10 @@ nav = [
 [project.extra.analytics]
 provider = "custom"
 
+[project.markdown_extensions.admonition]
+
+[project.markdown_extensions."pymdownx.details"]
+
 [project.markdown_extensions."pymdownx.highlight"]
 use_pygments = true
 

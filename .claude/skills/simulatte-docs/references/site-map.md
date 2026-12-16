@@ -2,8 +2,8 @@
 
 The navigation in `zensical.toml` has these sections, in this order. Inside a section, pages are typed (overview,
 tutorial, how-to, explanation, reference) and the navigation groups them by type once a section has more than a
-few pages. `zensical.toml` is edited by the coordinator of the refactor; a worker reports the entries its pages
-need.
+few pages. A writer edits the block of their own section in `zensical.toml` (see "Moving and splitting pages" in
+the skill).
 
 ## Sections
 
@@ -41,7 +41,7 @@ positions.
 **Reference.** API (members shown, split by subsystem); event catalogue; command line.
 
 **Project.** Contributing; Studio development (renderer, protocol, checks); agent skills; changelog; upgrading;
-PyPy; reinforcement learning (experimental).
+PyPy; Windows; reinforcement learning (experimental).
 
 ## Routing: this content goes there
 

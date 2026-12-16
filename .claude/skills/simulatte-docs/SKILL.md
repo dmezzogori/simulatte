@@ -40,6 +40,15 @@ A page does one job, because a reader in the middle of a task wants one thing fr
 A rule is stated once, in reference. Other pages say the part the reader needs now and link to it. When you find the
 same rule in two places, keep the reference one and replace the other by a sentence and a link.
 
+Three kinds of page sit beside the five types:
+
+- **Home** is an overview of the whole library. It also holds the task map ("I want to...") and the citation.
+- **Platform pages** (Windows, PyPy) are how-tos and may end with a table of what works there.
+- **Project pages** (contributing, Studio development) are for contributors and may assume the repository.
+
+A how-to may carry a short table of a command's options until the command-line reference page exists; after that
+the table lives there and the how-to links to it.
+
 A tutorial starts from an empty file. A tour of slices of a script written beforehand is not a tutorial: the reader
 cannot run a slice.
 
@@ -55,7 +64,10 @@ docstring, with no exception:
 - **The record of the work**: seed lists, commit hashes, counts of acceptance runs, machine names and load,
   dates of measurements, "as first built", "the review added".
 - **Comparisons with an earlier version**. A page describes the present. What changed is in the changelog and the
-  upgrading note.
+  upgrading note. Where the software itself treats old data differently and the user can meet it (a recording made
+  by an older version), say "an older version" and what the user sees, with no version number.
+- **The current version number**, except in the citation blocks of the home page and the README, which a test
+  compares with `CITATION.cff`.
 
 The plant's reference configurations have API names that look like codes: `sr01_config()` to `sr04_config()`. Those
 stay, as code. In prose give each a plain name on first use ("the small reference plant, `sr01_config()`") and use
@@ -85,7 +97,12 @@ rule with at most one figure and name the script under `benchmarks/` that reprod
 - A block that claims to run is run before you commit. A complete program is a `{ .run }` block when it runs under
   Pyodide and stays under `tests/test_docs_run_blocks.py`; a script in `examples/` that a page shows is embedded
   whole and compared by that test.
-- An example is the smallest program that shows its point, has a seed, and prints something. Show the output.
+- An example is the smallest program that shows its point, has a seed, and prints something. Show the output in
+  a `text` block straight after the code, copied from a real run. Where the output is deterministic, a test in
+  `tests/test_docs_run_blocks.py` compares the block with what the program prints (see the tests of the home page
+  and the quickstart); a figure that can differ in its last digit across platforms is printed rounded.
+- A block that cannot run in the browser (it writes a file, starts a thread) is a plain block, followed by one
+  sentence that says it has no Run button and why. That sentence is the only caveat of its kind the page needs.
 - A page shows a few examples, not a script library. A long script goes in `examples/` and gets a page of its own.
 - An excerpt is marked as one and names the file it is cut from.
 
@@ -96,13 +113,21 @@ read than to see.
 
 - **Map frames**: `node studio/harness/render.mjs <out-dir>` renders the fixtures of `studio/fixtures/map` to PNG
   (the output directory must be outside `studio/`). Use it for the map of a plant, a network or a traffic case.
-- **Studio screenshots**: from a real recording made by a script in `examples/`, opened with `simulatte view`.
-  Write next to the image, in an HTML comment, the script, the seed and the time of the frame, so that it can be
-  made again.
+- **Studio screenshots**: from a real recording, captured by `node scripts/docs/studio_screenshots.mjs [out-dir]`
+  (Playwright; the script serves each recording with `simulatte view` and is where every capture of the site is
+  defined, so add yours to it). In a tutorial or how-to the recording is made by the page's own program, which the
+  script reads out of the page, so that the picture shows what the reader will get; elsewhere by a script in
+  `examples/`. Capture scripts live under `scripts/docs/`, never under `studio/`, whose files are fingerprinted
+  into the built assets. Use a 1280-pixel window at scale 1.5 and keep an image under about 450 kB. Write beside
+  the image, in an HTML comment, the program, the seed and the time of the frame.
+- **Annotations**: numbered marks drawn by the capture script, and a numbered list under the image that says what
+  each mark is.
 - **Mermaid** for flows and state machines (the fence is configured in `zensical.toml`).
 
-Images go in `docs/assets/`, with alt text that says what the figure shows, and a caption when the reader must
-look at a particular thing in it.
+Images go in `docs/assets/` (Studio's in `docs/assets/studio/`), with alt text that says what the figure shows.
+A caption, when the reader must look at a particular thing, is a paragraph in italics under the image. Look at
+every image before you commit it and check that it shows what its alt text says. When your rewrite leaves an image
+unused, remove it from the repository.
 
 ## Docstrings
 
@@ -119,8 +144,22 @@ for a design goes in a comment beside the code, in plain words, not in the docst
 3. Update the docstrings and, if the public agent skills under `skills/` mention it, those.
 4. Add the changelog entry; if a user must change code, add it to the upgrading note. Nowhere else does the site
    say that something changed.
-5. A new page takes one type, opens as described above, and is added to the navigation in `zensical.toml`. A page
-   that moves leaves a `template: redirect.html` stub at its old path, so that old links keep working.
+5. A new page takes one type, opens as described above, and is added to the navigation in `zensical.toml`.
+
+## Moving and splitting pages
+
+A page keeps its path while its subject stays the same. When its title or subject changes, or it is split, the new
+pages get paths in their section's directory and the old path becomes a `template: redirect.html` stub to the
+page that took over its main subject. A stub keeps the URL but not the anchors, so whoever moves a page also
+repairs every link to it across the site, anchors included (`grep -rn 'old-name.md' docs/ README.md
+CONTRIBUTING.md`); those link edits are allowed in pages you do not own. The build prints a warning for a dead
+anchor: read its output. Link to a page another writer will move at its present path.
+
+In `zensical.toml` edit the block of your own section; when a page of yours belongs in another section, add that
+one entry there and say so in your report.
+
+The README mirrors the site in four places, which change together with the home page: "What is Simulatte?", the
+first example, the installation commands and the citation.
 
 ## Development files
 
@@ -135,8 +174,8 @@ Counts of internal references are held under ceilings in `tests/docs_internal_ce
 `docs/`, and one per package (directory) for the docstrings under `src/simulatte`. A page or package that is not
 listed has a ceiling of 0, so a new page starts clean. The ceilings only go down.
 
-When you finish a page, add its path to `"migrated"` in that file: it must then have no ceiling and no paragraph
-over the limit. After removing references, lower the ceilings:
+When you finish a page, add its path to `"migrated"` in that file (redirect stubs too), keeping the list sorted:
+it must then have no ceiling and no paragraph over the limit. After removing references, lower the ceilings:
 
 ```bash
 uv run python scripts/check_docs_internal.py --update
@@ -149,6 +188,9 @@ uv run --all-extras zensical build
 uv run --all-extras python scripts/check_docs_links.py
 uv run --all-extras pytest tests/test_docs_links.py tests/test_docs_internal.py tests/test_docs_run_blocks.py --no-cov
 ```
+
+Then open your pages in the built site (`uv run --all-extras zensical serve`) and look at them: admonitions,
+tables, images, Run buttons and redirects. No check sees a block that renders as raw text.
 
 The pattern catches the shapes it can tell from ordinary names. A bare `R1` or `W7` in running text passes it, and
 so do seeds, hashes and "as first built". The check is a floor; the rules above are the standard.

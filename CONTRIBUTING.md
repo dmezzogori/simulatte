@@ -74,7 +74,7 @@ The build hook rejects missing, tampered or stale assets. Rebuild after changing
 frontend inputs. An sdist includes validated assets and builds offline without
 Node when Python build dependencies are installed. `scripts/build_docs_wheel.sh`
 also requires the assets above because the documentation embeds a complete wheel.
-See [Studio](docs/development/studio.md) for browser checks and recording examples.
+See [Studio](docs/development/studio.md) for building the Studio workspace and its browser checks.
 
 To look at a change to the Studio scene, render the fixture frames with the harness, writing the PNGs outside
 `studio/`:
