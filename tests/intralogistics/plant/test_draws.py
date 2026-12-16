@@ -1,10 +1,12 @@
-"""Draws of the distribution forms and the draw rules of plan 4 (companion X-20, R-02, D-04; P4-D1, P4-D2; Task 51).
+"""Draws of the distribution forms, and the rules that keep the plant's draws reproducible: every draw comes from a
+named stream of the environment handed to the module, never from the ``random`` module or ``env.rng``, and floats are
+summed with ``math.fsum``.
 
-The ``ast`` check at the top lists the modules of plan 4 that draw; each task that created one of them added its file
-name to ``DRAW_MODULES`` (Task 52 ``profiles.py``, Task 53 ``construction.py``, Task 54 ``generator.py``, Task 55
-``reference.py``). Every module of the list exists, and the check fails for one that does not;
-``test_the_draw_modules_that_exist`` pins the list. ``reference.py`` is also held to W80's rules of what a reference
-policy reads and to P-04's draws by ``random()`` alone (``POLICY_MODULES``, ``policy_violations``).
+The ``ast`` check at the top lists the modules of the plant package that draw (``DRAW_MODULES``); a new module that
+draws is added there. Every module of the list exists, and the check fails for one that does not;
+``test_the_draw_modules_that_exist`` pins the list. ``reference.py`` is also held to the rules of what a reference
+policy may read (the view's queries, nothing private, no environment) and to draws by ``random()`` alone
+(``POLICY_MODULES``, ``policy_violations``).
 """
 
 from __future__ import annotations
@@ -24,16 +26,16 @@ from simulatte.intralogistics.plant.draws import index, sampler
 
 PLANT_DIR = Path(plant_package.__file__).parent
 
-# The modules of plan 4 whose draws the rules below constrain (P4-D1). Each task adds its module here.
+# The modules of the plant package whose draws the rules below constrain. A new module that draws is added here.
 DRAW_MODULES = ("draws.py", "profiles.py", "construction.py", "generator.py", "reference.py")
 
-# The only module that may construct a ``random.Random`` (D-44's stream).
+# The only module that may construct a ``random.Random`` (the stream of the profiles' construction).
 CONSTRUCTION_MODULE = "construction.py"
 
-# The modules of the reference policies, held besides to W80 (what a policy reads, the public ``forbidden_reads``) and
-# to P-04's draws by ``random()`` alone (``policy_violations``).
+# The modules of the reference policies, held besides to what a policy may read (the public ``forbidden_reads``) and
+# to draws by ``random()`` alone (``policy_violations``).
 POLICY_MODULES = ("reference.py",)
-# The drawing methods of ``random.Random`` other than ``random()``, which a policy does not call (P-04).
+# The drawing methods of ``random.Random`` other than ``random()``, which a policy does not call.
 OTHER_DRAWS = frozenset(
     name for name in dir(random.Random) if not name.startswith("_") and callable(getattr(random.Random, name))
 ) - {"random"}
@@ -69,8 +71,8 @@ def _constant_name(node: ast.Call) -> str | None:
 
 
 def rule_violations(source: str, module: str) -> list[str]:
-    """The draw rules of P4-D1 that the source of ``module`` breaks, as short messages: the built-in ``sum`` called
-    (every sum of floats is ``math.fsum``, W53), a call of a function of the ``random`` module, a ``random.Random``
+    """The draw rules that the source of ``module`` breaks, as short messages: the built-in ``sum`` called
+    (every sum of floats is ``math.fsum``), a call of a function of the ``random`` module, a ``random.Random``
     constructed outside ``construction.py``, a name imported from ``random`` other than the class used in
     annotations, and any access to ``env.rng``, also as ``getattr(..., "rng")``.
 
@@ -131,7 +133,7 @@ def rule_violations(source: str, module: str) -> list[str]:
 
 
 def policy_violations(source: str) -> list[str]:
-    """What a reference policy reads and draws (W80, P-04), broken by `source`: what the public
+    """What a reference policy may read and how it draws, broken by `source`: what the public
     :func:`~simulatte.intralogistics.plant.forbidden_reads` finds (an attribute whose name starts with ``_`` on
     anything but ``self``, ``super()`` or ``type(self)``; an attribute ``env`` or ``coordinator``; a ``getattr`` whose
     name is one of these or is not a constant; a name that reads attributes by a computed name, ``vars``,
@@ -141,20 +143,20 @@ def policy_violations(source: str) -> list[str]:
     Direct forms only: ``self`` is exempt by its name (a method whose first parameter has another name, or a local
     named ``self``, is not checked), and an object reached through a helper of another module, or an attribute read by
     a method of a returned object, is not seen."""
-    found = [f"{read} (W80)" for read in forbidden_reads(source)]
+    found = [f"{read} (forbidden read)" for read in forbidden_reads(source)]
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in OTHER_DRAWS:
-            found.append(f"line {node.lineno}: draw by {node.func.attr}(), not random() (P-04)")
+            found.append(f"line {node.lineno}: draw by {node.func.attr}(), not random()")
     return found
 
 
 def violations(source: str, module: str) -> list[str]:
-    """The draw rules for every module, and W80 and P-04's for a module of :data:`POLICY_MODULES`."""
+    """The draw rules for every module, and the policy rules for a module of :data:`POLICY_MODULES`."""
     return rule_violations(source, module) + (policy_violations(source) if module in POLICY_MODULES else [])
 
 
 def test_no_builtin_sum_of_floats() -> None:
-    """P4-D1, W53: the modules of plan 4 call no built-in ``sum``, no function of the ``random`` module and no
+    """The modules that draw call no built-in ``sum``, no function of the ``random`` module and no
     ``env.rng``, and construct a ``random.Random`` in ``construction.py`` only.
 
     The reason for ``math.fsum``: ``sum([1.0, 1e100, 1.0, -1e100])`` is 2.0 on CPython 3.12 and later,
@@ -167,8 +169,8 @@ def test_no_builtin_sum_of_floats() -> None:
         assert rule_violations(path.read_text(encoding="utf-8"), name) == [], name
 
 
-def test_w80_the_policy_modules_read_only_the_view_and_draw_by_random() -> None:
-    """W80, P-04: the reference policies read no attribute whose name starts with ``_`` but their own, no ``env`` and
+def test_the_policy_modules_read_only_the_view_and_draw_by_random() -> None:
+    """The reference policies read no attribute whose name starts with ``_`` but their own, no ``env`` and
     no ``coordinator``, reach no attribute by a computed name, and draw with ``random()`` only."""
     for name in POLICY_MODULES:
         path = PLANT_DIR / name
@@ -177,7 +179,7 @@ def test_w80_the_policy_modules_read_only_the_view_and_draw_by_random() -> None:
 
 
 def test_forbidden_reads_finds_an_environment_reached_through_a_holder() -> None:
-    """C2 of the final review: any holder the view returns has a public ``env``, through which
+    """Any holder the view returns has a public ``env``, through which
     ``env.rng("demand.deviation")`` is the stream of the arrival deviations. The public ``forbidden_reads``, the part of
     this check a user can run on a policy module, finds that read, with its line; the plant examples' policies pass."""
     probe = "def decide(self, view):\n    stream = view.areas()[0].env.rng('demand.deviation')\n    return None\n"
@@ -191,10 +193,10 @@ def test_forbidden_reads_finds_an_environment_reached_through_a_holder() -> None
 
 
 def test_the_draw_modules_that_exist() -> None:
-    """``draws.py``, ``profiles.py``, ``construction.py``, ``generator.py`` and ``reference.py``, every module of plan 4
-    that draws, are checked, and ``reference.py`` is the policy module; no other module of the plant package constructs
-    a ``random.Random`` than ``construction.py`` (checked on the whole package, so that a module a task forgot to list
-    is still seen)."""
+    """``draws.py``, ``profiles.py``, ``construction.py``, ``generator.py`` and ``reference.py``, every module of the
+    plant package that draws, are checked, and ``reference.py`` is the policy module; no other module of the plant
+    package constructs a ``random.Random`` than ``construction.py`` (checked on the whole package, so that a module
+    missing from the list is still seen)."""
     existing = ("draws.py", "profiles.py", "construction.py", "generator.py", "reference.py")
     assert DRAW_MODULES == existing
     assert POLICY_MODULES == ("reference.py",)
@@ -233,7 +235,7 @@ def test_the_draw_modules_that_exist() -> None:
         ("import random\nR = random.Random\nx = R(1)", "draws.py", "random.Random referenced without a call"),
         ("from random import Random\nR = Random\nx = R(1)", "draws.py", "Random referenced without a call"),
         ("g = getattr\ndef f(env):\n    return g(env, 'rng')", "generator.py", "getattr used as a value"),
-        # W80 and P-04, reference.py only
+        # what a policy reads and how it draws, reference.py only
         ("def f(view):\n    return view._plant", "reference.py", "attribute _plant of view"),
         ("def f(self, view):\n    return self.view._plant", "reference.py", "attribute _plant of self.view"),
         ("def f(agv):\n    return agv.env.now", "reference.py", "attribute env"),
@@ -244,7 +246,7 @@ def test_the_draw_modules_that_exist() -> None:
         ("def f(x, name):\n    return getattr(x, name)", "reference.py", "computed name"),
         ("def f(x):\n    return type(x).__name__", "reference.py", "attribute __name__"),
         ("def f(x):\n    return super(type(x), x)._plant", "reference.py", "attribute _plant"),
-        ("def f(view):\n    return vars(view)['_plant']", "reference.py", "vars (W80)"),
+        ("def f(view):\n    return vars(view)['_plant']", "reference.py", "vars (forbidden read)"),
         ("import operator\ndef f(view):\n    return operator.attrgetter('x')(view)", "reference.py", "attrgetter"),
         ("def f(self, xs):\n    return self._rng.choice(xs)", "reference.py", "draw by choice()"),
         ("def f(rng, n):\n    return rng.randrange(n)", "reference.py", "draw by randrange()"),
@@ -277,7 +279,7 @@ def test_the_check_allows_what_it_permits() -> None:
         "        return view.free_slots()[: int(self._rng.random())], pallet.holder, getattr(pallet, 'sku')\n"
     )
     assert violations(policy, "reference.py") == []
-    # W80 binds the policy module only: the plant's other modules read their private links
+    # the read rules bind the policy module only: the plant's other modules read their private links
     private = "def f(view, x, name):\n    return view._plant, view.env, getattr(x, name), x.choice([1])"
     assert violations(private, "generator.py") == []
     assert len(violations(private, "reference.py")) == 4
@@ -310,7 +312,8 @@ class Counting(random.Random):
 
 
 def test_sampler_forms() -> None:
-    """P4-D2: each form draws through the method of ``random.Random`` that the decision names."""
+    """Each form draws through one method of ``random.Random``: ``expovariate``, ``uniform``, ``triangular``,
+    ``gammavariate``; a constant draws nothing."""
     assert sampler(Dist.uniform(2, 4), Scripted(0.25))() == 2.5
     value = sampler(Dist.exponential(3600), Scripted(0.5))()
     assert value == pytest.approx(-math.log(0.5) * 3600, rel=1e-12, abs=0)
@@ -352,7 +355,7 @@ FORMS = [
 
 @pytest.mark.parametrize("dist", FORMS, ids=lambda dist: dist.form)
 def test_same_seed_same_draws(dist: Dist) -> None:
-    """Two streams of one seed give equal values for every form, in one process (W53: nothing is compared across
+    """Two streams of one seed give equal values for every form, in one process (nothing is compared across
     interpreters)."""
     first = sampler(dist, random.Random(9960600))
     second = sampler(dist, random.Random(9960600))
