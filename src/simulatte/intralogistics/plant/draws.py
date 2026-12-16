@@ -1,9 +1,9 @@
 """Draws of the plant's distribution forms and of a policy's index.
 
-Nothing here re-implements a method of ``random.Random``: each form is drawn with the method the decision names, from
-the stream the caller gives. Python guarantees only ``random()`` across interpreter versions, so the values drawn are
-measured equal for a seed across CPython 3.12 to 3.15 and PyPy 3.12 on one platform and not guaranteed across
-platforms.
+Nothing here re-implements a method of ``random.Random``: each form is drawn with one method of the stream the caller
+gives. Python guarantees only ``random()`` across interpreter versions: the values drawn for a seed are equal across
+CPython 3.12 to 3.15 and PyPy 3.12 on one platform, and not guaranteed across platforms, where the maths library can
+differ in the last place. Compare demands across platforms by their demand trace.
 """
 
 from __future__ import annotations
@@ -18,16 +18,28 @@ __all__ = ["index", "sampler"]
 
 
 def index(rng: random.Random, n: int) -> int:
-    """``floor(rng.random() * n)``, the index rule of a policy's choice among ``n`` candidates: one ``random()``
-    also when ``n`` is 1, so that the stream advances by the same amount whatever the number of candidates. ``n`` is at
-    least 1."""
+    """Draw an index among ``n`` candidates, as a policy that draws must.
+
+    One ``random()`` is drawn also when ``n`` is 1, so that the stream advances by the same amount whatever the
+    number of candidates.
+
+    Args:
+        rng: The policy's stream.
+        n: The number of candidates, at least 1.
+
+    Returns:
+        ``floor(rng.random() * n)``.
+
+    Raises:
+        ValueError: `n` is below 1.
+    """
     if n < 1:
         raise ValueError(f"index: n >= 1 required, got {n}")
     return math.floor(rng.random() * n)
 
 
 def sampler(dist: Dist, rng: random.Random) -> Callable[[], float]:
-    """A function that draws one value of ``dist`` from ``rng`` at each call.
+    """Make a function that draws one value of a distribution from a stream at each call.
 
     ``constant`` draws nothing; ``exponential(mean)`` is ``rng.expovariate(1 / mean)``; ``uniform(min, max)`` is
     ``rng.uniform(min, max)``; ``triangular(min, mode, max)`` is ``rng.triangular(min, max, mode)``, the standard

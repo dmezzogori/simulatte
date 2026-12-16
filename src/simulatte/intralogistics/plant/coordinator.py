@@ -179,7 +179,7 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
     **The plant's round**. The slots receive a
     :class:`~simulatte.intralogistics.plant.view.PlantView` (:attr:`view`). In the round, :meth:`apply` refuses an
     answer outside its slot's decisions (``not_permitted``) before it applies it; :meth:`inputs` adds to the
-    diagnosis of an invalid decision the companion id of the rule (``rule_id``), the mission's type, the order of an
+    diagnosis of an invalid decision the identifier of the rule (``rule_id``), the mission's type, the order of an
     area assignment and the answers of the helper slots asked in the round. `roles` maps ``"A"``, ``"B"`` and ``"C"``
     to the fleet that serves each (:meth:`fleet_of`); `config` is the configuration with its defaults.
 
@@ -745,7 +745,7 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         return order
 
     def inputs(self, item: object) -> dict[str, Any]:
-        """The generic inputs of `item`, and the plant's: ``rule_id``, the companion id of the rule of the
+        """The generic inputs of `item`, and the plant's: ``rule_id``, the identifier of the rule of the
         invalid decision being diagnosed (:data:`~simulatte.intralogistics.plant.control.PLANT_RULE_IDS`); ``type``,
         the type of a mission decided (A, B or C, from its pallet's holder); ``order``, the id of the order the
         decision bears on: the order an area assignment names and the order held by the destination's area of a B

@@ -141,7 +141,8 @@ class ShippingOrder:
         return tuple(cells[: self.quantity])
 
     def column(self, position: Position) -> int:
-        """The companion's number of the column of `position` in the order's area, from 1; ``ValueError`` for a
+        """The number of the column of `position` in the order's area, from 1 at the warehouse side to 11 at the dock
+        side; ``ValueError`` for a
         position that is not of its area."""
         area = self._area
         if area is None:
@@ -150,7 +151,7 @@ class ShippingOrder:
 
     @property
     def open_column(self) -> int | None:
-        """The open column for drop-offs, by the companion's numbering: the column of the first expected
+        """The open column for drop-offs, numbered as :meth:`column` does: the column of the first expected
         position whose drop-off for the order has not happened, by the order's history; the last expected column once
         every drop-off has happened. Reserved positions and pallets on the way do not count, and pallets already picked
         up do. None before the assignment."""
@@ -181,7 +182,7 @@ class ShippingOrder:
 
     @property
     def pick_column(self) -> int | None:
-        """The current column for pick-ups, by the companion's numbering: the column of the first expected
+        """The current column for pick-ups, numbered as :meth:`column` does: the column of the first expected
         position, in the sequence's order (nearest the truck first), whose pick-up for the order has not happened. None
         before the assignment and once every expected pick-up has happened."""
         for position in self.expected:

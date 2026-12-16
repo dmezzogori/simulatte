@@ -442,7 +442,7 @@ def _show_decimal(d: Decimal) -> str:
 
 
 def _setting(settings: Profiles, name: str) -> Any:
-    """A technical parameter of ``settings``, or the companion's default when it is None."""
+    """A technical parameter of ``settings``, or its default when it is None."""
     value = getattr(settings, name)
     if value is None:
         return dict(_DEFAULTS)[f"demand.composition.{name}"]

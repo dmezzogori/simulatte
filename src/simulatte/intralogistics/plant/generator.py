@@ -315,7 +315,9 @@ def _calibration_problems(composition: Profiles, specs: tuple[ProfileSpec, ...],
         expected = None
     for i, spec in enumerate(specs):
         alpha = None if expected is None else expected[i].alpha
-        if spec.alpha is not None and (alpha is None or not _same(spec.alpha, alpha)):  # an absent one is reported apart
+        if spec.alpha is not None and (
+            alpha is None or not _same(spec.alpha, alpha)
+        ):  # absence is listed apart
             problems.append(
                 _problem(
                     f"{_BASE}.profiles.{i}.alpha",

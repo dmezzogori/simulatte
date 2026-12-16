@@ -9,8 +9,9 @@ the plant's round asks them by; the view they receive is the plant's read-only v
 
 The round asks area assignment, charging, missions A and B, missions C and rest, in this order, each by its own
 ``listens``; a slot may answer only the decisions :data:`PERMITTED` gives it. Every refusal of a plant decision
-names a rule of :data:`PLANT_RULES` or of the generic layer's, and :data:`PLANT_RULE_IDS` gives the companion id of each
-name the plant can meet.
+names a rule of :data:`PLANT_RULES` or of the generic layer's, and :data:`PLANT_RULE_IDS` gives a short identifier of
+the
+rule behind each name the plant can meet.
 """
 
 from __future__ import annotations
@@ -78,7 +79,7 @@ class PlantTrigger(StrEnum):
     its base drop-off, its warehouse entry, subject the pallet. ``MISSION_REVOKED``: a confirmed mission
     was revoked, subject the mission.
 
-    The other members name the changes of staging, docks and dedication that the companion's slots listen to:
+    The other members name the changes of staging, docks and dedication that the plant's slots listen to:
     ``AREA_ASSIGNED`` (subject the order), ``COLUMN_OPENED`` (subject the order, also for its column 11 at
     the assignment), ``PALLET_STAGED`` (the end of a drop-off in staging, subject the pallet), ``ROW_LEFT`` (a vehicle
     leaves a staging row's access node, in either direction; subject the area), ``AISLE_LEFT`` (a vehicle

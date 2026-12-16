@@ -3,7 +3,7 @@
 ``plant_geometry(config)`` places the production lines, the warehouse with its aisles, slots and cross aisles, the
 staging areas with their rows, columns and access nodes, the docks and the three interface backbones. Every value is
 read through ``exact`` and computed on ``Fraction``s: no float takes part, so a coordinate is the exact value of
-the companion's formula and its float, where one is needed, is ``float`` of that fraction.
+its formula and its float, where one is needed, is ``float`` of that fraction.
 
 One procedure serves both orientations: the warehouse is described along the span direction (x in a
 longitudinal warehouse, y in a transverse one), where spans, blocks and cross aisles follow each other, and across it,

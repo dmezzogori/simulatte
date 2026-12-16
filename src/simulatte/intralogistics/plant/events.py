@@ -127,7 +127,8 @@ class OrderAssigned(DomainEvent):
 
 @event_type("column.opened")
 class ColumnOpened(DomainEvent):
-    """The column `column` (the companion's number, 11 to 1) of the area `area` opened for the drop-offs of the order
+    """The column `column` (numbered from 1 at the warehouse side to 11 at the dock side; the columns open from 11 down)
+    of the area `area` opened for the drop-offs of the order
     `order`: every expected drop-off of the previous column has happened. Column 11, open from the assignment,
     has no such event."""
 
@@ -184,7 +185,8 @@ class TruckAdmitted(DomainEvent):
 
 @event_type("column.done")
 class ColumnDone(DomainEvent):
-    """Every expected pick-up of the column `column` (the companion's number) of the order `order` in the area `area`
+    """Every expected pick-up of the column `column` (1 to 11 from the warehouse side) of the order `order` in the area
+    `area`
     has happened: the order's pick column moves to the next column of its sequence."""
 
     order: str
