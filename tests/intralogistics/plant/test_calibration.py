@@ -1,8 +1,10 @@
-"""The mono-SKU calibration of the profiles (companion D-50 to D-54, AC-15; plan 4, P4-D6; Task 52).
+"""The mono-SKU calibration of the profiles: in simplified mode one scale ``sigma`` multiplies every profile's base
+concentration, and a bisection on ``log sigma`` finds the scale at which the expected share of one-SKU orders is the
+configured ``mono_sku_percentage``.
 
-The calibration is compared with ``mono_tolerance`` (D-52, default 1e-8). Where no search runs, the record's interval
-is the configured ``(scale_alpha_min, scale_alpha_max)``, its ends the expected mono share at those two ends where
-they are computed, else twice the expected share, and its iterations empty (the stage-6 ruling).
+The calibration is compared with ``mono_tolerance`` (default 1e-8). Where no search runs, the record's interval is the
+configured ``(scale_alpha_min, scale_alpha_max)``, its ends the expected mono share at those two ends where they are
+computed, else twice the expected share, and its iterations empty.
 """
 
 from __future__ import annotations
@@ -42,7 +44,7 @@ def spec(
 
 
 def settings(mode: str = "simplified", percentage: str | None = "45", **technical: object) -> Profiles:
-    """A ``Profiles`` with the companion's technical defaults (§2.2) unless ``technical`` overrides them."""
+    """A ``Profiles`` with the technical defaults of the configuration unless ``technical`` overrides them."""
     values: dict[str, object] = {
         "base_alpha_min": Decimal("0.3"),
         "base_alpha_max": Decimal(15),
@@ -69,7 +71,7 @@ def profiles_at(specs: Sequence[ProfileSpec]) -> tuple[Profile, ...]:
 
 def test_a_two_sku_profile_calibrates_to_alpha_one() -> None:
     """One profile of weights (1, 1) with Q = 2: P(mono) = (alpha + 2) / (2 alpha + 2), which is 3/4 at alpha = 1, so
-    sigma is 10/3 with the single profile's base 0.3 (D-51)."""
+    sigma is 10/3 with the single profile's base 0.3 (a single profile's base is ``base_alpha_min``)."""
     record = calibrate(TWO, 2, settings(percentage="75"))
     assert isinstance(record, CalibrationRecord)
     assert record.mode == "simplified"
@@ -96,7 +98,7 @@ def test_a_two_sku_profile_calibrates_to_alpha_one() -> None:
 
 
 def test_each_step_of_the_bisection_is_on_log_sigma() -> None:
-    """P4-D6: the midpoint is exp((log lo + log hi) / 2), and P(mono) above the target moves the lower bound up."""
+    """The midpoint is exp((log lo + log hi) / 2), and P(mono) above the target moves the lower bound up."""
     record = calibrate(TWO, 2, settings(percentage="75"))
     lo, hi = 1e-6, 1e6
     for sigma, mono in record.iterations:
@@ -108,8 +110,10 @@ def test_each_step_of_the_bisection_is_on_log_sigma() -> None:
             hi = mid
 
 
-def test_ac15_unreachable_and_degenerate_targets() -> None:
-    # (a) Q = 1, simplified, target 45 %: P(mono) is 1 exactly, only 100 % is admitted (D-53).
+def test_unreachable_and_degenerate_targets() -> None:
+    """A target the scale cannot reach is a ``ConfigError`` naming the reachable interval, and leaves its inputs
+    unchanged; with orders of one pallet only 100 % is admitted, and accepted without a search."""
+    # (a) Q = 1, simplified, target 45 %: P(mono) is 1 exactly, only 100 % is admitted.
     a_specs, a_settings = copy.deepcopy(TWO), settings(percentage="45")
     with pytest.raises(ConfigError) as caught:
         calibrate(a_specs, 1, a_settings)
@@ -133,7 +137,7 @@ def test_ac15_unreachable_and_degenerate_targets() -> None:
     assert [s.alpha for s in calibrated] == list(record.bases)
     assert len(record.bases) == 2 and all(b > 0 for b in record.bases)
 
-    # (c) one profile (1, 1), Q = 6, target 3 %: below the theoretical interval (0.03125, 1) (D-52).
+    # (c) one profile (1, 1), Q = 6, target 3 %: below the theoretical interval (0.03125, 1).
     c_specs, c_settings = copy.deepcopy(TWO), settings(percentage="3")
     with pytest.raises(ConfigError) as caught:
         calibrate(c_specs, 6, c_settings)
@@ -148,8 +152,9 @@ def test_ac15_unreachable_and_degenerate_targets() -> None:
     assert (c_specs, c_settings) == (TWO, settings(percentage="3"))
 
 
-def test_the_end_values_of_ac15c_in_closed_form() -> None:
-    """The values at the ends of AC-15 (c), from the closed form: with alpha = sigma x 0.3 and p = 1/2,
+def test_the_end_values_of_the_unreachable_target_in_closed_form() -> None:
+    """The values at the ends of the interval in case (c) of ``test_unreachable_and_degenerate_targets``, from the
+    closed form: with alpha = sigma x 0.3 and p = 1/2,
     P(mono) = 2 x prod_j (alpha / 2 + j) / (alpha + j); to ten digits 0.99999965750 and 0.03125156251."""
     for sigma, expected in ((1e-6, 0.99999965750), (1e6, 0.03125156251)):
         alpha = sigma * 0.3
@@ -162,7 +167,7 @@ def test_the_end_values_of_ac15c_in_closed_form() -> None:
 
 
 def test_a_target_above_the_lower_end_is_unreachable() -> None:
-    """D-52: a target of 100 % with a profile of two SKUs lies above the value at sigma = scale_alpha_min."""
+    """A target of 100 % with a profile of two SKUs lies above the value at sigma = scale_alpha_min."""
     with pytest.raises(ConfigError) as caught:
         calibrate(TWO, 6, settings(percentage="100"))
     [problem] = caught.value.problems
@@ -171,7 +176,7 @@ def test_a_target_above_the_lower_end_is_unreachable() -> None:
 
 
 def test_a_search_that_does_not_converge_names_its_steps() -> None:
-    """D-54: with max_iterations_alpha 3 the two-SKU case stops after three steps, each named in the message."""
+    """With max_iterations_alpha 3 the two-SKU case stops after three steps, each named in the message."""
     with pytest.raises(ConfigError) as caught:
         calibrate(TWO, 2, settings(percentage="75", max_iterations_alpha=3))
     [problem] = caught.value.problems
@@ -191,7 +196,7 @@ def test_a_search_that_does_not_converge_names_its_steps() -> None:
 
 
 def test_an_end_within_tolerance_is_accepted_without_bisection() -> None:
-    """P4-D6: an end within mono_tolerance of the target is accepted, the lower end first."""
+    """An end within mono_tolerance of the target is accepted, the lower end first."""
     upper = (1e6 * 0.3 + 2) / (2 * 1e6 * 0.3 + 2)
     percentage = format(upper * 100, ".10f")
     record = calibrate(TWO, 2, settings(percentage=percentage))
@@ -219,9 +224,10 @@ def test_advanced_mode_records_the_expected_share_and_no_search() -> None:
     assert calibrated_specs(specs, record) == specs
 
 
-def test_the_bases_of_d51() -> None:
-    """D-51: profiles ranked by popularity sum_i p_zi x share_i, descending, ties by index; rank r gets
-    base_alpha_min x (base_alpha_max / base_alpha_min)^((r - 1) / (Z - 1)); a single profile gets base_alpha_min."""
+def test_the_bases_rank_the_profiles_by_popularity() -> None:
+    """The base concentrations: profiles ranked by popularity sum_i p_zi x share_i, descending, ties by index; rank r
+    gets base_alpha_min x (base_alpha_max / base_alpha_min)^((r - 1) / (Z - 1)); a single profile gets
+    base_alpha_min."""
     profiles = profiles_at(
         (
             spec("P1", ("S2",), (1,), "0.25", "1"),
@@ -238,8 +244,8 @@ def test_the_bases_of_d51() -> None:
     assert bases([single], {"S1": 0.5, "S2": 0.5}, base_alpha_min=0.3, base_alpha_max=15.0) == (0.3,)
 
 
-def test_d51_ties_are_ties_of_the_exact_popularity() -> None:
-    """D-51: P1 = (S2, S3) with weights (1, 3) and probability 0.08 and P2 = (S1) with 0.05 both have popularity 1/20
+def test_ties_of_the_bases_are_ties_of_the_exact_popularity() -> None:
+    """P1 = (S2, S3) with weights (1, 3) and probability 0.08 and P2 = (S1) with 0.05 both have popularity 1/20
     exactly (0.049999999999999996 and 0.05 in floats), so the tie goes to the lower index: P3 (0.87) rank 1, P1 rank
     2, P2 rank 3. Given the specs and exact shares, ``bases`` ranks by exact popularity, and so does ``calibrate``."""
     specs = (
@@ -276,7 +282,7 @@ def test_the_fingerprint_follows_the_profiles() -> None:
     ],
 )
 def test_the_fingerprint_follows_the_calibration_parameters(name: str, value: object) -> None:
-    """D-48, amended after plan 4's acceptance review: in simplified mode the fingerprint also covers the parameters
+    """In simplified mode the fingerprint also covers the parameters
     of the bases and of the search, by value with the defaults filled (an absent parameter is its default); in advanced
     mode, as without settings, it covers none of them. The target is checked apart and is not part of it."""
     simplified = fingerprint(TWO, 2, settings())
@@ -296,8 +302,8 @@ def test_simplified_mode_needs_its_target() -> None:
         calibrate(TWO, 2, Profiles(profile_mode="manual"))
 
 
-def test_technical_parameters_default_to_the_companion() -> None:
-    """A technical parameter left None takes its default of §2.2."""
+def test_technical_parameters_left_out_take_their_defaults() -> None:
+    """A technical parameter left None takes its default."""
     given = Profiles(profile_mode="manual", concentration_mode="simplified", mono_sku_percentage=Decimal(75))
     assert calibrate(TWO, 2, given) == calibrate(TWO, 2, settings(percentage="75"))
 
