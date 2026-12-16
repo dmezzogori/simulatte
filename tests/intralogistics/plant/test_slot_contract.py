@@ -1,6 +1,5 @@
-"""The slot contract of the plant (companion F-22 to F-25, F-33, D-72; design §6.4, W27; plan 3b Task 44; acceptance
-AC-37, AC-41): what each slot may decide, what a decision changes, the refusals of objects that are not the plant's, the
-``Wait`` answers, what the view does not show, and the rules that hold under free flow."""
+"""The slot contract of the plant: what each slot may decide, what a decision changes, the refusals of objects that are
+not the plant's, the ``Wait`` answers, what the view does not show, and the rules that hold under free flow."""
 
 from __future__ import annotations
 
@@ -80,7 +79,8 @@ SEED = 9950320
 
 
 def contract_config(seed: int) -> Any:
-    """SR-02 with every vehicle at 0.9, so that the charging policy sends none to charge."""
+    """The small plant with batteries (``sr02_config()``) with every vehicle at 0.9, so that the charging policy sends
+    none to charge."""
     return sr02_config().with_overrides({"energy.initial_charge": 0.9, "run.seed": seed})
 
 
@@ -103,7 +103,7 @@ def other_plant() -> tuple[Plant, Mission]:
     return plant, mission
 
 
-# --- AC-41: what each decision changes ------------------------------------------------------------------------------
+# --- what each decision changes --------------------------------------------------------------------------------------
 
 
 class Contract:
@@ -146,20 +146,20 @@ def changed(before: dict[str, Any], after: dict[str, Any]) -> set[str]:
     return {ident for ident in before.keys() | after.keys() if before.get(ident) != after.get(ident)}
 
 
-def test_ac41_each_slot_decides_only_what_f24_lists() -> None:
-    """AC-41, F-24 (SR-02 with the vehicles at 0.9; one order of two pallets): each slot answers every decision F-24
-    gives it on a minimal live state, at an instant reached by its own ``Wait``, and each decision applied changes the
-    state of no entity but those it names, compared on the registry's snapshot before the answer and at its
-    ``decision.applied``. Area assignment: ``AssignArea`` changes no entity but the coordinator, whose record of the
-    order gets the area and its dock (W100; it reserves nothing, a vehicle is not needed, A-10); the order gets the
-    area. Charging: ``Charge`` the vehicle and the station. Missions A and B:
-    ``Assign`` and ``Revoke`` of an A mission the stand, the rack and the vehicle; ``Assign`` of a B mission the rack,
-    the area and the vehicle; ``ReplacePallet`` the rack and the vehicle. Missions C: ``Assign`` and ``Revoke`` the
-    area, the truck and the vehicle. Rest: ``Send`` the vehicle and its parking area; ``Stay`` nothing.
+def test_each_decision_of_each_slot_changes_only_the_entities_it_names() -> None:
+    """The small plant with batteries with the vehicles at 0.9 and one order of two pallets: each slot answers every
+    decision it is permitted on a minimal live state, at an instant reached by its own ``Wait``, and each decision
+    applied changes the state of no entity but those it names, compared on the registry's snapshot before the answer and
+    at its ``decision.applied``. Area assignment: ``AssignArea`` changes no entity but the coordinator, whose record of
+    the order gets the area and its dock (it reserves nothing and needs no vehicle); the order gets the area. Charging:
+    ``Charge`` the vehicle and the station. Missions A and B: ``Assign`` and ``Revoke`` of an A mission the stand, the
+    rack and the vehicle; ``Assign`` of a B mission the rack, the area and the vehicle; ``ReplacePallet`` the rack and
+    the vehicle. Missions C: ``Assign`` and ``Revoke`` the area, the truck and the vehicle. Rest: ``Send`` the vehicle
+    and its parking area; ``Stay`` nothing.
 
     The snapshot is the entity registry's (``env.entities.snapshot()``). Orders, commitments and dedications are not
     entities and are compared separately where a decision changes them: the order gets its area, the B mission's
-    confirmation commits its pallet and the replacement moves the commitment to the new pallet (C-05); no dedication
+    confirmation commits its pallet and the replacement moves the commitment to the new pallet; no dedication
     exists under shared management of C."""
     config = contract_config(SEED)
     log: list[dict[str, Any]] = []
@@ -244,7 +244,7 @@ def test_ac41_each_slot_decides_only_what_f24_lists() -> None:
         (f"{entry['slot']}:{type(entry['answer']).__name__}", changed(entry["before"], entry["after"])) for entry in log
     ]
     allowed = {
-        "area_assignment:AssignArea": {"coordinator"},  # W100: the order's record, its area and dock
+        "area_assignment:AssignArea": {"coordinator"},  # the order's record, its area and dock
         "charging:Charge": {"C-1", "station-C"},
         "missions_ab:Assign": {"stand-L1", "rack-W0", "A-1", "area-0.0", "B-1"},
         "missions_ab:Revoke": {"stand-L1", "rack-W0", "A-1"},
@@ -296,9 +296,9 @@ class RecordedArea:
 
 
 @pytest.mark.parametrize("name", sorted(REFERENCE_POLICIES["area_assignment"]))
-def test_ac41_each_named_area_assignment_changes_only_the_coordinator(name: str) -> None:
-    """AC-41, F-24, W100: the ``AssignArea`` of every named area-assignment policy, ``AssignAtRetrievalStart`` (W96)
-    as ``AssignAtRelease``, changes no entity but the coordinator (its record of the order gets the area and dock),
+def test_each_named_area_assignment_changes_only_the_coordinator(name: str) -> None:
+    """The ``AssignArea`` of every named area-assignment policy, ``AssignAtRetrievalStart`` as ``AssignAtRelease``,
+    changes no entity but the coordinator (its record of the order gets the area and dock),
     compared on the registry's snapshot before the question and at its ``decision.applied``; the order gets its area.
     Its truck arrives at the appointment, after either policy assigns the order: a truck already in the yard would be
     admitted to the dock within the decision's application by the fixed rule of admission, which changes the dock and
@@ -324,8 +324,8 @@ def test_ac41_each_named_area_assignment_changes_only_the_coordinator(name: str)
     assert log[0]["answer"].order is order and order.area is log[0]["answer"].area
 
 
-def test_ac41_an_area_assignment_admits_a_truck_waiting_in_the_yard() -> None:
-    """AC-41, F-21, T-03, W100: applying an area assignment checks the dock's admission at once (F-21; the
+def test_an_area_assignment_admits_a_truck_waiting_in_the_yard() -> None:
+    """Applying an area assignment checks the dock's admission at once (the
     coordinator's ``_assign_area`` ends with ``admit()``), so when the order's truck already waits in the yard the
     ``AssignArea`` changes the coordinator, the dock and the truck, which the fixed rule of admission creates and
     admits within the decision's application. :data:`ROWS`' truck arrives at 650 s and ``AssignAtRetrievalStart``
@@ -354,7 +354,7 @@ def test_ac41_an_area_assignment_admits_a_truck_waiting_in_the_yard() -> None:
     assert changed(log[0]["before"], log[0]["after"]) == {"coordinator", order.dock.id, f"truck-{order.id}"}
 
 
-# --- AC-41: what each slot may not name -----------------------------------------------------------------------------
+# --- what each slot may not name -------------------------------------------------------------------------------------
 
 
 @pytest.fixture(scope="module")
@@ -391,7 +391,7 @@ CASES: list[tuple[str, str, Callable[[Plant, PlantView, dict[str, Any]], Any], s
     ("rest", "vehicle", lambda p, v, o: Stay(o["vehicle"]), "unknown_vehicle"),
     (
         "rest",
-        "outside F-24",
+        "not its decision",
         lambda p, v, o: Charge(v.fleet_of("C").vehicles[0], p.stations["C"], 1.0),
         "not_permitted",
     ),
@@ -399,13 +399,13 @@ CASES: list[tuple[str, str, Callable[[Plant, PlantView, dict[str, Any]], Any], s
 
 
 @pytest.mark.parametrize(("slot", "named", "answer", "rule"), CASES, ids=[f"{c[0]}-{c[1]}" for c in CASES])
-def test_ac41_a_decision_naming_what_is_not_the_plants_fails(
+def test_a_decision_naming_what_is_not_the_plants_fails(
     slot: str, named: str, answer: Callable[[Plant, PlantView, dict[str, Any]], Any], rule: str, others: dict[str, Any]
 ) -> None:
-    """AC-41, F-24, F-25: a slot's decision that names an order, an area, a vehicle, a mission or a station of another
+    """A slot's decision that names an order, an area, a vehicle, a mission or a station of another
     plant fails the run ``invalid_decision`` with ``unknown_order``, ``unknown_area``, ``unknown_vehicle``,
-    ``unknown_mission`` or ``unknown_station``, and one outside F-24 with ``not_permitted``; the diagnosis names the
-    slot and the companion id, and nothing was applied. Each slot answers at 605, reached by its own ``Wait``, when
+    ``unknown_mission`` or ``unknown_station``, and one the slot is not permitted with ``not_permitted``; the diagnosis
+    names the slot and the rule id, and nothing was applied. Each slot answers at 605, reached by its own ``Wait``, when
     order 1 is issued and its first pallet is ready; the other slots are the test policies'."""
     config = contract_config(SEED + 1)
     plant: Plant
@@ -428,13 +428,13 @@ def test_ac41_a_decision_naming_what_is_not_the_plants_fails(
     assert [e for e in applied if e.slot == slot] == []
 
 
-# --- AC-41: Wait, and what the view does not show --------------------------------------------------------------------
+# --- Wait, and what the view does not show ----------------------------------------------------------------------------
 
 
-def test_ac41_a_wait_asks_again_at_its_instant_and_a_wait_at_now_fails() -> None:
-    """AC-41, F-23, W27: the area slot answers ``Wait(until=now + 5)`` at the issue of order 1 (600) and is asked again
+def test_a_wait_asks_again_at_its_instant_and_a_wait_at_now_fails() -> None:
+    """The area slot answers ``Wait(until=now + 5)`` at the issue of order 1 (600) and is asked again
     at 605 with its own ``TIMER``; there it answers ``Wait(until=now)``, which fails the run ``invalid_decision`` with
-    ``wait_not_later`` (F-23)."""
+    ``wait_not_later``."""
     config = contract_config(SEED + 2)
     asked: list[tuple[float, tuple[tuple[Any, Any], ...]]] = []
 
@@ -455,8 +455,8 @@ def test_ac41_a_wait_asks_again_at_its_instant_and_a_wait_at_now_fails() -> None
     assert any(trigger is PlantTrigger.ORDER_ISSUED for trigger, _ in asked[0][1])
 
 
-def test_ac41_the_view_shows_no_future_and_no_stream() -> None:
-    """AC-41, F-22, D-72: no view lists an order before its issue; a shipping order has no deviation attribute; its
+def test_the_view_shows_no_future_and_no_stream() -> None:
+    """No view lists an order before its issue; a shipping order has no deviation attribute; its
     ``actual_arrival`` is None until its truck arrives (650, before its appointment at 1800) and is then the arrival;
     no attribute of the view is a random stream or named after one."""
     config = contract_config(SEED + 3)
@@ -492,7 +492,7 @@ def test_ac41_the_view_shows_no_future_and_no_stream() -> None:
     assert streams == []
 
 
-# --- W80: what a policy may read reaches no realisation of the demand -----------------------------------------------
+# --- what a policy may read reaches no realisation of the demand ------------------------------------------------------
 
 
 def _answers(view: PlantView) -> Iterator[tuple[str, Any]]:
@@ -615,8 +615,8 @@ def _fields(value: object) -> Iterator[tuple[str, object]]:
 
 def _walk(roots: list[tuple[str, object]]) -> tuple[list[tuple[str, float]], list[tuple[str, object]]]:
     """Every value reachable from `roots` through :func:`_fields`, each object once: the floats, with their paths, and
-    the objects, with their paths. The walk does not enter the environment (``Environment``, out of bounds by W80 and
-    not closable), code or the interpreter's frames and generators."""
+    the objects, with their paths. The walk does not enter the environment (``Environment``, which a policy may not read
+    and which cannot be closed), code or the interpreter's frames and generators."""
     floats: list[tuple[str, float]] = []
     objects: list[tuple[str, object]] = []
     seen: set[int] = set()
@@ -636,9 +636,10 @@ def _walk(roots: list[tuple[str, object]]) -> tuple[list[tuple[str, float]], lis
     return floats, objects
 
 
-def test_w80_what_a_policy_may_read_reaches_no_realisation_of_the_demand() -> None:
-    """W80, W76, D-72, F-22 (SR-01 with a drawn demand: interarrival uniform on [400, 800], lead time on [1200, 1500]
-    and arrival deviation on [0, 300]; the reviewer's probe of finding I2): each time the area assignment slot is asked
+def test_what_a_policy_may_read_reaches_no_realisation_of_the_demand() -> None:
+    """A policy may read the demand's laws from the configuration and never a realisation before its event. The small
+    reference plant with a drawn demand (interarrival uniform on [400, 800], lead time on [1200, 1500] and arrival
+    deviation on [0, 300]): each time the area assignment slot is asked
     once an order is issued, the issue of each order among them, it asks every query of the view (each at least once
     over the run) and walks the view and every public field of every answer, recursively, through data attributes,
     properties and the items of collections, the documented fields among them. It calls no method other than the
@@ -646,10 +647,10 @@ def test_w80_what_a_policy_may_read_reaches_no_realisation_of_the_demand() -> No
     stated limit. Nothing it reaches is a realisation of the demand before its event: no demand ``Order``, no
     ``DemandTrace``, no random stream, no shipping order not yet issued, no float equal to the deviation or the actual
     arrival of an order whose truck has not arrived or to the issue, appointment or deadline of an order not yet
-    issued, and every pending order's ``actual_arrival`` is None. Before W80 the walk reached the coordinator's
-    ``demand_trace`` through ``listener`` of a line's stand, a rack or an area, ``Fleet.coordinator`` and
-    ``PlantRules.coordinator``. The seed the configuration shows is out of the walk's reach and out of bounds by W80's
-    rule, not closed."""
+    issued, and every pending order's ``actual_arrival`` is None. The ways to the coordinator's
+    ``demand_trace`` are private for this reason: the listener of a line's stand, a rack or an area, a fleet's
+    coordinator and the plant rules' coordinator. The seed the configuration shows is out of the walk's reach: a
+    policy may not use it, and nothing prevents it."""
     walks: list[tuple[float, int, list[tuple[str, float]], list[str], list[tuple[int, float | None]]]] = []
     asked: set[str] = set()
 
@@ -695,8 +696,9 @@ def test_w80_what_a_policy_may_read_reaches_no_realisation_of_the_demand() -> No
         assert all(arrival is None for sequence, arrival in shipping if sequence in pending), now
 
 
-def ac37_config(*, congestion: bool) -> PlantConfig:
-    """AC-37's SR-02: shared A and B, the vehicles at 0.9, two C vehicles, with or without ``congestion``."""
+def free_flow_config(*, congestion: bool) -> PlantConfig:
+    """The small plant with batteries with shared A and B, the vehicles at 0.9, two C vehicles, with or without
+    ``congestion``."""
     return sr02_config().with_overrides(
         {
             "network.congestion": congestion,
@@ -709,9 +711,9 @@ def ac37_config(*, congestion: bool) -> PlantConfig:
     )
 
 
-def test_ac37_free_flow_keeps_every_rule_but_circulation() -> None:
-    """AC-37, F-33, E-06, E-07, F-16, A-21, T-05 (SR-02 with ``congestion`` false, shared A and B, the vehicles at
-    0.9, two C vehicles; one order of two pallets, two S1 pallets stocked). At 100, ``AB-1`` and then ``AB-2`` are sent
+def test_free_flow_keeps_every_rule_but_circulation() -> None:
+    """The small plant with batteries with ``congestion`` false, shared A and B, the vehicles at 0.9 and two C
+    vehicles; one order of two pallets, two S1 pallets stocked. At 100, ``AB-1`` and then ``AB-2`` are sent
     to charge at ``station-A``, of one place: the second records a request (``charging.requested``) and takes the
     place only when the first has left. At 500, with both back in their parking areas of one place each, a move to the
     full one fails ``parking_full``; a pallet put at (1, 6) of the free area makes a drop-off at (1, 11) fail
@@ -719,9 +721,9 @@ def test_ac37_free_flow_keeps_every_rule_but_circulation() -> None:
     ``destination_not_free``. At 1800 the truck arrives and both C vehicles take a pallet: the second waits for the
     truck in ``operational_wait`` while the first is inside, and one vehicle at a time is inside. No vehicle ever waits
     for another in circulation: there is no ``traffic.wait_started`` in the run (the control, the same case with
-    ``congestion`` true, is ``test_ac37_the_same_case_waits_under_congestion``: there the second C vehicle waits for the
+    ``congestion`` true, is ``test_the_same_case_waits_under_congestion``: there the second C vehicle waits for the
     first at 1800, so that the absence of a wait here is the mode's and not the case's)."""
-    config = ac37_config(congestion=False)
+    config = free_flow_config(congestion=False)
     plant = plant_with(config, [timed_order(1, 600.0, (("S1", 2),))])
     env = plant.env
     invariants = PlantInvariants(plant)
@@ -803,12 +805,12 @@ def test_ac37_free_flow_keeps_every_rule_but_circulation() -> None:
     assert PositionState.OCCUPIED is plant.areas[1].position(0, 5).state
 
 
-def test_ac37_the_same_case_waits_under_congestion() -> None:
-    """The control of ``test_ac37_free_flow_keeps_every_rule_but_circulation``: its case (the same order, stock,
+def test_the_same_case_waits_under_congestion() -> None:
+    """The control of ``test_free_flow_keeps_every_rule_but_circulation``: its case (the same order, stock,
     charges at 100 and two C vehicles), without its scripted refusals, run with ``congestion`` true. The second C
     vehicle waits for the first at 1800 and again at 1824.43 (``traffic.wait_started`` with ``C-1`` as the blocker), so
     that the free-flow test's ``waits == []`` is not true of every run of the case."""
-    plant = plant_with(ac37_config(congestion=True), [timed_order(1, 600.0, (("S1", 2),))])
+    plant = plant_with(free_flow_config(congestion=True), [timed_order(1, 600.0, (("S1", 2),))])
     env = plant.env
     invariants = PlantInvariants(plant)
     stock(plant)

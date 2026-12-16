@@ -1,6 +1,6 @@
-"""``AssignAtRetrievalStart``, the reference area-assignment policy that holds stock in the rack (companion §15, W96).
+"""``AssignAtRetrievalStart``, the reference area-assignment policy that holds stock in the rack.
 
-The rule, as worded in §15::
+The rule::
 
     start(o)  = max(o.release, o.appointment - (T_B(o.quantity) + margin))
     T_B(q)    = rounds(q) x t_B
@@ -10,8 +10,8 @@ The rule, as worded in §15::
 
 with ``d_load`` the longest loaded ``view.distance`` from a rack slot to a staging position, ``d_empty`` the longest
 unloaded one back (a pair without a route left out) and ``h_max`` the highest ``view.level_height`` of a slot. The rule
-is checked on a view made by hand (:class:`HandView`, every value written in the test) and in SR-01, whose values the
-companion derives by hand.
+is checked on a view made by hand (:class:`HandView`, every value written in the test) and in the small reference
+plant (``sr01_config()``), whose values are derived by hand here.
 """
 
 from __future__ import annotations
@@ -211,10 +211,10 @@ def test_the_margin_moves_the_start_earlier() -> None:
 
 
 def test_the_margin_factor_scales_the_window() -> None:
-    """W103: the margin is ``margin_factor x T_B(q)``, evaluated with the window as written,
-    ``(T_B(q) + margin_factor x T_B(q)) + margin``. ``N_B`` 2, appointment 1000, release 0: q 6 (4 rounds, 190 s) with
-    factor 0.5 starts at 1000 - (190 + 95) = 715, and 705 with ``margin`` 10 more; q 3 (2 rounds, 95 s) at
-    1000 - (95 + 47.5) = 857.5; a ``Decimal`` or ``Fraction`` factor is the same float. Factor 0 is W96's start."""
+    """The margin is ``margin_factor x T_B(q)``, evaluated with the window as written, ``(T_B(q) + margin_factor x
+    T_B(q)) + margin``. ``N_B`` 2, appointment 1000, release 0: q 6 (4 rounds, 190 s) with factor 0.5 starts at 1000 -
+    (190 + 95) = 715, and 705 with ``margin`` 10 more; q 3 (2 rounds, 95 s) at 1000 - (95 + 47.5) = 857.5; a ``Decimal``
+    or ``Fraction`` factor is the same float. Factor 0 is the start with no margin."""
     six, three = order(1, 1000.0, 0.0), order(2, 1000.0, 0.0, 3)
     for factor in (0.5, Decimal("0.5"), Fraction(1, 2)):
         rule = AssignAtRetrievalStart(margin_factor=factor)
@@ -233,10 +233,11 @@ def test_the_margin_factor_scales_the_window() -> None:
 
 
 def test_the_area_is_of_the_dock_with_the_least_committed_work() -> None:
-    """W111: of the free areas (by dock, then area), the first whose dock has the fewest orders of ``view.orders()``
-    (issued, not departed) assigned to it. Dock 0 holds one order not departed (its truck waiting in the yard, say) and
-    has a free area, dock 1 none and has one: the order goes to dock 1, where first-free (``AssignAtRelease``'s choice)
-    gives dock 0. Equal counts: the first by (dock, area); an order without a dock (not assigned) counts nowhere."""
+    """The dock rule: of the free areas (by dock, then area), the first whose dock has the fewest orders of
+    ``view.orders()`` (issued, not departed) assigned to it. Dock 0 holds one order not departed (its truck waiting in
+    the yard, say) and has a free area, dock 1 none and has one: the order goes to dock 1, where first-free
+    (``AssignAtRelease``'s choice) gives dock 0. Equal counts: the first by (dock, area); an order without a dock (not
+    assigned) counts nowhere."""
     first = order(1, 1000.0, 0.0)
     first.dock = None  # not assigned: it counts nowhere
     docks = {"a0.1": "dock-0", "a1.0": "dock-1", "a1.1": "dock-1"}
@@ -331,7 +332,7 @@ def test_a_configuration_without_n_b_is_a_value_error() -> None:
 
 
 def test_the_registry_names_it_and_its_module_reads_only_what_a_policy_may() -> None:
-    """The registry's name builds the reference set's factor, 1 (W103), with no margin in seconds."""
+    """The registry's name builds the reference set's factor, 1, with no margin in seconds."""
     assert REFERENCE_POLICIES["area_assignment"]["AssignAtRetrievalStart"] is AssignAtRetrievalStart
     assert AssignAtRetrievalStart.listens == AREA_ASSIGNMENT_TRIGGERS
     named = policy("area_assignment", "AssignAtRetrievalStart")
@@ -339,12 +340,12 @@ def test_the_registry_names_it_and_its_module_reads_only_what_a_policy_may() -> 
     assert (AssignAtRetrievalStart().margin_factor, AssignAtRetrievalStart().margin) == (1.0, 0.0)
     built = policy("area_assignment", "AssignAtRetrievalStart", margin=30)
     assert isinstance(built, AssignAtRetrievalStart) and built.margin == 30.0 and built.margin_factor == 1.0
-    with pytest.raises(TypeError):  # keyword-only: the first positional was seconds before W103
+    with pytest.raises(TypeError):  # keyword-only: a bare number could be read as seconds or as a factor
         AssignAtRetrievalStart(900)  # ty: ignore[too-many-positional-arguments]
     assert forbidden_reads(Path(reference_module.__file__).read_text(encoding="utf-8")) == []
 
 
-# --- SR-01 ----------------------------------------------------------------------------------------------------------
+# --- The small reference plant ---------------------------------------------------------------------------------------
 
 
 class Recorded(AssignAtRetrievalStart):
@@ -380,16 +381,16 @@ def sr01_run(policy_: AssignAtRetrievalStart, rows: Any, *, until: float, **conf
 
 
 SR01_T_B = 25.5 / 1.0 + 25.5 / 1.0 + 4.0 + 1.7 / 0.5 + 1.7 / 0.5 + 4.0
-"""SR-01's ``t_B`` by hand (companion §15): ``d_load`` = ``d_empty`` = 25.5 m (the aisle's first service node, x = 5.6,
-to a position of column 11 in an outer row: 7.8 m along the aisle, 2.4 m along backbone B, 15.3 m into the row),
+"""The small reference plant's ``t_B`` by hand: ``d_load`` = ``d_empty`` = 25.5 m (the aisle's first service node, x =
+5.6, to a position of column 11 in an outer row: 7.8 m along the aisle, 2.4 m along backbone B, 15.3 m into the row),
 ``h_max`` 1.7 m, fleet B at 1 m/s, lifts at 0.5 m/s and base times of 4 s: 65.8 s."""
 
 
 def test_sr01_order_1_gets_its_area_when_its_retrieval_must_start() -> None:
-    """SR-01 (``q`` 6, ``N_B`` 1, ``k`` 1200): ``rounds(6)`` = 6, ``T_B`` = 394.8 s; order 1 (issued and released at
-    600, appointment 1800) starts at 1800 - 394.8 = 1405.2 s, against 600 s under ``AssignAtRelease``. At 600 the policy
-    answers ``Wait`` until that instant and assigns the order then, to ``area-0.0``; order 2 (appointment 2400) starts
-    at 2005.2 s."""
+    """The small reference plant (``q`` 6, ``N_B`` 1, ``k`` 1200): ``rounds(6)`` = 6, ``T_B`` = 394.8 s; order 1 (issued
+    and released at 600, appointment 1800) starts at 1800 - 394.8 = 1405.2 s, against 600 s under ``AssignAtRelease``.
+    At 600 the policy answers ``Wait`` until that instant and assigns the order then, to ``area-0.0``; order 2
+    (appointment 2400) starts at 2005.2 s."""
     start_1 = max(600.0, 1800.0 - (6 * SR01_T_B + 0.0))
     start_2 = max(1200.0, 2400.0 - (6 * SR01_T_B + 0.0))
     assert start_1 == pytest.approx(1405.2, abs=1e-9) and start_2 == pytest.approx(2005.2, abs=1e-9)
@@ -404,10 +405,10 @@ def test_sr01_order_1_gets_its_area_when_its_retrieval_must_start() -> None:
 
 
 def test_sr01_the_reference_factor_starts_a_window_of_twice_t_b_earlier() -> None:
-    """The reference set's factor 1 (W103), term by term: ``t_B`` = 25.5 / 1 + 25.5 / 1 + 4 + 1.7 / 0.5 + 1.7 / 0.5 + 4
+    """The reference set's factor 1, term by term: ``t_B`` = 25.5 / 1 + 25.5 / 1 + 4 + 1.7 / 0.5 + 1.7 / 0.5 + 4
     = 65.8 s; ``rounds(6)`` = 6 (``N_B`` 1); ``T_B(6)`` = 394.8 s; the margin 1 x 394.8 s; order 1 (appointment 1800,
     release 600) starts at 1800 - (394.8 + 394.8 + 0) = 1010.4 s, order 2 (appointment 2400, release 1200) at 1610.4 s.
-    The registry's name builds it; SR-01 has one dock, so the area is the first free one."""
+    The registry's name builds it; the plant has one dock, so the area is the first free one."""
     t_b_6 = 6 * SR01_T_B
     start_1 = max(600.0, 1800.0 - (t_b_6 + 1.0 * t_b_6 + 0.0))
     start_2 = max(1200.0, 2400.0 - (t_b_6 + 1.0 * t_b_6 + 0.0))
@@ -437,18 +438,20 @@ def test_sr01_a_short_production_lead_waits_for_the_release() -> None:
 
 
 def test_one_instance_serves_two_plants() -> None:
-    """The kept values are the view's: one instance asked in two SR-01 plants decides in each as a fresh one does."""
+    """The kept values are the view's: one instance asked in two small reference plants decides in each as a fresh one
+    does."""
     rule = Recorded()
     _, first = sr01_run(rule, SR01_ROWS[:1], until=1500.0)
     _, second = sr01_run(rule, SR01_ROWS[:1], until=1500.0)
     assert first == second == [(max(600.0, 1800.0 - (6 * SR01_T_B + 0.0)), ("order-1", "area-0.0"))]
 
 
-# --- G7's truckload plant -------------------------------------------------------------------------------------------
+# --- A plant of truckload orders
+# ---------------------------------------------------------------------------------------
 
 
-def g7_config() -> PlantConfig:
-    """The plant of G7 of the interactive review, sized for orders of a truckload: 33 pallets over 12 SKUs about every
+def truckload_config() -> PlantConfig:
+    """A plant sized for orders of a truckload: 33 pallets over 12 SKUs about every
     15 minutes, due 40 minutes after their issue; the sizer computes the counts and ``k`` (1660 s; 96 rack slots, two
     docks of two areas, ``N_B`` 3). The run is two hours, seed 42."""
     vehicle = dict(
@@ -496,23 +499,21 @@ def g7_config() -> PlantConfig:
     return report.config
 
 
-@pytest.mark.timeout(120)  # measured: 6 s on bigboss
-def test_the_rack_holds_stock_in_g7s_truckload_plant() -> None:
-    """G7: under ``AssignAtRelease`` an order holds its area from its release and fleet B empties the rack as fast as
-    fleet A fills it; under ``AssignAtRetrievalStart`` with no margin (W96's rule, ``margin_factor`` 0) the pallets
-    wait in the rack until each order's start. Over the same two hours and orders (``StandardTrafficPolicy``, as the
-    review ran it), measured on macOS: rack occupancy maximum 6 against 17, mean 1.39 against 5.38 (5.25 with W96's
-    first free area, before W111); one of the 4 orders due late under no margin, none under ``AssignAtRelease``. The
-    test asserts what W96 is about, a maximum at least twice ``AssignAtRelease``'s and a mean above it (the built-in
-    demand's draws are not guaranteed across platforms, W91).
+@pytest.mark.timeout(120)  # measured: 6 s
+def test_the_rack_holds_stock_in_a_truckload_plant() -> None:
+    """Under ``AssignAtRelease`` an order holds its area from its release and fleet B empties the rack as fast as
+    fleet A fills it; under ``AssignAtRetrievalStart`` with no margin (``margin_factor`` 0) the pallets wait in the
+    rack until each order's start. Over the same two hours and orders (``StandardTrafficPolicy``), measured on macOS:
+    rack occupancy maximum 6 against 17, mean 1.39 against 5.38; one of the 4 orders due late under no margin, none
+    under ``AssignAtRelease``. The test asserts what the policy is for, a maximum at least twice ``AssignAtRelease``'s
+    and a mean above it (the built-in demand's draws are not guaranteed across platforms).
 
-    The reference set's factor 1 (W103) in this plant, whose ``k`` the sizer computed at its default
-    ``safety_factor_k`` (1660 s): its window ``2 x T_B(33)`` reaches back past ``k``, so every start is the release and
-    the policy assigns when ``AssignAtRelease`` does (companion §15's degenerate case), the dock rule aside (W111):
-    measured, a maximum of 6 and a mean of 1.24, no order late. The test asserts the window and a late share at most
-    0.2 above ``AssignAtRelease``'s: one run of drawn demand, whose orders can differ on another platform (W91), so a
-    bound of no slack would test the draws rather than the policy."""
-    config = g7_config()
+    The reference set's factor 1 in this plant, whose ``k`` the sizer computed at its default ``safety_factor_k``
+    (1660 s): its window ``2 x T_B(33)`` reaches back past ``k``, so every start is the release and the policy assigns
+    when ``AssignAtRelease`` does, the dock rule aside: measured, a maximum of 6 and a mean of 1.24, no order late. The
+    test asserts the window and a late share at most 0.2 above ``AssignAtRelease``'s: one run of drawn demand, whose
+    orders can differ on another platform, so a bound of no slack would test the draws rather than the policy."""
+    config = truckload_config()
     found: dict[str, dict[str, float]] = {}
     rules: dict[str, Any] = {
         "AssignAtRelease": "AssignAtRelease",
@@ -542,7 +543,7 @@ def test_the_rack_holds_stock_in_g7s_truckload_plant() -> None:
 
 
 class DockChecked(AssignAtRetrievalStart):
-    """The reference set's policy, checking at each choice of an area against the plant's own record (W111): its
+    """The reference set's policy, checking at each choice of an area against the plant's own record: its
     committed count of each dock equals the length of ``coordinator.dock_queue(dock)`` (the orders assigned to the
     dock's areas until their truck leaves), and the chosen area's dock has the least of them among the docks with a
     free area."""
@@ -562,13 +563,13 @@ class DockChecked(AssignAtRetrievalStart):
         return chosen
 
 
-@pytest.mark.timeout(180)  # measured: 26 s on bigboss
+@pytest.mark.timeout(180)  # measured: 26 s
 def test_the_dock_rule_in_a_built_plant_of_two_docks() -> None:
-    """W111 in a built plant: SR-04's two docks of two areas each, five days from a warm-up of 0 (its lead time is two
-    to four days) under the reference set's names. At every choice the policy's committed count of each dock is the
-    coordinator's dock queue and the chosen dock has the least of it; the rule is exercised, choosing an area other
-    than the first free one at least once (a dock read of another type than the view's would count nothing and fall
-    back to first-free)."""
+    """The dock rule in a built plant: the load plant's (``sr04_config()``) two docks of two areas each, five days from
+    a warm-up of 0 (its lead time is two to four days) under the reference set's names. At every choice the policy's
+    committed count of each dock is the coordinator's dock queue and the chosen dock has the least of it; the rule is
+    exercised, choosing an area other than the first free one at least once (a dock read of another type than the view's
+    would count nothing and fall back to first-free)."""
     config = sr04_config().with_overrides({"run.warm_up": 0, "run.observation_duration": 432000})
     rule = DockChecked()
     env = plant_environment(config)

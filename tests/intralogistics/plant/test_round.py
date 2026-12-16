@@ -1,5 +1,5 @@
-"""The plant's decision round, its view and its controller (companion F-20 to F-25, F-08, K-06; design §6.4, W6, W27,
-W49, W68, W69; plan 3b Task 41; acceptance AC-26)."""
+"""The plant's decision round, its view and its controller: the order in which the slots are asked, what each may
+answer, the rule id of each refusal, and the view's queries."""
 
 from __future__ import annotations
 
@@ -94,15 +94,14 @@ class Scripted:
         return self.answers.pop(0)(view) if self.answers else None
 
 
-# --- AC-26 ---------------------------------------------------------------------------------------------------------
+# --- the preflight, and an answer that names an incompatible destination -------------------------------------------
 
 
-def test_ac26_preflight_and_an_incompatible_destination() -> None:
-    """AC-26 (F-20, F-08, F-25, K-06). The preflight: a controller without a missions slot builds nothing and names
-    the slot (Task 38's preflight, restated). Then a missions slot answers an A mission of the first pallet ready to a
-    staging position: the run fails ``invalid_decision`` with slot ``missions_ab``, rule ``not_a_rack_slot`` and
-    ``rule_id`` F-08, the inputs naming what bears on the decision; nothing was confirmed or reserved and the state
-    replayed from the events is the state before the answer."""
+def test_the_preflight_names_an_empty_slot_and_an_incompatible_destination_fails_the_run() -> None:
+    """The preflight: a controller without a missions slot builds nothing and names the slot. Then a missions slot
+    answers an A mission of the first pallet ready to a staging position: the run fails ``invalid_decision`` with slot
+    ``missions_ab``, rule ``not_a_rack_slot`` and its ``rule_id``, the inputs naming what bears on the decision; nothing
+    was confirmed or reserved and the state replayed from the events is the state before the answer."""
     config = sr01_config().replace("run.seed", SEED)
     env = plant_environment(config)
     with pytest.raises(PreflightError) as caught:
@@ -143,18 +142,18 @@ def test_ac26_preflight_and_an_incompatible_destination() -> None:
     assert plant.env.entities.snapshot() == before[0]  # FullReplay checked every event against the live state
 
 
-# --- F-21, F-24: the order of the round and what each slot may answer ----------------------------------------------
+# --- the order of the round and what each slot may answer ----------------------------------------------------------
 
 
-def test_the_round_asks_the_five_slots_in_the_order_of_f21() -> None:
-    """F-21: five slots listening to ``ORDER_ISSUED`` each answer one decision at 900, the issue of order 2; each is
+def test_the_round_asks_the_five_slots_in_their_fixed_order() -> None:
+    """Five slots listening to ``ORDER_ISSUED`` each answer one decision at 900, the issue of order 2; each is
     asked until it answers None, ``decision.applied`` follows area assignment, charging, missions A and B, missions C,
     rest, and the pass is repeated, asking each again in that order, until a pass applies nothing.
 
     Before 900 the slots are the test policies', with no C mission and no charge: order 1, of one S1 pallet, gets
     ``area-0.0`` at 600 and a stocked pallet by a B vehicle, dropped at (2, 10); its truck arrives at 640 and is
     admitted. At 900 the answers are: order 2 to ``area-0.1``, a charge of B-2, a B mission of order 2 by B-1, the C
-    mission of order 1's staged pallet into its truck by C-1 (F-24: the missions C slot's own type), a stay of A-1."""
+    mission of order 1's staged pallet into its truck by C-1 (the missions C slot's own type), a stay of A-1."""
     config = sr02_config().with_overrides({"fleets.N_B": 2, "network.parking_capacity.B": 2, "run.seed": SEED + 1})
     issued = frozenset({PlantTrigger.ORDER_ISSUED})
     at = 900.0
@@ -224,13 +223,13 @@ def test_the_round_asks_the_five_slots_in_the_order_of_f21() -> None:
     mission = plant.fleets["C"].vehicles[0].mission
     assert first.entered_at == approx(640.0) and mission is not None
     assert (mission.origin, mission.destination.holder) == (plant.areas[0].position(2, 10), first.truck)
-    # each slot asked until it answers None, in the order of F-21; then the pass again, which applies nothing
+    # each slot asked until it answers None, in the round's order; then the pass again, which applies nothing
     assert order == [name for name in BARRIER_SLOTS for _ in range(2)] + list(BARRIER_SLOTS)
     assert list(BARRIER_SLOTS) == ["area_assignment", "charging", "missions_ab", "missions_c", "rest"]
 
 
 def test_a_slot_is_asked_only_for_the_triggers_it_listens_to() -> None:
-    """F-24: each slot listens to its own set and is asked only when one of its triggers was raised. ``TIMER`` is in
+    """Each slot listens to its own set and is asked only when one of its triggers was raised. ``TIMER`` is in
     the sets of the area, missions and charging slots, so the ``Wait`` of the area slot asks the three others at its
     instant too; the rest slot, which listens to ``VEHICLE_IDLE``, ``PLACE_FREED`` and ``WAY_FREED``, is not asked
     there."""
@@ -254,13 +253,13 @@ def test_a_slot_is_asked_only_for_the_triggers_it_listens_to() -> None:
     assert 605.0 in times["missions_ab"] and 605.0 not in times["missions_c"]  # PALLET_READY is A and B's only
     for name in ("charging", "missions_ab", "missions_c"):
         assert 700.0 in times[name]  # asked at the area slot's timer, as the generic round matches TIMER
-    # every vehicle is idle at activation (E-04); then no vehicle idle, no place freed: never asked again
+    # every vehicle is idle at activation; then no vehicle idle, no place freed: never asked again
     assert 700.0 not in times["rest"] and times["rest"] == [approx(0.0)]
     assert times["charging"][0] == approx(0.0) and 0.0 not in times["area_assignment"]
     ((_, raised),) = [entry for entry in area.asked if entry[0] == 700.0]
     assert [(trigger, subject) for trigger, subject in raised] == [(Trigger.TIMER, "area_assignment")]
 
-    assert NearestParking.listens == REST_TRIGGERS  # the stock rest slots answer no Wait (W68)
+    assert NearestParking.listens == REST_TRIGGERS  # the stock rest slots answer no Wait
     assert ThresholdThenFull.listens <= CHARGING_TRIGGERS and Trigger.TIMER in CHARGING_TRIGGERS
     for listens in (AREA_ASSIGNMENT_TRIGGERS, MISSIONS_AB_TRIGGERS, MISSIONS_C_TRIGGERS):
         assert Trigger.TIMER in listens
@@ -275,8 +274,8 @@ def test_a_slot_is_asked_only_for_the_triggers_it_listens_to() -> None:
     ],
 )
 def test_an_answer_outside_its_slot_is_not_permitted(slot: str, answer: Callable[[Plant, Any], Any]) -> None:
-    """F-24: a rest slot that answers ``Assign`` and an area slot that answers ``Charge`` fail the run with their
-    slot and rule ``not_permitted`` (``rule_id`` F-24), before anything is applied. The missions slot decides nothing,
+    """A rest slot that answers ``Assign`` and an area slot that answers ``Charge`` fail the run with their slot and
+    rule ``not_permitted`` (with its ``rule_id``), before anything is applied. The missions slot decides nothing,
     so that no B mission of the stored pallet is confirmed before."""
     config = sr01_config().replace("run.seed", SEED + 3)
     scripted = Scripted(frozenset({PlantTrigger.ORDER_ISSUED}), lambda view: answer(plant, stored))
@@ -296,8 +295,8 @@ def test_an_answer_outside_its_slot_is_not_permitted(slot: str, answer: Callable
 
 
 def test_revoking_a_started_mission_names_its_type() -> None:
-    """F-11, F-25: a missions A and B slot that revokes the A mission in progress fails ``mission_started``; the
-    diagnosis carries ``rule_id`` F-11 and the mission's type. The slot decides as the test policy and, at a pallet
+    """A missions A and B slot that revokes the A mission in progress fails ``mission_started``; the diagnosis
+    carries the rule's ``rule_id`` and the mission's type. The slot decides as the test policy and, at a pallet
     ready while A-1's mission is in progress, revokes it."""
     config = sr01_config().replace("run.seed", SEED + 12)
 
@@ -318,7 +317,7 @@ def test_revoking_a_started_mission_names_its_type() -> None:
 
 
 def test_permitted_decisions_by_slot() -> None:
-    """F-24: the decisions of each slot; a joint controller may answer all of them."""
+    """The decisions of each slot; a joint controller may answer all of them."""
     names = {slot: {kind.__name__ for kind in kinds} for slot, kinds in PERMITTED.items()}
     assert names == {
         "area_assignment": {"AssignArea"},
@@ -331,14 +330,14 @@ def test_permitted_decisions_by_slot() -> None:
 
 
 def test_the_rule_ids_cover_every_rule_the_plant_can_meet() -> None:
-    """F-25 and the Global Constraints: the plant's rules are registered, and every rule the plant can meet, its own
-    and the generic layer's (plans 1 and 2), has a companion id."""
+    """The plant's rules are registered, and every rule the plant can meet, its own and the generic layer's, has a
+    rule id in ``PLANT_RULE_IDS``, which a failed run's diagnosis carries as ``rule_id``."""
     assert PLANT_RULES == {
         "wrong_fleet",
         "not_a_rack_slot",
         "not_permitted",
         "not_a_free_slot",
-        # Task 42: area assignment, B missions, replacement and retrieval
+        # area assignment, B missions, replacement and retrieval
         "unknown_order",
         "unknown_area",
         "order_completed",
@@ -352,11 +351,11 @@ def test_the_rule_ids_cover_every_rule_the_plant_can_meet() -> None:
         "wrong_sku",
         "pallet_committed",
         "pallet_not_available",
-        # Task 43: C missions
+        # C missions
         "truck_absent",
         "wrong_truck",
         "column_not_current",
-        # Task 44: the dedication of C vehicles
+        # the dedication of C vehicles
         "dedicated_elsewhere",
         "truck_dedicated",
     }
@@ -365,7 +364,7 @@ def test_the_rule_ids_cover_every_rule_the_plant_can_meet() -> None:
     generic = {
         *control._FLEET_RULES,
         *control._ROUND_RULES,
-        *("no_lift", "no_pick_up", "lane_blocked", "lane_conflict"),  # the holders of plan 2
+        *("no_lift", "no_pick_up", "lane_blocked", "lane_conflict"),  # the holders' rules
     }
     assert generic <= control.RULES
     missing = sorted(name for name in PLANT_RULES | generic if name not in PLANT_RULE_IDS)
@@ -377,7 +376,7 @@ def test_the_rule_ids_cover_every_rule_the_plant_can_meet() -> None:
 
 
 def test_a_wait_not_later_than_now_carries_its_rule_id() -> None:
-    """F-23, F-25: a ``Wait`` at the current time is an invalid decision whose diagnosis carries ``rule_id``."""
+    """A ``Wait`` at the current time is an invalid decision whose diagnosis carries ``rule_id``."""
     config = sr01_config().replace("run.seed", SEED + 4)
     area = Scripted(AREA_ASSIGNMENT_TRIGGERS, lambda view: Wait(until=view.now))
     plant = plant_of(config, orders_of(config, SR01_ROWS[0]), area_assignment=area)
@@ -392,7 +391,7 @@ def test_a_wait_not_later_than_now_carries_its_rule_id() -> None:
 
 
 def test_attach_receives_the_slots_own_stream() -> None:
-    """R-02: ``build_plant`` calls ``attach`` once on each slot that defines it, with ``env.rng("policy.<slot>")``;
+    """``build_plant`` calls ``attach`` once on each slot that defines it, with ``env.rng("policy.<slot>")``;
     a slot without it is left alone, and nothing is drawn."""
 
     class Drawing(IdleSlot):
@@ -428,7 +427,7 @@ def test_attach_receives_the_slots_own_stream() -> None:
 
 def test_the_view_is_the_plants() -> None:
     """The plant's coordinator holds a PlantView, and its queries of the configuration, the fleets by role and the
-    racks; under shared management fleets A and B are one (F-02)."""
+    racks; under shared management fleets A and B are one."""
     config = sr01_config().replace("run.seed", SEED + 6)
     plant = plant_of(config)
     view = plant.coordinator.view
@@ -451,7 +450,7 @@ def test_the_view_is_the_plants() -> None:
 
 
 def test_releasable_orders_and_the_controllers_triggers() -> None:
-    """P-01: ``releasable`` holds the issued orders whose release, ``appointment - k``, is not later than now, by
+    """``releasable`` holds the issued orders whose release, ``appointment - k``, is not later than now, by
     (appointment, sequence); with ``k`` 600 s, order 1 (issued 600, due 1800) is releasable from 1200 and order 2
     (issued 1200) from 1800. The controller listens to the union of its barrier slots' triggers."""
     config = sr01_config().with_overrides({"production.k": 600, "run.seed": SEED + 14})
@@ -473,7 +472,7 @@ def test_releasable_orders_and_the_controllers_triggers() -> None:
         (1250.0, ["order-1", "order-2"], ["order-1"]),
         (1850.0, ["order-1", "order-2"], ["order-1", "order-2"]),
     ]
-    # the idle slot listens to nothing; the area assignment slot (Task 42) and missions C (Task 43) to their own sets
+    # the idle slot listens to nothing; the area assignment slot and missions C to their own sets
     assert plant.coordinator.controller.listens() == AREA_ASSIGNMENT_TRIGGERS | MISSIONS_C_TRIGGERS | REST_TRIGGERS
     assert test_controller(config).listens() == (
         AREA_ASSIGNMENT_TRIGGERS | MISSIONS_AB_TRIGGERS | MISSIONS_C_TRIGGERS | REST_TRIGGERS
@@ -481,7 +480,8 @@ def test_releasable_orders_and_the_controllers_triggers() -> None:
 
 
 def test_distance_is_the_composed_legs_length_and_is_kept() -> None:
-    """``distance`` is the length of plan 2's composed leg, from the chronology of SR-01's order 1: a rack slot at
+    """``distance`` is the length of the leg composed with the row's path, from the chronology of the small reference
+    plant's order 1: a rack slot at
     ``W0:0`` to the staging position (3, 11), entering from the left, 23.9 m (B1 loaded); the position (3, 11) to the
     dock, leaving to the right, 6.6 m (C1 loaded); the line's stand to that rack slot, 5.6 m (A loaded). A second
     call asks no router; a node of a row given as a node has no route."""
@@ -543,7 +543,7 @@ def test_route_length_of_a_vehicle_in_a_row_includes_its_head() -> None:
 
 def test_start_node_on_a_rest_move_and_past_a_rows_junction() -> None:
     """``start_node`` of a vehicle on a rest move is where an interrupt would stop it (``stop_node``); with a pick-up
-    in a row whose junction that is, the node past the junction on the move's route (W69): C-1 moving up backbone C
+    in a row whose junction that is, the node past the junction on the move's route: C-1 moving up backbone C
     from ``PC`` to ``C:4`` would stop on ``C:3``, the junction of row 3, and for a mission picking up at (3, 11) it
     stops on ``C:4``."""
     config = sr01_config().replace("run.seed", SEED + 9)
@@ -577,9 +577,9 @@ def test_start_node_on_a_rest_move_and_past_a_rows_junction() -> None:
 
 
 def test_free_vehicles() -> None:
-    """§15: a free vehicle has no mission in progress and none queued, is not destined to charge, and is idle or on a
-    rest move (F-14), in fleet order. SR-02: A-1 idle, then with a queued mission, then with it in progress; B-1 with a
-    charge decided; C-1 on a rest move."""
+    """A free vehicle has no mission in progress and none queued, is not destined to charge, and is idle or on a rest
+    move, in fleet order. The small plant with batteries: A-1 idle, then with a queued mission, then with it in
+    progress; B-1 with a charge decided; C-1 on a rest move."""
     config = sr02_config().replace("run.seed", SEED + 15)
     plant = plant_of(config, missions_ab=IdleSlot(), charging=IdleSlot())
     env = plant.env
@@ -660,9 +660,9 @@ def test_ordinal_is_creation_order_across_removals() -> None:
 
 
 def test_the_trigger_sets() -> None:
-    """F-24: the sets name ``PLACE_FREED`` (a charged vehicle leaving its station's place, W55) and ``ROW_LEFT``
-    (W59); missions A and B listen to ``AISLE_LEFT`` (W72), missions C do not; missions C listen to
-    ``MISSION_REVOKED`` (E-08); the members of the plant's triggers."""
+    """The trigger sets name ``PLACE_FREED`` (a charged vehicle leaving its station's place) and ``ROW_LEFT``;
+    missions A and B listen to ``AISLE_LEFT``, missions C do not; missions C listen to ``MISSION_REVOKED`` (a charge
+    revokes the queued C missions of its vehicle); the members of the plant's triggers."""
     for listens in (MISSIONS_AB_TRIGGERS, MISSIONS_C_TRIGGERS):
         assert Trigger.PLACE_FREED in listens and PlantTrigger.ROW_LEFT in listens
     assert PlantTrigger.AISLE_LEFT in MISSIONS_AB_TRIGGERS and PlantTrigger.AISLE_LEFT not in MISSIONS_C_TRIGGERS
@@ -700,7 +700,7 @@ def test_the_trigger_sets() -> None:
 
 
 def test_a_revocation_raises_mission_revoked() -> None:
-    """F-10: ``PlantRules.revoked`` raises ``MISSION_REVOKED`` with the revoked mission as subject."""
+    """``PlantRules.revoked`` raises ``MISSION_REVOKED`` with the revoked mission as subject."""
     config = sr01_config().replace("run.seed", SEED + 11)
     spy = Scripted(frozenset({PlantTrigger.MISSION_REVOKED}))
     plant = plant_of(config, missions_c=spy, missions_ab=IdleSlot())
@@ -762,23 +762,23 @@ def test_the_rules_bind_once_and_check_nothing_unbound(monkeypatch: pytest.Monke
         plant_of(config)
 
 
-# --- the gate review of parts A and B: rest under a joint controller, slot types, the view ------------------------
+# --- rest under a joint controller, slot types, the view ----------------------------------------------------------
 
 
 class JointWithoutRest(PlantController):
-    """A joint controller that decides as the test slots it is given and never decides rest (F-20)."""
+    """A joint controller that decides as the test slots it is given and never decides rest."""
 
     def decide(self, view: PlantView) -> Iterator[Any]:
         yield from PlantController.decide(self, view)
 
 
 def test_a_joint_controller_that_leaves_a_vehicle_on_a_service_node_fails() -> None:
-    """F-13, F-20 (design §5.4, W56; Review Focus 5 for a joint controller): a joint controller decides rest whether or
-    not it fills `rest`, so the round's end checks F-13 for it. SR-01's first order under a joint controller that
+    """A joint controller decides rest whether or not it fills `rest`, so the round's end checks for it that no idle
+    vehicle is left on a service node. The small reference plant's first order under a joint controller that
     decides as the test policies and never moves an idle vehicle: A-1 is left idle on the rack service node ``W0:2``
     after an A drop-off, and the run fails ``invalid_decision`` with slot ``controller``, rule
-    ``stay_on_service_node`` and ``rule_id`` F-13. Before, ``decides_rest`` was false for it and A-1 stood there to the
-    horizon with no failure."""
+    ``stay_on_service_node`` and its ``rule_id``. Were ``decides_rest`` false for such a controller, A-1 would stand
+    there to the horizon with no failure."""
     config = sr01_config().replace("run.seed", SEED + 19)
     slots = vars(test_controller(config))
     names = ("area_assignment", "storage", "retrieval", "missions_ab", "missions_c", "traffic", "routing")
@@ -797,16 +797,16 @@ def test_a_joint_controller_that_leaves_a_vehicle_on_a_service_node_fails() -> N
         "stay_on_service_node",
     )
     assert dict(diagnosis.inputs or {})["rule_id"] == "F-13" and diagnosis.vehicles == ("A-1",)
-    assert diagnosis.time == approx(756.9) and invariants.checked > 0  # A6 concluded (W72: 786.2 to 792.5; W77)
+    assert diagnosis.time == approx(756.9) and invariants.checked > 0  # the sixth A mission concluded
     (a1,) = plant.fleets["A"].vehicles
-    assert a1.current_node.id == "W0:2" and a1.mission is None and not a1.queue  # W77 (was W0:1)
+    assert a1.current_node.id == "W0:2" and a1.mission is None and not a1.queue
 
 
 @pytest.mark.parametrize("slot", ["missions_ab", "missions_c"])
 def test_a_missions_slot_may_not_decide_the_other_slots_missions(slot: str) -> None:
-    """F-24: missions A and B decides A and B missions, missions C decides C missions. A ``missions_ab`` answer that
+    """Missions A and B decides A and B missions, missions C decides C missions. A ``missions_ab`` answer that
     assigns a pallet in staging (a C mission), and a ``missions_c`` answer that assigns a pallet in a rack (a B
-    mission), fail the run with their slot, rule ``not_permitted`` and ``rule_id`` F-24, before anything is applied;
+    mission), fail the run with their slot, rule ``not_permitted`` and its ``rule_id``, before anything is applied;
     the inputs name the mission's type."""
     config = sr01_config().replace("run.seed", SEED + 20)
 
@@ -833,7 +833,7 @@ def test_a_missions_slot_may_not_decide_the_other_slots_missions(slot: str) -> N
 
 
 def test_apply_outside_the_round_checks_no_slot() -> None:
-    """F-24, W25: the coordinator checks the slots' decisions only in its round. A script that calls
+    """The coordinator checks the slots' decisions only in its round. A script that calls
     ``coordinator.apply(AssignArea(order-1, area-0.0))`` at 610, while ``controller.asking`` still names a slot that
     may not answer it (``missions_c``, the last asked; in the round the same answer is refused ``not_permitted``, see
     ``test_an_answer_outside_its_slot_is_not_permitted``), has it applied; a second call is refused by the assignment's
@@ -863,7 +863,7 @@ def test_apply_outside_the_round_checks_no_slot() -> None:
 
 
 def test_the_view_shows_every_batch_by_order_sequence() -> None:
-    """F-22, P-01, P-02: ``batches()`` lists every batch made so far, by the order's sequence and then composition
+    """``batches()`` lists every batch made so far, by the order's sequence and then composition
     order, with its state and line; the coordinator's own list is in release order. Order 2 is issued after order 1
     with an earlier appointment, so it is released first (601 against 1200) and its first batch takes the only line;
     no mission is decided, so the line keeps it."""
@@ -903,10 +903,10 @@ def test_the_view_shows_every_batch_by_order_sequence() -> None:
 
 
 def test_the_view_counts_each_orders_committed_pallets_by_state() -> None:
-    """F-22, C-04: ``commitment_states(order)`` counts the order's committed pallets in the five states, which sum to
-    its committed count. Over SR-01's first order under the test policies, sampled every 0.5 s, its six pallets pass
-    one at a time from the rack to staging (one B vehicle: in the rack, then on board), then one at a time to the truck,
-    and stay delivered after the truck has left with them (2052.3); by SKU, four of S1 and two of S2."""
+    """``commitment_states(order)`` counts the order's committed pallets in the five states, which sum to its committed
+    count. Over the small reference plant's first order under the test policies, sampled every 0.5 s, its six pallets
+    pass one at a time from the rack to staging (one B vehicle: in the rack, then on board), then one at a time to the
+    truck, and stay delivered after the truck has left with them (2052.3); by SKU, four of S1 and two of S2."""
     config = sr01_config().replace("run.seed", SEED + 23)
     plant = plant_of(config, orders_of(config, SR01_ROWS[0]))
     env, view = plant.env, plant.coordinator.view

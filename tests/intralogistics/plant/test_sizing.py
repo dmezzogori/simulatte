@@ -1,4 +1,7 @@
-"""The sizer of the plant, in exact fractions, and its report (companion S-01 to S-42, AC-24, AC-50)."""
+"""The sizer of the plant, in exact fractions, and its report.
+
+The sizer's problems carry rule labels (``S-20``, ``S-42``, ...) in ``Problem.rule``, which these tests compare as
+values."""
 
 from __future__ import annotations
 
@@ -62,7 +65,7 @@ def k_names(report: SizingReport) -> set[str]:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# The reference scenarios
+# The reference plants
 
 
 SR01_SIZING = {
@@ -102,7 +105,7 @@ SR01_SIZING = {
     "d_B": F(997, 60),
     "t_mission_B": F(1339, 30),
     "t_mission_C": F(766, 15),
-    "t_aisle_B": F(1441, 60),  # S-41's rack aisles (W107): 997/60 + 4 + 2 x (17/20) / (1/2)
+    "t_aisle_B": F(1441, 60),  # the time a B mission holds a rack aisle: 997/60 + 4 + 2 x (17/20) / (1/2)
     "n_aisles": 1,
     "N_A_auto": 1,
     "N_B_auto": 1,
@@ -117,7 +120,8 @@ SR01_SIZING = {
     "k": 1200,
     "margin_k": 716,
 }
-"""§16.1 "Worked sizing": every value the sizer reports for ``sr01_sizing_base()``, exactly (AC-42 reuses them)."""
+"""Every value the sizer reports for ``sr01_sizing_base()``, worked by hand from the formulas, exactly
+(``test_generator.py`` reuses them)."""
 
 
 def test_sr01_worked_sizing() -> None:
@@ -136,13 +140,13 @@ def test_sr01_worked_sizing() -> None:
         "C": F(383, 750),
         "docks": F(123, 250),
         "staging": F(623, 500),
-        # (min(k, T_B) + Q x t_cycle_C) / (T x 2 areas) = (1339/5 + 1476/5) / 1200 (S-41, W107)
+        # (min(k, T_B) + Q x t_cycle_C) / (T x 2 areas) = (1339/5 + 1476/5) / 1200
         "staging_from_retrieval": F(563, 1200),
         # lambda_p x (t_mission_A + t_aisle_B) / 1 aisle, t_aisle_B = 997/60 + 4 + 2 x (17/20) / (1/2) = 1441/60
         "aisles": F(1101, 2000),
     }
-    # SR-01's staging areas from the release are at 1.246 by design (§16.1); S-42 does not warn on them (W107), and
-    # no other utilisation reaches 0.85.
+    # The staging areas held from the release are at 1.246 by design: the plant's two areas are meant to be saturated.
+    # The sizer reports that value and never warns on it, and no other utilisation reaches 0.85.
     assert report.warnings == ()
     config = report.config
     assert config is not None
@@ -151,7 +155,7 @@ def test_sr01_worked_sizing() -> None:
         assert type(config.get(path)) is int
         assert config.origin(path) == "computed"
     assert config.origin("production.k") == "given"
-    # The parking areas take the computed vehicle counts (§2.6), so that the builder never reads None.
+    # The parking areas take the computed vehicle counts, so that the builder never reads None.
     for fleet in "ABC":
         assert config.get(f"network.parking_capacity.{fleet}") == 1
         assert config.origin(f"network.parking_capacity.{fleet}") == "default"
@@ -164,7 +168,7 @@ def test_sr01_worked_sizing() -> None:
 
 
 def test_sizing_carries_the_non_errors_of_validate_into_its_warnings() -> None:
-    """G-36: a transverse base under congestion with ``cross_aisle_capacity`` 1 sizes, and the warning of ``validate``
+    """A transverse base under congestion with ``cross_aisle_capacity`` 1 sizes, and the warning of ``validate``
     is in the report beside the sizer's own."""
     base = sr01_sizing_base().with_overrides(
         {"warehouse.warehouse_layout": "transverse", "network.cross_aisle_capacity": 1}
@@ -176,7 +180,7 @@ def test_sizing_carries_the_non_errors_of_validate_into_its_warnings() -> None:
     assert run(sr01_sizing_base()).warnings == ()
 
 
-def test_ac50_sr01_from_decimal_text_and_the_float_control(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_sr01_sizes_exactly_from_decimal_text_where_floats_would_not(monkeypatch: pytest.MonkeyPatch) -> None:
     from_floats = sr01_sizing_base()
     from_text = PlantConfig.from_json(from_floats.to_json())
     assert from_text == from_floats
@@ -185,7 +189,7 @@ def test_ac50_sr01_from_decimal_text_and_the_float_control(monkeypatch: pytest.M
         assert report.values["k_reference"] == Fraction(484)
         assert report.values["k_estimated"] == 484
 
-    # The float sequence of §16.1 and its ceiling.
+    # The same formula in floats gives 484.00000000000006, whose ceiling is 485.
     h = (1.5 + 0.1 + 0.1) / 2
     a = 2 * (5 + 5.6 / 3 + 5.9 / 2) + 4 + h / 0.5 + h / 0.5 + 4
     b = 2 * (6.8 + 5 + 5.6 / 3 + 5.9 / 2) + 4 + h / 0.5 + h / 0.5 + 4
@@ -256,10 +260,10 @@ def test_sr04_nominal_values() -> None:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# AC-24: the modes of k
+# The modes of k: given, zero, or computed with the warehouse by iteration
 
 
-def test_ac24_sizing_modes() -> None:
+def test_k_zero_k_below_its_reference_and_a_cycling_iteration() -> None:
     # (a) k = 0 with the warehouse computed: the warehouse must be given by hand.
     zero = run(sr01_sizing_base().replace("production.k", 0))
     assert zero.config is None
@@ -336,15 +340,16 @@ def test_an_iteration_that_finds_no_warehouse_fails() -> None:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Warnings and errors (S-40)
+# Warnings and errors
 
 
 def test_a_count_given_by_hand_below_its_estimate_is_kept_and_warned() -> None:
-    # An order every 60 s: ten times SR-01's rate, with every count still given by hand.
+    # An order every 60 s: ten times the small reference plant's rate, with every count still given by hand.
     config = sr01_config().replace("demand.order_interarrival_time", Dist.constant(60))
     report = run(config)
     assert report.ok
-    # The nominal utilisations of this demand are above the threshold too (S-42, below); these are the S-40 ones.
+    # The nominal utilisations of this demand are above the threshold too (tested below); these are the warnings of the
+    # counts.
     warned = {p.path: p for p in report.warnings if p.rule == "S-40"}
     assert set(warned) == {
         "docks.N_docks",
@@ -363,10 +368,11 @@ def test_a_count_given_by_hand_below_its_estimate_is_kept_and_warned() -> None:
     assert report.config.origin("fleets.N_A") == "given"
 
 
-def test_w99_a_utilisation_at_or_above_the_threshold_is_warned_with_its_value_and_the_threshold() -> None:
-    """S-42: SR-01, its counts given, with an order every 300 s puts its one rack aisle at 1101/1000 (twice SR-01's
-    1101/2000); the warning names the resource, the value, the threshold, what the value assumes and what the formulas
-    do not guarantee, and changes neither the configuration nor the success of the sizing."""
+def test_a_utilisation_at_or_above_the_threshold_is_warned_with_its_value_and_the_threshold() -> None:
+    """The small reference plant, its counts given, with an order every 300 s puts its one rack aisle at 1101/1000
+    (twice the 1101/2000 of an order every 600 s); the warning names the resource, the value, the threshold, what the
+    value assumes and what the formulas do not guarantee, and changes neither the configuration nor the success of the
+    sizing."""
     base = sr01_config().replace("demand.order_interarrival_time", Dist.constant(300))
     report = run(base)
     assert report.ok and report.config is not None
@@ -381,9 +387,10 @@ def test_w99_a_utilisation_at_or_above_the_threshold_is_warned_with_its_value_an
     assert report.config.origin("production.k") == "given"
 
 
-def test_w99_one_warning_for_each_utilisation_at_or_above_the_threshold_in_the_order_of_s41() -> None:
-    """The values of the sized plant that was measured late: C 0.98, docks 0.90, staging 0.91; the others are below.
-    Since W107 its staging from the release is not warned; the two values W107 added are, in the order of S-41."""
+def test_one_warning_for_each_utilisation_at_or_above_the_threshold_in_the_reports_order() -> None:
+    """The values of a sized plant whose orders ran late: C 0.98, docks 0.90, staging 0.91; the others are below. Its
+    staging from the release is not warned; the staging from the retrieval start and the rack aisles are, in the
+    order in which the report lists the utilisations."""
     utilizations = {
         "lines": F(1, 5),
         "A": F(66, 100),
@@ -416,7 +423,7 @@ def test_w99_one_warning_for_each_utilisation_at_or_above_the_threshold_in_the_o
     assert third.value == "8/9" and "is 8/9, about 0.889, at or above" in third.constraint
 
 
-def test_w99_a_utilisation_below_the_threshold_is_not_warned() -> None:
+def test_a_utilisation_below_the_threshold_is_not_warned() -> None:
     report = run(sr04_config())
     assert report.ok
     assert max(report.utilizations.values()) < sizing.UTILIZATION_WARNING_THRESHOLD
@@ -424,7 +431,7 @@ def test_w99_a_utilisation_below_the_threshold_is_not_warned() -> None:
     assert sizing._utilization_warnings({"A": F(17, 20) - F(1, 1000), "docks": F(0)}) == []
 
 
-def test_w99_the_boundary_is_at_or_above(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_warning_boundary_is_at_or_above(monkeypatch: pytest.MonkeyPatch) -> None:
     """A utilisation exactly at the threshold is warned, one a hair below is not (exact fractions, no rounding)."""
     assert [p.value for p in sizing._utilization_warnings({"A": F(17, 20)})] == ["0.85"]
     base = sr01_sizing_base()
@@ -437,8 +444,8 @@ def test_w99_the_boundary_is_at_or_above(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def realistic_base() -> PlantConfig:
-    """The realistic plant of ``examples/plant_realistic.py`` as it stood at W107 (k of 4 hours, the counts by hand, the
-    rack left to the sizer), the plant of W107's check; its production time is one value, so no shares are needed."""
+    """A plant like that of ``examples/plant_realistic.py`` with ``k`` of 4 hours, the counts by hand and the rack left
+    to the sizer; its production time is one value, so no shares are needed."""
     motion = {"v_loaded": 1, "v_unloaded": 1, "acceleration": "0.5", "deceleration": "0.5"}
     motion |= {"t_pickup_base": 4, "t_dropoff_base": 4}
     lift = dict.fromkeys(("v_lift_loaded", "v_lift_unloaded", "v_descent_loaded", "v_descent_unloaded"), "0.5")
@@ -472,31 +479,31 @@ def realistic_base() -> PlantConfig:
 
 
 @pytest.mark.parametrize("config", [sr01_config, sr02_config, sr03a_config, sr03b_config, sr04_config])
-def test_w107_no_reference_configuration_is_warned(config: Any) -> None:
-    """S-42 since W107: SR-01 to SR-04 as given are warned of nothing, though SR-01, SR-02 and SR-03A have their staging
-    areas from the release above 1 (1.246, 1.246, 1.238), which S-42 no longer warns on."""
+def test_no_reference_configuration_is_warned_of_a_utilisation(config: Any) -> None:
+    """The reference configurations as given are warned of nothing, though the two small plants and the transverse
+    plant have their staging areas from the release above 1 (1.246, 1.246, 1.238), a value that is never warned on."""
     report = run(config())
     assert report.ok
     assert [p for p in report.warnings if p.rule == "S-42"] == []
     assert report.utilizations["staging"] >= 1 or config in (sr03b_config, sr04_config)
 
 
-def test_w107_staging_from_the_release_is_reported_and_not_warned() -> None:
+def test_staging_from_the_release_is_reported_and_not_warned() -> None:
     """The staging areas from the release (the ``AssignAtRelease`` assumption) stay in the report and are never warned:
-    SR-01 has them at 1.246 by design (§16.1) and the realistic plant at 2.2255."""
+    the small reference plant has them at 1.246 by design and the realistic plant at 2.2255."""
     report = run(realistic_base())
     assert report.ok
     assert report.utilizations["staging"] == F(4451, 2000)
     assert "utilizations.staging" not in [p.path for p in report.warnings]
     assert sizing._utilization_warnings({"staging": F(5)}) == []
-    # The names are looked up strictly: a utilisation S-41 does not define is an error, not skipped.
+    # The names are looked up strictly: a utilisation the report does not define is an error, not skipped.
     with pytest.raises(KeyError):
         sizing._utilization_warnings({"rack": F(1)})
 
 
-def test_w107_the_plant_that_collapses_is_warned_on_its_rack_aisles() -> None:
-    """The realistic plant with ``k`` left to the sizer (the review's collapsing variant: 59 of 138 due orders completed
-    over a day on seed 101, 56 of them late) gets two rack aisles for 0.055 pallets/s: its aisles are at 19767/8000,
+def test_a_plant_with_too_few_rack_aisles_is_warned_on_them() -> None:
+    """The realistic plant with ``k`` left to the sizer, which completes less than half of its due orders in a day,
+    most of them late, gets two rack aisles for 0.055 pallets/s: its aisles are at 19767/8000,
     about 2.471, and warned; its staging areas, from the release or from the retrieval start, are below 0.85. The plant
     as given (seven aisles) is at 13431/14000, about 0.959."""
     given = run(realistic_base())
@@ -507,7 +514,7 @@ def test_w107_the_plant_that_collapses_is_warned_on_its_rack_aisles() -> None:
     assert (variant.config.warehouse.N_x, variant.config.warehouse.N_y, variant.values["capacity"]) == (2, 2, 120)
     assert variant.config.production.N_lines == 3
     assert variant.values["k"] == 1663
-    # The report holds what re-derives the aisles' value (S-41): two aisles, N_y of a longitudinal rack.
+    # The report holds what re-derives the aisles' value: two aisles, N_y of a longitudinal rack.
     assert variant.values["n_aisles"] == 2
     values = variant.values
     assert variant.utilizations["aisles"] == values["lambda_p"] * (values["t_mission_A"] + values["t_aisle_B"]) / 2
@@ -517,9 +524,10 @@ def test_w107_the_plant_that_collapses_is_warned_on_its_rack_aisles() -> None:
     assert "the rack aisles is 2.470875, at or above 0.85" in variant.warnings[0].constraint
 
 
-def test_w107_staging_from_the_retrieval_start_counts_the_lesser_of_k_and_t_b() -> None:
-    """``min(k, T_B)``: SR-01 with ``k`` 200 s, below its ``T_B`` of 267.8 s, holds an area from the release; SR-03A
-    with its docks sized (one dock of one area for an order every 600 s) is at 1.042 and warned."""
+def test_staging_from_the_retrieval_start_counts_the_lesser_of_k_and_t_b() -> None:
+    """``min(k, T_B)``: the small reference plant with ``k`` 200 s, below its ``T_B`` of 267.8 s, holds an area from the
+    release; the transverse plant with its docks sized (one dock of one area for an order every 600 s) is at 1.042 and
+    warned."""
     low = run(sr01_config().replace("production.k", 200))
     assert low.values["T_B"] == F(1339, 5)
     assert low.utilizations["staging_from_retrieval"] == (200 + 6 * F(246, 5)) / 1200 == F(619, 1500)
@@ -591,7 +599,7 @@ def test_a_transverse_warehouse_checks_n_y_against_the_cross_aisles() -> None:
     )
     assert report.config is not None
     assert (report.config.warehouse.N_x, report.config.warehouse.N_y) == (1, 2)
-    # G-23 transverse: X = N_x x l_x; Y = N_y x l_y + (n + 2) x l_cross_aisles + (n + 1) x s.
+    # The transverse footprint: X = N_x x l_x; Y = N_y x l_y + (n + 2) x l_cross_aisles + (n + 1) x s.
     assert report.values["X_warehouse"] == F(28, 5)
     assert report.values["Y_warehouse"] == 2 * F(29, 10) + 3 * 6 + 2 * F(1, 10) == 24
 
@@ -607,7 +615,7 @@ def test_the_warehouse_search_needs_a_radius() -> None:
     assert run(sr01_config().replace("warehouse.search_radius", None)).ok
 
 
-def test_an_iteration_from_k_initial_zero_names_s20() -> None:
+def test_an_iteration_from_k_initial_zero_fails_with_the_rule_of_k_zero() -> None:
     report = run(sr01_cycling_base().replace("production.k_initial", 0))
     assert report.iterations == ()
     assert [p.rule for p in report.errors] == ["S-20", "S-32"]
@@ -656,7 +664,7 @@ def test_targets_and_demand_out_of_range_are_errors() -> None:
 
 
 def test_a_demand_whose_q_differs_from_the_configuration_is_an_error() -> None:
-    """S-04 (final review): the sizer's ``Q`` is the configuration's; SR-01's base has ``Q`` 6, so a demand of 12
+    """The sizer's ``Q`` is the configuration's; the small reference plant's base has ``Q`` 6, so a demand of 12
     returns no configuration, and a base that leaves ``Q`` to its default (33) is compared with that."""
     base = sr01_sizing_base()
     targets = Targets.from_config(base)
@@ -676,7 +684,7 @@ def test_a_demand_whose_q_differs_from_the_configuration_is_an_error() -> None:
 
 
 def test_targets_keep_their_origin_unless_they_differ() -> None:
-    """X-10: a target the base omitted and that equals its default stays a default; one given stays given."""
+    """A target the base omitted and that equals its default stays a default; one given stays given."""
     base = sr01_sizing_base().with_overrides(
         {
             "warehouse.target_occupancy": None,
@@ -718,8 +726,8 @@ def test_targets_differing_from_the_configuration_are_written_back_as_given() ->
 
 
 def test_a_sized_configuration_sized_again_names_the_origin_of_what_it_keeps() -> None:
-    """P3-D5: a count or ``k`` present in the configuration is kept whatever its origin; the S-40 warnings say it was
-    computed, not given by hand."""
+    """A count or ``k`` present in the configuration is kept whatever its origin; the warnings say it was computed, not
+    given by hand."""
     first = run(sr01_sizing_base().replace("production.k", None))
     assert first.config is not None
     again = first.config.with_overrides(
@@ -739,8 +747,8 @@ def test_a_sized_configuration_sized_again_names_the_origin_of_what_it_keeps() -
 
 
 def test_distinct_parameters_per_fleet_with_mixed_counts() -> None:
-    """S-10 to S-30 by hand with every fleet parameter distinct, one area per dock (p = 1), ``safety_factor_k`` 1.5,
-    and ``N_docks``, ``N_A``, ``N_C`` computed beside ``N_x``, ``N_y``, ``N_lines``, ``N_B`` given."""
+    """The sizer's formulas by hand with every fleet parameter distinct, one area per dock (p = 1), ``safety_factor_k``
+    1.5, and ``N_docks``, ``N_A``, ``N_C`` computed beside ``N_x``, ``N_y``, ``N_lines``, ``N_B`` given."""
     config = sr01_config().with_overrides(
         {
             "fleets.A.v_loaded": 2,
@@ -774,18 +782,18 @@ def test_distinct_parameters_per_fleet_with_mixed_counts() -> None:
     report = run(config)
     assert report.ok, report.errors
 
-    # The companion's formulas, by hand.
+    # The formulas, by hand.
     Q, T, t_prod, k = 6, F(120), F(5), F(1200)
     lambda_p = Q / T
-    h = (F("1.5") + F("0.1") + F("0.1")) * (2 - 1) / 2  # S-22, n_levels 2
-    d_transverse = F("2.4") / 2  # S-10, p = 1: no g_s
+    h = (F("1.5") + F("0.1") + F("0.1")) * (2 - 1) / 2  # the mean level height, n_levels 2
+    d_transverse = F("2.4") / 2  # p = 1: no gap between areas
     d_C = F("13.6") / 2 + 5 + d_transverse + F("13.6") / 2
     t_cycle_C = 7 + d_C / F("0.5") + 1 + d_C / F("2.5")  # pick-up C, loaded C, drop-off C, unloaded C
     t_dock_nominal = Q * t_cycle_C
     N_docks = math.ceil(t_dock_nominal / T)
-    Y_docks = N_docks * F("2.4") + (N_docks - 1) * F("0.8")  # S-11, p = 1
-    X_warehouse, Y_warehouse = 2 * F("2.9") + F("0.1"), 1 * F("5.6")  # G-23, given pair (2, 1)
-    Y_layout = max(Y_warehouse, Y_docks)  # G-24
+    Y_docks = N_docks * F("2.4") + (N_docks - 1) * F("0.8")  # p = 1
+    X_warehouse, Y_warehouse = 2 * F("2.9") + F("0.1"), 1 * F("5.6")  # the given pair (2, 1)
+    Y_layout = max(Y_warehouse, Y_docks)
     d_A = 5 + Y_warehouse / 3 + X_warehouse / 2
     t_line_occupancy = t_prod + d_A / 1 + 3  # unloaded A, pick-up A
     # loaded A, unloaded A, pick-up A, lift loaded A, descent unloaded A, drop-off A
@@ -835,7 +843,7 @@ def test_distinct_parameters_per_fleet_with_mixed_counts() -> None:
         "docks": t_dock_nominal / (T * N_docks),
         "staging": (k + Q * t_cycle_C) / (T * 1 * N_docks),
         "staging_from_retrieval": (min(k, T_B) + Q * t_cycle_C) / (T * 1 * N_docks),
-        # unloaded B, pick-up B, lift unloaded B, descent loaded B, over N_y = 1 aisle (W107)
+        # unloaded B, pick-up B, lift unloaded B, descent loaded B, over N_y = 1 aisle
         "aisles": lambda_p * (t_mission_A + d_B / F("0.8") + 6 + h / F("0.85") + h / F("0.34")) / 1,
     }
     assert report.config is not None
@@ -865,7 +873,7 @@ def test_targets_and_demand_read_floats_through_exact() -> None:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Demand and targets (S-04)
+# Demand and targets
 
 
 def two_times() -> PlantConfig:
@@ -926,7 +934,7 @@ def test_targets_read_the_configuration_with_its_defaults() -> None:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Shared formulas, the report's JSON form, the Global Constraints
+# Shared formulas, the report's JSON form, no float in the sizer
 
 
 def test_shared_formulas() -> None:
@@ -955,7 +963,7 @@ def test_report_to_dict_is_json() -> None:
     assert data["config"]["warehouse"]["N_x"] == 2
     cycling = run(sr01_cycling_base()).to_dict()
     assert cycling["config"] is None
-    # The first step: X = 18 x 2.9 + 0.1 and Y = 5 x 5.6 (G-23); the vehicle counts of S-23 at lambda_p = 1/50.
+    # The first step: X = 18 x 2.9 + 0.1 and Y = 5 x 5.6 ; the vehicle counts at lambda_p = 1/50.
     assert cycling["iterations"][0] == {
         "k_current": "86400",
         "counts": {"N_docks": 1, "N_x": 18, "N_y": 5, "N_lines": 1, "N_A": 2, "N_B": 3, "N_C": 2},
@@ -968,7 +976,7 @@ def test_report_to_dict_is_json() -> None:
 
 
 def test_sizing_calls_no_float_ceil_or_floor() -> None:
-    """Global Constraint: no ``float(``, ``math.ceil`` or ``math.floor`` in the sizer (S-02)."""
+    """The sizer computes in exact fractions: no ``float(``, ``math.ceil`` or ``math.floor`` in its source."""
     tree = ast.parse(Path(sizing.__file__).read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
