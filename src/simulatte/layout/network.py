@@ -426,11 +426,11 @@ def generate_base_network(values: ResolvedValues, *, limits: LayoutLimits) -> Ne
 
 
 GENERATED_KINDS = ("block_node", "block_edge")
-"""Address kinds of the elements that ``block_length`` generates (spec §12); overrides cannot target them."""
+"""Address kinds of the elements that ``block_length`` generates; overrides cannot target them."""
 
 
 def _travelled(edge: EdgeDefinition, low: NodeDefinition, high: NodeDefinition) -> float:
-    """The length an edge is split by: its recorded length, else the chord of its ends (spec 5.2)."""
+    """The length an edge is split by: its recorded length, else the chord of its ends."""
     from simulatte.intralogistics.graph import chord_length
 
     if edge.length is not None:

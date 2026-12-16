@@ -22,14 +22,13 @@ from simulatte.intralogistics.pallet import Position
 
 
 class _RestSlot:
-    """What the stock rest slots share: their triggers and the vehicles they examine (design §5.4, W55, W56, W68,
-    companion F-13)."""
+    """What the stock rest slots share: their triggers and the vehicles they examine."""
 
     listens: frozenset[StrEnum] = frozenset({Trigger.VEHICLE_IDLE, Trigger.PLACE_FREED, Trigger.WAY_FREED})
 
     def decide(self, view: View) -> Send | None:
         """The rest move of the first vehicle, in fleet order and then id order, that is at rest and is due a decision,
-        and for which :meth:`_move` names one; else None (W68).
+        and for which :meth:`_move` names one; else None.
 
         A vehicle is due a decision when it was raised ``VEHICLE_IDLE`` this round, unless it may stay and that ends a
         move of ``Fleet.send``, whatever its purpose (``view.move_ended``): the rest decision is taken once, when a
@@ -69,12 +68,12 @@ class _RestSlot:
 
 
 class StayInPlace(_RestSlot):
-    """The idle vehicle stays where it is, unless it may not rest there (design §5.4, W55, W56, W68, companion F-13).
+    """The idle vehicle stays where it is, unless it may not rest there.
 
     A rest slot of the decision round (:meth:`decide`), asked at ``VEHICLE_IDLE``, ``PLACE_FREED`` and ``WAY_FREED``.
     A vehicle must move when it is at rest (nothing in progress and no queued mission, read as not ``view.busy`` with an
     empty ``view.queue``; not in a retry delay) and has charged and still stands on its station's node, under any
-    traffic controller, since it holds the place and takes no mission until it leaves (W48, W55), or stands on a service
+    traffic controller, since it holds the place and takes no mission until it leaves, or stands on a service
     node (``view.on_service_node``, never under free flow), which includes a vehicle queued at a full station in
     ``CHARGING_WAIT``. Such a vehicle gets the node of the standard search (``view.standard_target``):
     ``Send(agv, target, "rest")``, a target that is the node of a parking area of the vehicle's fleet with a place
@@ -82,7 +81,7 @@ class StayInPlace(_RestSlot):
     to park: its search leaves the parking areas' nodes out. Staying anywhere else is the absence of a decision.
 
     It takes the decision once, at the first round in which it is asked once the vehicle is at rest, and answers no
-    ``Wait`` (W68). When the standard search
+    ``Wait``. When the standard search
     finds no node, the vehicle is kept: the coordinator raises ``WAY_FREED`` for it when another vehicle releases what
     blocks it (the resources that block every way out of its node, when every way out is blocked; else any release of a
     traffic resource by another vehicle, ``Coordinator.released``), and the slot asks again then, and at any
@@ -119,7 +118,7 @@ def _fleet(view: View, agv: AGV) -> Fleet:
 def _route_cost(
     view: View, agv: AGV, origin: Node | Position, destination: Node | Position, **options: object
 ) -> float:
-    """``view.route_cost`` as a ranking reads it, as 0.18.0's rankings read a route: a route of negative or NaN cost
+    """``view.route_cost`` as a ranking reads it: a route of negative or NaN cost
     raises ``ValueError`` naming the router, where the view passes it on. ``inf`` is read as no route, as the slots
     do."""
     cost: float = view.route_cost(agv, origin, destination, **options)  # ty: ignore[invalid-argument-type]
@@ -160,7 +159,7 @@ def _queued(view: View, agv: AGV) -> bool:
 
 def _must_move(view: View, agv: AGV) -> bool:
     """Whether `agv`, at rest, may not stay where it stands: it has charged and stands on its station's node, or it
-    stands on a service node under a traffic controller that controls occupancy (W55, W56, companion F-13)."""
+    stands on a service node under a traffic controller that controls occupancy."""
     return _charged_on_station(view, agv) or view.on_service_node(agv)
 
 
@@ -235,7 +234,7 @@ def _servable(view: View) -> Iterator[tuple[TransportRequest, list[tuple[AGV, fl
 
 
 class NearestIdle:
-    """Dispatch slot: the nearest idle vehicle carries the oldest request it can serve (design §5.4).
+    """Dispatch slot: the nearest idle vehicle carries the oldest request it can serve.
 
     Asked at ``REQUEST_OPENED``, ``VEHICLE_IDLE``, ``POSITION_FREED``, ``PALLET_CREATED`` and ``TIMER``. It takes the
     open requests in opening order and answers for the first one it can serve: its pallet stands at a position with no
@@ -259,11 +258,11 @@ class NearestIdle:
 
 
 class RoundRobin:
-    """Dispatch slot: the idle vehicles take the requests in turn (design §5.4).
+    """Dispatch slot: the idle vehicles take the requests in turn.
 
     The requests and the candidates of :class:`NearestIdle` (idle, allowed by the holders' checks, compatible, with a
     route to the pallet), in fleet then id order; the vehicle is ``candidates[cursor % len(candidates)]``, with its
-    position, and the cursor advances by one with each answer. As in 0.18.0, strict turns are not kept when the set of
+    position, and the cursor advances by one with each answer. Strict turns are not kept when the set of
     candidates changes between answers.
     """
 
@@ -284,7 +283,7 @@ class RoundRobin:
 
 
 class NearestParking(_RestSlot):
-    """Rest slot: an idle vehicle goes to the nearest parking area with a place (design §5.4, W68).
+    """Rest slot: an idle vehicle goes to the nearest parking area with a place.
 
     Asked at ``VEHICLE_IDLE``, ``PLACE_FREED`` and ``WAY_FREED``, it takes the decisions of :class:`StayInPlace`'s
     rule, at the same times: for a vehicle at rest raised ``VEHICLE_IDLE`` at the end of a mission or a charge (not of
@@ -350,7 +349,7 @@ def _check_share(name: str, value: float) -> None:
 
 
 def _chargeable(view: View, until: float) -> Iterator[tuple[AGV, float, float, bool]]:
-    """The vehicles a charging slot may answer for (W54), in id order: raised ``VEHICLE_IDLE`` or ``VEHICLE_READY`` this
+    """The vehicles a charging slot may answer for, in id order: raised ``VEHICLE_IDLE`` or ``VEHICLE_READY`` this
     round, idle or ready now, without a charge, with a battery whose level is below ``until * capacity``. Each comes
     with its level, its capacity and whether it is ready. The fleet accepts a ``Charge`` of such a vehicle to `until`
     (``level_reached`` and ``vehicle_charging`` cannot occur)."""
@@ -396,7 +395,7 @@ def _way_to_station(view: View, agv: AGV, origin: Node | Position) -> float:
 
 
 class ThresholdThenFull:
-    """Charging slot, the reference: charge at a threshold, up to `until` of the capacity (design §5.4, W8, W54).
+    """Charging slot, the reference: charge at a threshold, up to `until` of the capacity.
 
     Asked at ``VEHICLE_IDLE`` and ``VEHICLE_READY``. It answers only for a vehicle raised with one of them this round
     that is idle or ready, has no charge and has a battery whose level is below ``until * capacity``, so that it never
@@ -430,7 +429,7 @@ class ThresholdThenFull:
 
 class EnergyAware:
     """Charging slot: charge before a mission the level does not cover, and an idle vehicle that has just the way to a
-    station left (design §5.4, W54).
+    station left.
 
     Asked at ``VEHICLE_IDLE`` and ``VEHICLE_READY``, for the vehicles of :class:`ThresholdThenFull` (raised, idle or
     ready, without a charge, below ``until * capacity``), in id order. A ready vehicle is charged when its level is
@@ -448,9 +447,9 @@ class EnergyAware:
     started. The default 0.0 covers a model without such moves only: after a mission that leaves just the way to the
     station, a move away from it can empty the battery. The charging slot is asked again at the ``VEHICLE_IDLE`` that
     ends a move. A mission given to a vehicle on a rest or make-way move starts where the move ends with no
-    ``VEHICLE_READY`` (W47), so the ready rule does not see it either: the stock dispatch slots give missions to idle
+    ``VEHICLE_READY``, so the ready rule does not see it either: the stock dispatch slots give missions to idle
     vehicles only, and with a dispatch slot that gives them to moving vehicles the reserve must cover such a mission
-    too (the plant's registry derives it, W97). A ``Charge`` answered in a round at a station with a place makes the
+    too (the plant's registry derives it). A ``Charge`` answered in a round at a station with a place makes the
     vehicle busy, so the rest slot asked after it in the same round does not move it. At a full station the request is
     queued and the vehicle, in ``CHARGING_WAIT`` where it stands, is not busy: the stock rest slots then make only the
     move off a service node, under a traffic controller that controls occupancy, and never send it to a parking area.

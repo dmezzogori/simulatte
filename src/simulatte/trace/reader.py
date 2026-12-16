@@ -1,8 +1,8 @@
-"""Trace reader: :class:`Trace` (spec §11.1, §11.3).
+"""Trace reader: :class:`Trace`.
 
 :meth:`Trace.open` reads the header, the initial state, the chunk index and the footer of a trace file. When
 the file ends with a valid trailer, the index comes from the footer and chunks are read only when a cursor
-needs them; otherwise the reader scans every record. Damage follows the rules of spec §11.1: a short or
+needs them; otherwise the reader scans every record. Damage is read by these rules: a short or
 CRC-failing record with no valid record anywhere after it is an incomplete tail (:attr:`Trace.truncated`) and
 is ignored, a failing record followed by valid records raises :class:`TraceCorrupted`, and a chunk is visible
 only once the ``INDEX`` record that commits it follows it. :class:`ReaderLimits` bounds what an untrusted
@@ -60,7 +60,7 @@ _T = TypeVar("_T")
 
 @dataclass(frozen=True, slots=True)
 class ReaderLimits:
-    """Bounds enforced while reading a trace (spec §11.1); raise them for trusted local files.
+    """Bounds enforced while reading a trace; raise them for trusted local files.
 
     `max_record` bounds the payload of any record, `max_chunk` the decompressed size of a chunk, `max_depth`
     the nesting of decoded values and `max_len` the length of any decoded array or map.
@@ -781,8 +781,8 @@ class Trace:
 
         Every record's CRC is checked and every visible chunk is decompressed and decoded within the limits;
         the INDEX records must agree with the footer index, and each chunk's start snapshot must equal the
-        initial state with the deltas of all earlier chunks applied, value for value by canonical encoding (ruling
-        R31: NaN equals NaN, -0.0 differs from 0.0). An incomplete tail is not a problem: it is reported by
+        initial state with the deltas of all earlier chunks applied, value for value by canonical encoding (NaN equals
+        NaN, -0.0 differs from 0.0). An incomplete tail is not a problem: it is reported by
         :attr:`truncated`.
         """
         if self._layout is not None and self._layout.reusable:
@@ -898,7 +898,7 @@ def _wire_cursor(value: Any) -> Cursor:
 
 
 def _wire_time(value: Any) -> float:
-    """A time read from the file: a number that is not NaN (ruling R35); `TypeError` otherwise."""
+    """A time read from the file: a number that is not NaN; `TypeError` otherwise."""
     t = _wire_real(value)
     if t != t:
         raise TypeError("a time is NaN")

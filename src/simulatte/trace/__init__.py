@@ -1,4 +1,4 @@
-"""Trace container (spec §11): :class:`TraceRecorder` writes a run to a trace file, :class:`Trace` reads it."""
+"""Trace container: :class:`TraceRecorder` writes a run to a trace file, :class:`Trace` reads it."""
 
 from __future__ import annotations
 

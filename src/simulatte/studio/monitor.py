@@ -75,7 +75,7 @@ class ProjectMonitor:
         self._wake.set()
 
     def observe_experiments(self, change):
-        """Experiment files and layout variants changed; they never refresh the prepared model (D104).
+        """Experiment files and layout variants changed; they never refresh the prepared model.
 
         Clients are told which project-relative experiment files or layout variants changed so they can
         refresh their lists; nothing runs. A rescan without event paths reports an empty list.

@@ -1,6 +1,6 @@
-"""Built-in production collectors on the event bus (spec §12.3, D52).
+"""Built-in production collectors on the event bus.
 
-They replace the old collector protocols of ``ShopFloor`` and ``Server``:
+The collectors of a shop floor and its servers:
 
 - :class:`EMACollector`: exponential moving averages of job results (``ema_*``); every ``ShopFloor`` attaches one
   as ``shopfloor.metrics`` unless built with ``default_metrics=False``.
@@ -9,11 +9,11 @@ They replace the old collector protocols of ``ShopFloor`` and ``Server``:
 - :class:`CurrentWorkloadCollector`: remaining processing work over time (``wip_ts``).
 - :class:`ServerTimeSeries`: queue length and utilization of one server (``qt``, ``ut``) with ``plot_qt`` and
   ``plot_ut``.
-- :class:`ShopFloorKPIs`: window-aware KPIs (spec §12.1-§12.2) of a shop floor.
+- :class:`ShopFloorKPIs`: window-aware KPIs of a shop floor.
 
 Each collector is bound to its owner (the shop floor or the server, its scope), takes only the events of that
 owner, and is attached with ``collector.attach(env)``; ``env.collectors`` lists the attached ones. Collectors are
-observers (spec §13): they read simulation objects only through pure getters, never schedule SimPy events and
+observers: they read simulation objects only through pure getters, never schedule SimPy events and
 never draw random numbers, so attaching them leaves the run unchanged.
 """
 
@@ -232,7 +232,7 @@ class CurrentWorkloadCollector(Collector):
     :class:`ShopFloorTimeSeries` ``wip_ts``, the values do not depend on the WIP strategy.
 
     The work drops when the operation completes, not when the server is released: an after-operation hook that
-    holds the server does not keep completed work in the total (spec §12.3). The sums are exactly rounded.
+    holds the server does not keep completed work in the total. The sums are exactly rounded.
     """
 
     subscribes: ClassVar = (ShopFloorEntered, OperationCompleted, JobFinished)
@@ -354,7 +354,7 @@ def _time_weighted_kpi(name: str, unit: str, description: str) -> KPI:
 
 
 class ShopFloorKPIs(Collector):
-    """Window-aware KPIs of a shop floor (spec §12.1-§12.3), keyed ``"<shop floor id>/<name>"``.
+    """Window-aware KPIs of a shop floor, keyed ``"<shop floor id>/<name>"``.
 
     Job KPIs are means over the jobs completed in the observation window (completion at or after the warm-up);
     jobs still on the shop floor at the end are excluded:

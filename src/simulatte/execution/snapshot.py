@@ -198,7 +198,7 @@ def discover_project(
 
 
 def _layout_variants(root: Path, values) -> tuple[str, ...]:
-    """Layout variants are non-source inputs (D104): in-root regular files, possibly not yet written."""
+    """Layout variants are non-source inputs: in-root regular files, possibly not yet written."""
     if not isinstance(values, list):
         raise ValueError("bundle.layouts must be a list")
     names = []

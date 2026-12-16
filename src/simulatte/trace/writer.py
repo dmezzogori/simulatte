@@ -1,4 +1,4 @@
-"""Trace writer: :class:`TraceRecorder` (spec §11.2).
+"""Trace writer: :class:`TraceRecorder`.
 
 The recorder writes one trace file per environment. Two threads share the work:
 
@@ -61,7 +61,7 @@ Outcome = Literal["completed", "cancelled", "failed"]
 """How a recorded run ended (stored in the footer)."""
 
 ACTIVATION_MANIFEST_FIELDS: frozenset[str] = frozenset({"parameters", "time_unit", "warmup", "layout"})
-"""Requested-manifest fields fixed only at activation: stored in ``INITIAL``, the rest in ``HEADER`` (U1)."""
+"""Requested-manifest fields fixed only at activation: stored in ``INITIAL``, the rest in ``HEADER``."""
 
 _OUTCOMES = frozenset({"completed", "cancelled", "failed"})
 _ENTRY_HEADER = b"\x96"  # MessagePack fixarray of 6: [seq, ordinal, type, t, payload, deltas]
@@ -128,7 +128,7 @@ _Item = tuple[str, int, Any]
 
 
 class TraceRecorder:
-    """Record the run of `env` to a trace file at `path` (spec §11).
+    """Record the run of `env` to a trace file at `path`.
 
     Attach it before activation (it raises `RuntimeError` afterwards). It enables the semantic digest of
     `env`, writes the header immediately, records prelude events and, at activation, the initial state. At
@@ -576,7 +576,7 @@ class TraceRecorder:
         File output admits an item that does not fit once the queue has drained. Raises the
         latched writer exception. Any other exception raised while waiting (for example KeyboardInterrupt)
         is re-raised after the item was queued anyway, overshooting the bound once, so that what the
-        simulation thread already committed to (sealed events, catalog extensions) reaches the file (R10).
+        simulation thread already committed to (sealed events, catalog extensions) reaches the file.
         Bounded segment output rejects oversize items and wakes blocked disk writes on interruption.
         """
         self._check_pending_size(size)

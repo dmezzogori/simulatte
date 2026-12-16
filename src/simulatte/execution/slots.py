@@ -1,9 +1,9 @@
-"""Execution slots of one coordinator (design 4.3, D102).
+"""Execution slots of one coordinator.
 
-The coordinator always owns the ``interactive`` slot (SP4 semantics, also used by
+The coordinator always owns the ``interactive`` slot (one request at a time, a newer one superseding it; also used by
 ``simulatte run``) and ``local-1`` .. ``local-N`` experiment slots. Each slot owns
 one transport: one supervisor and at most one execution child at a time. Remote
-``<worker>-1`` .. ``<worker>-<slots>`` slots of kind ``uv`` run over SSH (design 8, 9).
+``<worker>-1`` .. ``<worker>-<slots>`` slots of kind ``uv`` run over SSH.
 """
 
 from __future__ import annotations
@@ -18,13 +18,13 @@ MAX_LOCAL_SLOTS = 64
 
 
 def default_local_slots() -> int:
-    """Four local experiment slots, capped at ``cpu_count - 1`` (at least one).
+    """The default number of local experiment slots: four, capped at ``cpu_count - 1`` (at least one).
 
-    Source: specs/research/2026-10-12-sp5-throughput.md, section "Task 4 re-run". On eva
-    (10 cores, CPython 3.14) 32 replications of 20,000 events ran at 44.8, 83.3 and 125.8
-    per minute on 1, 2 and 4 slots, with the store commit unchanged (0.33 to 0.35 s);
-    four slots kept about two cores busy. Task 1 proposed 2 unless 4 was clearly faster.
+    Returns:
+        The number of ``local-<n>`` slots a coordinator starts when none is given.
     """
+    # Four and not two: throughput of short replications grew almost linearly from one to four slots on a
+    # ten-core machine, while four slots kept only about two cores busy.
     return min(4, max(1, (os.cpu_count() or 1) - 1))
 
 

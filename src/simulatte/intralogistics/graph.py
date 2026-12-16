@@ -24,7 +24,7 @@ def split(length: float, max_length: float, maximum: float = math.inf) -> tuple[
     The count is ``ceil(length / max_length)`` without the piece that float noise in the quotient would add (0.3 / 0.1,
     or a chord of 3.3000000000000007 for 3.3), and at most ``maximum + 1``; each piece is ``length / count`` long.
     ``LayoutGraph.subdivide`` and the layout's ``block_length`` both use it, so that the two build the same network
-    to the float (spec §6.1, §12).
+    to the float.
     """
     count = math.ceil(min(length / max_length * (1 - 1e-9), maximum + 1.0))
     return count, length / max(count, 1)
@@ -98,7 +98,7 @@ def _check_pair(arc: Arc, reverse: Arc | None) -> None:
 
 
 class NodeBinding(Entity, kind="node"):
-    """The entity of a graph :class:`Node` in one environment (spec §5.2).
+    """The entity of a graph :class:`Node` in one environment.
 
     `Node` stays an environment-free definition; ``env.entities.bind_node(node)`` creates its binding, whose id is
     ``node.id``. ``agvs`` lists the AGVs located at the node and ``reserved_by`` the AGVs holding a traffic
@@ -138,7 +138,7 @@ class NodeBinding(Entity, kind="node"):
 
 
 class _ReadOnlyDict(dict):
-    """A dict that refuses every change once built: the containers a layout-built graph shows (spec §5.2).
+    """A dict that refuses every change once built: the containers a layout-built graph shows.
 
     The mutating methods and ``__init__`` raise ``TypeError``; build one with :meth:`of`. Reading it is a ``dict``
     read, but CPython takes a slower path for a subclass, so the graph's own lookups use plain dicts built from the

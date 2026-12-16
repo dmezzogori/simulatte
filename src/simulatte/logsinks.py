@@ -1,4 +1,4 @@
-"""Log sinks: write an environment's ``log`` events, and at ``DEBUG`` its domain events, somewhere (spec §7.2).
+"""Log sinks: write an environment's ``log`` events, and at ``DEBUG`` its domain events, somewhere.
 
 :meth:`Environment.debug <simulatte.environment.Environment.debug>`, ``info``, ``warning`` and ``error`` emit
 :class:`~simulatte.events.LogEvent` observer events on the environment's bus; a sink subscribes to them when it is

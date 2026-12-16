@@ -1,4 +1,4 @@
-"""Replication-level statistics: t intervals, paired differences and Welch averaging (design 5, D98, D99).
+"""Replication-level statistics: t intervals, paired differences and Welch averaging.
 
 Pure Python and standard library only. Observations are one scalar per replication;
 samples inside a run are never treated as observations.

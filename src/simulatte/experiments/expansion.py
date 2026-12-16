@@ -1,4 +1,4 @@
-"""Expand a definition against a pinned preparation into ordinary execution requests (D96, D103).
+"""Expand a definition against a pinned preparation into ordinary execution requests.
 
 Expansion is pure: it reads the prepared model's metadata and the caller's loaded
 layout variants and runtimes, and never touches a worker or the store.

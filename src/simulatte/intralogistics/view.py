@@ -1,4 +1,4 @@
-"""The view of the decision round: what a slot may read of the live state (design §5.4, W6).
+"""The view of the decision round: what a slot may read of the live state.
 
 The view belongs to the coordinator and is read-only by convention: it offers queries and no command, no random
 stream, and it returns tuples and numbers, never the internal lists of the model. It shows what a real control
@@ -38,7 +38,7 @@ __all__ = ["View"]
 
 
 class View:
-    """The coordinator's read-only view of the live state, passed to every slot (design §5.4).
+    """The coordinator's read-only view of the live state, passed to every slot.
 
     Vehicles are those of the coordinator's fleets and are listed in id order. A vehicle is *idle* when it has nothing
     in progress, no queued mission and no charge (from the charge decision until it leaves the station's node); *ready*
@@ -144,7 +144,7 @@ class View:
         """The purpose of the last move of `agv` when it ended at the current time, arrived or given up, where the
         vehicle still stands (``Fleet.move_ended``); else None, also for a move cut short and once another move is sent.
         A vehicle that may stay where it stands and became idle now at the end of a move is not decided again by the
-        stock rest slots (W68)."""
+        stock rest slots."""
         return self._fleet(agv).move_ended(agv)
 
     def queue(self, agv: AGV) -> tuple[Mission, ...]:
@@ -168,7 +168,7 @@ class View:
         return None if battery is None else battery.capacity
 
     def on_service_node(self, agv: AGV, node: Node | None = None) -> bool:
-        """Whether `agv` stands on a service node, where no vehicle may rest (W56), under a traffic controller that
+        """Whether `agv` stands on a service node, where no vehicle may rest, under a traffic controller that
         controls occupancy; always false under free flow. With `node`, whether `node` is such a node for `agv` (a
         target where it could not stay)."""
         fleet = self._fleet(agv)
@@ -286,8 +286,7 @@ class View:
         For a kinematic profile it is the sum (``math.fsum``) over the route's arcs of ``estimate_arc_energy`` at the
         arc cap, with the limits of `load_weight` at the battery level now; for another profile, the route's length at
         the profile's average speed over it. A route that is not a simple path of the graph's arcs from `origin` to
-        `destination` raises ``ValueError`` naming the router, as a travel's route does (0.18.0's charger estimate
-        refused it so).
+        `destination` raises ``ValueError`` naming the router, as a travel's route does.
         """
         route = self._route(agv, origin, destination, load_weight, "travel", loaded)
         if route is None:
@@ -399,8 +398,7 @@ def _available(pallet: Pallet) -> bool:
 
 def _check_estimated(fleet: Fleet, path: Sequence[Node], start: Node, goal: Node) -> None:
     """Raise `ValueError`, naming the fleet's router, unless `path` is a simple path of the graph's arcs from `start`
-    to `goal`: the shape the energy estimate walks (0.18.0's charger estimate refused the rest with the travel's
-    message). Nodes are compared by equality, so a caller's node equal to the graph's is accepted; a travel checks
+    to `goal`: the shape the energy estimate walks. Nodes are compared by equality, so a caller's node equal to the graph's is accepted; a travel checks
     their identity when it follows a route (``travel._check_route``)."""
     problem = None
     if not path or path[0] != start:

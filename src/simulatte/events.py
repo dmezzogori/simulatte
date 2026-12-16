@@ -154,9 +154,9 @@ def apply_deltas(state: dict[str, dict[str, Any]], deltas: Deltas) -> None:
 
     Field values stay wire values: list operations replace the tuple with an updated copy and map
     operations replace the :class:`FrozenMap`. ``create`` stores the entity kind under the reserved key
-    ``"$kind"`` next to the initial fields. A ``set`` on a field the entity does not hold yet creates it (spec
-    §6.2, ruling R12; the TypeScript reader does the same). ``remove`` and ``move`` find the first item whose
-    canonical encoding equals the value's (:func:`~simulatte._wire.wire_equal`, ruling R31).
+    ``"$kind"`` next to the initial fields. A ``set`` on a field the entity does not hold yet creates it (the TypeScript
+    reader does the same). ``remove`` and ``move`` find the first item whose
+    canonical encoding equals the value's (:func:`~simulatte._wire.wire_equal`).
 
     Operation shapes are checked as the TypeScript reader checks them: each operation has its arity, entity ids,
     fields, keys and kinds are strings, indices integral numbers, ``create`` states maps, list operations need a
@@ -285,7 +285,7 @@ def _without(items: tuple[Any, ...], value: object) -> tuple[Any, ...]:
 
 
 def _index_of(items: tuple[Any, ...], value: object) -> int:
-    """Index of the first item with the canonical encoding of `value` (ruling R31); `ValueError` when none has.
+    """Index of the first item with the canonical encoding of `value`; `ValueError` when none has.
 
     ``True == 1``, ``1 == 1.0`` and ``0.0 == -0.0`` in Python, and NaN equals nothing, so ``tuple.index`` alone
     would find the wrong item or none. For a string, an integer, a boolean or a non-NaN float, canonical equality
@@ -562,10 +562,10 @@ def validate_event(
 
     Checks that the type is registered, that each payload value matches its declared wire type and
     nullability, that payload values and delta operations are deep-immutable wire values (tuples and
-    :class:`FrozenMap`, never lists, dicts or other mutable containers; global C1.2, ruling R30), that field
+    :class:`FrozenMap`, never lists, dicts or other mutable containers), that field
     operations target ``(kind, field)`` pairs declared in ``touches`` for the addressed entity's kind or, for a field
     of that kind's schema (`in_schema` tells; a field of wire type ``any`` is in it), for one of the kinds `base_kinds`
-    gives for it (the kinds its entity class derives from, W109; skipped when `entity_kind` does not know the addressed
+    gives for it (the kinds its entity class derives from; skipped when `entity_kind` does not know the addressed
     entity), that every operation has the shape the trace writer's replay requires (:func:`check_op_shape`, with
     `collection_of` telling list, map and scalar fields apart), and that ``create``/``retire`` are carried only by
     ``entity.created``/``entity.retired``. `check_lifecycle` is called for each lifecycle operation so that the entity
@@ -613,7 +613,7 @@ def _check_value(event_name: str, info: FieldInfo, value: object) -> None:
 
 
 def _check_immutable(where: str, value: object) -> None:
-    """Raise unless `value` is a deep-immutable wire value (ruling R30).
+    """Raise unless `value` is a deep-immutable wire value.
 
     Scalars (subclasses of ``str``, ``int`` and ``float`` included), tuples and :class:`FrozenMap` with ``str`` keys
     are accepted; lists, dicts, sets and other mutable containers raise `TypeError`, as does anything that is not a
@@ -701,7 +701,7 @@ class _Interest(dict[type, bool]):
     """Whether any subscriber takes each event class: filled on lookup, cleared when the subscriptions change.
 
     A dict subclass so that a cached answer costs one C-level lookup, without a Python frame: the emission guard
-    :attr:`Environment.wants <simulatte.environment.Environment.wants>` is its bound ``__getitem__`` (D56).
+    :attr:`Environment.wants <simulatte.environment.Environment.wants>` is its bound ``__getitem__``.
     """
 
     __slots__ = ("_route",)

@@ -1,5 +1,4 @@
-"""The coordinator of an environment: its fleets, its transport requests and the decision round (design §5.3 to §5.5,
-W6, W25, W27, W35, W40, W49).
+"""The coordinator of an environment: its fleets, its transport requests and the decision round.
 
 One :class:`Coordinator` per environment owns the :class:`~simulatte.intralogistics.control.Controller`, the fleets
 and the open transport requests, and runs the decision round on ``env.at_settle``: once the physical updates of an
@@ -72,7 +71,7 @@ def _next_id(env: Environment) -> str:
 @dataclass(eq=False)
 class TransportRequest:
     """A pallet and a destination (a position, or a holder whose first suitable position will do) waiting for a
-    vehicle (design §5.4, W40). Opened by :meth:`Coordinator.request`; closed by the :class:`Assign` that serves it
+    vehicle. Opened by :meth:`Coordinator.request`; closed by the :class:`Assign` that serves it
     (`mission` is then its mission) or by :meth:`Coordinator.cancel`. A closed request stays closed: when its mission
     is revoked, a model that still wants the transport opens a new request. Its id is ``request-<n>``, counted from 0
     per environment. Its pallet cannot be removed while it is open (``remove_pallet`` raises ``ValueError``)."""
@@ -114,7 +113,7 @@ def _kind(item: object) -> str:
 
 
 class Coordinator(Entity, kind="coordinator"):
-    """The coordinator of an environment: fleets, transport requests and the decision round (design §5.3 to §5.5).
+    """The coordinator of an environment: fleets, transport requests and the decision round.
 
     Built before activation, at most one per environment (``ValueError`` for a second one, ``RuntimeError`` after
     activation); each fleet of `fleets` joins it (:meth:`add`). `controller` defaults to a :class:`Controller` without
@@ -141,15 +140,15 @@ class Coordinator(Entity, kind="coordinator"):
     ``stay_on_service_node``), unless its last rest move ended at this instant without leaving its node
     (``view.move_returned`` is ``"rest"``): it is waiting to move, not resting by choice, like a vehicle the standard
     search finds no node for; every vehicle raised ``VEHICLE_IDLE`` or ``MISSION_RETURNED`` that has nothing in
-    progress is passed to its traffic controller's ``idle`` (dispatch first, then make-way, as in 0.18.0).
+    progress is passed to its traffic controller's ``idle`` (dispatch first, then make-way).
 
     An :class:`~simulatte.intralogistics.control.InvalidDecision` fails the run with ``RunFailure("invalid_decision")``:
     slot the exception's ``slot`` when set, else ``controller.asking``; decision ``repr(item)``; the rule; and
     :meth:`inputs`. A ``Wait`` not later than now is ``invalid_decision`` with rule ``wait_not_later``. More than
-    `max_round_decisions` items in one round fail the run as ``stalled``, whether or not they changed anything (W35).
+    `max_round_decisions` items in one round fail the run as ``stalled``, whether or not they changed anything.
 
-    **Hooks** of a layer above (W49): :meth:`before_round`, :meth:`apply` and :meth:`inputs`. **Notice** of a traffic
-    controller that controls occupancy (W68): :meth:`released`, which asks the stock rest slots again for the vehicles
+    **Hooks** of a layer above: :meth:`before_round`, :meth:`apply` and :meth:`inputs`. **Notice** of a traffic
+    controller that controls occupancy: :meth:`released`, which asks the stock rest slots again for the vehicles
     they keep.
     """
 
@@ -176,7 +175,7 @@ class Coordinator(Entity, kind="coordinator"):
         self.controller: Controller = Controller() if controller is None else controller
         """The slots asked by the round."""
         self.max_round_decisions = max_round_decisions
-        """The items one round may apply; one more fails the run as ``stalled`` (W35)."""
+        """The items one round may apply; one more fails the run as ``stalled``."""
         self._fleets: list[Fleet] = []
         self._requests: list[TransportRequest] = []
         self._raised: dict[tuple[Hashable, ...], tuple[StrEnum, object | None]] = {}
@@ -315,7 +314,7 @@ class Coordinator(Entity, kind="coordinator"):
         return tuple(self._raised.values())
 
     def released(self, agv: AGV, resources: Collection[object]) -> None:
-        """Notice from a traffic controller that controls occupancy: it freed `resources` that `agv` held (W68).
+        """Notice from a traffic controller that controls occupancy: it freed `resources` that `agv` held.
 
         A stock rest slot keeps a vehicle that must move and found no move, with the resources that block every way out
         of its node when they are known (``travel.blocked_ways``), else with none. For each kept vehicle other than
@@ -342,7 +341,7 @@ class Coordinator(Entity, kind="coordinator"):
             self.raise_trigger(Trigger.WAY_FREED, other)
 
     def _keep(self, agv: AGV) -> None:
-        """Keep `agv`, which must move and got no move from the rest slot, until a release concerns it (W68)."""
+        """Keep `agv`, which must move and got no move from the rest slot, until a release concerns it."""
         fleet = self._fleet_of(agv)
         self._kept[agv] = travel.blocked_ways(fleet.executor, agv)
 
@@ -698,9 +697,9 @@ class Coordinator(Entity, kind="coordinator"):
         """Move the idle `agv` out of the way of the waiting vehicles `concerned`, to `target` or, without one, to the
         node of the standard search for an idle vehicle; whether a move was started (``Fleet.send`` with purpose
         ``make_way``). When the search finds no node, a service node or a root of capacity above 1 is taken under the
-        same rules (the fallback of 0.18.0).
+        same rules.
 
-        The rules of 0.18.0's make-way moves. Nothing happens, and false is returned, for a vehicle that
+        Nothing happens, and false is returned, for a vehicle that
         cannot be moved (:meth:`_cannot_make_way`), without a target, for a target that is the vehicle's node, that its
         fleet's router cannot reach (asked with purpose ``make_way``) or a parking node whose areas are all full, and
         when the vehicle's previous make-way move ended at the current time on the node it started from, and for a
@@ -761,10 +760,10 @@ class Coordinator(Entity, kind="coordinator"):
 
     @staticmethod
     def _cannot_make_way(fleet: Fleet, agv: AGV) -> bool:
-        """Whether `agv` is refused a make-way move, the refusals of 0.18.0: a vehicle that is not ``IDLE`` or has
+        """Whether `agv` is refused a make-way move: a vehicle that is not ``IDLE`` or has
         something in progress or a queued mission (a ready vehicle). Two exceptions may be moved: a vehicle standing
         still in ``CHARGING_WAIT`` with a charge (its request queued, or its travel given up with its place reserved),
-        whatever its queue, and a vehicle standing out the retry delay of a mission's give-up (W61), whose mission is
+        whatever its queue, and a vehicle standing out the retry delay of a mission's give-up, whose mission is
         back at the head of its queue."""
         if agv.state is AGVState.CHARGING_WAIT and fleet.executor.waiting_to_charge(agv):
             return False

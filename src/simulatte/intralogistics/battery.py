@@ -22,7 +22,7 @@ class Depleted(Exception):
     """A drain of `amount` from `level` would take the battery below zero by more than the tolerance.
 
     Internal to the package: :meth:`AGV._consume <simulatte.intralogistics.agv.AGV._consume>` turns it into a
-    ``RunFailure`` of kind ``battery_depleted`` (design §5.7).
+    ``RunFailure`` of kind ``battery_depleted``.
     """
 
     def __init__(self, level: float, amount: float) -> None:
@@ -57,7 +57,7 @@ class Battery:
         return self._depletion_fn(distance, load_weight, speed)
 
     def consume(self, amount: float) -> None:
-        """Lower the level by `amount` of energy (an arc, idle power, design §5.7).
+        """Lower the level by `amount` of energy (an arc, idle power).
 
         Raises `Depleted`, with the level unchanged, when the level would fall below zero by more than ``1e-9`` of the
         capacity; a level that rounding takes below zero by less is 0. Raises `ValueError` for an amount that is

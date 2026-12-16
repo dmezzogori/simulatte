@@ -1,4 +1,4 @@
-"""KPI declarations, scoped collectors and observation windows (spec §12, global C1.8).
+"""KPI declarations, scoped collectors and observation windows.
 
 A :class:`KPI` declares a result: its name, unit, kind (a ``series`` of samples, an end-of-run ``scalar``,
 or both) and its estimand (observation unit, cohort, aggregation, clipping at the window, censoring,
@@ -12,8 +12,8 @@ and ends where the run stopped: ``[warmup, horizon)`` after ``run(until=horizon)
 a run to exhaustion, ``T_end`` being the time of the last processed event. Time-weighted KPIs use
 :class:`TimeWeighted`, which clips a piecewise-constant signal to the window and divides by its length.
 
-Collectors are observers (spec §13): they read simulation objects only through pure getters and never
-schedule SimPy events or draw from ``env.rng``. Float sums are exactly rounded (D58).
+Collectors are observers: they read simulation objects only through pure getters and never
+schedule SimPy events or draw from ``env.rng``. Float sums are exactly rounded.
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ _MISSING = object()
 
 @dataclass(frozen=True, slots=True)
 class KPI:
-    """Declaration of a KPI and its estimand (global C1.8).
+    """Declaration of a KPI and its estimand.
 
     - `name`: unique within its collector; no ``/`` or NUL (results are keyed ``"<scope id>/<name>"``).
     - `unit`: unit of the value, for example ``"time"`` or ``"jobs"``.
@@ -132,7 +132,7 @@ class Window:
 
 
 def observation_window(env: Environment) -> Window:
-    """The observation window of `env` as of now (global C1.8).
+    """The observation window of `env` as of now.
 
     It starts at the warm-up. After ``run(until=horizon)`` it is ``[warmup, horizon)``, matching SimPy, which
     does not process events scheduled at the horizon; otherwise (exhaustion, a run in progress, no run yet) it
@@ -152,7 +152,7 @@ def observation_window(env: Environment) -> Window:
 
 
 class _ExactSum:
-    """Running sum, exactly rounded like :func:`math.fsum` (D58), in a few partials instead of every term.
+    """Running sum, exactly rounded like :func:`math.fsum`, in a few partials instead of every term.
 
     Non-finite terms are summed apart and added at the end, so the sum is ``inf``, ``-inf`` or ``NaN`` as with
     plain float addition. Unlike :func:`math.fsum`, which raises `ValueError` for ``inf + -inf``, the sum is then
@@ -238,7 +238,7 @@ class TimeWeighted:
     accumulated, so `start` is the left edge of the window. The warm-up, which is that edge, is fixed only at
     activation (:meth:`Environment.configure_kpis` may be called after a collector is built), so collectors
     create their accumulators in :meth:`Collector.on_activate` with ``self.window.start``. Updates before
-    `start` only set the value carried into the window. Integrals are exactly rounded sums (D58).
+    `start` only set the value carried into the window. Integrals are exactly rounded sums.
     """
 
     __slots__ = ("_integral", "_last", "_t", "_value", "start")
@@ -290,7 +290,7 @@ class TimeWeighted:
 
 
 class Collector:
-    """Base class of KPI collectors (spec §12.1), bound to an owner entity, its `scope`.
+    """Base class of KPI collectors, bound to an owner entity, its `scope`.
 
     Subclasses declare :attr:`kpis` and :attr:`subscribes`, implement :meth:`on_event`, record observations
     with :meth:`observe` and series samples with :meth:`sample`, and expose further results as attributes.

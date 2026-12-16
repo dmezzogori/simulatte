@@ -104,8 +104,8 @@ class ServerQueueReordered(DomainEvent):
 class ServerWorkCredited(DomainEvent):
     """:meth:`Server.process_job` credited `processing_time` to the server's ``worked_time`` (``set``).
 
-    Emitted by the server itself, so the credit replays for a ``ShopFloor`` and for direct ``Server`` users alike
-    (ruling R29); a ``ShopFloor`` operation emits ``operation.completed`` right after it.
+    Emitted by the server itself, so the credit replays for a ``ShopFloor`` and for direct ``Server`` users alike; a
+    ``ShopFloor`` operation emits ``operation.completed`` right after it.
     """
 
     server: str
@@ -537,7 +537,7 @@ def _wire_priority(priority: object) -> Wire:
 
     Numbers (``bool``, subclasses of ``int`` and ``float``, ``Fraction``, ``Decimal`` and NumPy scalars, see
     :func:`~simulatte._wire.wire_float`) become floats, None beyond the float range; other values are frozen, None
-    when they are not wire values (R14).
+    when they are not wire values.
     """
     number = wire_float_or_none(priority)
     if number is not None:

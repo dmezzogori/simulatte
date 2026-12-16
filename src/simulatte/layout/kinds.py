@@ -30,5 +30,5 @@ PLACEMENTS: Mapping[str, Placement] = MappingProxyType(
 are centred on it, and a rack, a staging area and a dock take the four corners of their own outline."""
 
 KINDS_1_2: frozenset[str] = frozenset({"stand", "rack", "staging_area", "dock", "production_line"})
-"""The kinds of 0.19.0. A bundle with a target of one of them is schema 1.2 and names its placement ``layered-v3``;
+"""The warehouse kinds. A bundle with a target of one of them is schema 1.2 and names its placement ``layered-v3``;
 a ``truck`` is never placed and does not make a bundle 1.2."""

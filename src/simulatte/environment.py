@@ -44,7 +44,7 @@ SEED_LIMIT = 2**63
 """Seeds are integers in ``[0, SEED_LIMIT)``."""
 _UNBOUND = object()  # sentinel: a stream not bound yet
 SETTLE_LIMIT = 1000
-"""Default of :attr:`Environment.settle_limit`: settle passes allowed at one instant (design W35)."""
+"""Default of :attr:`Environment.settle_limit`: settle passes allowed at one instant."""
 
 _EMITTABLE: set[type] = set()
 """Event classes :meth:`Environment.emit` has checked (registered, or not inheriting a registered type)."""
@@ -172,7 +172,7 @@ class Environment(simpy.Environment):
         """``wants(event_type)``: whether any subscriber listens to `event_type` (guard event construction with it).
 
         The bound lookup of the bus's interest cache rather than a method, so that a check costs one C call and no
-        Python frame while nobody listens (D56)."""
+        Python frame while nobody listens."""
         self.entities = EntityRegistry(self)
         self._sinks: list[LogSink] = []
         if log_format not in ("text", "json"):
@@ -317,7 +317,7 @@ class Environment(simpy.Environment):
     def bind(self, value: object, *, kind: Literal["contextual"], stream: str, owner: str) -> Callable[..., float]: ...
 
     def bind(self, value: object, *, kind: BindingKind, stream: str, owner: str) -> Callable[..., Any]:
-        """Resolve `value` into the callback of a binding `kind` (spec §8.2).
+        """Resolve `value` into the callback of a binding `kind`.
 
         - ``scalar`` (``() -> float``): a description with ``sampler(rng)`` or a number.
         - ``routing`` (``() -> Sequence[Server]``): a routing description or a fixed sequence of servers.
@@ -351,7 +351,7 @@ class Environment(simpy.Environment):
 
     @property
     def initial_state(self) -> InitialState:
-        """Canonical initial state captured at activation, after the initializers (spec §10).
+        """Canonical initial state captured at activation, after the initializers.
 
         A read-only view, the same object the projection listeners receive. Raises `RuntimeError` before
         activation.
@@ -387,7 +387,7 @@ class Environment(simpy.Environment):
 
     @property
     def layout(self) -> Layout:
-        """The layout of this environment, created on first use (spec §5.1).
+        """The layout of this environment, created on first use.
 
         ``Layout(env, file=..., limits=...)`` creates it with a file layer or limits; it must come before the first
         use of this property. Without either, activation creates the layout. The layout package is imported only
@@ -415,7 +415,7 @@ class Environment(simpy.Environment):
                 )
 
     def activate(self) -> None:
-        """End preparation and start the run (spec §10). Idempotent; :meth:`run` calls it on first use.
+        """End preparation and start the run. Idempotent; :meth:`run` calls it on first use.
 
         The sequence is: run the initializers in registration order, capture :attr:`initial_state`, notify the
         projection listeners and activate the projection, then execute the queued deferrable commands in call
@@ -579,7 +579,7 @@ class Environment(simpy.Environment):
     # -------------------------------------------------------------------------
 
     def configure_kpis(self, *, warmup: float = 0.0) -> None:
-        """Set the warm-up of the KPI observation window (spec §12.2), recorded in the requested manifest.
+        """Set the warm-up of the KPI observation window, recorded in the requested manifest.
 
         The window starts at `warmup`, a finite time ``>= 0``; see :func:`simulatte.kpi.observation_window`.
         Raises `RuntimeError` once activation started and `ValueError` for an invalid warm-up.
@@ -690,7 +690,7 @@ class Environment(simpy.Environment):
 
     @property
     def settle_limit(self) -> int:
-        """Settle passes allowed at one instant (default 1000, design W35); the next one fails the run as ``stalled``.
+        """Settle passes allowed at one instant (default 1000); the next one fails the run as ``stalled``.
 
         A hard cap, whether or not the state changed between passes. Settable until activation starts, then
         `RuntimeError`; a value that is not a positive ``int`` raises `TypeError` or `ValueError`.
@@ -711,7 +711,7 @@ class Environment(simpy.Environment):
     def at_settle(
         self, callback: Callable[[], object], *, describe: Callable[[], Mapping[str, Any]] | None = None
     ) -> None:
-        """Run `callback` once the events of each instant are processed, before time advances (design §5.5).
+        """Run `callback` once the events of each instant are processed, before time advances.
 
         After :meth:`step` processed an event, a *settle pass* runs when the queue is empty or its next event is
         later than :attr:`now`: every callback, in registration order, once. If a pass schedules an event at the
@@ -798,7 +798,7 @@ class Environment(simpy.Environment):
 
     @property
     def failure(self) -> RunFailure | None:
-        """The :class:`~simulatte.failures.RunFailure` that ended the run, or None (design §5.7).
+        """The :class:`~simulatte.failures.RunFailure` that ended the run, or None.
 
         Set when :func:`~simulatte.failures.fail` reports it, before it is raised: code that runs while the failure
         propagates (the ``finally`` of a process) reads it to leave the model as it was at the failure, without catching

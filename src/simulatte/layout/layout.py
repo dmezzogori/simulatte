@@ -30,12 +30,12 @@ _FINALIZED_NETWORK = (
     "the layout is finalized when it is prepared, at env.activate() or the first env.run(): declare the network on "
     "env.layout before activating; components with handles may still be added later"
 )
-"""Why a network cannot be declared, or first used, once the layout is finalized, and what to do (spec §5.5)."""
+"""Why a network cannot be declared, or first used, once the layout is finalized, and what to do."""
 
 _CANONICAL_NODE = (
     "take the node of the same id from fleet.graph, or env.layout.prepare().network.node(env.layout.node(id).address)"
 )
-"""Where the canonical node an AGV moves to comes from (spec §5.4)."""
+"""Where the canonical node an AGV moves to comes from."""
 
 _PRODUCTION_KINDS = frozenset({"server", "psp", "node", "shopfloor", "router", "job"})
 """The kinds of the production layer that are targets; the kinds of components are targets once registered."""
@@ -74,7 +74,7 @@ def _binds(obj: Entity, node: Node) -> bool:
 
 @dataclass(frozen=True)
 class _PreparedLayout:
-    """Internal Task 9 finalizer input; no provisional hashes or bundle format."""
+    """Internal input of the finalizer; no provisional hashes or bundle format."""
 
     values: ResolvedValues
     auto: AutoLayer
@@ -306,7 +306,7 @@ class Layout:
 
     def _bound_nodes(self, refs: Sequence[NodeRef | PortRef]) -> tuple[str, ...] | None:
         """The ids of the nodes a facility is bound to, in binding order, each once: the ``node_ids`` of its target,
-        the input of its placement (studio map spec §6.3, §6.5)."""
+        the input of its placement."""
         return tuple(dict.fromkeys(self._resolve_node(ref).id for ref in refs))
 
     def _resolve_late_node(self, ref: NodeRef | PortRef) -> Node:
@@ -443,7 +443,7 @@ class Layout:
         """Check a fleet's members and traffic controller: a controller that does not control occupancy needs no
         registration; a built-in controller registered with this layout must be its resource owner; any other
         controller must be registered with :meth:`register_resource_owner`. The layout's own record of registered
-        owners decides (spec §12); the class of the controller only tells a built-in `ReservationController` that
+        owners decides; the class of the controller only tells a built-in `ReservationController` that
         its constructor set another environment (the layout it registered with) from a controller that was never
         registered, which is told to register. Called by every :class:`~simulatte.intralogistics.fleet.Fleet`."""
         for member in members:

@@ -1,9 +1,9 @@
-"""Experiment results: per-configuration intervals and paired comparisons (design 5, D98).
+"""Experiment results: per-configuration intervals and paired comparisons.
 
 Observations are the replication-level KPI scalars of succeeded or reused replications;
 samples inside a run are never read. Configuration labels, counts and the
 ``mixed_runtime`` flags come from :func:`simulatte.execution.scheduler.report`. Each listed
-replication with a result also names the SHA-256 of every artifact it published (W91): the
+replication with a result also names the SHA-256 of every artifact it published: the
 demand trace of a plant, for one, whose hash is the identity of the demand it faced.
 """
 

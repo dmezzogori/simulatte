@@ -252,7 +252,7 @@ class DependencyClosure:
         return tuple(sorted(changed))
 
     def physical_data(self) -> dict[str, Any]:
-        """Hash payload before Task 9 numeric normalization; omit replay/source metadata.
+        """Hash payload before numeric normalization; omit replay/source metadata.
 
         Identical queries from different saved stage views have identical effective
         identity, while their separate snapshots remain available in ``to_dict``.

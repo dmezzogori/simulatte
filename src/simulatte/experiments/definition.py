@@ -1,4 +1,4 @@
-"""Immutable ``experiment-v1`` definitions shared by the Python API, files and Studio (D92).
+"""Immutable ``experiment-v1`` definitions shared by the Python API, files and Studio.
 
 Definitions are data only: parameter values are checked against a model's schema
 when the experiment is expanded against a prepared model, not here.

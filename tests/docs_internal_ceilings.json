@@ -4,17 +4,7 @@
     "examples/intralogistics.md": 49
   },
   "docstrings": {
-    "simulatte": 63,
-    "simulatte/dispatching_rules": 1,
-    "simulatte/execution": 44,
-    "simulatte/experiments": 9,
-    "simulatte/intralogistics": 403,
-    "simulatte/intralogistics/plant": 1595,
-    "simulatte/layout": 26,
-    "simulatte/layout/schema": 1,
-    "simulatte/policies": 9,
-    "simulatte/studio": 2,
-    "simulatte/trace": 13
+    "simulatte/intralogistics/plant": 1595
   },
   "migrated": [
     "development/agent-skill.md",

@@ -14,7 +14,7 @@ from .schema import validate_definition
 
 def _valid_id(name: object) -> bool:
     """Whether `name` is an id of the layout schema: a nonempty string without NUL or lone surrogates. A stage or
-    binder name is saved in the bundle, so it is checked where it is declared (spec §9: the bundle is built later)."""
+    binder name is saved in the bundle, so it is checked where it is declared (the bundle is built later)."""
     try:
         validate_definition(name, "id")
     except LayoutError:

@@ -1,4 +1,4 @@
-"""Trace container format (spec §11.1).
+"""Trace container format.
 
 A trace file is the magic ``b"SIMTRACE"``, the format version (major, minor) as two big-endian u16, a sequence
 of records and, when the trace is complete, a trailer. Each record is framed as::
@@ -52,7 +52,7 @@ OPTIONAL_FEATURES: Final[tuple[str, ...]] = ("kpi-declarations-v1", "layout-v1",
 
 
 class RecordType(IntEnum):
-    """Record types of the container (spec §11.1)."""
+    """Record types of the container."""
 
     HEADER = 1
     PRELUDE = 2

@@ -1,10 +1,10 @@
-"""The holdings ledger of :class:`~simulatte.intralogistics.reservation.ReservationController` (spec §7.3, §7.5).
+"""The holdings ledger of :class:`~simulatte.intralogistics.reservation.ReservationController`.
 
 The ledger records who holds which node, segment, zone and corridor, with the direction of each segment or corridor
-holding, the holders of single-lane segments in the both-directions state (spec §7.2), the corridors left onto a port
-(exit records) and the AGVs placed at activation. It answers the admission test of spec §7.3 for one resource, records
+holding, the holders of single-lane segments in the both-directions state, the corridors left onto a port
+(exit records) and the AGVs placed at activation. It answers the admission test for one resource, records
 grants and releases in the ``node``, ``segment`` and ``zone`` entities with one ``traffic.reserved`` or
-``traffic.released`` per change, and works out which zones and corridors go with a release (§7.5). It never decides a
+``traffic.released`` per change, and works out which zones and corridors go with a release. It never decides a
 grant: the queue, the fairness gate, waits and deadlocks belong to the controller.
 """
 
@@ -43,7 +43,7 @@ def no_length(agv_type: AGVType) -> str:
 
 
 def extent(agv: AGV) -> float:
-    """The extent of `agv` (``length + min_gap``, spec §6.6); `ValueError` when its type has no length."""
+    """The extent of `agv` (``length + min_gap``); `ValueError` when its type has no length."""
     agv_type = agv.agv_type
     if agv_type.length is None:
         raise ValueError(no_length(agv_type))
@@ -55,7 +55,7 @@ class HoldingsLedger:
 
     Holdings are kept in grant order, both per resource (with the direction of a segment or corridor holding, None
     otherwise) and per AGV. A holder that claims a single-lane segment again in a new direction is held there in both
-    directions (spec §7.2, "Both directions"): the recorded direction is the new one, and for every other claimant it
+    directions ("Both directions"): the recorded direction is the new one, and for every other claimant it
     also counts in the direction its body, as it arrived, lies in, until the controller ends the state or the segment
     is released. The state is the ledger's alone: the ``segment`` entity lists the holder in the new direction only, and
     no event marks the beginning or the end of the state. :meth:`build` attaches the entities of the network once it
@@ -122,7 +122,7 @@ class HoldingsLedger:
         return self._holders.get(resource, {})[agv]
 
     def both_directions(self, resource: Resource) -> tuple[AGV, ...]:
-        """The holders of `resource` in the both-directions state (spec §7.2), in the order the state began: each
+        """The holders of `resource` in the both-directions state, in the order the state began: each
         claimed the single-lane segment again in a new direction, and counts in both directions for every other
         claimant until its body, as it arrived, has left the segment. Empty for any other resource."""
         return tuple(self._both.get(resource, ()))
@@ -168,10 +168,10 @@ class HoldingsLedger:
         return not isinstance(item.resource, (Segment, Corridor)) or direction == item.direction
 
     def blockers(self, agv: AGV, item: ClaimItem, among: Collection[AGV] | None = None) -> list[AGV]:
-        """The other holders that make `item` inadmissible for `agv` (spec §7.3), in grant order; empty when it is
-        admissible. On a single-lane segment a holder in the both-directions state (§7.2) blocks every other claimant.
+        """The other holders that make `item` inadmissible for `agv`, in grant order; empty when it is
+        admissible. On a single-lane segment a holder in the both-directions state blocks every other claimant.
 
-        With `among`, only the holdings of those AGVs exist (deadlock detection, spec §7.8).
+        With `among`, only the holdings of those AGVs exist (deadlock detection).
         """
         resource = item.resource
         holders = self._holders.get(resource, {})
@@ -236,7 +236,7 @@ class HoldingsLedger:
         retaining: bool,
         resting: Node | None = None,
     ) -> None:
-        """Add to `gone` the zones and corridors that go with it (spec §7.5); `kept` are never freed.
+        """Add to `gone` the zones and corridors that go with it; `kept` are never freed.
 
         A container stays while the AGV keeps one of its members or its pending claim names it. An exit record (a
         corridor left onto a port) lives only while the AGV holds that port: freeing the port deletes the record and
@@ -297,7 +297,7 @@ class HoldingsLedger:
             build.set(binding.id, "orientation", orientation)
 
     def end_both_directions(self, agv: AGV, resources: Collection[Resource]) -> None:
-        """End the both-directions state of `agv` on `resources`, each of which it has (spec §7.2); nothing is released
+        """End the both-directions state of `agv` on `resources`, each of which it has; nothing is released
         and no event is emitted."""
         for resource in resources:
             self._leave_both(resource, agv)
@@ -314,7 +314,7 @@ class HoldingsLedger:
 
     def take(self, agv: AGV, items: Sequence[ClaimItem]) -> None:
         """Record `items` as held by `agv` and emit one ``traffic.reserved``. A single-lane segment `agv` holds already
-        is claimed again in a new direction: from now it is held in both directions (spec §7.2)."""
+        is claimed again in a new direction: from now it is held in both directions."""
         held = self._held.setdefault(agv, {})
         build = Deltas.build()
         ids: list[str] = []

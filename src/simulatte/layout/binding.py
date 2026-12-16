@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 
 def reject_node(value: Any, *, component: str, parameter: str) -> None:
-    """Raise `LayoutError` naming the fix when `value` is a concrete `Node` given for `parameter` (spec §5.3)."""
+    """Raise `LayoutError` naming the fix when `value` is a concrete `Node` given for `parameter`."""
     from simulatte.intralogistics.graph import Node
 
     if isinstance(value, Node):
@@ -35,7 +35,7 @@ def node_input(
     env: Environment, value: Any, *, component: str, parameter: str, optional: bool = False
 ) -> tuple[Node | None, NodeRef | PortRef | None]:
     """The node of a component's `parameter`: a handle of the environment's layout, resolved at once when the layout
-    is finalized, else kept as pending. A concrete `Node` raises `LayoutError` naming the fix (spec §5.3); a handle of
+    is finalized, else kept as pending. A concrete `Node` raises `LayoutError` naming the fix; a handle of
     another layout raises too. ``None`` is accepted when `optional`."""
     if value is None and optional:
         return None, None
@@ -49,7 +49,7 @@ def node_input(
 
 def graph_input(env: Environment, value: Any, *, component: str) -> tuple[LayoutGraph | None, GraphRef | None]:
     """The graph of a component: ``layout.graph()`` of the environment's layout, resolved at once when the layout is
-    finalized, else kept as pending. A concrete `LayoutGraph` raises `LayoutError` naming the fix (spec §5.3)."""
+    finalized, else kept as pending. A concrete `LayoutGraph` raises `LayoutError` naming the fix."""
     from simulatte.intralogistics.graph import LayoutGraph
 
     if isinstance(value, LayoutGraph):
@@ -153,7 +153,7 @@ def _loaded(module: str, name: str) -> tuple[Any, ...]:
     """The class `name` of `module` if that module is imported, else no class.
 
     An instance exists only once the module of its class was imported, so a model without such components needs
-    neither the module nor the check: a layout without a network imports no fleet, traffic or AGV module (spec §9).
+    neither the module nor the check: a layout without a network imports no fleet, traffic or AGV module.
     """
     cls = getattr(sys.modules.get(module), name, None)
     return () if cls is None else (cls,)

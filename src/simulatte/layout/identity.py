@@ -13,8 +13,8 @@ from .errors import LayoutError
 ALGORITHMS = {"auto": "layered-v1", "network": "network-v1", "hash": "layout-hash-v1"}
 """The algorithms of a bundle; ``auto`` is ``layered-v2`` or ``layered-v3`` instead when a target needs it."""
 AUTO_ALGORITHMS = ("layered-v1", "layered-v2", "layered-v3")
-"""The names of the automatic placement: ``layered-v3`` exactly when a target is of a kind of 0.19.0, else
-``layered-v2`` exactly when a target carries ``size`` or ``node_ids`` (studio map spec §6.5), else ``layered-v1``, so
+"""The names of the automatic placement: ``layered-v3`` exactly when a target is of a warehouse kind, else
+``layered-v2`` exactly when a target carries ``size`` or ``node_ids``, else ``layered-v1``, so
 every other bundle keeps its name and its hashes."""
 _GEOMETRY = frozenset(
     {

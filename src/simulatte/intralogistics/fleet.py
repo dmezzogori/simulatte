@@ -57,7 +57,7 @@ class _Coordinator(Protocol):
 
 
 class MissionRules:
-    """The hook of a layer above in the commands of a :class:`Fleet` (design W49); every method does nothing here.
+    """The hook of a layer above in the commands of a :class:`Fleet`; every method does nothing here.
 
     The ``check_*`` methods are called inside the command's validation, after the fleet's own checks and before its
     route checks, and return the name of the rule a decision breaks (a name of
@@ -102,20 +102,20 @@ class MissionRules:
 
 
 class Fleet(Entity, kind="fleet"):
-    """Vehicles of one type, their missions and the commands that change them (design §5.3, W25, W29).
+    """Vehicles of one type, their missions and the commands that change them.
 
     The fleet takes no decision: it never chooses a vehicle, a charger, a parking area, a position or a moment. Its
     commands, :meth:`assign`, :meth:`revoke`, :meth:`replace_pallet`, :meth:`send` and :meth:`charge`, may be called by
     any code at any time; each validates completely before it changes anything and either applies completely or raises
     :class:`~simulatte.intralogistics.control.InvalidDecision` with the rule it breaks, changing nothing. A layer above
-    adds its checks and notifications through `rules` (W49). Its :attr:`executor` carries out the missions, moves and
+    adds its checks and notifications through `rules`. Its :attr:`executor` carries out the missions, moves and
     charges and is the :class:`~simulatte.intralogistics.travel.TravelHost` of the fleet's travels.
 
     The vehicles share one ``AGVType`` (``ValueError`` otherwise); the fleet takes each (``agv.fleet``,
     ``fleet.agv_added``) and places it with the traffic controller at activation. ``traffic_controller`` defaults to
     :class:`~simulatte.intralogistics.traffic.FreeFlowController`, ``router`` to
     :class:`~simulatte.intralogistics.routing.ShortestDistanceRouter`. The coordinator that takes the fleet records
-    itself on it, privately (W80); without one, a mission given to an idle vehicle starts at once, a vehicle that
+    itself on it, privately; without one, a mission given to an idle vehicle starts at once, a vehicle that
     becomes idle is passed to the traffic controller's ``idle``, and :meth:`make_way` refuses. Its id is ``name`` when
     given, otherwise ``fleet-<n>``. Its state (:data:`FLEET_STATE`) is the traffic counters of its vehicles.
     """
@@ -152,13 +152,13 @@ class Fleet(Entity, kind="fleet"):
         self.traffic_controller: TrafficController = (
             FreeFlowController() if traffic_controller is None else traffic_controller
         )
-        """The traffic controller that grants the claims of the fleet's travels (spec §7)."""
+        """The traffic controller that grants the claims of the fleet's travels."""
         self.router: Router = ShortestDistanceRouter() if router is None else router
         """The router of the fleet's travels and of the route checks of its commands."""
         self.lookahead_margin = lookahead_margin
-        """Distance added to the braking distance of a kinematic vehicle when its travels claim ahead (spec §9.3)."""
+        """Distance added to the braking distance of a kinematic vehicle when its travels claim ahead."""
         self.rules: MissionRules = MissionRules() if rules is None else rules
-        """The checks and notifications of a layer above (W49)."""
+        """The checks and notifications of a layer above."""
         self._coordinator: _Coordinator | None = None  # the coordinator that took the fleet, set by it (W80)
         env.layout.validate_fleet((*vehicles, *self.parking_areas, *self.charging_stations), self.traffic_controller)
         if any(agv.fleet is not None for agv in vehicles) or len(set(vehicles)) != len(vehicles):
@@ -193,7 +193,7 @@ class Fleet(Entity, kind="fleet"):
 
     @property
     def service_nodes(self) -> frozenset[Node]:
-        """The nodes on which no vehicle may rest (W56): its stations' nodes and the ``service_nodes()`` of every entity
+        """The nodes on which no vehicle may rest: its stations' nodes and the ``service_nodes()`` of every entity
         of the environment that defines it (the holders), computed at activation."""
         nodes = self._service_nodes
         return self._find_service_nodes() if nodes is None else nodes
@@ -225,8 +225,8 @@ class Fleet(Entity, kind="fleet"):
         }
 
     def _count_traffic(self, counter: TrafficCounter) -> int:
-        """Add one to the traffic counter `counter` and return its new value, the value the counted event's delta sets
-        (studio map spec §6.6); see :func:`~simulatte.intralogistics.traffic.count_traffic`."""
+        """Add one to the traffic counter `counter` and return its new value, the value the counted event's delta sets;
+        see :func:`~simulatte.intralogistics.traffic.count_traffic`."""
         value = self._traffic_counts[counter] = self._traffic_counts[counter] + 1
         return value
 
@@ -245,7 +245,7 @@ class Fleet(Entity, kind="fleet"):
         return self.executor.busy(agv)
 
     def moving(self, agv: AGV) -> bool:
-        """Whether `agv` is on a rest or make-way move, which :meth:`assign` and :meth:`charge` interrupt (W47)."""
+        """Whether `agv` is on a rest or make-way move, which :meth:`assign` and :meth:`charge` interrupt."""
         return self.executor.moving(agv)
 
     def start_node(self, agv: AGV, *, pick_up: Position | None = None) -> Node:
@@ -255,7 +255,7 @@ class Fleet(Entity, kind="fleet"):
 
         With `pick_up`, where a mission that picks up there would start (:meth:`assign` validates from it): a move does
         not come to rest on a junction of the row that the mission's first travel enters while its route has a later
-        node, but on the first later node that is not one (W69, ``executor.passing``)."""
+        node, but on the first later node that is not one (``executor.passing``)."""
         if self.moving(agv):
             passing = frozenset() if pick_up is None else self.executor.passing(pick_up)
             return self.executor.travels.stop_node(agv, passing)
@@ -265,12 +265,12 @@ class Fleet(Entity, kind="fleet"):
         return node
 
     def charging(self, agv: AGV) -> bool:
-        """Whether `agv` has a charge: from :meth:`charge` until it departs the station's node (companion F-15)."""
+        """Whether `agv` has a charge: from :meth:`charge` until it departs the station's node."""
         return self.executor.charging(agv)
 
     def delayed(self, agv: AGV) -> bool:
         """Whether `agv` stands out the retry delay of a give-up: of a mission, which is back at the head of its queue,
-        the delay running on during a make-way move made meanwhile (W61); or of a charge's travel, its place reserved,
+        the delay running on during a make-way move made meanwhile; or of a charge's travel, its place reserved,
         in ``CHARGING_WAIT``, until the delay ends or a move made meanwhile ends."""
         return self.executor.delayed(agv)
 
@@ -310,7 +310,7 @@ class Fleet(Entity, kind="fleet"):
         Applying: the pallet's exit and the destination are reserved, the mission joins the queue
         (``mission.confirmed``) and ``rules.confirmed`` is called. A mission given to an idle vehicle starts at once
         without a coordinator; with one the vehicle is ready (``VEHICLE_READY``) and the coordinator starts it. One
-        given to a moving vehicle interrupts the move and starts where the vehicle comes to rest (W47).
+        given to a moving vehicle interrupts the move and starts where the vehicle comes to rest.
 
         The fleet does not look at transport requests: a pallet with an open request is assigned here all the same (the
         coordinator's round refuses it unless the ``Assign`` names that request), and a sink that removes it at the
@@ -445,12 +445,12 @@ class Fleet(Entity, kind="fleet"):
         Validation, in this order: a vehicle of the fleet (``unknown_vehicle``); not busy and with an empty queue
         (``vehicle_busy``; a vehicle standing still in ``CHARGING_WAIT`` with a charge, its request queued or its
         travel given up with its place reserved, may be sent to rest or out of the way whatever its queue, a vehicle
-        standing out the retry delay of a mission's give-up may be sent out of the way (W61), and a moving vehicle is
+        standing out the retry delay of a mission's give-up may be sent out of the way, and a moving vehicle is
         busy); an area or a station of the fleet (``unknown_station``); a target
         that is not the vehicle's node (``same_node``); a parking area with a place available, counting reservations
         (``parking_full``); a route (``unreachable``); for purpose ``rest``, a target that is not a service node, unless
         it is a parking area's node (``target_is_service_node``). A node that is the node of a parking area of the fleet
-        is that area (companion F-16): the first of the fleet's areas there with a place available, else the first
+        is that area: the first of the fleet's areas there with a place available, else the first
         there, which is refused with ``parking_full``.
 
         Applying: a place of the parking area is reserved (``parking.reserved``) and the move starts at once
@@ -493,7 +493,7 @@ class Fleet(Entity, kind="fleet"):
         """Whether `agv` cannot be sent for `purpose` now: busy or with a queued mission. Two exceptions: a vehicle
         standing still in ``CHARGING_WAIT`` with a charge (its request queued, or its travel given up with its place
         reserved) may be sent to rest or out of the way, whatever its queue; a vehicle standing out the retry delay of
-        a mission's give-up, whose mission is back at the head of its queue, may be sent out of the way (W61), not to
+        a mission's give-up, whose mission is back at the head of its queue, may be sent out of the way, not to
         rest."""
         if self.executor.waiting_to_charge(agv):
             return purpose == "charging"
@@ -502,7 +502,7 @@ class Fleet(Entity, kind="fleet"):
         return self.busy(agv)
 
     def charge(self, agv: AGV, station: ChargingStation, until: float = 1.0) -> None:
-        """Charge `agv` at `station` to `until` of its capacity (W48).
+        """Charge `agv` at `station` to `until` of its capacity.
 
         Validation, in this order: a vehicle of the fleet (``unknown_vehicle``) with a battery (``no_battery``), not
         busy unless it is moving (``vehicle_busy``), without a charge (``vehicle_charging``); a station of the fleet
@@ -510,7 +510,7 @@ class Fleet(Entity, kind="fleet"):
         (``level_reached``); ``rules.check_charge``; a route from :meth:`start_node` (``unreachable``).
 
         Applying: ``rules.charging``, then :meth:`MissionExecutor.charge`: a place reserved and the travel to it, or the
-        request queued; a moving vehicle stops first (W47).
+        request queued; a moving vehicle stops first.
         """
         self._check_vehicle(agv)
         battery = agv.battery

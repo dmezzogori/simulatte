@@ -1,5 +1,5 @@
 """The control of the fleet layer: the triggers of a decision round, the decisions a slot answers, the slots and the
-controller that bundles them, and the error of an invalid decision (design §5.3 to §5.5, W6, W27, W49).
+controller that bundles them, and the error of an invalid decision.
 
 A command of a :class:`~simulatte.intralogistics.fleet.Fleet` validates completely before it changes anything; a failed
 check raises :class:`InvalidDecision` with the name of the rule it breaks, one of :data:`RULES`. The decision round of
@@ -49,11 +49,11 @@ __all__ = [
 
 
 class Trigger(StrEnum):
-    """What makes the coordinator run a decision round at an instant (W27).
+    """What makes the coordinator run a decision round at an instant.
 
     ``POSITION_FILLED``: a position becomes occupied, subject the position. ``PLACE_FREED``: a parking or station place
     is freed or released, subject the area or the station. ``WAY_FREED``: another vehicle released what blocks a vehicle
-    that a stock rest slot keeps (it must move and found no move; ``Coordinator.released``, W68), subject the kept
+    that a stock rest slot keeps (it must move and found no move; ``Coordinator.released``), subject the kept
     vehicle; only the stock rest slots listen to it. ``TRUCK_ARRIVED``: raised by a truck, subject the truck. A layer
     above defines its own ``StrEnum`` of triggers; the coordinator accepts a member of any.
     """
@@ -284,7 +284,7 @@ def _listening(slot: Any, name: str, raised: tuple[tuple[StrEnum, object | None]
 
 
 class Controller:
-    """The slots of the decision round: `charging`, `dispatch` and `rest`, any of them None (design §5.4, W6).
+    """The slots of the decision round: `charging`, `dispatch` and `rest`, any of them None.
 
     :meth:`decide` asks, in this order, charging, dispatch and rest; a slot is asked when it listens to a raised
     trigger, or when its name is the subject of a raised ``TIMER`` (its own :class:`Wait`), until it answers None or a

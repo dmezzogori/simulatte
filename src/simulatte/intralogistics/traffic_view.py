@@ -1,5 +1,5 @@
 """The :class:`~simulatte.intralogistics.traffic.TrafficView` of a
-:class:`~simulatte.intralogistics.reservation.ReservationController` (spec §10.1)."""
+:class:`~simulatte.intralogistics.reservation.ReservationController`."""
 
 from __future__ import annotations
 

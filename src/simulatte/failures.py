@@ -1,4 +1,4 @@
-"""Typed failures of a run (design W18, §5.7).
+"""Typed failures of a run.
 
 A model that reaches a state it cannot continue from (a decision that breaks a rule, a deadlock no policy resolves,
 a battery drained below zero, an instant that never settles) ends the run with :func:`fail`, which raises a

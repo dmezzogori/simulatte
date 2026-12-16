@@ -1,4 +1,4 @@
-"""Local checks before a project is scheduled on remote workers (design section 9, D101, D105).
+"""Local checks before a project is scheduled on remote workers.
 
 Data only: ``pyproject.toml``, ``uv.lock`` and ``.python-version`` are parsed with ``tomllib``
 and plain text handling. No uv command runs here and uv is not required on the coordinator.

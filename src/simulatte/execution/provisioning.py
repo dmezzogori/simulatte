@@ -1,4 +1,4 @@
-"""Supervisor side of remote staging and uv provisioning (design section 9, D47, D101, D105).
+"""Supervisor side of remote staging and uv provisioning.
 
 The remote cache is ``<cache>/{runtime/<hash>, blobs/<sha256>, envs/<spec-hash>, attempts/<attempt>}``.
 Blobs are content-addressed and published only after their SHA-256 verifies. Environments hold
@@ -186,7 +186,7 @@ class BlobStore:
 
 
 def _document(value: Mapping[str, Any]) -> bytes:
-    """The D84 document envelope ``read_document`` validates (``schema``, ``kind``, ``value``)."""
+    """The document envelope ``read_document`` validates (``schema``, ``kind``, ``value``)."""
     return canonical_pack(freeze({"schema": 1, "kind": "runtime", "value": value}))
 
 
@@ -363,7 +363,7 @@ class Provisioner:
 
     @staticmethod
     def argv(uv: str, spec: Mapping[str, Any]) -> list[str]:
-        """The exact ``uv sync`` command of design section 9."""
+        """The ``uv sync`` command that builds a worker environment from the lockfile alone."""
         command = [uv, "sync", "--locked", "--no-install-project", "--no-install-workspace"]
         command += ["--no-install-package", "simulatte"]
         for name in spec["local_packages"]:

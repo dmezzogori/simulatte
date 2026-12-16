@@ -1,19 +1,18 @@
-"""Built-in fleet collectors on the event bus (spec §12.3, D52; design §6.6, the generic part).
+"""Built-in fleet collectors on the event bus (the generic part).
 
 - :class:`FleetKPIs`: window-aware KPIs of a :class:`~simulatte.intralogistics.fleet.Fleet`: the vehicles' time by
   exclusive state, utilization, missions, throughput, mission times and distances, the wait of transport requests,
   energy and charges.
-- :class:`TrafficKPIs`: blocked time, waits, deadlocks, reroutes, make-way moves and give-ups of a fleet (traffic spec
-  §11.4).
+- :class:`TrafficKPIs`: blocked time, waits, deadlocks, reroutes, make-way moves and give-ups of a fleet.
 - :class:`FleetTimeSeries`: fleet utilization, open requests, cumulative missions and the fill of every buffer over
   time (``fleet_utilization_ts``, ``open_requests_ts``, ``throughput_ts``, ``buffer_fill_ts``) with ``plot_*``
   helpers.
 
 The collectors of a fleet are bound to it (their scope), take only the events of its vehicles and of the missions
 those vehicles carry out, and are attached with ``collector.attach(env)``; ``env.collectors`` lists the attached ones.
-Collectors are observers (spec §13): they read simulation objects only through pure getters, never touch vehicle
+Collectors are observers: they read simulation objects only through pure getters, never touch vehicle
 state, never schedule SimPy events and never draw random numbers, so attaching them leaves the run unchanged. Every sum
-of floats is exactly rounded (``math.fsum``, W53).
+of floats is exactly rounded (``math.fsum``).
 """
 
 from __future__ import annotations
@@ -320,7 +319,7 @@ def _energy_kpi(name: str, description: str) -> KPI:
 
 def _observed(window: Window) -> bool:
     """Whether the run reached the observation window: it has a length, or it is closed (a failure, or the end of the
-    events, at exactly the warm-up). A count of an observed window is reported, 0 without events (W81); a run that
+    events, at exactly the warm-up). A count of an observed window is reported, 0 without events; a run that
     stopped before the warm-up ended, or at a horizon equal to it, has not observed its window. ``PlantKPIs`` reads the
     state at the window's end by the same test."""
     return window.length > 0 or window.closed
@@ -339,7 +338,7 @@ class _Run:
 
 
 class FleetKPIs(Collector):
-    """Window-aware KPIs of a fleet (spec §12.1-§12.3, design §6.6), keyed ``"<fleet id>/<name>"``.
+    """Window-aware KPIs of a fleet, keyed ``"<fleet id>/<name>"``.
 
     Time-weighted KPIs are means over the observation window of a signal that changes with the events, clipped at the
     window boundaries, starting from the vehicles' states at activation:
@@ -369,20 +368,20 @@ class FleetKPIs(Collector):
     - ``energy_consumed`` and ``energy_charged``: the sums of the falls and of the rises of the vehicles' battery
       levels, each from the vehicle's level before, starting from the levels at activation: the changes the events
       report (``agv.move_ended``, ``agv.battery_changed``), and at the window's end the fall from each vehicle's last
-      reported level to its level now (``AGV.battery_level_now``, a pure read), the idle power not yet accounted (spec
-      §9.5). A change is counted whole at the event that reports it, so the first event at or after the warm-up carries
+      reported level to its level now (``AGV.battery_level_now``, a pure read), the idle power not yet accounted. A
+      change is counted whole at the event that reports it, so the first event at or after the warm-up carries
       the change since the vehicle's previous event, part of which may precede the warm-up; for a vehicle whose last
       report precedes the warm-up, the fall read at the window's end is clipped to the idle power of the window
       (``idle_power`` times its length); a charge still running at the window's end adds nothing to ``energy_charged``,
       since the level rises when the charge ends;
     - ``charges``: the ``charging.started`` events of the fleet's vehicles.
 
-    The counts ``missions`` and ``charges`` are reported for a window that was observed, 0 without an event (W81): a
+    The counts ``missions`` and ``charges`` are reported for a window that was observed, 0 without an event: a
     window with a length, or closed at its start (a failure at exactly the warm-up). A mean without observations, and
     a rate, time-weighted mean or energy over a window of length 0, is left out of :meth:`scalars`; the energies are 0
     over a non-empty window without a change (only for a fleet with a battery). A run that stopped before the warm-up
     ended reports nothing. Attach the collector before the run. A run that ends with a
-    :class:`~simulatte.failures.RunFailure` reports its KPIs over the window up to the failure (W58).
+    :class:`~simulatte.failures.RunFailure` reports its KPIs over the window up to the failure.
     """
 
     kpis: ClassVar = (
@@ -621,7 +620,7 @@ class FleetKPIs(Collector):
 
 
 class TrafficKPIs(Collector):
-    """Traffic KPIs of a fleet (traffic spec §11.4), keyed ``"<fleet id>/<name>"``.
+    """Traffic KPIs of a fleet, keyed ``"<fleet id>/<name>"``.
 
     Events of vehicles outside the fleet are ignored. The counts include the events at or after the warm-up:
 
@@ -637,7 +636,7 @@ class TrafficKPIs(Collector):
       (the give-up of a rest or make-way move emits no event and is not counted).
 
     Every KPI is reported for a window that was observed (a window with a length, or closed at its start: a failure at
-    exactly the warm-up), 0 without an event (W81), so a fleet under ``FreeFlowController`` reports 0 for each; a run
+    exactly the warm-up), 0 without an event, so a fleet under ``FreeFlowController`` reports 0 for each; a run
     that stopped before the warm-up ended reports none. Deadlocks are counted as resolved or unresolved, not by action;
     the action is in each ``traffic.deadlock`` event. ``scalar_values`` reports every declared count from the
     collector's own counters, which ``on_event`` increments: a subclass that feeds a count KPI through ``observe``

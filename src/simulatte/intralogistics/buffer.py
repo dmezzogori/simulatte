@@ -1,4 +1,4 @@
-"""The buffer: positions served from one node, the plain end of a mission (design §5.2, W23)."""
+"""The buffer: positions served from one node, the plain end of a mission."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 class Buffer(Holder, Entity, kind="buffer"):
     """Positions served from one node, with a capacity; optionally an endless source or an endless sink of pallets.
 
-    It has no internal geometry and its node is a service node (W56). A source keeps every position filled: at the
+    It has no internal geometry and its node is a service node. A source keeps every position filled: at the
     end of each pick-up it creates a new pallet of the same SKU at the position (``pallet.created`` after the
     ``pallet.moved`` of the pick-up). A sink removes each pallet at the end of its drop-off (``pallet.removed`` after
     the ``pallet.moved``), so its position is free again at that instant.

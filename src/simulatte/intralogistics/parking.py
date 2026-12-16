@@ -22,8 +22,8 @@ class ParkingArea(Entity, kind="parking_area"):
 
     A place is reserved when a move to the area is decided (:meth:`reserve`), taken on arrival (:meth:`arrive`) and
     freed when the vehicle has physically left the area's node (:meth:`leave`); a move that ends elsewhere gives its
-    reservation back (:meth:`release`). Available places are ``capacity - len(parked) - len(reserved)`` (design §5.2,
-    companion F-16). :meth:`arrive` before activation records a vehicle that starts on the area's node.
+    reservation back (:meth:`release`). Available places are ``capacity - len(parked) - len(reserved)``. :meth:`arrive`
+    before activation records a vehicle that starts on the area's node.
 
     Every place, reserved or taken, holds a request of one ``simpy.Resource`` of `capacity` places.
 
@@ -72,7 +72,7 @@ class ParkingArea(Entity, kind="parking_area"):
 
     def snapshot(self) -> dict[str, Any]:
         """Current entity state: the ids of the parked AGVs, in order of arrival, of the AGVs holding a reservation, in
-        order of reservation, and the capacity, a constant written once in the initial state (studio map spec §6.4), as
+        order of reservation, and the capacity, a constant written once in the initial state, as
         read at construction."""
         return {
             "parked": [agv.id for agv in self._parked],

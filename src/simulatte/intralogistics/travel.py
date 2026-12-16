@@ -1,17 +1,17 @@
-"""Travel execution (spec §8, §9): moving an AGV along a route through the claims of its traffic controller.
+"""Travel execution: moving an AGV along a route through the claims of its traffic controller.
 
-:class:`TravelExecutor` runs the travels of whatever runs missions, its :class:`TravelHost` (design §5.3): it reads
+:class:`TravelExecutor` runs the travels of whatever runs missions, its :class:`TravelHost`: it reads
 the host's members and nothing else. For one travel it asks the host's router for a route, emits ``agv.routed``,
 requests claims from the controller and waits, at rest and in ``TRAFFIC_WAIT``, while the claim it needs next is
 pending. A vehicle whose profile reports kinematic limits moves in runs: it keeps claims one arc plus its braking
-distance ahead, plans its speeds from its node to the last node it holds and passes nodes at speed (§9.2, §9.3). A
+distance ahead, plans its speeds from its node to the last node it holds and passes nodes at speed. A
 profile without limits traverses each arc rest to rest with its travel time and motion description. At a node the
 AGV type's ``corner_speed`` caps the speed and its ``turn_time`` makes the vehicle stop and wait at rest before it
-leaves (§9.4). An interrupt received while moving truncates the plan at the first node of the horizon where the vehicle
-can be at rest (§8.3). A run plans to its claim horizon whatever the battery level: each arc's energy is drained on
-arrival, and a drain that would take the level below zero fails the run (design §5.7).
+leaves. An interrupt received while moving truncates the plan at the first node of the horizon where the vehicle
+can be at rest. A run plans to its claim horizon whatever the battery level: each arc's energy is drained on
+arrival, and a drain that would take the level below zero fails the run.
 With a controller that controls occupancy it keeps a trail of the nodes and segments behind the vehicle and
-releases each when the tail clears it (§6.6). A waiting travel answers the controller through its
+releases each when the tail clears it. A waiting travel answers the controller through its
 :class:`~simulatte.intralogistics.traffic.WaitHooks`: it accepts a reroute or a step aside by staging the new route.
 """
 
@@ -69,11 +69,11 @@ __all__ = ["TravelExecutor", "TravelHost", "TravelOutcome", "estimate_arc_energy
 
 
 class TravelHost(Protocol):
-    """What the travel executor reads of whatever runs its travels (design §5.3): a fleet's ``MissionExecutor``. The
+    """What the travel executor reads of whatever runs its travels: a fleet's ``MissionExecutor``. The
     executor reads these members and nothing else.
 
     ``lane_nodes``, :meth:`head` and the ``tail`` of :meth:`TravelExecutor.travel` compose the routes into and out of
-    lanes (:func:`~simulatte.intralogistics.lanes.lane_route`, design §5.6, D3): with no lane node a travel asks its
+    lanes (:func:`~simulatte.intralogistics.lanes.lane_route`): with no lane node a travel asks its
     router once, as it always did.
     """
 
@@ -99,17 +99,17 @@ class TravelHost(Protocol):
 
     @property
     def lookahead_margin(self) -> float:
-        """Distance added to the braking distance of a kinematic vehicle when its travels claim ahead (spec §9.3)."""
+        """Distance added to the braking distance of a kinematic vehicle when its travels claim ahead."""
         ...
 
     @property
     def parking_areas(self) -> Sequence[ParkingArea]:
-        """The parking areas the standard search for an idle vehicle prefers (spec §7.9)."""
+        """The parking areas the standard search for an idle vehicle prefers."""
         ...
 
     @property
     def service_nodes(self) -> frozenset[Node]:
-        """The nodes an idle vehicle should not rest on (spec §7.10)."""
+        """The nodes an idle vehicle should not rest on."""
         ...
 
     @property
@@ -140,14 +140,14 @@ class TravelHost(Protocol):
     def give_ups(self, agv: AGV) -> int:
         """The give-ups that count against a traffic policy's bound for `agv`'s travel so far (the ``give_ups`` hook):
         ``MissionExecutor`` answers its mission's for a mission's travel, for a rest or make-way move the vehicle's
-        give-ups of moves since its last move that arrived or mission that concluded (W63), and for a charge's travel
+        give-ups of moves since its last move that arrived or mission that concluded, and for a charge's travel
         the charge's."""
         ...
 
 
 class TravelOutcome(Enum):
-    """How a travel ended (spec §8.2). A travel for which the router finds no route raises ``ValueError`` naming the
-    router (design W42)."""
+    """How a travel ended. A travel for which the router finds no route raises ``ValueError`` naming the
+    router."""
 
     ARRIVED = auto()
     GAVE_UP = auto()
@@ -173,7 +173,7 @@ the slack :func:`~simulatte.intralogistics.kinematics.plan_run` allows an entry 
 def estimate_arc_energy(
     battery: Battery, kin: Kinematics, length: float, load_weight: float, speed_limit: float | None
 ) -> float:
-    """The energy estimated for an arc of `length` under the limits `kin` (spec §9.5): the battery's depletion function
+    """The energy estimated for an arc of `length` under the limits `kin`: the battery's depletion function
     at the arc cap ``u = min(v_max, speed_limit)``, at speed 0 for a vehicle that cannot move. The view's energy
     estimate (``View.energy``) uses it."""
     cap = kin.v_max if speed_limit is None else min(kin.v_max, speed_limit)
@@ -286,7 +286,7 @@ def standard_target(
     exclude: Collection[Node] = (),
     roomy: bool = False,
 ) -> Node | None:
-    """The node of the standard search (spec §7.9) for `agv`, or None when no node qualifies.
+    """The node of the standard search for `agv`, or None when no node qualifies.
 
     A candidate is any node other than the AGV's that has a free slot now, that the host's router reaches with a
     first claim admissible now, and that does not lie ahead on the remaining route of an AGV in `concerned` unless it
@@ -303,9 +303,9 @@ def standard_target(
     `purpose` and `load_weight` are those of the move the search is for; the router is asked with them, so that the
     search and the move make the same request apart from the destination. Nodes in `exclude` are never
     taken (a make-way move does not go back to a node the AGV made way from). With `roomy` (the fallback of a make-way
-    move, spec §7.9) the candidates are the service nodes and roots of capacity above 1, under every other rule except
+    move) the candidates are the service nodes and roots of capacity above 1, under every other rule except
     one: the segment of the last leg may be named by a pending claim, since the AGV comes to rest on a node with room,
-    where its trail clears (§6.6).
+    where its trail clears.
 
     The node returned is the candidate of least key ``(rank, cost, node id)`` among those that pass every check (rank
     0 for the node of a parking area with a free slot when `idle`, else 1); keys differ in their node ids. The order in
@@ -454,7 +454,7 @@ def standard_target(
 
 def blocked_ways(host: TravelHost, agv: AGV) -> frozenset[Resource] | None:
     """The resources that block every way out of the node of `agv`, or None when they do not explain an idle search
-    that finds nothing (W68).
+    that finds nothing.
 
     Under the built-in controller and its own view on the host's graph (the condition of :func:`standard_target`'s
     shortcut), when every arc leaving the node has a blocked item now (``view.blockers``), the blocked resources of all
@@ -478,7 +478,7 @@ def blocked_ways(host: TravelHost, agv: AGV) -> frozenset[Resource] | None:
 
 
 class _Trail:
-    """The odometer of an AGV and the clear points of the nodes and segments behind it (spec §6.6).
+    """The odometer of an AGV and the clear points of the nodes and segments behind it.
 
     It lives as long as the AGV: what a travel leaves held behind the vehicle is released by the next one.
     """
@@ -502,7 +502,7 @@ class _ArcPlan:
 
 
 class TravelExecutor:
-    """Runs the travels of the AGVs of one host through its traffic controller and router (spec §8.1).
+    """Runs the travels of the AGVs of one host through its traffic controller and router.
 
     `component` is the name its log messages are recorded under (a travel without a route logs an error); None, the
     default, is the host's class name. A host whose own messages use a fixed name passes it, so that a subclass of the
@@ -528,18 +528,18 @@ class TravelExecutor:
         and, for ``make_way``, ``rest`` and ``charging``, is the reason of ``agv.routed``. `tail` is the fixed in-row
         end of the route, from an access node to `goal`; every route of the travel is composed with it and with
         ``host.head(agv)`` (:func:`~simulatte.intralogistics.lanes.lane_route`), and while the AGV stands on its head or
-        on its tail no reroute or step aside is offered. A router that finds no route raises ``ValueError`` naming it
-        (design W42), after the battery check that fails the run for an empty battery. An AGV already at the goal
+        on its tail no reroute or step aside is offered. A router that finds no route raises ``ValueError`` naming it,
+        after the battery check that fails the run for an empty battery. An AGV already at the goal
         arrives at once, without events, whatever the tail. When a claim leaves the AGV waiting it is in
         ``TRAFFIC_WAIT`` until the wait ends, then back in the state it was in. An interrupt
         while waiting for a claim takes effect at once; one received while moving takes effect where the AGV comes to
         rest: the end of the arc for a profile without limits, the first node of the horizon at which a run can be at
-        rest given its speed and deceleration (spec §8.3). The arc being traversed keeps its profile, so the AGV passes
+        rest given its speed and deceleration. The arc being traversed keeps its profile, so the AGV passes
         its end at the speed planned for it. Either way the AGV is at rest at a node and ``agv.move_interrupted`` is
         emitted before the interrupt is raised again. A turn wait is a wait at rest, so an interrupt received during it
         takes effect at once.
 
-        An interrupt announced with nodes to pass (:meth:`stop_beyond`, W69) does not bring the AGV to rest on one of
+        An interrupt announced with nodes to pass (:meth:`stop_beyond`) does not bring the AGV to rest on one of
         them while the route has a later node and the run is not stalled: received while moving, or while waiting or
         turning on such a node, it takes effect at the first later node that is not one, which the travel claims on to;
         until then it refuses a reroute, a step aside and a give-up. A wait that has already ended with one of these,
@@ -564,12 +564,12 @@ class TravelExecutor:
                 agv._end_route()
 
     def stop_node(self, agv: AGV, passing: frozenset[Node] = frozenset()) -> Node:
-        """The node at which an interrupt received now would bring `agv` to rest (spec §8.3, companion F-14): its node
+        """The node at which an interrupt received now would bring `agv` to rest: its node
         when it has no travel or is at rest (waiting, turning, stalled); on an arc, the first node of the plan from the
         arc's end on whose distance from that end covers the braking distance at the speed planned there (the arc's end
         for a profile without limits), or the node a stop request already chose. Pure: it changes nothing.
 
-        `passing` are nodes the AGV does not come to rest on while its route has a later node (W69: the junctions of
+        `passing` are nodes the AGV does not come to rest on while its route has a later node (the junctions of
         the row that the work which interrupts it enters first): such a node gives way to the first later node of the
         route that is not one of them, also for an AGV waiting or turning on it at rest (not for a stalled one, nor for
         one whose wait has ended with a give-up, a reroute or a step aside not carried out yet). Once
@@ -620,7 +620,7 @@ class TravelExecutor:
         description: MotionDescription,
         loaded: bool,
     ) -> None:
-        """Set the AGV's active motion (spec §6.5) and emit ``agv.move_started``.
+        """Set the AGV's active motion and emit ``agv.move_started``.
 
         `description` is the speed profile's description of the segment. A non-finite travel time ends at ``+inf``
         and marks the segment ``stalled``.
@@ -657,7 +657,7 @@ class TravelExecutor:
 
         With `source`, the node the segment started from, the AGV's heading becomes the direction of the chord from
         `source` to `node`. With `moved` false (a stalled segment stopped at its
-        departure node `node`, spec §8.3) only the motion is cleared: no relocation, and the battery is unchanged.
+        departure node `node`) only the motion is cleared: no relocation, and the battery is unchanged.
         With `last`, `node` is the last node of the route: the route is done and cleared with the same event.
         """
         if moved:
@@ -688,7 +688,7 @@ class TravelExecutor:
 
     def _interrupted(self, agv: AGV, cause: object) -> None:
         """Emit ``agv.move_interrupted`` at the node where the interrupted AGV is at rest; the travel ends, and the
-        event's deltas clear its route (studio map spec §6.2)."""
+        event's deltas clear its route."""
         cleared = agv._clear_route()
         env = self.host.env
         if env.wants(AgvMoveInterrupted):
@@ -846,8 +846,8 @@ class _Trip:
     def _check_stall_energy(self, current: Node, next_node: Node) -> None:
         """A run that starts at rest here cannot move the AGV. When the battery is empty, or when it does not cover the
         energy of the next arc at speed 0 (within the tolerance of a drain), the run fails now with ``battery_depleted``
-        and the level unchanged, as a drain of that energy would (design §5.7): the stalled segment would otherwise wait
-        for ever and the run end as if completed. A vehicle that cannot move with energy enough stalls (spec §8.3), and
+        and the level unchanged, as a drain of that energy would: the stalled segment would otherwise wait
+        for ever and the run end as if completed. A vehicle that cannot move with energy enough stalls, and
         so does one without a battery.
 
         It is called as the vehicle comes to rest, before a turn wait and before any claim ahead, and again after a
@@ -863,7 +863,7 @@ class _Trip:
         agv._depleted(Depleted(battery.level, energy), "arc", self.purpose, (current, next_node), distance, ())
 
     def _rest_plan(self, current: Node, next_node: Node) -> _ArcPlan:
-        """The rest-to-rest plan of the arc from the profile's ``travel_time`` and motion description (spec §9.1)."""
+        """The rest-to-rest plan of the arc from the profile's ``travel_time`` and motion description."""
         agv = self.agv
         graph = self.host.graph
         distance = graph.length(current, next_node)
@@ -944,14 +944,14 @@ class _Trip:
 
         Raises `ValueError`, naming the profile and the values, when a value is not finite, when ``decel`` is negative,
         or when ``decel`` is 0 while ``v_max`` and ``accel`` are positive (a stop cannot be planned). A ``v_max`` or
-        ``accel`` that is not positive (0 or negative) is a vehicle that cannot move: its run stalls (spec §9.1).
+        ``accel`` that is not positive (0 or negative) is a vehicle that cannot move: its run stalls.
         """
         profile = cast("KinematicProfile", self.agv.agv_type.speed_profile)
         return checked_limits(profile, self.load_weight, _level_pct(self.agv))
 
     def _arc_caps(self) -> list[float]:
         """The cap ``min(v_max, speed_limit)`` of every arc of the route under the run's limits, computed once per route
-        and run (spec §9.2)."""
+        and run."""
         caps = self.arc_caps
         if caps is None:
             kin = self.kin
@@ -967,7 +967,7 @@ class _Trip:
     def _start_run(self, kin: Kinematics | None = None) -> None:
         """A run starts from rest at the AGV's node: sample the limits of a kinematic profile for the whole run, set the
         look-ahead (its braking distance plus the host's margin, 0 when the limits cannot move the AGV or for a
-        profile without limits) and drop the previous plan (spec §9.2, §9.3).
+        profile without limits) and drop the previous plan.
 
         `kin` are limits the profile gave for the same load and battery level just before (at rest, with no turn wait
         since): they are taken as the run's instead of asking the profile again, which assumes that its ``limits`` is
@@ -985,11 +985,11 @@ class _Trip:
         self.lookahead = 0.0 if self.stalled else kin.v_max**2 / (2 * kin.decel) + self.host.lookahead_margin
 
     def _run_plan(self) -> _ArcPlan:
-        """The plan of the next arc of a run (spec §9.2).
+        """The plan of the next arc of a run.
 
         The run is planned from the AGV's node and planned speed to the end node, which is the horizon, and never nearer
         than the end of the plan in force; after a stop request it is the node where the AGV can be at rest
-        (:meth:`_stop`), whatever the plan in force was. The battery level does not shorten it (design §5.7). The plan
+        (:meth:`_stop`), whatever the plan in force was. The battery level does not shorten it. The plan
         is kept while that end does not move, so under free flow it is computed once per run. Arc caps are
         ``min(v_max, speed_limit)``, node caps the smaller cap of the two arcs at the node. A stalled run gets an arc
         that is never left.
@@ -1015,14 +1015,14 @@ class _Trip:
 
     def _interior_caps(self, first: int, arcs: Sequence[float]) -> list[float]:
         """The caps of the nodes between consecutive arcs of `arcs`, which starts with the arc that enters position
-        `first`: the smaller cap of the two arcs and the turn's (spec §9.2). A type that does not turn has no turn cap
+        `first`: the smaller cap of the two arcs and the turn's. A type that does not turn has no turn cap
         (it would be infinity)."""
         if not self.turning:
             return [min(before, after) for before, after in zip(arcs, arcs[1:])]
         return [min(before, after, self._node_cap(first + i)) for i, (before, after) in enumerate(zip(arcs, arcs[1:]))]
 
     def _stop(self, node: int, speed: float) -> None:
-        """A stop request received while moving (an interrupt), spec §8.3. `node` is the position of the next node
+        """A stop request received while moving (an interrupt). `node` is the position of the next node
         event, where the AGV passes at the planned speed `speed`: the end of the arc being traversed.
 
         No further claim is requested. The plan is cut at the first node from `node` on, within the plan in force, whose
@@ -1081,7 +1081,7 @@ class _Trip:
         return self.index if self.route[self.index] == self.agv.current_node else self.index + 1
 
     def _going_on(self) -> bool:
-        """Whether the travel goes on to a stop past the node it stands on (W69): a stop request does, or an interrupt
+        """Whether the travel goes on to a stop past the node it stands on: a stop request does, or an interrupt
         announced by :meth:`TravelExecutor.stop_beyond` and not received yet will (at this instant). Its route is then
         fixed until it gets there, and the travel refuses a reroute, a step aside and a give-up."""
         if self.interrupt is not None:  # received: the travel runs only while it goes on past a node of `passing`
@@ -1148,7 +1148,7 @@ class _Trip:
 
     def _no_route(self, origin: Node) -> NoReturn:
         """The router found no route from `origin` to the goal for a travel its host accepted: a defect of the router
-        or the model, not a failure of the run (design W42)."""
+        or the model, not a failure of the run."""
         raise ValueError(
             f"{type(self.host.router).__name__} returned no route from {origin.id} to {self.goal.id} for "
             f"{self.agv.id}, a travel its fleet validated"
@@ -1207,7 +1207,7 @@ class _Trip:
     # Claims
 
     def _claim_ahead(self) -> None:
-        """Step 2 of spec §8.1: request the next claim while none is pending and :meth:`_wants_claim`.
+        """Request the next claim while none is pending and :meth:`_wants_claim`.
 
         A pending request already granted (at the instant of a node event, before its callback ran) is taken first,
         at speed as at rest. A grant at once extends the horizon and the step repeats. A request that is not granted at
@@ -1231,7 +1231,7 @@ class _Trip:
         request.event.callbacks.append(lambda _: self._granted_later(request))
 
     def _granted_later(self, request: ClaimRequest) -> None:
-        """The callback of a request not granted at once: take the grant and, while moving, claim on (spec §8.1)."""
+        """The callback of a request not granted at once: take the grant and, while moving, claim on."""
         if self.request is not request:
             return
         self._granted(request)
@@ -1240,7 +1240,7 @@ class _Trip:
 
     def _wants_claim(self) -> bool:
         """Whether the route has legs beyond the horizon and the horizon still shapes the speed at the end of the next
-        arc, the one entered at the next node event (spec §9.3): the horizon lies less than the look-ahead beyond that
+        arc, the one entered at the next node event: the horizon lies less than the look-ahead beyond that
         arc's end, or the backward pass from it does not yet give a cap there (:meth:`_capped`). After a stop request,
         only up to the node it chose (:meth:`_claim_end`)."""
         horizon = self.horizon
@@ -1258,7 +1258,7 @@ class _Trip:
         `first`, reaches the cap of some node at or after `first`.
 
         From such a node back, the backward pass gives what it gives with any farther horizon, so the plan of the next
-        arc is the plan the AGV would have if it held the whole route: under free flow it does (spec §9.3). A rounding
+        arc is the plan the AGV would have if it held the whole route: under free flow it does. A rounding
         of the braking distance can leave the pass one unit in the last place below ``v_max``; this test then asks for
         one claim more. It uses the planner's own :func:`backward_pass`, so the two cannot disagree. True for a profile
         without limits and for a stalled run, whose look-ahead is 0.
@@ -1273,7 +1273,7 @@ class _Trip:
         return any(bound == cap for bound, cap in zip(bounds[:-1], caps[:-1]))
 
     def _wait(self) -> ProcessGenerator:
-        """Step 3 of spec §8.1: at rest at the horizon with a pending request, call ``stopped`` (unless the request was
+        """At rest at the horizon with a pending request, call ``stopped`` (unless the request was
         resolved meanwhile) and wait for its event; None when granted or when the route changed, else the outcome.
 
         A request still pending after ``stopped`` puts the AGV in ``TRAFFIC_WAIT``; the state it found comes back when
@@ -1344,7 +1344,7 @@ class _Trip:
         """Keep only what the body overlaps at rest: its node and the trail entries not yet cleared.
 
         Entries a grant lifted out of the trail that the odometer has not reached go back into it first: the trip came
-        to rest before departing onto them, so the body still overlaps them (spec §6.6).
+        to rest before departing onto them, so the body still overlaps them.
         """
         lifted, self.lifted = self.lifted, {}
         if self.occupancy:
@@ -1367,12 +1367,12 @@ class _Trip:
             yield from self._stall(current)
 
     def _stall(self, current: Node) -> ProcessGenerator:
-        """A segment with an infinite travel time is never left (spec §8.3): nothing is released and no timer runs. A
+        """A segment with an infinite travel time is never left: nothing is released and no timer runs. A
         vehicle whose battery is empty or does not cover the arc never gets here: its run fails at rest
         (:meth:`_check_stall_energy`).
 
         A request still pending (a look-ahead claim asked for before the run stalled) is withdrawn, since it can never
-        be used, and the controller is told that the AGV cannot move (``idle``, spec §7.1): the waits it blocks are
+        be used, and the controller is told that the AGV cannot move (``idle``): the waits it blocks are
         checked for the stuck condition. An interrupt takes effect at once at the departure node: ``agv.move_ended``
         there clears the motion, the claim ahead goes with ``retain``, then ``agv.move_interrupted`` and the interrupt
         is raised again.
@@ -1399,13 +1399,13 @@ class _Trip:
         """The finite part of :meth:`_traverse`: timers, releases at their clear points, the arrival.
 
         A clear point is released when the odometer reaches it, at the time the arc's plan gives, also on a later arc of
-        the run. On arrival at rest on a node of capacity above 1 the whole trail clears with the arrival releases
-        (spec §6.6); a node passed at speed keeps the ordinary clear points.
+        the run. On arrival at rest on a node of capacity above 1 the whole trail clears with the arrival releases; a
+        node passed at speed keeps the ordinary clear points.
 
         A segment claimed again while the body lay on it keeps the clear point it had in the trail. The controller is
         told with ``cleared`` that the body as it arrived has left it when the AGV starts its own leg over it, when the
         odometer reaches that clear point (timed with the releases of the arc, so no timer outlives the arc), or when
-        the AGV comes to rest on a node of capacity above 1 (spec §6.6, §7.2).
+        the AGV comes to rest on a node of capacity above 1.
         """
         executor, agv, env = self.executor, self.agv, self.env
         distance, travel_time = plan.length, plan.duration
@@ -1481,7 +1481,7 @@ class _Trip:
 
     def _sleep(self, timer: Timeout) -> ProcessGenerator:
         """Wait for `timer`; an interrupt meanwhile is remembered (the first one) as a stop request and the wait goes on
-        (spec §8.3)."""
+        ."""
         while True:
             try:
                 yield timer

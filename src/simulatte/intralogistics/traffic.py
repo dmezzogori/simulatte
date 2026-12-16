@@ -56,7 +56,7 @@ class GaveUp:
 
 @dataclass
 class WaitHooks:
-    """What the controller and the policy may ask of the waiting travel (spec §7.1)."""
+    """What the controller and the policy may ask of the waiting travel."""
 
     route: Callable[[], tuple[Node, ...]]  # remaining route, current node first
     loaded: Callable[[], bool]  # cargo on board
@@ -95,7 +95,7 @@ class Blocker:
 class TrafficWait:
     """A waiting AGV as the policy sees it; `priority` is the one the controller read when the request was made, and
     `give_ups` counts the give-ups of the travel's mission so far or, for a rest or make-way move, the vehicle's
-    give-ups of moves since its last move that arrived or mission that concluded (W63), or, for a charge's travel, the
+    give-ups of moves since its last move that arrived or mission that concluded, or, for a charge's travel, the
     charge's give-ups."""
 
     agv: AGV
@@ -112,7 +112,7 @@ class TrafficWait:
 
 @dataclass(frozen=True)
 class KeepWaiting:
-    """Reaction: keep waiting; with `review_after`, ``on_blocked`` is asked again after that delay (spec §7.9)."""
+    """Reaction: keep waiting; with `review_after`, ``on_blocked`` is asked again after that delay."""
 
     review_after: float | None = None
 
@@ -120,7 +120,7 @@ class KeepWaiting:
 @dataclass(frozen=True)
 class Reroute:
     """Reaction: take the fleet's router's route that avoids `avoid`, if its first claim is admissible now and, with
-    `max_cost_ratio`, its cost is at most that ratio times the cost of the route without `avoid` (spec §7.9)."""
+    `max_cost_ratio`, its cost is at most that ratio times the cost of the route without `avoid`."""
 
     avoid: frozenset[Resource] = frozenset()
     max_cost_ratio: float | None = None
@@ -136,8 +136,8 @@ class StepAside:
 
 @dataclass(frozen=True)
 class GiveUp:
-    """Reaction: end the travel with ``GAVE_UP``, when the travel's ``give_up`` hook accepts (spec §8.2); the hook
-    receives `retry_after`, the delay after which the mission starts again (design §5.7). A loaded travel refuses.
+    """Reaction: end the travel with ``GAVE_UP``, when the travel's ``give_up`` hook accepts; the hook
+    receives `retry_after`, the delay after which the mission starts again. A loaded travel refuses.
 
     Raises `ValueError` for a `retry_after` that is not positive and finite.
     """
@@ -151,7 +151,7 @@ class GiveUp:
 
 @dataclass(frozen=True)
 class StayIdle:
-    """An answer of ``make_way_target``: the idle blocker is not asked to move (design §5.4)."""
+    """An answer of ``make_way_target``: the idle blocker is not asked to move."""
 
 
 Reaction = KeepWaiting | Reroute | StepAside | GiveUp
@@ -159,18 +159,18 @@ Reaction = KeepWaiting | Reroute | StepAside | GiveUp
 
 @runtime_checkable
 class TrafficView(Protocol):
-    """Read-only view of the network and its traffic (spec §10.1)."""
+    """Read-only view of the network and its traffic."""
 
     @property
     def graph(self) -> LayoutGraph: ...
     def length(self, u: Node, v: Node) -> float: ...
     def speed_limit(self, u: Node, v: Node) -> float | None: ...
     def capacity(self, node: Node) -> int:
-        """The capacity of `node` (spec §6.2)."""
+        """The capacity of `node`."""
         ...
 
     def branch_root(self, node: Node) -> bool:
-        """Whether `node` is the root of a dead-end branch (spec §6.5); false when ``hold_back_dead_ends`` is off."""
+        """Whether `node` is the root of a dead-end branch; false when ``hold_back_dead_ends`` is off."""
         ...
 
     def resources(self, u: Node, v: Node) -> tuple[Resource, ...]:
@@ -208,19 +208,19 @@ class TrafficView(Protocol):
 
     def mean_hold(self, resource: Resource) -> float:
         """The exponential average (factor 0.1) of the observed hold durations of `resource`; before the first one,
-        the average over resources of the same kind, else 0.0 (spec §10.2)."""
+        the average over resources of the same kind, else 0.0."""
         ...
 
 
 @runtime_checkable
 class TrafficPolicy(Protocol):
-    """Decides how a waiting AGV reacts (spec §7.9)."""
+    """Decides how a waiting AGV reacts."""
 
     def on_blocked(self, wait: TrafficWait, view: TrafficView) -> Sequence[Reaction]: ...
     def on_deadlock(self, waits: Sequence[TrafficWait], view: TrafficView) -> Sequence[tuple[AGV, Reaction]]: ...
     def make_way_target(self, blocker: AGV, wait: TrafficWait, view: TrafficView) -> Node | StayIdle | None:
-        """Where the idle `blocker` moves to clear the way for `wait`; None selects the standard search (spec §7.10),
-        and ``StayIdle()`` leaves the blocker where it is without asking its fleet (design §5.4).
+        """Where the idle `blocker` moves to clear the way for `wait`; None selects the standard search,
+        and ``StayIdle()`` leaves the blocker where it is without asking its fleet.
 
         A target the fleet's router cannot reach, or a parking area without a free slot, is refused: the blocker
         stays, even where the standard search would have found a node, and the wait can then be reported stuck. The
@@ -231,11 +231,11 @@ class TrafficPolicy(Protocol):
 
 @runtime_checkable
 class TrafficController(Protocol):
-    """Grants claims to AGVs (spec §7.1).
+    """Grants claims to AGVs.
 
     A controller that controls occupancy (``controls_occupancy``) owes the environment's coordinator a notice of every
     resource it frees, if there is one: ``Coordinator.of(env).released(agv, resources)``, as
-    ``ReservationController`` gives at each release and at the end of a both-directions state (W68). Without it, a
+    ``ReservationController`` gives at each release and at the end of a both-directions state. Without it, a
     vehicle the stock rest slots keep (one that must
     move and found no way out) is asked again only at a ``PLACE_FREED`` or its own ``VEHICLE_IDLE``.
     """
@@ -249,11 +249,11 @@ class TrafficController(Protocol):
     def request(self, agv: AGV, claim: Claim, hooks: WaitHooks) -> ClaimRequest: ...
     def stopped(self, request: ClaimRequest) -> None: ...
     def idle(self, agv: AGV) -> None:
-        """`agv` has just come to rest without a travel where it stands, idle, or it cannot move: its run stalled (spec
-        §7.1). The coordinator calls it on every transition to ``IDLE``, and the travel executor when a run stalls.
+        """`agv` has just come to rest without a travel where it stands, idle, or it cannot move: its run stalled. The
+        coordinator calls it on every transition to ``IDLE``, and the travel executor when a run stalls.
 
         ``ReservationController`` asks an idle AGV to make way for the waits it blocks and checks the waits a stalled
-        AGV blocks for the stuck condition (spec §7.9, §7.10); ``FreeFlowController`` does nothing.
+        AGV blocks for the stuck condition; ``FreeFlowController`` does nothing.
         """
         ...
 
@@ -262,12 +262,12 @@ class TrafficController(Protocol):
     def retain(self, agv: AGV, resources: Collection[Resource]) -> None: ...
     def cleared(self, agv: AGV, resources: Collection[Resource]) -> None:
         """The body of `agv`, as it arrived, no longer lies on `resources`, segments it still holds and claimed again
-        while its body lay on them (spec §7.1, §6.6). Nothing is released. The travel executor calls it, for a
+        while its body lay on them. Nothing is released. The travel executor calls it, for a
         controller that controls occupancy, when the odometer reaches the clear point such a segment had in the trail
         (for a profile without kinematic limits, at the arrival that ends that arc), when the AGV starts its own leg
         over it, or when the AGV comes to rest on a node of capacity above 1.
 
-        The executor cannot tell which of them have the both-directions state (spec §7.2), so the call may name
+        The executor cannot tell which of them have the both-directions state, so the call may name
         segments without it: one with ``passing``, or a single-lane segment that the claim names in the direction in
         which it is already held, which begins no state. ``ReservationController`` ends the state of those that have it;
         ``FreeFlowController`` does nothing. A controller that controls occupancy must have it:
@@ -286,17 +286,17 @@ _DISPOSITIONS = {
     AGVState.CHARGING_WAIT: Disposition.IDLE,
     AGVState.CHARGING: Disposition.SERVING,
 }
-"""The disposition each state implies (design W19). A controller reports ``WAITING`` for a wait it has open itself, so
+"""The disposition each state implies. A controller reports ``WAITING`` for a wait it has open itself, so
 the entry of ``TRAFFIC_WAIT`` speaks only for a vehicle in that state without an open wait: one that stands out the
 retry delay of a give-up, and may be asked to make way meanwhile. A vehicle in ``CHARGING_WAIT`` waits for a place at
-a station wherever it stands (design W48), so it is idle as traffic sees it and may be asked to make way."""
+a station wherever it stands, so it is idle as traffic sees it and may be asked to make way."""
 
 
 def disposition_of(agv: AGV) -> Disposition:
     """The disposition that the AGV's state implies; a controller reports ``WAITING`` for an open wait instead.
 
     A travelling AGV without an active motion is at rest between two arcs and not in a traffic wait (the travel
-    executor puts a vehicle whose claim leaves it waiting in ``TRAFFIC_WAIT``): it is turning (spec §9.4, the only such
+    executor puts a vehicle whose claim leaves it waiting in ``TRAFFIC_WAIT``): it is turning (the only such
     rest that lasts), so it is ``SERVING``. Inside an ``agv.move_ended`` handler at a node the AGV passes at speed it
     also reads ``SERVING``: its motion is cleared at that event and set again for the next arc at the same instant.
     """
@@ -307,12 +307,12 @@ def disposition_of(agv: AGV) -> Disposition:
 
 
 TrafficCounter = Literal["waits", "stuck_waits", "deadlocks"]
-"""The traffic counters of the ``fleet`` state (studio map spec §6.6)."""
+"""The traffic counters of the ``fleet`` state."""
 
 
 def count_traffic(counter: TrafficCounter, agvs: Iterable[AGV]) -> tuple[tuple[str, int], ...]:
     """Add one to the traffic counter `counter` of each distinct fleet that has a vehicle among `agvs` and return the
-    ``(fleet id, new value)`` pairs, in the order of the vehicles (studio map spec §6.6).
+    ``(fleet id, new value)`` pairs, in the order of the vehicles.
 
     A controller calls it where it emits the counted event (``waits`` for ``traffic.wait_started``, ``stuck_waits`` for
     ``traffic.wait_stuck``, ``deadlocks`` for ``traffic.deadlock``), whether or not the event is wanted, and adds
@@ -398,10 +398,10 @@ class FreeFlowController:
         self.view: TrafficView = _FreeFlowView(self)
 
     def register_fleet(self, fleet: Fleet) -> None:
-        """Serve `fleet`; it must be on the network of the fleets already registered (spec §7.6).
+        """Serve `fleet`; it must be on the network of the fleets already registered.
 
-        A fleet's graph is ``layout.graph()`` of its environment's layout, and an environment has one network (spec
-        §5.6 of the layout-only design), so the fleets of one environment share it. Raises `ValueError` for a fleet of
+        A fleet's graph is ``layout.graph()`` of its environment's layout, and an environment has one network, so the
+        fleets of one environment share it. Raises `ValueError` for a fleet of
         another environment's layout: the view exposes one graph to the routers.
         """
         if self._fleet is None:

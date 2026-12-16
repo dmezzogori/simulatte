@@ -1,10 +1,9 @@
-"""The dock and the truck: a place for one truck, and a holder of positions loaded from its node (design §5.2, W38).
+"""The dock and the truck: a place for one truck, and a holder of positions loaded from its node.
 
 A truck has ``capacity`` positions, all served from its dock's node and without geometry of their own. A drop-off into
-it is a service in phases (W46): the vehicle travels in along half the bed with the pallet, drops it (the vehicle's base
+it is a service in phases: the vehicle travels in along half the bed with the pallet, drops it (the vehicle's base
 time), and travels out along half the bed as the ``LEAVING`` phase. One vehicle is inside at a time, from the start of
-the service to the end of the last phase. The truck keeps the pallets dropped into it until it departs with them
-(companion T-04 to T-07).
+the service to the end of the last phase. The truck keeps the pallets dropped into it until it departs with them.
 """
 
 from __future__ import annotations
@@ -49,8 +48,8 @@ class Dock(Entity, kind="dock"):
     """A place for one truck, with the node at which a vehicle enters the truck.
 
     `length` and `width` (metres, the truck bed's) are the bed the vehicle travels along, half of it in and half of it
-    out, and draw the dock's outline in the layout: along the direction away from the network from the node (§6.3 of the
-    Studio map design) by `length`, across `width` centred on that line. The dock's node is a service node, though the
+    out, and draw the dock's outline in the layout: along the direction away from the network from the node by `length`,
+    across `width` centred on that line. The dock's node is a service node, though the
     trucks arrive after activation. Its recorded state holds the truck now at the dock (``truck``, a truck id or null)
     and the constants ``length`` and ``width``.
     """
@@ -227,7 +226,7 @@ class Truck(Holder, Entity, kind="truck"):
 
         As the travel executor reads the level before a run: a battery that is empty fails the run with
         ``battery_depleted`` (the idle power drained since the level was last accounted overdraws it, or the level is
-        exactly 0, design W8), and otherwise the idle power is accounted first, so that the profile reads the level
+        exactly 0), and otherwise the idle power is accounted first, so that the profile reads the level
         the vehicle has."""
         agv._fail_if_emptied(moving=True)
         agv.accrue_idle_power()
@@ -349,7 +348,7 @@ class Truck(Holder, Entity, kind="truck"):
 
 
 def _outline(dock: Dock, nodes: Mapping[str, tuple[str, ...]], geometry: NetworkGeometry) -> Outline:
-    """The dock's box from its node away from the network (§6.3): along the direction of the facility rule from 0 to the
+    """The dock's box from its node away from the network: along the direction of the facility rule from 0 to the
     bed's length, across from half the bed's width to the right of it to half to the left."""
     (node_id,) = nodes["node"]
     origin = geometry.positions[node_id]

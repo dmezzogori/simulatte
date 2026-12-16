@@ -1,4 +1,4 @@
-"""Routing: the router protocol (spec §10.1) and the shortest-distance, fastest and congestion-aware routers (§10.2)."""
+"""Routing: the router protocol and the shortest-distance, fastest and congestion-aware routers."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class RouteRequest:
-    """What a router is asked (spec §10.1): a route for `agv` from `origin` to `destination` with `load_weight` on
+    """What a router is asked: a route for `agv` from `origin` to `destination` with `load_weight` on
     board, avoiding the resources and nodes in `avoid`. `purpose` names the travel: ``"travel"``, ``"rest"``,
     ``"make_way"``, ``"charging"`` or ``"step_aside"``. `agv` may be None for a request that is not made for a
     vehicle."""
@@ -55,7 +55,7 @@ class Route:
 
 @runtime_checkable
 class Router(Protocol):
-    """Finds routes for the travels of a fleet (spec §10.1); the default is :class:`ShortestDistanceRouter`.
+    """Finds routes for the travels of a fleet; the default is :class:`ShortestDistanceRouter`.
 
     `route` returns None when there is no route. It must not change the simulation's state: rankings call it for
     candidates that are never travelled. Costs are comparable only within one router.
@@ -65,13 +65,13 @@ class Router(Protocol):
 
 
 _HEADING_TOLERANCE = 1e-9
-"""Heading changes below this many radians are taken as 0 (spec §9.4)."""
+"""Heading changes below this many radians are taken as 0."""
 
 
 def arc_direction(source: Node, target: Node) -> float:
     """The direction of the chord from `source` to `target` in radians.
 
-    The two nodes of an arc of a resolved network never share a position (spec L16 of the layout-only design), so
+    The two nodes of an arc of a resolved network never share a position, so
     every such arc has a direction. For two nodes at one position, which a graph built by hand and given to a router
     directly can still hold, it returns 0.0, the ``atan2`` of a zero vector.
     """
@@ -88,7 +88,7 @@ def heading_change(heading: float, direction: float) -> float:
 
 def heading_changes(nodes: Sequence[Node], heading: float | None) -> tuple[float | None, ...]:
     """The heading change in ``[0, pi]`` at each node of `nodes` except the last, between the arc that enters it and the
-    arc that leaves it (spec §9.4).
+    arc that leaves it.
 
     The arc that enters the first node is the one that gave the AGV `heading`; None means it is unknown, and so is the
     change at the first node.
@@ -293,7 +293,7 @@ every ``int`` up to this size exactly."""
 
 
 class _Timing:
-    """The times a request's AGV needs for a leg and for a turn (spec §10.2).
+    """The times a request's AGV needs for a leg and for a turn.
 
     The limits of a profile that has them are sampled once, at the request's load and the AGV's battery level now. A
     leg costs ``length / min(v_max, speed_limit)`` with them, else ``travel_time`` of the profile. A turn costs the
@@ -403,7 +403,7 @@ class _Timing:
 
     def key(self, origin: Node, heading: float | None) -> tuple[Any, ...] | None:
         """The key of the kept search that answers this timing's requests from `origin` with `heading`: everything the
-        time of a leg or a turn depends on besides the graph (spec §5.1), and last the types of its numbers.
+        time of a leg or a turn depends on besides the graph, and last the types of its numbers.
 
         - ``("timed", id(origin), v_max, types)``: limits, no turning model; a leg's time depends on ``v_max``.
         - ``("turning", id(origin), heading, id(agv_type), v_max, accel, decel, types)``: limits and a turning model; a
@@ -538,7 +538,7 @@ def checked_limits(profile: KinematicProfile, load_weight: float, battery_level:
 
 
 def cannot_move(kin: Kinematics) -> bool:
-    """Whether the limits `kin` make a vehicle that cannot move: ``v_max`` or ``accel`` is not positive (spec §9.1)."""
+    """Whether the limits `kin` make a vehicle that cannot move: ``v_max`` or ``accel`` is not positive."""
     return not (kin.v_max > 0 and kin.accel > 0)
 
 
@@ -555,7 +555,7 @@ def checked_turning(agv_type: AGVType, name: str, angle: float) -> float:
 
 class FastestRouter:
     """Cost is the time the request's AGV needs: its legs at ``min(v_max, speed_limit)``, or by ``travel_time`` for a
-    profile without limits, and its turns (spec §10.2); see :class:`_Timing`. The limits are those of the request's load
+    profile without limits, and its turns; see :class:`_Timing`. The limits are those of the request's load
     and the AGV's battery level now. A vehicle that cannot move (``v_max`` or ``accel`` not positive) has no route.
 
     The AGV's heading is taken as its heading at the origin: the first arc pays the turn from it, at rest. With a
@@ -683,7 +683,7 @@ class _Congestion:
 
 
 class CongestionAwareRouter:
-    """A heuristic that steers a route away from legs that are busy now (spec §10.2); it does not claim an optimum.
+    """A heuristic that steers a route away from legs that are busy now; it does not claim an optimum.
 
     The cost is that of `base` (:class:`FastestRouter`, the default, or :class:`ShortestDistanceRouter`; any other base,
     or a subclass of one of them, raises ``TypeError``) plus, for each leg, ``wait_weight * w * exp(-t / horizon)``.

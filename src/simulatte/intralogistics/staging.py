@@ -1,4 +1,4 @@
-"""The staging area: a grid of positions, one node per position, each row a lane (design §5.2, §5.6, W5, W16, W37).
+"""The staging area: a grid of positions, one node per position, each row a lane.
 
 A vehicle enters a row from one of its two ends, travels along it to its position, serves it and leaves by the end it
 entered: it drops off entering from the area's ``drop_off`` side and picks up entering from its ``pick_up`` side. A
@@ -72,7 +72,7 @@ class StagingArea(Holder, Entity, kind="staging_area"):
     Once the layout is prepared, each row must be a lane of the network (:func:`~simulatte.intralogistics.lanes.
     resolve_lanes`): the area checks it when the environment activates, or at once when it is built after the layout
     is prepared, and raises ``LayoutError`` naming the row and the fault. The services take the vehicle's base time
-    only and are not exclusive; the positions, the access nodes and the junctions are service nodes (W37).
+    only and are not exclusive; the positions, the access nodes and the junctions are service nodes.
 
     Its recorded state maps position ids to the pallet, the SKU, the mission reserving the position and the mission
     taking its pallet (``pallets``, ``skus``, ``reserved``, ``exits``), and holds the constants ``capacity``, ``rows``,
@@ -255,7 +255,7 @@ class StagingArea(Holder, Entity, kind="staging_area"):
     # Holder
 
     def service_nodes(self) -> frozenset[Node]:
-        """The positions' nodes, the access nodes and the junctions of every row (W37)."""
+        """The positions' nodes, the access nodes and the junctions of every row."""
         nodes: set[Node] = set()
         for lane in self.lanes():
             nodes.update(lane.nodes)

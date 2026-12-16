@@ -1,11 +1,11 @@
-"""The rack: slots by span, side and level along an aisle, each vertical served from one aisle node (design §5.2, W31).
+"""The rack: slots by span, side and level along an aisle, each vertical served from one aisle node.
 
 A vertical is the column of slots above one floor location on one side or the other of the aisle: span ``s`` and place
 ``p`` in the span make vertical ``s * places_per_span + p``. Every slot of a vertical, on both sides and at every level,
-is served from the vertical's aisle node, and they share one exclusive service: one vehicle at that node at a time
-(companion K-03). A service above the floor has a lift before the vehicle's base time and a descent after it, at the
+is served from the vertical's aisle node, and they share one exclusive service: one vehicle at that node at a time. A
+service above the floor has a lift before the vehicle's base time and a descent after it, at the
 vertical speeds of the vehicle's type (``AGVType.lift``), with no overlap between the horizontal and the vertical
-motion (K-04); a type without lift serves level 0 only (rule ``no_lift``).
+motion; a type without lift serves level 0 only (rule ``no_lift``).
 """
 
 from __future__ import annotations

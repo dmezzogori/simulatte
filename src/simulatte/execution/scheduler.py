@@ -1,4 +1,4 @@
-"""Replication scheduling over a coordinator's experiment slots (design 4.3, D96, D97, D103).
+"""Replication scheduling over a coordinator's experiment slots.
 
 The store is the durable truth: runs, configurations and replications. A running run
 is *activated* in one coordinator session; only activated runs dispatch. Requests are
@@ -48,7 +48,7 @@ def counts(store: RunStore, run_id: str) -> tuple[dict[str, int], list[dict[str,
 
 def report(store: RunStore, run_id: str) -> dict[str, Any]:
     """Run state with per-configuration counts; ``mixed_runtime`` flags a configuration whose
-    succeeded or reused replications resolved different dependency hashes (design 4.2)."""
+    succeeded or reused replications resolved different dependency hashes."""
     record = store.experiment_run(run_id)
     totals, each = counts(store, run_id)
     hashes: list[set] = [set() for _ in record["configurations"]]
@@ -313,8 +313,8 @@ class Scheduler:
     def release(self, key: AttemptKey) -> None:
         """The coordinator's orderly close stopped ``key``: its replication waits for resume.
 
-        The replication returns to ``pending`` without spending a dispatch (D97 counts
-        worker losses, not pauses); ``on_terminal`` then finds it no longer dispatched.
+        The replication returns to ``pending`` without spending a dispatch (the limit on
+        dispatches counts worker losses, not pauses); ``on_terminal`` then finds it no longer dispatched.
         """
         with self.coordinator._condition:
             with self.store._transaction() as db:

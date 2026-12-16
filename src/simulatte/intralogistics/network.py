@@ -1,4 +1,4 @@
-"""The traffic resources of an AGV layout and the claims an AGV needs to travel it (spec §5, §6, §7.2).
+"""The traffic resources of an AGV layout and the claims an AGV needs to travel it.
 
 A :class:`TrafficNetwork` is derived once from a :class:`LayoutGraph` and never changes: nodes with capacities, one
 segment per pair of adjacent nodes, authored zones, derived corridors and dead-end branches. It also builds the
@@ -93,7 +93,7 @@ class TrafficNetwork:
     Capacity of a node is the first of ``capacities`` (declared with the network), ``facility_capacities`` (the sum over
     the facilities on the node) and ``node_capacity``. ``zones`` are authored (declared with the network); corridors
     are derived when ``derive_corridors`` is true, except a corridor with a node of ``no_corridor`` among its nodes, its
-    ports included (the reservation controller passes the nodes of the staging rows, ruling R1); ``hold_back_dead_ends``
+    ports included (the reservation controller passes the nodes of the staging rows); ``hold_back_dead_ends``
     turns the dead-end rule of :meth:`claim` on or off. ``warnings`` collects the problems found while deriving, in a
     fixed order.
     """

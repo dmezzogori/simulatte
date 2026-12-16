@@ -1,4 +1,4 @@
-"""Run an experiment headlessly from a script (design 4.1), on the local coordinator."""
+"""Run an experiment headlessly from a script, on the local coordinator."""
 
 from __future__ import annotations
 

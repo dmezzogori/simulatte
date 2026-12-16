@@ -1,10 +1,10 @@
-"""Events of the intralogistics subsystem (spec §6.4, §6.5): fleet, AGVs, traffic, charging stations, parking areas,
+"""Events of the intralogistics subsystem: fleet, AGVs, traffic, charging stations, parking areas,
 pallets, missions and the coordinator's requests and decisions.
 
 Every event is emitted after the state change it describes, and its deltas carry every change of ``agv``, ``fleet``,
 ``node``, ``buffer``, ``charging_station``, ``parking_area`` and ``coordinator`` state made since the previous event,
 so replaying the deltas reproduces the live state at each event. Payload values come from data the transition already
-computed. Missions are plain objects (design W14): their events change the ``mission`` and ``queue`` of the vehicle
+computed. Missions are plain objects: their events change the ``mission`` and ``queue`` of the vehicle
 that carries them out.
 """
 
@@ -75,7 +75,7 @@ class AgvStateChanged(DomainEvent):
     """``AGV.transition_to`` ran; `previous` equals `state` when a mission re-enters its state (after charging).
 
     Its deltas also clear the AGV's ``route`` when a travel ended without an event of its own to clear it: a give-up,
-    a route of one node (studio map spec §6.2).
+    a route of one node.
     """
 
     agv: str
@@ -99,12 +99,12 @@ class AgvPlaced(DomainEvent):
 
 @event_type("agv.routed", touches={"agv": ("route",)})
 class AgvRouted(DomainEvent):
-    """The AGV took the route `nodes` (node ids) from `origin` to `destination`, of router cost `cost` (spec §11.2).
+    """The AGV took the route `nodes` (node ids) from `origin` to `destination`, of router cost `cost`.
 
     `reason` is ``"travel"`` for a new travel, or for the route back to the goal after a step aside,
     ``"blocked"`` or ``"deadlock"`` for a reroute the traffic controller staged, ``"step_aside"`` for a step aside,
     and ``"rest"``, ``"make_way"`` or ``"charging"`` for a fleet's moves of those purposes. Its deltas set the AGV's
-    ``route`` to ``{nodes, destination, reason}`` (studio map spec §6.2).
+    ``route`` to ``{nodes, destination, reason}``.
     """
 
     agv: str
@@ -117,7 +117,7 @@ class AgvRouted(DomainEvent):
 
 @event_type("agv.move_started", touches={"agv": ("motion",)})
 class AgvMoveStarted(DomainEvent):
-    """The AGV started a segment from `from_node` to `to_node` (spec §6.5), holding the claim that covers it.
+    """The AGV started a segment from `from_node` to `to_node`, holding the claim that covers it.
 
     `motion` is the speed profile's motion description; the AGV's ``motion`` state holds the active segment.
     `t_end` is ``+inf`` for a stalled segment (a non-finite travel time).
@@ -151,14 +151,14 @@ class AgvMoveEnded(DomainEvent):
 
 @event_type("agv.move_interrupted", touches={"agv": ("route",)})
 class AgvMoveInterrupted(DomainEvent):
-    """The travel was interrupted and the AGV came to rest at `node` (spec §8.3).
+    """The travel was interrupted and the AGV came to rest at `node`.
 
     An interrupt received while the AGV waits for a claim takes effect at once, at the node where it waits; one
     received while it moves takes effect where it comes to rest, after ``agv.move_ended``: the end node of the
     segment for a rest-to-rest profile, the node it held last when the interrupt arrived for a run, and the departure
     node for a stalled segment, which is never left. `reason` is the
     interrupt cause when it is a string, otherwise ``"interrupted"``. It ends the travel: its deltas clear the AGV's
-    ``route`` (studio map spec §6.2); ``agv.move_ended`` already cleared the motion.
+    ``route``; ``agv.move_ended`` already cleared the motion.
     """
 
     agv: str
@@ -184,7 +184,7 @@ _HOLDINGS = {"node": ("reserved_by",), "segment": ("forward", "backward"), "zone
 
 @event_type("traffic.reserved", touches=_HOLDINGS)
 class TrafficReserved(DomainEvent):
-    """The AGV took hold of `resources` (entity ids, in claim order): one event per grant or placement (spec §11.2).
+    """The AGV took hold of `resources` (entity ids, in claim order): one event per grant or placement.
 
     The deltas insert the AGV into each node's and zone's ``reserved_by`` and into each segment's ``forward`` or
     ``backward``, and set a corridor's ``orientation`` when it changes. A node without a binding is left out. A
@@ -198,7 +198,7 @@ class TrafficReserved(DomainEvent):
 
 @event_type("traffic.released", touches=_HOLDINGS)
 class TrafficReleased(DomainEvent):
-    """The AGV let go of `resources` (entity ids): one event per release call that frees something (spec §11.2).
+    """The AGV let go of `resources` (entity ids): one event per release call that frees something.
 
     The deltas remove the AGV from the lists :class:`TrafficReserved` inserted it into, and set a corridor's
     ``orientation`` back to null when its last oriented holder leaves.
@@ -210,12 +210,12 @@ class TrafficReleased(DomainEvent):
 
 @event_type("traffic.wait_started", touches={"agv": ("wait",), "fleet": ("waits",)})
 class TrafficWaitStarted(DomainEvent):
-    """The AGV stopped to wait before entering `node`, the next node it means to enter (spec §11.2).
+    """The AGV stopped to wait before entering `node`, the next node it means to enter.
 
     `resources` are the ids of the resources the waiting claim still needs, `blockers` the ids of the AGVs that hold
     them (then of those whose earlier claims gate it) and `reason` is ``"occupied"``. Its deltas set the AGV's ``wait``
-    to ``{since, node, resources, blockers}``, `since` the event's time (studio map spec §6.2), and add one to ``waits``
-    of the AGV's fleet, if it has one (§6.6). That is what ``ReservationController`` does. In 0.18 the AGV's ``wait``
+    to ``{since, node, resources, blockers}``, `since` the event's time, and add one to ``waits``
+    of the AGV's fleet, if it has one. That is what ``ReservationController`` does. The AGV's ``wait``
     is maintained by ``ReservationController`` only: a custom controller that emits this event leaves ``wait`` null,
     in the state and in the deltas alike. It may count the wait with
     :func:`~simulatte.intralogistics.traffic.count_traffic` and add
@@ -246,7 +246,7 @@ class TrafficWaitEnded(DomainEvent):
 
 @event_type("traffic.wait_stuck", touches={"fleet": ("stuck_waits",)})
 class TrafficWaitStuck(DomainEvent):
-    """The AGV's wait is stuck (spec §7.9): every blocker is idle or stalled, or waits in a wait that is stuck by the
+    """The AGV's wait is stuck: every blocker is idle or stalled, or waits in a wait that is stuck by the
     same rule.
 
     `blockers` maps each blocker's id to its disposition name (``IDLE``, ``WAITING``), or ``STALLED``
@@ -255,7 +255,7 @@ class TrafficWaitStuck(DomainEvent):
     review scheduled when the controller is entered for something other than a grant or a release (a wait opens, a
     pending claim is withdrawn, a review ends, an AGV comes to rest or stalls), unless a review already scheduled will
     reach it. Emitted once per wait; it is a report, not a deadlock. Its deltas add one to ``stuck_waits`` of the AGV's
-    fleet, if it has one (studio map spec §6.6); a custom controller that emits it must carry the same delta and count
+    fleet, if it has one; a custom controller that emits it must carry the same delta and count
     with :func:`~simulatte.intralogistics.traffic.count_traffic` whether or not the event is wanted.
     """
 
@@ -265,12 +265,12 @@ class TrafficWaitStuck(DomainEvent):
 
 @event_type("traffic.deadlock", touches={"fleet": ("deadlocks",)})
 class TrafficDeadlock(DomainEvent):
-    """The waiting AGVs `agvs` (sorted ids) are deadlocked (spec §7.8).
+    """The waiting AGVs `agvs` (sorted ids) are deadlocked.
 
     `victim` is the AGV whose reaction was staged and `action` that reaction (``"reroute"``, ``"step_aside"`` or
     ``"give_up"``); when no attempt succeeded `victim` is null and `action` is ``"unresolved"``, and the run then fails
-    with ``RunFailure(deadlock)`` (design §5.7). Its deltas add one to ``deadlocks`` of each distinct fleet that has an
-    AGV in the set, once however many of its AGVs are in it (studio map spec §6.6); a custom controller that emits it
+    with ``RunFailure(deadlock)``. Its deltas add one to ``deadlocks`` of each distinct fleet that has an
+    AGV in the set, once however many of its AGVs are in it; a custom controller that emits it
     must carry the same deltas and count with :func:`~simulatte.intralogistics.traffic.count_traffic` whether or not
     the event is wanted.
     """
@@ -295,7 +295,7 @@ class ChargingStarted(DomainEvent):
 @event_type("charging.ended")
 class ChargingEnded(DomainEvent):
     """The charge of the AGV at its place ended: no delta. The vehicle reached its level and keeps its place until it
-    leaves the station's node (``charging.left``); no place is freed by this event (design W65). An interrupted
+    leaves the station's node (``charging.left``); no place is freed by this event. An interrupted
     charge does not end and emits none."""
 
     station: str
@@ -315,7 +315,7 @@ class ChargingReserved(DomainEvent):
 @event_type("charging.requested", touches={"charging_station": ("queue",)})
 class ChargingRequested(DomainEvent):
     """A charge found no place available: the AGV's request joins the station's queue, first in first out, and
-    nothing is reserved (design W48)."""
+    nothing is reserved."""
 
     station: str
     agv: str
@@ -546,8 +546,8 @@ class TruckDeparted(DomainEvent):
 @event_type("request.opened", touches={"coordinator": ("requests",), "plant_coordinator": ("requests",)})
 class RequestOpened(DomainEvent):
     """A transport request opened: `pallet` to `destination` (a position or a holder). The deltas append it to the
-    coordinator's ``requests`` (kind ``coordinator``, or ``plant_coordinator`` for a plant's, W100; a subclass of the
-    coordinator with a kind of its own takes these touches through its base kinds, W109)."""
+    coordinator's ``requests`` (kind ``coordinator``, or ``plant_coordinator`` for a plant's; a subclass of the
+    coordinator with a kind of its own takes these touches through its base kinds)."""
 
     request: str
     pallet: str

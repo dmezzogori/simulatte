@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 MotionDescription: TypeAlias = Mapping[str, object]
-"""A portable description of how a segment is traversed (spec §6.5): a map of wire values with a ``curve`` key."""
+"""A portable description of how a segment is traversed: a map of wire values with a ``curve`` key."""
 
 LINEAR_MOTION: MotionDescription = {"curve": "linear", "approximate": True}
 """The description of a profile without ``motion``: viewers interpolate linearly and mark the motion approximate."""
@@ -22,7 +22,7 @@ def motion_fraction(
     """The position fraction of a ``piecewise`` description `elapsed` seconds into a motion of `duration` seconds.
 
     `elapsed` is clamped to ``[0, duration]``. Returns ``None`` for any other curve and for an invalid
-    description (spec §11.3): no phase, a duration that is not positive and finite, durations that do not sum to
+    description: no phase, a duration that is not positive and finite, durations that do not sum to
     `duration` (within the tolerance of ``keyframes``, which depends on the event times), a speed below -1e-9 at
     a phase boundary, an integrated distance that differs from ``distance`` by more than
     ``max(1e-9, 1e-9 * distance)``, or a ``distance`` that is not positive and finite. A caller that has the event
@@ -93,7 +93,7 @@ class SpeedProfile(Protocol):
     """Travel time of a segment.
 
     A profile may also define ``motion(distance, load_weight, battery_level, speed_limit) -> MotionDescription``,
-    the curve a viewer uses to interpolate the position (spec §6.5). A portable custom curve may use
+    the curve a viewer uses to interpolate the position. A portable custom curve may use
     ``{"curve": "keyframes", "keyframes": [[elapsed, fraction], ...], "accuracy": meters}``.
     At least two finite points must start at ``[0, 0]``, end at fraction 1, have strictly increasing elapsed
     times and nondecreasing fractions in [0, 1]. Accuracy is finite and nonnegative. The final elapsed time
@@ -114,7 +114,7 @@ class SpeedProfile(Protocol):
 
 @runtime_checkable
 class KinematicProfile(Protocol):
-    """A profile that reports its motion limits for a load and a battery level (spec §9.1).
+    """A profile that reports its motion limits for a load and a battery level.
 
     A non-positive ``v_max`` or ``accel`` means the AGV cannot move. ``limits`` must be pure (the same arguments give
     the same limits, and nothing else changes): the travel executor may call it once for the energy check before a run

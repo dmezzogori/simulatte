@@ -24,7 +24,7 @@ from .topology import StaticTopology
 
 _VERSIONS = ("1.0", "1.1", "1.2")
 """The bundle versions this reader knows: 1.1 adds ``passing`` to edges and arcs and the resolved zones; 1.2 is a bundle
-with a target of a kind of 0.19.0 (``KINDS_1_2``), its network records are those of 1.1."""
+with a target of a warehouse kind (``KINDS_1_2``), its network records are those of 1.1."""
 _TRAFFIC_VERSIONS = ("1.1", "1.2")
 """The versions whose network records carry ``passing`` and the zones."""
 
@@ -371,7 +371,7 @@ class LayoutBundle(Mapping[str, Any]):
     def _built(cls, data: Mapping[str, Any]) -> LayoutBundle:
         """The bundle of data that preparation built from its validated inputs.
 
-        It is not validated again (spec §9): the tests check every bundle the code builds, as ``from_dict`` checks a
+        It is not validated again: the tests check every bundle the code builds, as ``from_dict`` checks a
         saved one."""
         bundle = object.__new__(cls)
         object.__setattr__(bundle, "_data", _settle(data, check=False))
@@ -577,8 +577,8 @@ def _leaves(values: Any) -> list[dict[str, Any]]:
 
 
 def _version(values: Any, targets: Iterable[TargetMetadata]) -> str:
-    """The version of the saved bundle: ``"1.2"`` when a target is of a kind of 0.19.0, else ``"1.1"`` when any layer,
-    code or file, uses a 1.1 field (spec §12), else ``"1.0"``."""
+    """The version of the saved bundle: ``"1.2"`` when a target is of a warehouse kind, else ``"1.1"`` when any layer,
+    code or file, uses a 1.1 field, else ``"1.0"``."""
     if any(target.kind in KINDS_1_2 for target in targets):
         return "1.2"
     patches = (*(patch for _, patch in values.bundle.code_stages), values.bundle.file_layer.data)
@@ -647,7 +647,7 @@ def validate_file_eligibility(
     replay: bool = False,
     resolver: Any = resolve_layers,
 ) -> tuple[LayoutDiagnostic, ...]:
-    """D30 source eligibility shared by fresh preparation and saved-file replacement.
+    """Source eligibility shared by fresh preparation and saved-file replacement.
 
     Values and names are static data. Replay refreshes only target-local selection
     views; no graph construction, model callback or live entity inspection occurs.

@@ -143,7 +143,7 @@ class FocusContext:
             mutation of the index is detected at runtime. Tightly coupled
             with ``workloads``; same lifetime.
         pre_entropy: Shop-wide workload entropy at the snapshot instant
-            (``e_minus`` in the beta spec). See ``_entropy`` for the
+            (``e_minus`` of the WIP-balancing term). See ``_entropy`` for the
             empty-shop convention.
         max_positive_c: Max of ``c(i) = e(i) - pre_entropy`` across all
             jobs ``i`` in ``O`` with ``c(i) > 0``; ``0`` if no improving
@@ -305,7 +305,7 @@ class Focus:
         order: jobs queued at any server (``server.queue``), jobs in process
         (``server.users``), and — if provided — ``psp.jobs``. This matches
         the FOCUS paper, which defines ``H_j ⊆ O`` and ``W_j = Q_j ∪ H_j``
-        (Kasper et al. 2023, Omega §3): in-process orders belong to ``O`` and
+        (Kasper et al. 2023, Omega, section 3): in-process orders belong to ``O`` and
         therefore to every normalizer (``max_pij``, ``max_positive_slack``,
         ``max_positive_pacing``, beta's ``max_positive_c``) and to the
         ``workloads``/``pre_entropy`` baseline, so all aggregates range over

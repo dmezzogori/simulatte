@@ -153,7 +153,7 @@ _MIGRATIONS = {1: _migrate_1}
 
 
 def experiment_run_id(experiment_id: str, content_ids) -> str:
-    """Run identity over the definition and its requests' content, not the project revision (D103)."""
+    """Run identity over the definition and its requests' content, not the project revision."""
     return canonical_hash("experiment-run-v1", {"experiment_id": experiment_id, "content_ids": sorted(content_ids)})
 
 
@@ -661,7 +661,7 @@ class RunStore:
             )
 
     def committed_by_content(self, content: str) -> str | None:
-        """The earliest committed attempt whose request has this content id (D103)."""
+        """The earliest committed attempt whose request has this content id."""
         with self._transaction() as db:
             row = db.execute(
                 "SELECT r.attempt FROM results r JOIN attempts a ON a.id=r.attempt "
@@ -888,12 +888,12 @@ class RunStore:
         orderly: bool = False,
         unbind: bool = False,
     ) -> None:
-        """Apply one replication transition of design section 4.3.
+        """Apply one transition of a replication's status.
 
         ``attempt`` fences terminal updates to the replication's bound attempt; for
         ``reused`` it names the committed attempt whose result is reused. ``orderly``
         is the coordinator's own shutdown: a dispatched replication returns to
-        ``pending`` and its dispatch is given back, so pausing never spends the D97
+        ``pending`` and its dispatch is given back, so pausing never spends the
         worker-loss budget (crash recovery still counts the dispatch as lost).
         ``unbind`` re-queues a ``lost`` replication whose attempt never reached a worker:
         its request and worker kind are cleared so the next dispatch may use any kind.
@@ -1107,7 +1107,7 @@ class RunStore:
         """Only called by the exclusive owner before scheduling work.
 
         Active attempts in every slot become lost, and so do the replays running them.
-        Running experiments pause (D97); replications left dispatched take their attempt's
+        Running experiments pause; replications left dispatched take their attempt's
         outcome, and lost ones are queued again within the dispatch bound without
         counting a new dispatch.
         """

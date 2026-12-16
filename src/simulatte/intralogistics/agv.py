@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 
 class AGVState(Enum):
-    """The exclusive states of a vehicle (design §5.7); its durations sum to the observed time.
+    """The exclusive states of a vehicle; its durations sum to the observed time.
 
     ``UNLOADED_TRAVEL`` and ``LOADED_TRAVEL`` are travels without and with a load, whatever their purpose (a mission, a
     move to park, to charge or out of the way); ``SERVICE`` is a pick-up or a drop-off; ``TRAFFIC_WAIT`` a wait for a
@@ -92,7 +92,7 @@ class AGVType:
     """The settings shared by the AGVs of one kind: speed profile, battery, load and unload times, the vehicle's size
     (``length``, ``width``, ``min_gap``) and its turning and idle-power models.
 
-    ``battery_capacity=None`` switches the battery off (design W41): ``AGV.battery`` is None, nothing drains, the
+    ``battery_capacity=None`` switches the battery off: ``AGV.battery`` is None, nothing drains, the
     ``battery`` and ``battery_capacity`` fields of the vehicle's state are null and a fleet refuses to charge it.
     """
 
@@ -113,7 +113,7 @@ class AGVType:
     unload_time: SamplerDescription[float] | float | Callable[[], float] = 0.0
     """Unload duration, like :attr:`load_time`, bound to the stream ``<agv id>/unload``."""
     length: float | None = None
-    """Length of the vehicle; ``ReservationController`` requires it (spec §6.6). It is also the vehicle's size along
+    """Length of the vehicle; ``ReservationController`` requires it. It is also the vehicle's size along
     its heading in the layout (:attr:`size`): ``None`` and ``0`` count as not declared there, and the vehicle keeps
     the default 1 x 1 m placement footprint."""
     width: float | None = field(default=None, kw_only=True)
@@ -123,17 +123,17 @@ class AGVType:
     min_gap: float = 0.0
     """Distance kept to the vehicle ahead; the extent of the vehicle is ``length + min_gap``."""
     corner_speed: Callable[[float], float] | None = None
-    """The speed cap through a node, from the heading change there in radians (``[0, pi]``, spec §9.4). 0 is a stop
+    """The speed cap through a node, from the heading change there in radians (``[0, pi]``). 0 is a stop
     at the node, infinity no cap; negative and NaN values raise ``ValueError``. It acts on profiles with limits. It must
     be pure: the planner and :class:`~simulatte.intralogistics.routing.FastestRouter` call it for turns that are not
     on the route finally travelled."""
     turn_time: Callable[[float], float] | None = None
     """The time the vehicle waits at rest on a node before it leaves, from the heading change there in radians
-    (``[0, pi]``, spec §9.4). A positive value stops the vehicle at the node; negative, NaN and infinite values raise
+    (``[0, pi]``). A positive value stops the vehicle at the node; negative, NaN and infinite values raise
     ``ValueError``. It must be pure: :class:`~simulatte.intralogistics.routing.FastestRouter` calls it for turns that
     are not on the route finally travelled."""
     idle_power: float = 0.0
-    """Energy drained per unit time in every state except ``CHARGING`` (spec §9.5), waiting for a place at a station
+    """Energy drained per unit time in every state except ``CHARGING``, waiting for a place at a station
     included; finite and >= 0, else ``ValueError``. It accrues lazily (:meth:`AGV.accrue_idle_power`): no timer wakes
     an idle AGV. With the default 0, or without a battery, nothing is accounted, emitted or computed."""
     compatible: Callable[[Pallet | Position], bool] = field(default=_always, kw_only=True)
@@ -158,7 +158,7 @@ class AGVType:
         """``(length, width)`` of the vehicle's placement footprint, or None when the type declares no length.
 
         A length of ``None`` or ``0`` is not declared (no size: the footprint stays 1 x 1 m); a width of ``None`` or
-        ``0`` with a positive length gives half the length (studio map spec §6.1), or the length itself when half of
+        ``0`` with a positive length gives half the length, or the length itself when half of
         it rounds to 0. The layout writes it to the vehicle's target in the bundle."""
         if not self.length:
             return None
@@ -215,11 +215,11 @@ class AGV(Entity, kind="agv"):
         self.queue: tuple[Mission, ...] = ()
         """The confirmed missions not started, in the order they will start. Set by the vehicle's fleet."""
         self.fleet: Fleet | None = None
-        """The fleet that took this AGV (owner field, spec §5.2)."""
+        """The fleet that took this AGV (owner field)."""
         self.motion: FrozenMap | None = None
-        """The active movement segment ``{from, to, t_start, t_end, description}`` (spec §6.5), or None."""
+        """The active movement segment ``{from, to, t_start, t_end, description}``, or None."""
         self.heading: float | None = None
-        """The direction of the last arc traversed, in radians (``atan2`` of its chord, spec §9.4); None after
+        """The direction of the last arc traversed, in radians (``atan2`` of its chord); None after
         placement."""
         # The open traffic wait and the route of the travel under way (studio map spec §6.2), as the objects the
         # controller and the travel executor already hold: :attr:`wait` and :attr:`route` turn them into wire values
@@ -231,7 +231,7 @@ class AGV(Entity, kind="agv"):
         self._waited_from: AGVState | None = None  # the state a traffic wait under way was entered from
         capacity = agv_type.battery_capacity
         self._battery_capacity = None if capacity is None else wire_float(capacity)
-        """The type's battery capacity, a constant of the state written once in the initial state (studio map §6.4);
+        """The type's battery capacity, a constant of the state written once in the initial state;
         None without a battery."""
 
         self.battery: Battery | None = (
@@ -243,7 +243,7 @@ class AGV(Entity, kind="agv"):
                 recharge_fn=agv_type.recharge_fn,
             )
         )
-        """The battery, or None for a type whose battery is switched off (``battery_capacity=None``, W41)."""
+        """The battery, or None for a type whose battery is switched off (``battery_capacity=None``)."""
 
         self._state = AGVState.IDLE
         self._state_entered_at: float = env.now
@@ -398,10 +398,10 @@ class AGV(Entity, kind="agv"):
     @property
     def wait(self) -> dict[str, Any] | None:
         """The open traffic wait, ``{since, node, resources, blockers}`` with the values of the ``traffic.wait_started``
-        that announced it (``since`` its time; resource and AGV ids), or None (studio map spec §6.2).
+        that announced it (``since`` its time; resource and AGV ids), or None.
 
         Set by that event and cleared by ``traffic.wait_ended``; nothing else writes it. The blockers are those known
-        when the wait was announced (decision M7)."""
+        when the wait was announced."""
         wait = self._wait
         if wait is None:
             return None
@@ -416,7 +416,7 @@ class AGV(Entity, kind="agv"):
     @property
     def route(self) -> dict[str, Any] | None:
         """The route of the travel under way, ``{nodes, destination, reason}`` with the values of its last
-        ``agv.routed`` (node ids), or None (studio map spec §6.2).
+        ``agv.routed`` (node ids), or None.
 
         Set by ``agv.routed`` and cleared by the event that ends the travel: ``agv.move_ended`` at the route's last
         node, ``agv.move_interrupted``, or else the AGV's next ``agv.state_changed``."""
@@ -437,7 +437,7 @@ class AGV(Entity, kind="agv"):
 
     def _enter_traffic_wait(self) -> None:
         """The travel executor: a claim leaves the vehicle waiting at rest. Enter ``TRAFFIC_WAIT`` and remember the
-        state it was in, which :meth:`_leave_traffic_wait` gives back (design §5.7)."""
+        state it was in, which :meth:`_leave_traffic_wait` gives back."""
         self._waited_from = self._state
         self.transition_to(AGVState.TRAFFIC_WAIT)
 
@@ -470,7 +470,7 @@ class AGV(Entity, kind="agv"):
 
     def _end_route(self) -> None:
         """The travel ended at an instant that emits no event of its own for the route: the next
-        :meth:`transition_to` clears it (studio map spec §6.2)."""
+        :meth:`transition_to` clears it."""
         if self._route is not None:
             self._route_over = True
 
@@ -503,7 +503,7 @@ class AGV(Entity, kind="agv"):
             env.emit(AgvStateChanged(agv=self.id, state=new_state.name, previous=old_state.name, deltas=build.done()))
 
     def accrue_idle_power(self) -> None:
-        """Bring the battery level up to date with the idle power drained since it was last accounted (spec §9.5).
+        """Bring the battery level up to date with the idle power drained since it was last accounted.
 
         Called at each event of the AGV that reads or changes the level: the start of a run at rest, the start of a
         charge, the check after a mission. It drains ``idle_power * (now - accounted)`` and emits
@@ -538,9 +538,9 @@ class AGV(Entity, kind="agv"):
     def _fail_if_emptied(self, *, moving: bool = False) -> None:
         """Fail the run with ``battery_depleted`` when the vehicle's battery is empty: when the idle power drained since
         the level was last accounted overdraws it (:meth:`accrue_idle_power` is called then, and fails), or when the
-        level now is exactly 0 (W60: a vehicle at rest with a level of 0 cannot move); the cause is ``"idle"`` for a
+        level now is exactly 0 (a vehicle at rest with a level of 0 cannot move); the cause is ``"idle"`` for a
         level an idle drain took to 0 (accounted first, ``agv.battery_changed``), else ``"empty"``. Otherwise nothing
-        is accounted or emitted, so the lazy rule holds for a vehicle that nothing looks at (design W8).
+        is accounted or emitted, so the lazy rule holds for a vehicle that nothing looks at.
 
         Called by the decisions that look at a vehicle through its route, so that a router whose costs are times,
         which finds no route for a vehicle that cannot move, does not hide an empty battery (a default router's run
@@ -586,7 +586,7 @@ class AGV(Entity, kind="agv"):
 
     def battery_level_now(self) -> float | None:
         """The battery level now: ``battery.level``, the level as last accounted, less the idle power drained since,
-        floored at 0, which :meth:`accrue_idle_power` would account now (spec §9.5); below 0 that accrual fails the run.
+        floored at 0, which :meth:`accrue_idle_power` would account now; below 0 that accrual fails the run.
         None without a battery.
 
         A pure read: it changes no state and emits nothing, so reports, views and decision slots may use it. While
@@ -606,7 +606,7 @@ class AGV(Entity, kind="agv"):
         self, energy: float, duration: float, *, purpose: str, arc: tuple[Node, Node], distance: float
     ) -> None:
         """Drain the `energy` of the arc `arc`, of `distance` metres, and the idle power of its move of `duration`,
-        which ends now, as one change that ``agv.move_ended`` reports (spec §9.5); the accounting moves to now.
+        which ends now, as one change that ``agv.move_ended`` reports; the accounting moves to now.
 
         When either drain would take the level below zero the run fails with ``battery_depleted`` (:meth:`_consume`),
         and neither is kept: the level stays the one before the move's end. A failure of the idle power's drain names
@@ -638,7 +638,7 @@ class AGV(Entity, kind="agv"):
         route: Sequence[Node] = (),
     ) -> None:
         """Drain `amount` of energy from the battery (``Battery.consume``), or fail the run with ``battery_depleted``
-        when the drain would take the level below zero (design §5.7, companion E-03).
+        when the drain would take the level below zero.
 
         `cause` is ``"arc"`` (the depletion of the arc `arc`, of `distance` metres), ``"idle"`` (idle power),
         ``"service"`` (the drain of a service phase) or ``"empty"`` (a level of 0 at rest found by a decision that looks

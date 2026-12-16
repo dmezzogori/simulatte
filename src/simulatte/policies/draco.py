@@ -124,7 +124,7 @@ class Draco:
         immediately and DRACO never weighs pulling the pool candidate — a
         decision moment in the paper's sense passes without ``R/A/D``
         scoring. Rare at the paper's ~90% utilization; not corrected here,
-        noted for faithfulness (review §6.F).
+        noted for faithfulness.
 
     Args:
         shopfloor: The shopfloor against which DRACO's contexts and
@@ -140,8 +140,8 @@ class Draco:
         total_impact_weights: ``(w^R, w^A, w^D)``, must sum to 1. Defaults to
             ``(0.25, 0.25, 0.5)`` — the paper's full DRACO configuration
             (Table 2: ``W^R = W^A = 1/4``, ``W^D = 1/2``).
-        wip_target: Target shop WIP ``τ`` (count of jobs). Spec §3.1.
-        loop_target: Target overlapping loop ``ε_{k,u}``. Spec §3.2.
+        wip_target: Target shop WIP ``τ`` (count of jobs).
+        loop_target: Target overlapping loop ``ε_{k,u}``.
             Accepts a scalar (applied to every pair) or a
             ``dict[(k, u), int]`` mapping for per-pair targets.
         psp: Optional PreShopPool. When provided, its jobs are included
@@ -310,7 +310,7 @@ class Draco:
     # ----- Internal helpers (R, A, scoring) -----
 
     def _count_wip(self) -> int:
-        """``W = Σ(|Q_j| + |H_j|)`` over all servers (spec §3.1).
+        """``W = Σ(|Q_j| + |H_j|)`` over all servers.
 
         Count-based (jobs), independent of the shopfloor's ``WIPStrategy``
         (Standard/Corrected), which measures *workload*. The two metrics
@@ -319,18 +319,18 @@ class Draco:
         return sum(len(s.queue) + s.count for s in self._shopfloor.servers)
 
     def _ro_P(self, wip: int) -> float:
-        """``ro^P = max(0, 1 - W/(2τ))`` (spec §3.1, PSP-side R term)."""
+        """``ro^P = max(0, 1 - W/(2τ))`` (PSP-side R term)."""
         return max(0.0, 1.0 - wip / (2.0 * self.tau))
 
     def _ro_Q(self, wip: int) -> float:
-        """``ro^Q = min(1, W/(2τ))`` (spec §3.1, queue-side R term)."""
+        """``ro^Q = min(1, W/(2τ))`` (queue-side R term)."""
         return min(1.0, wip / (2.0 * self.tau))
 
     def _overlapping_loop_count(self, server_k: Server, server_u: Server) -> int:
-        """``a_{k,u} = |H_k| + |Q_u| + |H_u|`` (spec §3.2).
+        """``a_{k,u} = |H_k| + |Q_u| + |H_u|``.
 
         Note: at DRACO decision time the triggered server has just freed
-        its slot, so ``|H_k| = 0`` (see spec §6.4). This formula is
+        its slot, so ``|H_k| = 0``. This formula is
         general and also correct in other call sites (e.g. priority
         evaluation at queue entry on a still-busy server).
         """
@@ -343,10 +343,10 @@ class Draco:
         return self.loop_target
 
     def _authorization_impact(self, job: BaseJob, server_k: Server) -> float:
-        """``A(i, k)`` per spec §3.2.
+        """The authorization impact ``A(i, k)``.
 
         Returns 1 when *server_k* is the last operation in *job*'s
-        routing (hard-coded per spec). Otherwise:
+        routing. Otherwise:
         ``A = max(0, 1 - a_{k,u} / ε_{k,u})``.
         """
         u = _next_server_after(job, server_k)

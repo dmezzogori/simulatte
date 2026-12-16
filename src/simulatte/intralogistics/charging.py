@@ -45,17 +45,17 @@ class ChargingStation(Entity, kind="charging_station"):
     AGVs navigate to this station when their battery is low. The station has `n_slots` places, at least one. Its id is
     ``name``.
 
-    The places of a fleet's vehicles (design §5.2, W48, companion E-05 to E-07): a place is reserved at the decision of
+    The places of a fleet's vehicles: a place is reserved at the decision of
     a charge (:meth:`reserve`), taken on arrival (:meth:`arrive`) and freed when the vehicle has left the station's node
     (:meth:`leave`), even after its level is reached; available places are ``n_slots - len(occupants) -
     len(reserved)``. A charge that finds no place available joins the station's queue (:meth:`request`), first in first
     out, and reserves nothing; when a place is freed the oldest request gets it reserved. :meth:`recharge` charges an
     occupant on its place.
 
-    Events (spec §6.4): ``charging.reserved``, ``charging.requested``, ``charging.started`` when an AGV arrives on its
-    place, ``charging.ended`` when its charge on that place ends (no place is freed by it, design W65),
-    ``charging.left`` when it leaves the station's node, and ``agv.battery_changed`` after a recharge. Idle power (spec
-    §9.5) does not drain while the AGV is charging: a recharge brings the level up to date when it starts and the time
+    Events: ``charging.reserved``, ``charging.requested``, ``charging.started`` when an AGV arrives on its
+    place, ``charging.ended`` when its charge on that place ends (no place is freed by it),
+    ``charging.left`` when it leaves the station's node, and ``agv.battery_changed`` after a recharge. Idle power does
+    not drain while the AGV is charging: a recharge brings the level up to date when it starts and the time
     after that is not accounted. Recorded state: ``slots_in_use`` (vehicles on their places, charging or not),
     ``reserved``, ``queue`` (oldest first) and ``slots``.
 
@@ -123,7 +123,7 @@ class ChargingStation(Entity, kind="charging_station"):
     def snapshot(self) -> dict[str, Any]:
         """Current entity state: the places in use (vehicles on their places, charging or not), the ids of the AGVs with
         a reserved place and of those whose request is queued (oldest first), and the number of slots, a constant
-        written once in the initial state (studio map spec §6.4)."""
+        written once in the initial state."""
         return {
             "slots_in_use": len(self._occupants),
             "reserved": [agv.id for agv in self._reserved],
@@ -261,7 +261,7 @@ class ChargingStation(Entity, kind="charging_station"):
 
         ``ValueError``, before the charge starts, for a vehicle that occupies no place reserved for it here. Uses the
         station's ``recharge_time`` if set, otherwise falls back to the AGV battery's own ``recharge_time`` method. Idle
-        power that would drain the battery below zero before the charge starts fails the run (design §5.7). The time of
+        power that would drain the battery below zero before the charge starts fails the run. The time of
         the charge, ended or interrupted, does not drain idle power, whatever the vehicle's state (a fleet's vehicle is
         in ``CHARGING``, a direct caller's need not be): the level is declared up to date when it ends.
         """

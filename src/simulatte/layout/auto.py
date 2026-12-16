@@ -1,10 +1,10 @@
 """Pure layered-v1/layered-v2/layered-v3 presentation defaults and deterministic cell packing.
 
-``layered-v2`` is ``layered-v1`` plus two inputs a target may carry (studio map spec §6.5): a vehicle's ``size``, its
-default footprint, and a facility's ``node_ids``, which place it at its node instead of in the grid (§6.3).
-``layered-v3`` adds the kinds of 0.19.0: a rack, a staging area and a dock carry an ``outline``, four corners that
+``layered-v2`` is ``layered-v1`` plus two inputs a target may carry: a vehicle's ``size``, its
+default footprint, and a facility's ``node_ids``, which place it at its node instead of in the grid.
+``layered-v3`` adds the warehouse kinds: a rack, a staging area and a dock carry an ``outline``, four corners that
 place them where they stand, and a stand and a production line are placed beside their node. One implementation serves
-the three names; a bundle is named ``layered-v3`` exactly when a target is of a kind of 0.19.0, else ``layered-v2``
+the three names; a bundle is named ``layered-v3`` exactly when a target is of a warehouse kind, else ``layered-v2``
 exactly when a target carries ``size`` or ``node_ids``, so every other bundle keeps its name, its output and its
 hashes.
 
@@ -38,7 +38,7 @@ _TARGET_FIELDS = frozenset({"kind", "explicitly_placed", "graph_position", "node
 _OUTLINED = frozenset(kind for kind, placement in PLACEMENTS.items() if placement == "outlined")
 """The kinds placed by their own outline: their target carries one and needs one."""
 _CENTRED = frozenset(kind for kind, placement in PLACEMENTS.items() if placement == "centred")
-"""Bound kinds centred on their node with a default footprint of 3 m by 3 m (studio map spec §6.3, M21)."""
+"""Bound kinds centred on their node with a default footprint of 3 m by 3 m."""
 _NOT_OBSTACLES = frozenset({"node", *_CENTRED})
 """Explicit placements a node-placed buffer may overlap."""
 _ZERO_MEAN = 1e-9
@@ -54,10 +54,10 @@ class TargetMetadata:
     canonical bound node. An unbound AGV has no derived world position.
     size is an AGV's ``(length, width)``, its default footprint, present when its
     type declares a length; node_ids are the nodes a buffer, parking area,
-    charging station or a component of 0.19.0 is bound to, in binding order. Either
-    names the algorithm ``layered-v2`` (studio map spec §6.5). outline is the four
+    charging station or a component of a warehouse kind is bound to, in binding order. Either
+    names the algorithm ``layered-v2``. outline is the four
     corners of a rack, staging area or dock, counter-clockwise from the first; the
-    kinds of 0.19.0 (``KINDS_1_2``) all carry ``node_ids``, and name the algorithm
+    warehouse kinds (``KINDS_1_2``) all carry ``node_ids``, and name the algorithm
     ``layered-v3``.
     """
 
@@ -156,7 +156,7 @@ class TargetMetadata:
 
 @dataclass(frozen=True)
 class NetworkGeometry:
-    """The positions of the network's nodes and the neighbours of each, the inputs of the facility rule (§6.3).
+    """The positions of the network's nodes and the neighbours of each, the inputs of the facility rule.
 
     A neighbour is joined to the node by an arc in either direction and is listed once, in id order. Preparation builds
     it from the resolved graph; re-resolution builds it from the bundle's saved ``network.graph`` record, which holds
@@ -187,7 +187,7 @@ class NetworkGeometry:
 
 
 def auto_algorithm(targets: Iterable[TargetMetadata]) -> str:
-    """``layered-v3`` exactly when a target is of a kind of 0.19.0, else ``layered-v2`` exactly when a target carries
+    """``layered-v3`` exactly when a target is of a warehouse kind (``KINDS_1_2``), else ``layered-v2`` exactly when a target carries
     ``size`` or ``node_ids``, else ``layered-v1``."""
     level = 0
     for target in targets:
@@ -509,7 +509,7 @@ def _place_facilities(
     sizes: Mapping[str, tuple[float, float]],
     obstacles: Mapping[str, Bounds],
 ) -> None:
-    """Studio map spec §6.3: each of `keys`, in id order, at the first node it is bound to.
+    """Place each of `keys`, in id order, at the first node it is bound to.
 
     A parking area or a charging station is centred on its node. A buffer is moved from its node along the direction
     away from the network by half its extent along it plus 1 m, then further by its own extent while its raw footprint

@@ -1,6 +1,6 @@
-"""Pallets, the positions that hold them and the base of the entities that own positions (design §5.1, §5.2).
+"""Pallets, the positions that hold them and the base of the entities that own positions.
 
-A pallet is a plain object with an id (``pallet-<n>``, counted from 0 per environment), not a registry entity (W14):
+A pallet is a plain object with an id (``pallet-<n>``, counted from 0 per environment), not a registry entity:
 what happens to it is recorded as events and in the recorded state of its holder and of the vehicle that carries it.
 A position is a plain object with an id (``"<holder id>/<index>"``) that holds at most one pallet. Conservation holds
 at every event: each pallet created and not removed is at exactly one position or on exactly one vehicle.
@@ -322,7 +322,7 @@ class Holder:
 
     A subclass is an entity (it has ``env`` and ``id``), makes its :attr:`positions` once it is attached and records
     the pallet and SKU of each position in its state. The defaults here are those of a holder with no geometry and
-    no time of its own; the holders of plan 2 override ``service`` and ``service_lock`` (racks, trucks),
+    no time of its own; the other holders override ``service`` and ``service_lock`` (racks, trucks),
     ``check_reachable``, ``approach`` and ``lanes`` (staging areas), and a holder that records its services
     (``serving`` of a rack, ``inside`` of a truck) overrides ``_begin_service`` and ``_end_service``.
 
@@ -338,7 +338,7 @@ class Holder:
     that each position's id holds the holder's): a rack's slots, a staging area's cells."""
 
     def service_nodes(self) -> frozenset[Node]:
-        """The nodes at which a vehicle serves the positions; no vehicle may rest on one (W56)."""
+        """The nodes at which a vehicle serves the positions; no vehicle may rest on one."""
         return frozenset(position.node for position in self.positions)
 
     def free_positions(self) -> tuple[Position, ...]:
@@ -374,7 +374,7 @@ class Holder:
         return ()
 
     def lanes(self) -> tuple[object, ...]:
-        """The holder's lanes (the lane type is plan 2's)."""
+        """The holder's lanes; none for a holder without rows."""
         return ()
 
     def picked_up(self, position: Position, pallet: Pallet) -> None:
@@ -387,7 +387,7 @@ class Holder:
         self, position: Position, agv: AGV, mission: Mission, operation: Operation, *, deltas: Deltas = Deltas.EMPTY
     ) -> None:
         """Library use: `agv` starts the service `operation` of `mission` at `position`, a service with a phase or a
-        lock (the services that report their events, design W46); called once its lock is granted, after the mission
+        lock (the services that report their events); called once its lock is granted, after the mission
         entered ``picking_up`` or ``dropping_off``. Emits ``service.started`` with `deltas` when it is wanted.
 
         Here the holder keeps no service state, and the deltas are empty. A holder that records its services overrides
