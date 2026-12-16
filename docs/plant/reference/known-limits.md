@@ -37,18 +37,18 @@ plant has four, so the shape can form there, and is rare at that plant's load.
 under shared management of A and B. Keep `WaitOnly` for the reference plants as given, and where a comparison
 must not depend on a heuristic that breaks deadlocks.
 
-**The figure.** In a variant of the load reference plant with four vehicles in each fleet, three lines and six
-docks, all 30 runs deadlocked under `WaitOnly` and none of the 30 failed under `StandardTrafficPolicy`:
+**The figure.** A variant of the load reference plant with four vehicles in each fleet, three lines and six
+docks deadlocks in every run under `WaitOnly` and in none under `StandardTrafficPolicy`:
 
 ```bash
 uv run --all-extras python benchmarks/plant_deadlock_survey.py --family sr04x-drawn --area-assignment AssignAtRelease
 uv run --all-extras python benchmarks/plant_deadlock_survey.py --family sr04x-drawn --area-assignment AssignAtRelease --traffic standard
 ```
 
-The families `sr04-battery` and `sr04-shared` of the same script show the other two shapes, at about 1 and 4 runs
-in 30.
+The families `sr04-battery` and `sr04-shared` of the same script show the other two shapes, each in a small share
+of their runs.
 
-**`StandardTrafficPolicy` is not a guarantee.** It resolved every deadlock of those measurements, at a price in
+**`StandardTrafficPolicy` is not a guarantee.** It resolves the deadlocks of those three families, at a price in
 run time where it acts. It does not resolve every case:
 
 - a battery so small that the vehicles spend most of their time going to charge can still deadlock under it; see
@@ -140,9 +140,10 @@ checks neither:
 - **A vehicle longer than a row's entrance.** A row's first position is 3.3 m from its junction with the default
   distances and pallet: half of `d_2` or `d_3`, plus the margin and half a pallet. A vehicle whose length plus
   `min_gap` exceeds that holds the junction through its whole service at the first column.
-- **A vehicle longer than the last leg of a rest move.** The base pieces and the paths to parking and charging
-  are 1 m long. A longer vehicle that rests there leaves its tail on the node that a waiting vehicle needs, and
-  the vehicles behind it stand as a stuck wait to the horizon.
+- **A vehicle longer than the last leg of a rest move.** The two halves of a backbone's base, and the last leg
+  of the path to a parking area and to a charging station, are 1 m long; [geometry](geometry.md#the-network)
+  gives the paths. A longer vehicle that rests there leaves its tail on the node that a waiting vehicle needs,
+  and the vehicles behind it stand as a stuck wait to the horizon.
 
 **What to do.** Keep `vehicle_length` and `min_gap` at 0, or compare `vehicle_length + min_gap` with those two
 lengths and check the run for [standstills](kpis.md#standstill).

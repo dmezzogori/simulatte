@@ -500,9 +500,10 @@ def test_plant_reference_table_runs_two_scenarios(tmp_path: Path, capsys: pytest
         )
     )
     assert sr01.endswith("| 0 / 0 | - |") and not sr02.endswith("| - |")
-    # The figures of the two KPI tables (no platform column; fixed demand) are those of the measured results of the
-    # reference plants' page, for both area assignment policies. The page shows them in three narrower tables, without
-    # the seed, with each plant under its plain name, and says in a sentence that no run has a stuck wait or a deadlock.
+    # The figures of the two KPI tables (no platform column; fixed demand) are those of the reference plants' page, for
+    # both area assignment policies. The page shows them in one narrower table, without the seed, with each plant
+    # under its plain name, and says in a sentence that no run has a late order, a stuck wait or a deadlock. It names
+    # the demand of each plant by the hash the script prints.
     page = (
         Path(plant_reference_table.__file__)
         .resolve()
@@ -519,13 +520,16 @@ def test_plant_reference_table_runs_two_scenarios(tmp_path: Path, capsys: pytest
     assert len(kpi_rows) == 8 and all(len(row) == 12 for row in orders) and all(len(row) == 8 for row in fleets)
     names = {"SR-01": "small", "SR-02": "with batteries"}
     shown = []
-    for plant, _, area, due, completed, late, mean, worst, missions, yard, stock, line_wait in orders:
-        shown.append(f"| {names[plant]} | {area} | {due} / {completed} | {late} | {mean} / {worst} | {yard} |")
-        shown.append(f"| {names[plant]} | {area} | {missions} | {stock} | {line_wait} |")
-    for plant, _, area, utilization, waits, stuck, deadlocks, energy in fleets:
-        shown.append(f"| {names[plant]} | {area} | {utilization} | {waits} | {energy} |")
+    for order_row, fleet_row in zip(orders, fleets, strict=True):
+        plant, seed, area, due, completed, late, _, _, missions, _, stock, _ = order_row
+        assert fleet_row[:3] == [plant, seed, area] and late == "0.000"
+        utilization, waits, stuck, deadlocks = fleet_row[3:7]
         assert (stuck, deadlocks) == ("0", "0 / 0")
-    assert all(row in page for row in shown) and "No run has a stuck wait or a deadlock" in page
+        shown.append(
+            f"| {names[plant]} | {area} | {due} / {completed} | {missions} | {stock} | {utilization} | {waits} |"
+        )
+    assert all(row in page for row in shown) and "No run has a late order, a stuck wait or a deadlock" in page
+    assert all(f"`{row['demand_trace']}`" in page for row in rows)
     assert [row[2] for row in kpi_rows] == ["AssignAtRelease", "AssignAtRetrievalStart"] * 4
 
 
