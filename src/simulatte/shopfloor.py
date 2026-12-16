@@ -469,7 +469,11 @@ class ShopFloor(Entity, kind="shopfloor"):
             self.metrics = EMACollector(self, alpha=ema_alpha).attach(env)
 
     def snapshot(self) -> dict[str, Any]:
-        """Current entity state: WIP per server id and the number of jobs in the system."""
+        """Current entity state: WIP per server id and the number of jobs in the system.
+
+        Returns:
+            The state, a mapping from field name to value, as events and traces record it.
+        """
         return {
             "wip": {server.id: wire_float(load) for server, load in self.wip.items()},
             "jobs_in_system": len(self.jobs),
@@ -503,24 +507,33 @@ class ShopFloor(Entity, kind="shopfloor"):
     def on_before_operation(self, hook: OperationHook) -> None:
         """Register a hook to run before each operation.
 
-        Hooks registered post-construction execute after any hooks
-        passed via __init__, in registration order.
+        Hooks registered after construction run after the hooks passed to the constructor, in registration order.
+
+        Args:
+            hook: Called with the job and the server once the server is acquired, before material delivery and
+                processing. It may be a generator, which the shop floor then waits for.
         """
         self._before_operation.append(hook)
 
     def on_after_operation(self, hook: OperationHook) -> None:
         """Register a hook to run after each operation.
 
-        Hooks registered post-construction execute after any hooks
-        passed via __init__, in registration order.
+        Hooks registered after construction run after the hooks passed to the constructor, in registration order.
+
+        Args:
+            hook: Called with the job and the server once processing completes. It may be a generator, which the shop
+                floor then waits for.
         """
         self._after_operation.append(hook)
 
     def on_job_finished(self, callback: Callable[[ProductionJob], None]) -> None:
         """Register a callback for when a job completes its entire routing.
 
-        Callbacks registered post-construction execute after any callbacks
-        passed via __init__, in registration order.
+        Callbacks registered after construction run after the callbacks passed to the constructor, in registration
+        order.
+
+        Args:
+            callback: Called with the finished job.
         """
         self._on_job_finished.append(callback)
 
@@ -584,7 +597,11 @@ class ShopFloor(Entity, kind="shopfloor"):
         return self._wip_strategy
 
     def set_wip_strategy(self, strategy: WIPStrategy) -> None:
-        """Replace the shopfloor's WIP strategy."""
+        """Replace the shop floor's WIP strategy.
+
+        Args:
+            strategy: The strategy that computes the work a job adds to each server's WIP from now on.
+        """
         self._wip_strategy = strategy
 
     @property

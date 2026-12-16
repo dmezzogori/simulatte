@@ -305,6 +305,11 @@ class Controller:
     leaves the station's node and is idle again. A vehicle with idle power that stood there until its battery emptied
     then fails the run with ``battery_depleted`` at that make-way request. The coordinator accepts such a controller
     (a model may move its charged vehicles with fleet commands of its own); give it a rest slot unless that is meant.
+
+    Args:
+        charging: The charging slot, or None.
+        dispatch: The dispatch slot, or None.
+        rest: The rest slot, or None.
     """
 
     def __init__(
@@ -325,7 +330,11 @@ class Controller:
         return self.rest is not None
 
     def listens(self) -> frozenset[StrEnum]:
-        """The triggers some slot listens to."""
+        """The triggers some slot listens to.
+
+        Returns:
+            The union of the slots' ``listens``.
+        """
         found: set[StrEnum] = set()
         for name in _SLOTS:
             slot = getattr(self, name)
@@ -334,8 +343,16 @@ class Controller:
         return frozenset(found)
 
     def decide(self, view: View) -> Iterator[Decision | Wait]:
-        """The decisions of the slots that listen to a raised trigger, in the order charging, dispatch, rest; each is
-        yielded before the slot is asked again."""
+        """Ask the slots that listen to a raised trigger, in the order charging, dispatch, rest.
+
+        Each decision is yielded before the slot is asked again, so that the coordinator applies it first.
+
+        Args:
+            view: The coordinator's view.
+
+        Yields:
+            The decisions and ``Wait`` answers of the slots.
+        """
         for name in _SLOTS:
             slot = getattr(self, name)
             if slot is None or not _listening(slot, name, view.raised()):

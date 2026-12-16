@@ -32,16 +32,29 @@ if TYPE_CHECKING:
 class Buffer(Holder, Entity, kind="buffer"):
     """Positions served from one node, with a capacity; optionally an endless source or an endless sink of pallets.
 
-    It has no internal geometry and its node is a service node. A source keeps every position filled: at the
-    end of each pick-up it creates a new pallet of the same SKU at the position (``pallet.created`` after the
-    ``pallet.moved`` of the pick-up). A sink removes each pallet at the end of its drop-off (``pallet.removed`` after
-    the ``pallet.moved``), so its position is free again at that instant.
+    A buffer has no internal geometry and its node is a service node.
 
-    `pick_time` and `put_time` are a distribution description or a number (managed) or a callable ``(pallet) ->
-    float`` (opaque); they are bound to the streams ``<id>/pick`` and ``<id>/put``. `initial` creates pallets from
-    position 0 in mapping order; with `source`, every position holds a pallet at the start, position ``k`` one of SKU
-    ``source[k % len(source)]``. Its recorded state maps each position id to the pallet, the SKU, the mission
-    reserving it and the mission taking its pallet (``pallets``, ``skus``, ``reserved``, ``exits``).
+    A source keeps every position filled: at the end of each pick-up it creates a new pallet of the same SKU at the
+    position (``pallet.created`` after the ``pallet.moved`` of the pick-up). A sink removes each pallet at the end of
+    its drop-off (``pallet.removed`` after the ``pallet.moved``), so its position is free again at that instant.
+
+    Its recorded state maps each position id to the pallet, the SKU, the mission reserving it and the mission taking its
+    pallet (``pallets``, ``skus``, ``reserved``, ``exits``).
+
+    Args:
+        env: The environment.
+        name: The id of the buffer.
+        node: The handle of the node the positions are served from: ``layout.node(id)`` or a port.
+        capacity: The number of positions.
+        source: The SKUs of an endless source: every position holds a pallet at the start, position ``k`` one of SKU
+            ``source[k % len(source)]``. Empty for a buffer that is not a source.
+        sink: Whether the buffer removes each pallet dropped into it.
+        initial: Pallets to create at the start, as a mapping from SKU to count, filled from position 0 in mapping
+            order.
+        pick_time: The buffer's time of a pick-up: a distribution description or a number, or a callable ``(pallet) ->
+            float``, which the run manifest cannot describe. Drawn from the stream ``<id>/pick``.
+        put_time: The buffer's time of a drop-off, in the same forms. Drawn from the stream ``<id>/put``.
+        label: Optional display label; defaults to the id.
     """
 
     state_schema: ClassVar[StateSchema] = StateSchema(
@@ -116,7 +129,11 @@ class Buffer(Holder, Entity, kind="buffer"):
         readonly("node")
 
     def snapshot(self) -> dict[str, Any]:
-        """Current entity state: for each occupied or reserved position its pallet, SKU and reserving missions."""
+        """Current entity state: for each occupied or reserved position its pallet, SKU and reserving missions.
+
+        Returns:
+            The state, a mapping from field name to value, as events and traces record it.
+        """
         pallets: dict[str, str] = {}
         skus: dict[str, str] = {}
         reserved: dict[str, str] = {}
@@ -138,7 +155,14 @@ class Buffer(Holder, Entity, kind="buffer"):
         }
 
     def available(self, sku: SKU) -> Pallet | None:
-        """The first pallet of `sku` in index order with no exit reservation and no open request, or None."""
+        """The first pallet of `sku` that can be requested.
+
+        Args:
+            sku: The SKU wanted.
+
+        Returns:
+            The first pallet of that SKU in index order with no exit reservation and no open request, or None.
+        """
         for position in self.positions:
             pallet = position.pallet
             if (
@@ -151,27 +175,59 @@ class Buffer(Holder, Entity, kind="buffer"):
         return None
 
     def service(self, position: Position, pallet: Pallet, agv: AGV, operation: Operation) -> Service:
-        """The holder's time of the service: a draw of ``pick_time`` for a pick-up, of ``put_time`` for a drop-off."""
+        """The buffer's time of the service: a draw of ``pick_time`` for a pick-up, of ``put_time`` for a drop-off.
+
+        Args:
+            position: A position of the holder.
+            pallet: The pallet picked up or dropped off.
+            agv: The vehicle that serves it.
+            operation: ``"pick_up"`` or ``"drop_off"``.
+
+        Returns:
+            The service, with that time and no phase.
+        """
         draw = self._pick_time if operation == "pick_up" else self._put_time
         return Service(extra=draw(pallet))
 
     def service_time(
         self, agv_type: AGVType, position: Position, operation: Operation, *, load_weight: float = 0.0
     ) -> float:
-        """The time of the service when ``pick_time`` or ``put_time`` is a number; ``TypeError`` when it is a
-        distribution or a callable, which has no single time."""
+        """The time of the service when ``pick_time`` or ``put_time`` is a number.
+
+        Args:
+            agv_type: The type of the vehicle.
+            position: A position of the holder.
+            operation: ``"pick_up"`` or ``"drop_off"``.
+            load_weight: The weight the vehicle carries.
+
+        Returns:
+            The time.
+
+        Raises:
+            TypeError: The time is a distribution or a callable, which has no single time.
+        """
         value = self._pick_value if operation == "pick_up" else self._put_value
         if not isinstance(value, numbers.Real):
             raise TypeError(f"Buffer {self.id!r}: its {operation} time is not a constant, so it has no service time")
         return float(value)
 
     def picked_up(self, position: Position, pallet: Pallet) -> None:
-        """A source refills the position with a new pallet of the same SKU."""
+        """A source refills the position with a new pallet of the same SKU.
+
+        Args:
+            position: The position that changed.
+            pallet: The pallet moved.
+        """
         if self.source:
             create_pallet(position, pallet.sku)
 
     def dropped_off(self, position: Position, pallet: Pallet) -> None:
-        """A sink removes the pallet."""
+        """A sink removes the pallet.
+
+        Args:
+            position: The position that changed.
+            pallet: The pallet moved.
+        """
         if self.sink:
             remove_pallet(pallet)
 

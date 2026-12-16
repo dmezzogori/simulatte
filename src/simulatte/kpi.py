@@ -54,24 +54,27 @@ _MISSING = object()
 class KPI:
     """Declaration of a KPI and its estimand.
 
-    - `name`: unique within its collector; no ``/`` or NUL (results are keyed ``"<scope id>/<name>"``).
-    - `unit`: unit of the value, for example ``"time"`` or ``"jobs"``.
-    - `kind`: ``("scalar",)``, ``("series",)`` or both; a series is sampled with :meth:`Collector.sample`, a
-      scalar is returned by :meth:`Collector.scalars`.
-    - `observation`: the observation unit, for example ``"job"``, ``"operation"`` or ``"time_weighted"``.
-    - `cohort`: which observations count (:meth:`Collector.observe`): ``"completed_in_window"`` (completed at
-      or after the warm-up), ``"arrived_in_window"`` (arrived at or after the warm-up) or ``"all"``.
-    - `aggregation`: how observations become the scalar; :meth:`Collector.observe` supports ``"mean"``,
-      ``"sum"``, ``"count"``, ``"min"`` and ``"max"``, other values are computed by the collector.
-    - `clip`: ``"window"`` when intervals crossing the window boundaries are clipped, else ``"none"``.
-    - `censoring`: whether entities still in the system at the end are ``"exclude"``-d or ``"include"``-d.
-    - `ema_reset`: whether an exponential moving average restarts at the warm-up.
-    - `empty`: the scalar when there is no observation; None leaves the scalar out of the results.
-    - `description`: free text.
-    - `interpolation`: series display rule, ``"previous"`` (default), ``"linear"`` or ``"none"``.
-      Exact-event inspection always uses recorded eligible samples, never a future linear bracket.
-    - `missing`: ``"gap"`` (default) breaks at non-finite samples; ``"hold"`` uses the preceding finite value.
-      These presentation settings do not change recorded values or scalar estimands.
+    The presentation settings (`interpolation`, `missing`) do not change recorded values or scalar estimands.
+
+    Args:
+        name: Unique within its collector; no ``/`` or NUL, since results are keyed ``"<scope id>/<name>"``.
+        unit: Unit of the value, for example ``"time"`` or ``"jobs"``.
+        kind: ``("scalar",)``, ``("series",)`` or both. A series is sampled with :meth:`Collector.sample`, a scalar is
+            returned by :meth:`Collector.scalars`.
+        observation: The observation unit, for example ``"job"``, ``"operation"`` or ``"time_weighted"``.
+        cohort: Which observations count (:meth:`Collector.observe`): ``"completed_in_window"`` (completed at or after
+            the warm-up), ``"arrived_in_window"`` (arrived at or after the warm-up) or ``"all"``.
+        aggregation: How observations become the scalar. :meth:`Collector.observe` supports ``"mean"``, ``"sum"``,
+            ``"count"``, ``"min"`` and ``"max"``; other values are computed by the collector.
+        clip: ``"window"`` when intervals crossing the window boundaries are clipped, else ``"none"``.
+        censoring: Whether entities still in the system at the end are excluded (``"exclude"``) or included
+            (``"include"``).
+        ema_reset: Whether an exponential moving average restarts at the warm-up.
+        empty: The scalar when there is no observation; None leaves the scalar out of the results.
+        description: Free text.
+        interpolation: How a series is drawn between samples: ``"previous"`` (default), ``"linear"`` or ``"none"``.
+        missing: ``"gap"`` (default) breaks a drawn series at non-finite samples; ``"hold"`` uses the preceding finite
+            value.
     """
 
     name: str
@@ -303,6 +306,9 @@ class Collector:
     When :attr:`scope_field` names a payload field (``"shopfloor"``, ``"fleet"``, ``"server"``), events whose
     field holds another entity's id are not delivered; events without the field are, and the collector
     filters them itself.
+
+    Args:
+        scope: The entity the collector measures: a shop floor, a server, a fleet.
     """
 
     kpis: ClassVar[tuple[KPI, ...]] = ()
@@ -334,11 +340,19 @@ class Collector:
         return env
 
     def attach(self, env: Environment) -> Self:
-        """Subscribe to :attr:`subscribes`, register with `env` and return the collector.
+        """Subscribe to :attr:`subscribes` and register with `env`. Attach before the run starts.
 
-        Raises `RuntimeError` when already attached, `ValueError` when the scope is not a live entity of `env`,
-        when two KPIs share a name, or when another collector of `env` already produces a KPI of this scope
-        with the same name, and `TypeError` for a declaration that is not a :class:`KPI`.
+        Args:
+            env: The environment of the collector's scope.
+
+        Returns:
+            The collector itself, so that construction and attachment chain.
+
+        Raises:
+            RuntimeError: The collector is already attached.
+            ValueError: The scope is not a live entity of `env`, two KPIs share a name, or another collector of `env`
+                already produces a KPI of this scope with the same name.
+            TypeError: A declaration is not a :class:`KPI`.
         """
         if self._env is not None:
             raise RuntimeError(f"{type(self).__name__} is already attached")
@@ -382,7 +396,11 @@ class Collector:
         return deliver
 
     def on_event(self, event: Event) -> None:
-        """Handle a subscribed event of this scope; the default ignores it."""
+        """Handle a subscribed event of this scope; the default ignores it.
+
+        Args:
+            event: The event.
+        """
 
     def on_activate(self) -> None:
         """Build window-dependent state; the default does nothing.
@@ -401,8 +419,14 @@ class Collector:
     def sample(self, kpi: str, value: float) -> None:
         """Emit a ``kpi.sample`` of the series `kpi` with `value` at the current time.
 
-        Built only when someone listens to :class:`~simulatte.events.KpiSample`. Raises `ValueError` when
-        `kpi` is not a declared series.
+        The event is built only when someone listens to :class:`~simulatte.events.KpiSample`.
+
+        Args:
+            kpi: The name of a declared series.
+            value: The sample.
+
+        Raises:
+            ValueError: `kpi` is not a declared series.
         """
         env = self.env
         if kpi not in self._series:
@@ -413,10 +437,17 @@ class Collector:
     def observe(self, kpi: str, value: float, *, arrived: float | None = None) -> None:
         """Record an observation of the scalar `kpi` made now, if it belongs to the KPI's cohort.
 
-        ``completed_in_window`` keeps observations made at or after the warm-up, ``arrived_in_window`` those
-        whose `arrived` time is at or after it, ``all`` every one. Raises `ValueError` when `kpi` is not a
-        declared scalar, when its aggregation is not one :meth:`observe` supports, or when `arrived` is
-        missing for an arrival cohort.
+        ``completed_in_window`` keeps observations made at or after the warm-up, ``arrived_in_window`` those whose
+        `arrived` time is at or after it, ``all`` every one.
+
+        Args:
+            kpi: The name of a declared scalar.
+            value: The observation.
+            arrived: When the observed entity arrived; required for an arrival cohort.
+
+        Raises:
+            ValueError: `kpi` is not a declared scalar, its aggregation is not one this method supports, or `arrived` is
+                missing for an arrival cohort.
         """
         env = self.env
         aggregate = self._aggregates.get(kpi)
@@ -442,17 +473,25 @@ class Collector:
         aggregate.add(float(value))
 
     def scalar_values(self) -> Mapping[str, float | None]:
-        """Scalars the collector computes itself, by KPI name (None: no observation); the default has none.
+        """Scalars the collector computes itself; the default has none.
 
         They take precedence over the aggregation of :meth:`observe` for the same KPI.
+
+        Returns:
+            The values by KPI name; None for a KPI with no observation.
         """
         return {}
 
     def scalars(self) -> dict[str, float]:
-        """The scalar KPIs keyed ``"<scope id>/<kpi name>"``, in declaration order.
+        """The scalar KPIs of the collector.
 
-        A KPI without observations takes its `empty` value, and is left out when that is None. Raises
-        `ValueError` when :meth:`scalar_values` names a KPI that is not a declared scalar.
+        A KPI without observations takes its `empty` value, and is left out when that is None.
+
+        Returns:
+            The values keyed ``"<scope id>/<kpi name>"``, in declaration order.
+
+        Raises:
+            ValueError: :meth:`scalar_values` names a KPI that is not a declared scalar.
         """
         _ = self.env  # raises when not attached
         computed = self.scalar_values()

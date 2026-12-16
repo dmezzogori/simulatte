@@ -102,26 +102,37 @@ class _Pending:
 
 
 class ReservationController:
-    """Grants claims all or nothing and enforces the occupancy of nodes, segments, zones and corridors.
+    """Traffic controller that grants claims all or nothing and enforces the occupancy of nodes, segments, zones and
+    corridors.
 
-    ``graph`` is ``layout.graph()`` of the environment's layout; the controller is constructed before the layout is
-    prepared, which hands it the resolved network. The :class:`TrafficNetwork` is built by an activation initializer
-    registered here, from the graph, the capacities (those declared on the network, then the parking areas and charging
-    stations of the registered fleets, then ``node_capacity``), the zones declared on the network and the derivation
-    flags; no corridor is derived with a node of a staging row among its nodes (the nodes of the lanes of the
-    environment's live holders, ``lanes.live_lanes``), so that a row's lane zone alone governs it, nor with a
-    node whose id is in ``no_corridor`` (node ids a model leaves out of corridor derivation, empty by default; the plant
-    passes the nodes of its aisle zones). An id of ``no_corridor`` that is not a node of the graph raises
-    ``ValueError`` at activation, also with ``derive_corridors`` false, and a single string ``TypeError`` at
-    construction. Its warnings are logged once. The same initializer attaches one ``segment`` entity per
-    segment and one ``zone`` entity per zone and corridor, each group in id order. Fleets must register before
-    activation and their vehicle types must have a ``length``. ``policy`` defaults to
-    :class:`~simulatte.intralogistics.traffic_policy.StandardTrafficPolicy`.
-    ``ledger`` (a :class:`~simulatte.intralogistics.traffic_holdings.HoldingsLedger`) holds who holds what. It is the
-    read API of the holdings for views and test helpers; only the controller changes it, and nothing outside the
-    controller may.
-    ``priority_fn`` (an AGV's priority, higher first; 0 for every AGV by default) must be a pure function of the
-    model's state, and how many times it is called is not specified.
+    Construct it before the layout is prepared, and give it to each fleet as `traffic_controller`. Fleets register
+    before activation and their vehicle types must have a ``length``. At activation the controller builds its
+    :class:`TrafficNetwork` from the graph, the capacities, the zones declared on the network and the corridors it
+    derives, and logs the network's warnings once.
+
+    The capacity of a node is the one declared on the network, else that of a parking area or a charging station of a
+    registered fleet on it, else `node_capacity`. No corridor is derived over a node of a staging row, so that a
+    row's lane zone alone governs it.
+
+    ``ledger`` (a :class:`~simulatte.intralogistics.traffic_holdings.HoldingsLedger`) records who holds what. Read it
+    freely; only the controller changes it.
+
+    Args:
+        env: The environment.
+        graph: The handle of the network, ``env.layout.graph()``.
+        node_capacity: The capacity of a node that declares none.
+        derive_corridors: Whether single-lane stretches between junctions become corridors, which vehicles enter in one
+            direction at a time.
+        hold_back_dead_ends: Whether a vehicle is held back from a dead-end branch that another vehicle occupies.
+        policy: How a waiting vehicle reacts. Defaults to
+            :class:`~simulatte.intralogistics.traffic_policy.StandardTrafficPolicy`.
+        priority_fn: The priority of a vehicle's claims, higher first; 0 for every vehicle by default. It must be a pure
+            function of the model's state; how many times it is called is not specified.
+        no_corridor: Ids of nodes to leave out of corridor derivation.
+
+    Raises:
+        TypeError: `no_corridor` is a single string.
+        ValueError: At activation: an id of `no_corridor` is not a node of the graph.
     """
 
     controls_occupancy = True
@@ -225,7 +236,11 @@ class ReservationController:
     # Protocol
 
     def register_fleet(self, fleet: Fleet) -> None:
-        """Take the vehicles and facilities of `fleet` into account; only before activation."""
+        """Take the vehicles and facilities of `fleet` into account. A ``Fleet`` built with this controller calls it.
+
+        Args:
+            fleet: A fleet of the environment, registered before activation.
+        """
         if self._network is not None:
             raise RuntimeError("register_fleet: the traffic network is already built; register before activation")
         for agv in fleet.vehicles:
@@ -234,10 +249,15 @@ class ReservationController:
         self._fleets.append(fleet)
 
     def place(self, agv: AGV, node: Node) -> None:
-        """Hold `node` and every zone and corridor containing it (a corridor without orientation) for `agv`.
+        """Hold `node` and every zone and corridor containing it for `agv`.
 
-        Raises `RuntimeError`, naming the resource and its capacity, when one of them is full, and `ValueError` when the
-        AGV's type has no length.
+        Args:
+            agv: The vehicle placed.
+            node: The node it stands on.
+
+        Raises:
+            RuntimeError: The node, a zone or a corridor is full; the error names it and its capacity.
+            ValueError: The vehicle's type has no length.
         """
         extent(agv)
         network = self.network
@@ -256,18 +276,35 @@ class ReservationController:
         self._scan()
 
     def next_claim(self, agv: AGV, route: Sequence[Node], index: int) -> Claim:
-        """The claim that starts at leg `index` of `route`."""
+        """The claim that starts at leg `index` of `route`.
+
+        Args:
+            agv: The travelling vehicle.
+            route: The nodes of its route.
+            index: The index of the leg the claim starts at.
+
+        Returns:
+            The resources the vehicle needs to go on from there.
+        """
         return self.network.claim(route, index)
 
     def request(self, agv: AGV, claim: Claim, hooks: WaitHooks) -> ClaimRequest:
-        """Ask for `claim` on behalf of `agv`; the returned request's event succeeds with ``Granted`` at the grant.
+        """Ask for `claim` on behalf of `agv`.
 
-        What the AGV already holds is dropped from the claim, except a corridor or a segment held in another direction,
-        which is claimed again; if nothing is left the request is granted at once. An item named twice
-        counts once. ``priority_fn`` is read here, once; it must be a pure function of the model's state, and how many
-        times the controller calls it is not specified (the admissibility test of a claim reads it too). Raises
-        `RuntimeError` when the AGV already has a pending request and `ValueError` when its type has no length; the
-        queue is then unchanged.
+        What the vehicle already holds is dropped from the claim, except a corridor or a segment held in another
+        direction, which is claimed again. If nothing is left the request is granted at once.
+
+        Args:
+            agv: The travelling vehicle.
+            claim: The resources it asks for.
+            hooks: What the controller calls while the vehicle waits.
+
+        Returns:
+            The request; its event succeeds with ``Granted`` at the grant.
+
+        Raises:
+            RuntimeError: The vehicle already has a pending request. The queue is unchanged.
+            ValueError: The vehicle's type has no length. The queue is unchanged.
         """
         extent(agv)
         if agv in self._pending:
@@ -288,11 +325,14 @@ class ReservationController:
         return request
 
     def stopped(self, request: ClaimRequest) -> None:
-        """Open the wait of `request`, whose AGV is now at rest; nothing happens unless the request is still pending.
+        """Open the wait of `request`, whose vehicle is now at rest.
 
-        Emits ``traffic.wait_started``, asks idle blockers to make way, runs deadlock detection,
-        which fails the run for a deadlock that no resolution breaks, and, when the wait is still open, asks the policy
-        how it reacts. Then the waits with no review left are checked (:meth:`_check_asleep`).
+        Emits ``traffic.wait_started``, asks idle blockers to make way, and runs deadlock detection, which fails the
+        run for a deadlock that no reaction breaks. When the wait is still open, the policy is asked how the vehicle
+        reacts. Nothing happens unless the request is still pending.
+
+        Args:
+            request: The pending request of the vehicle that stopped.
         """
         self._stop(request)
         self._check_asleep()
@@ -335,17 +375,14 @@ class ReservationController:
             self._schedule(waiting, kept.review_after)
 
     def idle(self, agv: AGV) -> None:
-        """`agv` has just come to rest without a travel where it stands, ``IDLE``, or its run stalled: ask it to make
-        way for the open waits it blocks when it is idle.
+        """Ask the idle `agv` to make way for the open waits it blocks.
 
-        The waits are taken in request order. An idle AGV's fleet is asked once (``make_way``: a ``Fleet`` passes the
-        call to its coordinator and refuses without one), with the policy's ``make_way_target`` for the first wait and
-        the AGVs of all of them as the concerned ones; a stalled AGV is not asked, and neither is the fleet when the
-        target is ``StayIdle()``. When the AGV does not move (it has no fleet, the policy answered
-        ``StayIdle()``, the fleet refused, or it is stalled) each of those waits is checked for the stuck condition
-        now, with its blockers recomputed, since a sleeping wait has no review left to report it. This is
-        not a review: ``on_blocked`` is not called, no review is counted and no timer is scheduled. Then the waits with
-        no review left are checked (:meth:`_check_asleep`), whether or not the AGV blocks a wait.
+        The travel executor calls it when a vehicle has come to rest without a travel, or when its run stalled. An
+        idle vehicle's fleet is asked once, with the policy's ``make_way_target`` for the first wait in request
+        order. When the vehicle does not move, each of those waits is checked for the stuck condition now.
+
+        Args:
+            agv: The vehicle that came to rest.
         """
         self._idle(agv)
         self._check_asleep()
@@ -378,8 +415,10 @@ class ReservationController:
         ]
 
     def withdraw(self, request: ClaimRequest) -> None:
-        """Cancel `request` if it is still pending; an open wait ends with ``interrupted``. Then the waits with no
-        review left are checked (:meth:`_check_asleep`): a withdrawn claim may have gated one.
+        """Cancel `request` if it is still pending; an open wait ends with ``interrupted``.
+
+        Args:
+            request: The request to cancel.
         """
         self._withdraw(request)
         self._check_asleep()
@@ -396,27 +435,39 @@ class ReservationController:
     def release(self, agv: AGV, resources: Collection[Resource]) -> None:
         """Free the given resources that `agv` holds, and each zone or corridor whose last held member goes with them.
 
-        Resources the AGV does not hold are ignored, and so is a zone or corridor of which the AGV keeps a member. Three
-        containers stay: one held ahead of entry (no member held), one named by the AGV's pending claim,
-        and a corridor left onto a port the AGV still holds, which then goes with that port. Each release is told to
-        the environment's coordinator (``Coordinator.released``), as is every release of a retain and the end of a
-        both-directions state (:meth:`cleared`).
+        Resources the vehicle does not hold are ignored, and so is a zone or corridor of which it keeps a member.
+        Three containers stay: one held ahead of entry, one named by the vehicle's pending claim, and a corridor left
+        onto a port the vehicle still holds, which then goes with that port. Each release is told to the
+        environment's coordinator (``Coordinator.released``).
+
+        Args:
+            agv: The vehicle that holds them.
+            resources: The nodes and segments to free.
         """
         self._drop(agv, self.ledger.releasing(agv, resources, self._named(agv)))
 
     def retain(self, agv: AGV, resources: Collection[Resource]) -> None:
-        """Free everything `agv` holds except `resources`, the zones and corridors containing one of them, those its
-        pending claim names, and a corridor with an exit record whose port is kept, unless the AGV rests on that port
-        and its capacity is above 1: the travel ends there."""
+        """Free everything `agv` holds except `resources`.
+
+        Also kept are the zones and corridors containing one of them, those its pending claim names, and a corridor
+        with an exit record whose port is kept, unless the vehicle rests on that port and its capacity is above 1.
+
+        Args:
+            agv: The vehicle.
+            resources: The nodes and segments it keeps.
+        """
         self._drop(agv, self.ledger.retaining(agv, resources, self._named(agv)))
 
     def cleared(self, agv: AGV, resources: Collection[Resource]) -> None:
-        """The body of `agv`, as it arrived, no longer lies on `resources`, which it still holds: end the
-        both-directions state of those that have it; the others are ignored and nothing is released.
+        """End the both-directions state of the resources the body of `agv` no longer lies on.
 
-        Only when the state made a pending claim inadmissible at this instant does the end count as a change for the
-        reviews, as a release does (it wakes a sleeping wait), and is the queue scanned; an end that
-        blocked no pending claim changes nothing else.
+        The vehicle still holds them and nothing is released; resources without that state are ignored. The end
+        counts as a change for the waiting vehicles only when the state made a pending claim inadmissible at this
+        instant.
+
+        Args:
+            agv: The vehicle that arrived.
+            resources: The resources its body has left.
         """
         ledger = self.ledger
         ending = {resource for resource in resources if agv in ledger.both_directions(resource)}

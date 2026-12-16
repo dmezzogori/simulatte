@@ -105,11 +105,19 @@ def expand(
     layouts: Mapping[str, tuple[str, Mapping[str, Any]]],
     runtime_by_kind: Mapping[str, Mapping[str, Any]],
 ) -> ExperimentRun:
-    """One request per configuration, replication and runtime kind, at the prepared revision.
+    """Expand a definition into one run request per configuration, replication and kind of runtime. The coordinator
+    calls it; a script uses :func:`~simulatte.experiments.run`.
 
-    ``layouts`` maps variant labels to ``(layout_hash, document_ref)``; a variant on the
-    configured layout file may be omitted and then uses the prepared layout.
-    ``runtime_by_kind`` maps ``local`` to the prepared runtime and ``uv`` to a provisioning spec.
+    Args:
+        experiment: The definition.
+        prepared: The prepared model, at the revision the requests are pinned to.
+        layouts: The layout variants, as a mapping from label to ``(layout_hash, document_ref)``. A variant on the
+            configured layout file may be left out and then uses the prepared layout.
+        runtime_by_kind: The runtime of each kind of slot: ``local`` maps to the prepared runtime and ``uv`` to the
+            description of a remote environment.
+
+    Returns:
+        The requests and the replications to store.
     """
     if type(experiment) is not Experiment:
         raise ValueError("expand needs an Experiment")

@@ -71,6 +71,10 @@ class EMACollector(Collector):
             shop_floor = ShopFloor(env=env, ema_alpha=0.05)
             env.run(until=1000)
             print(shop_floor.metrics.ema_makespan)
+
+    Args:
+        shopfloor: The shop floor whose events the collector takes.
+        alpha: The smoothing factor of the averages, in ``(0, 1]``.
     """
 
     subscribes: ClassVar = (JobFinished,)
@@ -129,6 +133,9 @@ class ShopFloorTimeSeries(Collector):
             series = ShopFloorTimeSeries(shop_floor).attach(env)
             env.run(until=1000)
             series.plot_wip()
+
+    Args:
+        shopfloor: The shop floor whose events the collector takes.
     """
 
     subscribes: ClassVar = (ShopFloorEntered, ShopFloorWipUpdated, JobFinished)
@@ -233,6 +240,9 @@ class CurrentWorkloadCollector(Collector):
 
     The work drops when the operation completes, not when the server is released: an after-operation hook that
     holds the server does not keep completed work in the total. The sums are exactly rounded.
+
+    Args:
+        shopfloor: The shop floor whose events the collector takes.
     """
 
     subscribes: ClassVar = (ShopFloorEntered, OperationCompleted, JobFinished)
@@ -275,6 +285,9 @@ class ServerTimeSeries(Collector):
       waiting.
     - ``ut``: ``(time, busy slots / capacity)``, starting with the value when the collector is created, then one
       point per change (a request granted or released).
+
+    Args:
+        server: The server whose events the collector takes.
     """
 
     subscribes: ClassVar = (JobQueued, JobGranted, JobQueueLeft, JobReleased)
@@ -375,6 +388,9 @@ class ShopFloorKPIs(Collector):
 
     A KPI without observations, or over an empty window, is left out of :meth:`scalars`. Attach the collector
     before the run: the time-weighted signals start from the state at activation.
+
+    Args:
+        shopfloor: The shop floor whose events the collector takes.
     """
 
     kpis: ClassVar = (

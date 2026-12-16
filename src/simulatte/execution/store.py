@@ -219,6 +219,13 @@ def _remove(path: Path) -> None:
 
 
 class RunStore:
+    """The store of a project's runs: requests, attempts, results, experiments and their replications.
+
+    It is the ``.simulatte`` directory of a project. Open it with :meth:`open` and use it as a context manager, or
+    call :meth:`close`. The methods listed in the API reference read a finished run; the others belong to the
+    coordinator and can change in any release.
+    """
+
     schema_version = 2
 
     def __init__(self, root: Path):
@@ -231,6 +238,14 @@ class RunStore:
 
     @classmethod
     def open(cls, root: Path) -> RunStore:
+        """Open the store at `root`, creating it when the directory is empty.
+
+        Args:
+            root: The store's directory, usually ``.simulatte`` in the project.
+
+        Returns:
+            The open store.
+        """
         store = cls(root)
         _directory(store.root)
         try:
@@ -641,6 +656,17 @@ class RunStore:
             db.execute("UPDATE slots SET active=NULL WHERE name=?", (row["slot"],))
 
     def result(self, attempt_id: str):
+        """The published result of an attempt.
+
+        Args:
+            attempt_id: The id of an attempt, the ``attempt`` of a replication.
+
+        Returns:
+            result (PublishedResult): Its directory under ``results/``, its run manifest and its fingerprint.
+
+        Raises:
+            KeyError: The attempt has no result.
+        """
         from simulatte.execution.publication import PublishedResult
         from simulatte.execution.schema import _mapping
 
@@ -683,6 +709,17 @@ class RunStore:
         return identity
 
     def experiment(self, experiment_id: str) -> dict:
+        """A stored experiment definition.
+
+        Args:
+            experiment_id: The id of the experiment.
+
+        Returns:
+            Its record, with the definition under ``definition``.
+
+        Raises:
+            KeyError: The store has no such experiment.
+        """
         with self._transaction() as db:
             row = db.execute("SELECT * FROM experiments WHERE id=?", (experiment_id,)).fetchone()
         if row is None:
@@ -747,6 +784,17 @@ class RunStore:
         return run
 
     def experiment_run(self, run_id: str) -> dict:
+        """The record of an experiment run.
+
+        Args:
+            run_id: The id of an experiment run.
+
+        Returns:
+            The run's record, with its status and its configurations.
+
+        Raises:
+            KeyError: The store has no such run.
+        """
         with self._transaction() as db:
             row = db.execute("SELECT * FROM experiment_runs WHERE id=?", (run_id,)).fetchone()
             if row is None:
@@ -769,15 +817,21 @@ class RunStore:
         }
 
     def replications(self, run_id: str, *, status: str | None = None) -> list[dict]:
-        """Replications in dispatch order: replication-major, then configuration.
+        """The replications of a run, in dispatch order: by replication index, then by configuration.
 
-        A replication whose attempt ended with a :class:`~simulatte.failures.RunFailure` also carries its
-        ``failure_kind``, ``failure_kpis`` (the KPIs up to the failure), ``stopped_at`` (the failure instant) and
-        ``failure_diagnosis`` (the failure's diagnosis as the child stored it), read from the attempt's details; they
-        are None for every other replication, and for an attempt written before the child reported them.
-        ``error`` is the message the attempt ended with (a run failure's, or the text of an exception in the model),
-        None for an attempt that has none; ``exception`` is the name of the type of the exception that ended it, None
-        for an attempt whose child did not report one (a lost worker, a store written before it was kept).
+        A replication whose attempt ended with a :class:`~simulatte.failures.RunFailure` also carries
+        ``failure_kind``, ``failure_kpis`` (the KPIs up to the failure), ``stopped_at`` (the instant of the failure)
+        and ``failure_diagnosis``; they are None for every other replication. ``error`` is the message the attempt
+        ended with, and ``exception`` the name of the type of the exception that ended it, each None when the attempt
+        has none.
+
+        Args:
+            run_id: The id of an experiment run.
+            status: Keep only the replications in this status; None for all.
+
+        Returns:
+            One dictionary per replication, with ``configuration``, ``index``, ``seed``, ``status`` and ``attempt``
+            among its keys.
         """
         with self._transaction() as db:
             rows = db.execute(
@@ -811,7 +865,14 @@ class RunStore:
         return replications
 
     def replication_kpis(self, run_id: str) -> dict[tuple[int, int], dict[str, Any]]:
-        """KPI scalars of the succeeded and reused replications, by ``(configuration, index)``."""
+        """The KPI scalars of the replications that have a result.
+
+        Args:
+            run_id: The id of an experiment run.
+
+        Returns:
+            The scalars by ``(configuration, index)``.
+        """
         with self._transaction() as db:
             rows = db.execute(
                 "SELECT r.configuration,r.idx,k.name,k.value FROM replications r "
@@ -824,8 +885,15 @@ class RunStore:
         return scalars
 
     def replication_artifacts(self, run_id: str) -> dict[tuple[int, int], dict[str, str]]:
-        """The published artifacts of the succeeded and reused replications, ``{path: sha256}`` (the hexadecimal
-        SHA-256 of the file's bytes) by ``(configuration, index)``; a replication that published none is absent."""
+        """The files that the replications with a result published.
+
+        Args:
+            run_id: The id of an experiment run.
+
+        Returns:
+            ``{path: sha256}`` by ``(configuration, index)``, the hash being the hexadecimal SHA-256 of the file's
+            bytes. A replication that published none is absent.
+        """
         with self._transaction() as db:
             rows = db.execute(
                 "SELECT r.configuration,r.idx,f.path,f.sha256 FROM replications r "
@@ -1142,6 +1210,7 @@ class RunStore:
                 _remove(path)
 
     def close(self) -> None:
+        """Close the store and release its lock."""
         with self._mutex:
             if self._closed:
                 return

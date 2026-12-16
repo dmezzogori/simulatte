@@ -338,50 +338,122 @@ class Holder:
     that each position's id holds the holder's): a rack's slots, a staging area's cells."""
 
     def service_nodes(self) -> frozenset[Node]:
-        """The nodes at which a vehicle serves the positions; no vehicle may rest on one."""
+        """The nodes at which a vehicle serves the positions; no vehicle may rest on one.
+
+        Returns:
+            The nodes; for a holder without geometry, the node of each position.
+        """
         return frozenset(position.node for position in self.positions)
 
     def free_positions(self) -> tuple[Position, ...]:
-        """The free positions, in index order."""
+        """The free positions.
+
+        Returns:
+            The positions that are neither occupied nor reserved, in index order.
+        """
         return tuple(position for position in self.positions if position.state is PositionState.FREE)
 
     def pallets(self, sku: SKU | None = None) -> tuple[Pallet, ...]:
-        """The pallets held now, in index order, of `sku` when given."""
+        """The pallets held now.
+
+        Args:
+            sku: Keep only the pallets of this SKU; None for all.
+
+        Returns:
+            The pallets, in index order.
+        """
         found = (position.pallet for position in self.positions)
         return tuple(pallet for pallet in found if pallet is not None and (sku is None or pallet.sku == sku))
 
     def check_reachable(self, position: Position, agv: AGV, operation: Operation) -> str | None:
-        """The name of the rule that forbids `agv` to serve `position` now, or None when it can."""
+        """Whether `agv` can serve `position` now.
+
+        Args:
+            position: A position of the holder.
+            agv: The vehicle that serves it.
+            operation: ``"pick_up"`` or ``"drop_off"``.
+
+        Returns:
+            The name of the rule that forbids it, or None when the vehicle can serve the position.
+        """
         return None
 
     def service(self, position: Position, pallet: Pallet, agv: AGV, operation: Operation) -> Service:
-        """Called once when a service starts; draws the holder's random times."""
+        """Called once when a service starts; draws the holder's random times.
+
+        Args:
+            position: A position of the holder.
+            pallet: The pallet picked up or dropped off.
+            agv: The vehicle that serves it.
+            operation: ``"pick_up"`` or ``"drop_off"``.
+
+        Returns:
+            The holder's own time for the service and its phases, added to the vehicle's base time.
+        """
         return Service()
 
     def service_time(
         self, agv_type: AGVType, position: Position, operation: Operation, *, load_weight: float = 0.0
     ) -> float:
-        """The holder's own time for that service at a full battery, without the vehicle's base time; draws
-        nothing."""
+        """The holder's own time for a service at a full battery, without the vehicle's base time. It draws nothing.
+
+        Args:
+            agv_type: The type of the vehicle.
+            position: A position of the holder.
+            operation: ``"pick_up"`` or ``"drop_off"``.
+            load_weight: The weight the vehicle carries.
+
+        Returns:
+            The time; 0 for a holder with no time of its own.
+        """
         return 0.0
 
     def service_lock(self, position: Position) -> simpy.Resource | None:
-        """The exclusive lock of a service at `position`, or None when the service is not exclusive."""
+        """The exclusive lock of a service at `position`.
+
+        Args:
+            position: A position of the holder.
+
+        Returns:
+            A resource that one vehicle holds during its service, or None when the service is not exclusive.
+        """
         return None
 
     def approach(self, position: Position, operation: Operation) -> tuple[Node, ...]:
-        """The fixed path from the node where the router hands over to ``position.node``, both included."""
+        """The fixed path from the node where the router hands over to ``position.node``.
+
+        Args:
+            position: A position of the holder.
+            operation: ``"pick_up"`` or ``"drop_off"``.
+
+        Returns:
+            The nodes of the path, both ends included; one node for a holder without rows.
+        """
         return ()
 
     def lanes(self) -> tuple[object, ...]:
-        """The holder's lanes; none for a holder without rows."""
+        """The holder's lanes.
+
+        Returns:
+            The lanes, in row order; none for a holder without rows.
+        """
         return ()
 
     def picked_up(self, position: Position, pallet: Pallet) -> None:
-        """Hook called after the position changed at the end of a pick-up."""
+        """Hook called after the position changed at the end of a pick-up.
+
+        Args:
+            position: The position that changed.
+            pallet: The pallet moved.
+        """
 
     def dropped_off(self, position: Position, pallet: Pallet) -> None:
-        """Hook called after the position changed at the end of a drop-off."""
+        """Hook called after the position changed at the end of a drop-off.
+
+        Args:
+            position: The position that changed.
+            pallet: The pallet moved.
+        """
 
     def _begin_service(
         self, position: Position, agv: AGV, mission: Mission, operation: Operation, *, deltas: Deltas = Deltas.EMPTY
@@ -450,9 +522,18 @@ def _book(env: Environment) -> _Book:
 
 
 def create_pallet(position: Position, sku: SKU, *, tags: Mapping[str, Any] | None = None) -> Pallet:
-    """A new pallet of `sku` at the free `position` (``ValueError`` for a position that is not free).
+    """Create a pallet of `sku` at the free `position`. Emits ``pallet.created``.
 
-    `tags` is a mapping of wire values for the layer above. Emits ``pallet.created``.
+    Args:
+        position: A free position.
+        sku: The SKU of the pallet.
+        tags: Optional mapping of values of your own, kept on the pallet.
+
+    Returns:
+        The new pallet.
+
+    Raises:
+        ValueError: The position is not free.
     """
     if position.state is not PositionState.FREE:
         raise ValueError(f"position {position.id} is {position.state.value}, a pallet is created at a free position")
@@ -484,12 +565,17 @@ def create_pallet(position: Position, sku: SKU, *, tags: Mapping[str, Any] | Non
 
 
 def remove_pallet(pallet: Pallet) -> None:
-    """Take `pallet` out of the model from its position; emits ``pallet.removed``.
+    """Take `pallet` out of the model from its position. Emits ``pallet.removed``.
 
-    ``ValueError``, changing nothing, for a pallet that is on a vehicle, was removed already, has an exit reservation
-    (the mission that will take it must end it first) or has an open transport request (cancel it first). The
-    coordinator's round refuses to assign such a pallet without its request; a mission given to it directly by
-    ``Fleet.assign`` reaches this error when a sink removes the pallet at the drop-off.
+    A mission given directly by ``Fleet.assign`` to a pallet with an open request reaches the error below when a sink
+    removes the pallet at the drop-off; the coordinator's round refuses such an assignment.
+
+    Args:
+        pallet: A pallet at a position.
+
+    Raises:
+        ValueError: With nothing changed: the pallet is on a vehicle, was removed already, has an exit reservation (the
+            mission that will take it must end first) or has an open transport request (cancel it first).
     """
     position = pallet.holder
     if not isinstance(position, Position):
@@ -522,5 +608,12 @@ def remove_pallet(pallet: Pallet) -> None:
 
 
 def live_pallets(env: Environment) -> tuple[Pallet, ...]:
-    """The pallets created and not removed in `env`, in creation order."""
+    """The pallets created and not removed in `env`.
+
+    Args:
+        env: An environment.
+
+    Returns:
+        The pallets, in creation order.
+    """
     return tuple(_book(env).live.values())

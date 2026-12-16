@@ -30,7 +30,15 @@ def default_local_slots() -> int:
 
 @dataclass(frozen=True, slots=True)
 class SlotConfig:
-    """Number of local experiment slots (``0`` leaves only the interactive slot) and remote workers."""
+    """The slots a coordinator runs replications on.
+
+    Args:
+        local: The number of local experiment slots; 0 leaves only the interactive slot.
+        workers: The remote workers, each contributing its own slots.
+
+    Raises:
+        ValueError: `local` is not an integer between 0 and 64.
+    """
 
     local: int = field(default_factory=default_local_slots)
     workers: tuple[WorkerSpec, ...] = ()

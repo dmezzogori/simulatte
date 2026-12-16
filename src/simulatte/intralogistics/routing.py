@@ -184,24 +184,28 @@ def shortest_path(
 
 
 class ShortestDistanceRouter:
-    """Cost is the path length (``graph.path_length`` of the route); a leg that needs an avoided resource, or enters an
-    avoided node, is excluded.
+    """Router whose cost is the length of the route.
 
-    With ``"dijkstra"`` the router keeps the search from an origin and continues it for the next destination asked from
-    there, which gives the route a new search would give. A kept search also keeps the cost of each route it has
-    answered, so a destination asked again gets the float computed the first time, not a new sum. The router keeps at
-    most `max_states` searches, the least recently used discarded beyond it; 0 keeps none. Only a request that
-    :func:`~simulatte.intralogistics.route_search.reusable` accepts is answered from a kept search: one that avoids
-    nothing, on a built-in view of a layout-built graph, from the graph's own node object. A* never is.
+    A leg that needs an avoided resource, or enters an avoided node, is excluded.
 
-    The bound is a count of searches over all the graphs the router has searched, and what a search holds grows with
-    its graph: a search by length takes 21 to 22 bytes per node settled everywhere, the kept costs included, and at most
-    24.7 at any point (measured with ``tracemalloc`` on CPython 3.14.3, on lattices of 2,562 to 22,562 nodes). The
-    default bound of 1,024 therefore holds at most about 25 MB per 1,000 nodes (65 MB on 2,562 nodes), and the layout's
-    default limit of 100,000 nodes would give about 2.5 GB (extrapolated, not measured). A graph searched also holds,
-    shared by its searches, an index of 270 to 305 bytes per node. Pass a smaller `max_states` for a large graph; 0
-    keeps no search. See :data:`~simulatte.intralogistics.route_search.DEFAULT_MAX_STATES`.
+    With ``"dijkstra"`` the router keeps the search from an origin and continues it for the next destination asked
+    from there, which gives the route a new search would give. A request is answered from a kept search only when it
+    avoids nothing and is made on a built-in view of a layout-built graph, from the graph's own node. A* keeps no
+    search.
+
+    The memory the kept searches hold grows with the graph: with the default `max_states`, up to about 25 MB per
+    1,000 nodes. Pass a smaller `max_states` for a large graph.
+
+    Args:
+        algorithm: ``"dijkstra"`` or ``"astar"``.
+        max_states: The most searches the router keeps, the least recently used discarded beyond it; 0 keeps none.
     """
+
+    # Memory of the kept searches, measured with tracemalloc on CPython 3.14 on lattices of 2,562 to 22,562 nodes: a
+    # search by length takes 21 to 22 bytes per node settled everywhere, the kept costs included, and at most 24.7 at
+    # any point. A kept search also keeps the cost of each route it has answered, so a destination asked again gets the
+    # float computed the first time, not a new sum. A graph searched also holds, shared by its searches, an index of 270
+    # to 305 bytes per node.
 
     _states: SearchStates[LengthSearch] | None = None  # None for a subclass that does not call this constructor
 
@@ -554,50 +558,43 @@ def checked_turning(agv_type: AGVType, name: str, angle: float) -> float:
 
 
 class FastestRouter:
-    """Cost is the time the request's AGV needs: its legs at ``min(v_max, speed_limit)``, or by ``travel_time`` for a
-    profile without limits, and its turns; see :class:`_Timing`. The limits are those of the request's load
-    and the AGV's battery level now. A vehicle that cannot move (``v_max`` or ``accel`` not positive) has no route.
+    """Router whose cost is the time the request's vehicle needs.
 
-    The AGV's heading is taken as its heading at the origin: the first arc pays the turn from it, at rest. With a
-    turning model (``corner_speed`` for a profile with limits, or ``turn_time``) the search state is the node and the
-    arc that entered it, and a node is never left for the node the AGV came from. The route is the least-cost walk
-    cut to a simple path: where a turn time makes a walk that returns to a node cheaper, it is cut at the first visit
-    and its cost is that of the cut route. It is therefore not guaranteed to be the least-cost simple path.
+    The time is that of the legs at ``min(v_max, speed_limit)``, or by ``travel_time`` for a profile without limits,
+    plus the turns. The limits are those of the request's load and the vehicle's battery level now. A vehicle that
+    cannot move (``v_max`` or ``accel`` not positive) has no route.
 
-    A request without an AGV is routed by length, as :class:`ShortestDistanceRouter` does, and its cost is a length:
-    a cost is comparable only within one router and one kind of request. A leg is excluded when it enters an avoided
-    node or needs an avoided resource, as for :class:`ShortestDistanceRouter`. Ties break by node id.
+    The vehicle's heading is taken as its heading at the origin: the first arc pays the turn from it, at rest. With a
+    turning model (``corner_speed`` for a profile with limits, or ``turn_time``) a node is never left for the node
+    the vehicle came from. The route is the least-cost walk cut to a simple path, so with a turn time it is not
+    guaranteed to be the least-cost simple path.
 
-    The router keeps the search from an origin and continues it for the next destination asked from there, which gives
-    the route a new search would give. It keeps at most `max_states` searches of every kind together, the least
-    recently used discarded beyond it; 0 keeps none. A request without an AGV continues a search by length, as
-    :class:`ShortestDistanceRouter` does. A request with an AGV continues the search kept for everything its times
-    depend on (:meth:`_Timing.key`): for a profile with limits the origin and ``v_max``, with a turning model also the
-    heading at the origin, the AGV type, ``accel`` and ``decel``; for a profile without limits the origin, the AGV type,
-    the load, the battery level and, with a turning model, the heading. The limits are sampled at every request as
-    before, so a vehicle that cannot move still has no route. Only a request that
-    :func:`~simulatte.intralogistics.route_search.reusable` accepts is answered from a kept search, and only if those
-    values are floats or ints (an ``int`` and an equal ``float`` never share a search) and the load and the level are
-    not -0.0; a request of :class:`CongestionAwareRouter` that carries a penalty never is. A continued search calls
-    ``turn_time``, ``corner_speed`` and ``travel_time`` at most as often as separate searches would, and never with
-    other arguments (``limits`` once per request, as before), so ``travel_time`` of a profile without limits must be
-    pure, as the other three already must.
+    A request without a vehicle is routed by length, as :class:`ShortestDistanceRouter` does, and its cost is a
+    length: a cost is comparable only within one router and one kind of request. A leg is excluded when it enters an
+    avoided node or needs an avoided resource. Ties break by node id.
 
-    The bound is a count of searches of every kind over all the graphs the router has searched, and what a search holds
-    grows with its graph (measured with ``tracemalloc`` on CPython 3.14.3, on lattices of 2,562 to 22,562 nodes): a
-    search by time without a turning model takes 13 to 14 bytes per node settled everywhere and at most 16.7 at any
-    point, a search by length (for requests without an AGV, which keeps the cost of each route it has answered) 21 to
-    22 and at most 24.7, and a search with a turning model 32 bytes per directed arc settled everywhere and at most
-    40.5. The default bound of 1,024 therefore holds at most about 17 MB per 1,000 nodes in searches by time, 25 MB in
-    searches by length, or about 42 MB per 1,000 arcs with a turning model (44 MB, 65 MB and 210 MB on 2,562 nodes and
-    5,024 arcs); the layout's default limit of 100,000 nodes would give about 1.7 GB by time without a turning model and
-    2.5 GB by length (extrapolated, not measured). A graph searched by time also holds, shared by its searches, an index
-    of 270 to 305 bytes per node and a table of about 210 bytes per arc. Vehicles whose limits follow the battery (the
-    default :class:`~simulatte.intralogistics.speed.TrapezoidalProfile` does) or whose profile has no limits give every
-    battery level a search of its own, so the router fills its bound with searches that are not asked again. Pass a
-    smaller `max_states` for a large graph; 0 keeps no search. See
-    :data:`~simulatte.intralogistics.route_search.DEFAULT_MAX_STATES`.
+    The router keeps the search from an origin and continues it for the next destination asked from there, which
+    gives the route a new search would give. A search is kept for everything its times depend on, so vehicles whose
+    limits follow the battery level give every level a search of its own. ``limits``, ``corner_speed``, ``turn_time``
+    and ``travel_time`` must be pure functions.
+
+    The memory the kept searches hold grows with the graph: with the default `max_states`, up to about 17 MB per
+    1,000 nodes, or about 42 MB per 1,000 arcs with a turning model. Pass a smaller `max_states` for a large graph.
+
+    Args:
+        max_states: The most searches the router keeps, the least recently used discarded beyond it; 0 keeps none.
     """
+
+    # A request with a vehicle continues the search kept for everything its times depend on: for a profile with limits
+    # the origin and v_max, with a turning model also the heading at the origin, the AGV type, accel and decel; for a
+    # profile without limits the origin, the AGV type, the load, the battery level and, with a turning model, the
+    # heading. A request is answered from a kept search only if those values are floats or ints (an int and an equal
+    # float never share a search) and the load and the level are not -0.0; a request of CongestionAwareRouter that
+    # carries a penalty never is. Memory, measured with tracemalloc on CPython 3.14 on lattices of 2,562 to 22,562
+    # nodes: a search by time without a turning model takes 13 to 14 bytes per node settled everywhere and at most 16.7
+    # at any point, a search by length 21 to 22 and at most 24.7, and a search with a turning model 32 bytes per
+    # directed arc settled everywhere and at most 40.5. A graph searched by time also holds, shared by its searches, an
+    # index of 270 to 305 bytes per node and a table of about 210 bytes per arc.
 
     _states: SearchStates[Any] | None = None  # None for a subclass that does not call this constructor
 
@@ -683,23 +680,28 @@ class _Congestion:
 
 
 class CongestionAwareRouter:
-    """A heuristic that steers a route away from legs that are busy now; it does not claim an optimum.
+    """A heuristic router that steers a route away from legs that are busy now; it does not claim an optimum.
 
-    The cost is that of `base` (:class:`FastestRouter`, the default, or :class:`ShortestDistanceRouter`; any other base,
-    or a subclass of one of them, raises ``TypeError``) plus, for each leg, ``wait_weight * w * exp(-t / horizon)``.
-    `t` is the cost accumulated when the search expands the leg, in the unit of `base`, so a leg far ahead counts less:
-    it will have changed by the time the AGV gets there. `w` is the largest, over the resources of the leg that the
-    holders make inadmissible for the requesting AGV now (``view.blockers``, which ignores the queue and the gate), of
-    ``(blocking holders + pending claims) * mean_hold``. ``view.pending`` counts the requesting AGV's own queued claim
-    too, so during a reroute the resource it waits for counts one claim more. ``Route.cost`` includes the penalties.
+    The cost is that of `base` plus, for each leg, ``wait_weight * w * exp(-t / horizon)``. `t` is the cost
+    accumulated when the search expands the leg, in the unit of `base`, so a leg far ahead counts less: it will have
+    changed by the time the vehicle gets there. `w` is the largest, over the resources of the leg that their holders
+    make inadmissible for the requesting vehicle now, of ``(blocking holders + pending claims) * mean_hold``.
+    ``Route.cost`` includes the penalties.
 
-    The penalty depends on the cost at which a leg is reached, which a shortest-path search does not model, and `w` is
-    a snapshot of the traffic now: the route is a good one, not the best one. Without an AGV in the request no penalty
-    applies, and with ``wait_weight`` 0 the result is the base router's. Where no penalty applies the route and its cost
-    equal the base router's exactly.
+    The traffic is read as it is now, so the route is a good one, not the best one. Without a vehicle in the request
+    no penalty applies, and where no penalty applies the route and its cost equal the base router's exactly.
 
     Under this router the reroute ratio of :class:`~simulatte.intralogistics.traffic_policy.StandardTrafficPolicy`
-    (``max_detour``) compares costs that include penalties, so it no longer bounds the detour in time.
+    (``max_detour``) compares costs that include penalties, so it does not bound the detour in time.
+
+    Args:
+        base: The router whose cost the penalties are added to: a :class:`FastestRouter` (the default) or a
+            :class:`ShortestDistanceRouter`.
+        wait_weight: The weight of the penalties; 0 gives the base router's result.
+        horizon: How far ahead a busy leg still counts, in the unit of the base router's cost.
+
+    Raises:
+        TypeError: `base` is neither of the two routers, or is a subclass of one.
     """
 
     def __init__(

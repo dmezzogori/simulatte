@@ -106,18 +106,33 @@ class Fleet(Entity, kind="fleet"):
 
     The fleet takes no decision: it never chooses a vehicle, a charger, a parking area, a position or a moment. Its
     commands, :meth:`assign`, :meth:`revoke`, :meth:`replace_pallet`, :meth:`send` and :meth:`charge`, may be called by
-    any code at any time; each validates completely before it changes anything and either applies completely or raises
-    :class:`~simulatte.intralogistics.control.InvalidDecision` with the rule it breaks, changing nothing. A layer above
-    adds its checks and notifications through `rules`. Its :attr:`executor` carries out the missions, moves and
-    charges and is the :class:`~simulatte.intralogistics.travel.TravelHost` of the fleet's travels.
+    any code at any time. Each validates completely before it changes anything, and either applies completely or raises
+    :class:`~simulatte.intralogistics.control.InvalidDecision` with the rule it breaks, changing nothing.
 
-    The vehicles share one ``AGVType`` (``ValueError`` otherwise); the fleet takes each (``agv.fleet``,
-    ``fleet.agv_added``) and places it with the traffic controller at activation. ``traffic_controller`` defaults to
-    :class:`~simulatte.intralogistics.traffic.FreeFlowController`, ``router`` to
-    :class:`~simulatte.intralogistics.routing.ShortestDistanceRouter`. The coordinator that takes the fleet records
-    itself on it, privately; without one, a mission given to an idle vehicle starts at once, a vehicle that
-    becomes idle is passed to the traffic controller's ``idle``, and :meth:`make_way` refuses. Its id is ``name`` when
-    given, otherwise ``fleet-<n>``. Its state (:data:`FLEET_STATE`) is the traffic counters of its vehicles.
+    The fleet takes each vehicle (``agv.fleet``, ``fleet.agv_added``) and places it with the traffic controller at
+    activation. Its :attr:`executor` carries out the missions, moves and charges.
+
+    Without a coordinator, a mission given to an idle vehicle starts at once, a vehicle that becomes idle is passed to
+    the traffic controller's ``idle``, and :meth:`make_way` refuses. Its recorded state (:data:`FLEET_STATE`) is the
+    traffic counters of its vehicles.
+
+    Args:
+        env: The environment.
+        graph: The handle of the network the vehicles travel on, ``env.layout.graph()``.
+        vehicles: The vehicles, all of one :class:`~simulatte.intralogistics.agv.AGVType`.
+        parking_areas: The parking areas the fleet's vehicles may be sent to.
+        charging_stations: The charging stations the fleet's vehicles may charge at.
+        traffic_controller: The controller that grants the claims of the travels. Defaults to
+            :class:`~simulatte.intralogistics.traffic.FreeFlowController`.
+        router: The router of the travels and of the commands' route checks. Defaults to
+            :class:`~simulatte.intralogistics.routing.ShortestDistanceRouter`.
+        lookahead_margin: Distance added to the braking distance of a kinematic vehicle when its travels claim ahead.
+        rules: Checks and notifications of a layer above, called inside the commands.
+        name: The id of the fleet; ``fleet-<n>`` when not given.
+        label: Optional display label; defaults to the id.
+
+    Raises:
+        ValueError: The vehicles are not all of one type, or `lookahead_margin` is negative or not finite.
     """
 
     state_schema: ClassVar[StateSchema] = FLEET_STATE
@@ -215,7 +230,11 @@ class Fleet(Entity, kind="fleet"):
         self._service_nodes = self._find_service_nodes()
 
     def snapshot(self) -> dict[str, Any]:
-        """Current entity state: the traffic counters."""
+        """Current entity state: the traffic counters.
+
+        Returns:
+            The state, a mapping from field name to value, as events and traces record it.
+        """
         counts = self._traffic_counts
         return {
             "waits": counts["waits"],
@@ -233,29 +252,68 @@ class Fleet(Entity, kind="fleet"):
     # Queries
 
     def current(self, agv: AGV) -> Mission | None:
-        """The mission in progress of `agv`, or None."""
+        """The mission in progress of `agv`.
+
+        Args:
+            agv: A vehicle of the fleet.
+
+        Returns:
+            The mission, or None.
+        """
         return agv.mission
 
     def queue(self, agv: AGV) -> tuple[Mission, ...]:
-        """The confirmed missions of `agv` not started, in the order they will start."""
+        """The confirmed missions of `agv` that have not started.
+
+        Args:
+            agv: A vehicle of the fleet.
+
+        Returns:
+            The missions, in the order they will start.
+        """
         return agv.queue
 
     def busy(self, agv: AGV) -> bool:
-        """Whether `agv` has a mission in progress, a move (:meth:`send`), or a charge travelling or charging."""
+        """Whether `agv` has work in progress.
+
+        Args:
+            agv: A vehicle of the fleet.
+
+        Returns:
+            True for a mission in progress, a move (:meth:`send`), or a charge travelling or charging.
+        """
         return self.executor.busy(agv)
 
     def moving(self, agv: AGV) -> bool:
-        """Whether `agv` is on a rest or make-way move, which :meth:`assign` and :meth:`charge` interrupt."""
+        """Whether `agv` is on a rest or make-way move, which :meth:`assign` and :meth:`charge` interrupt.
+
+        Args:
+            agv: A vehicle of the fleet.
+
+        Returns:
+            True while such a move is under way.
+        """
         return self.executor.moving(agv)
 
     def start_node(self, agv: AGV, *, pick_up: Position | None = None) -> Node:
-        """Where the next travel of `agv` starts: on a rest or make-way move, the node at which an interrupt now would
-        bring it to rest (``executor.travels.stop_node``); otherwise its node. ``RuntimeError`` for a vehicle without a
-        node.
+        """Where the next travel of `agv` starts.
 
-        With `pick_up`, where a mission that picks up there would start (:meth:`assign` validates from it): a move does
-        not come to rest on a junction of the row that the mission's first travel enters while its route has a later
-        node, but on the first later node that is not one (``executor.passing``)."""
+        On a rest or make-way move it is the node at which an interrupt now would bring the vehicle to rest; otherwise
+        it is the vehicle's node.
+
+        Args:
+            agv: A vehicle of the fleet.
+            pick_up: The position a mission would pick up from. With it, the answer is where that mission would start,
+                which :meth:`assign` validates from: a move does not come to rest on a junction of the row that the
+                mission's first travel enters while its route has a later node, but on the first later node that is not
+                one.
+
+        Returns:
+            The node.
+
+        Raises:
+            RuntimeError: The vehicle has no node.
+        """
         if self.moving(agv):
             passing = frozenset() if pick_up is None else self.executor.passing(pick_up)
             return self.executor.travels.stop_node(agv, passing)
@@ -265,56 +323,91 @@ class Fleet(Entity, kind="fleet"):
         return node
 
     def charging(self, agv: AGV) -> bool:
-        """Whether `agv` has a charge: from :meth:`charge` until it departs the station's node."""
+        """Whether `agv` has a charge.
+
+        Args:
+            agv: A vehicle of the fleet.
+
+        Returns:
+            True from :meth:`charge` until the vehicle departs the station's node.
+        """
         return self.executor.charging(agv)
 
     def delayed(self, agv: AGV) -> bool:
-        """Whether `agv` stands out the retry delay of a give-up: of a mission, which is back at the head of its queue,
-        the delay running on during a make-way move made meanwhile; or of a charge's travel, its place reserved,
-        in ``CHARGING_WAIT``, until the delay ends or a move made meanwhile ends."""
+        """Whether `agv` stands out the retry delay of a give-up.
+
+        The give-up is of a mission, which is back at the head of its queue, the delay running on during a make-way move
+        made meanwhile; or of a charge's travel, its place reserved, in ``CHARGING_WAIT``, until the delay ends or a
+        move made meanwhile ends.
+
+        Args:
+            agv: A vehicle of the fleet.
+
+        Returns:
+            True while the delay runs.
+        """
         return self.executor.delayed(agv)
 
     def move_returned(self, agv: AGV) -> SendPurpose | None:
-        """The purpose of the last move (:meth:`send`) of `agv` when it ended at the current time without leaving its
-        node (for example a travel given up at its first claim), where the vehicle still stands. None otherwise: for a
-        move cut short by a mission or a charge, and once another move is sent."""
+        """The purpose of the last move of `agv` when it ended at the current time without leaving its node.
+
+        That is, for example, a travel given up at its first claim, where the vehicle still stands.
+
+        Args:
+            agv: A vehicle of the fleet.
+
+        Returns:
+            The purpose of the move (:meth:`send`). None otherwise: for a move cut short by a mission or a charge, and
+            once another move is sent.
+        """
         return self.executor.move_returned(agv)
 
     def move_ended(self, agv: AGV) -> SendPurpose | None:
-        """The purpose of the last move (:meth:`send`) of `agv` when it ended at the current time, arrived or given up,
-        where the vehicle still stands. None otherwise: for a move cut short by a mission or a charge, and once another
-        move is sent."""
+        """The purpose of the last move of `agv` when it ended at the current time, arrived or given up.
+
+        It is given while the vehicle still stands where the move ended.
+
+        Args:
+            agv: A vehicle of the fleet.
+
+        Returns:
+            The purpose of the move (:meth:`send`). None otherwise: for a move cut short by a mission or a charge, and
+            once another move is sent.
+        """
         return self.executor.move_ended(agv)
 
     # Commands
 
     def assign(self, pallet: Pallet, destination: Position, agv: AGV, after: Mission | None = None) -> Mission:
-        """Confirm a mission of `agv` that moves `pallet` from its position to `destination`, after the mission
-        `after` in the vehicle's queue (None: at once). Returns the mission.
+        """Confirm a mission of `agv` that moves `pallet` from its position to `destination`.
 
-        Validation, in this order: a vehicle of the fleet (``unknown_vehicle``); the pallet at a position
-        (``pallet_not_at_position``) with no exit reservation (``pallet_taken``); a destination that is not the pallet's
-        position (``same_position``), whose holder is live (``holder_retired``) and that is free
-        (``destination_not_free``); the type's ``compatible`` for the pallet and the destination (``incompatible``); a
-        vehicle without a charge (``vehicle_charging``); without `after`, an empty queue and a vehicle that is not busy
-        unless it is moving (``vehicle_busy``), else `after` the last mission of the queue, or the mission in progress
-        with an empty queue, neither concluded nor revoked (``queue_order``); the holders' ``check_reachable``;
-        ``rules.check_assign``; a route from :meth:`start_node` with the pallet's position as `pick_up` (or from
-        `after`'s destination) to the pallet's node and from there to the destination's node (``unreachable``), each
-        composed as the executor will travel it (:func:`~simulatte.intralogistics.lanes.lane_route`): the first starts
-        with the vehicle's way out of its row from the start node (the part of ``executor.head`` from there, or, after
-        `after`, the reversal of the approach by which `after` drops off) and ends with the pick-up approach; the
-        second starts with the reversal of the pick-up approach, or with the first's head when the vehicle already
-        stands on the pallet's node (a leg on its goal is not travelled), and ends with the drop-off approach.
-
-        Applying: the pallet's exit and the destination are reserved, the mission joins the queue
+        The pallet's exit and the destination are reserved, the mission joins the vehicle's queue
         (``mission.confirmed``) and ``rules.confirmed`` is called. A mission given to an idle vehicle starts at once
-        without a coordinator; with one the vehicle is ready (``VEHICLE_READY``) and the coordinator starts it. One
-        given to a moving vehicle interrupts the move and starts where the vehicle comes to rest.
+        without a coordinator; with one the vehicle is ready (``VEHICLE_READY``) and the coordinator starts it. A
+        mission given to a moving vehicle interrupts the move and starts where the vehicle comes to rest.
 
-        The fleet does not look at transport requests: a pallet with an open request is assigned here all the same (the
-        coordinator's round refuses it unless the ``Assign`` names that request), and a sink that removes it at the
-        drop-off then raises ``ValueError`` (``remove_pallet``); cancel the request first.
+        The fleet does not look at transport requests: a pallet with an open request is assigned here all the same, and
+        a sink that removes it at the drop-off then raises ``ValueError``. Cancel the request first, or assign through
+        the coordinator's round, which refuses the pallet unless the ``Assign`` names that request.
+
+        Args:
+            pallet: The pallet to move, at a position.
+            destination: The free position to drop it at.
+            agv: The vehicle of the fleet that carries it.
+            after: The mission of the vehicle's queue that this one follows; None to start at once.
+
+        Returns:
+            The confirmed mission.
+
+        Raises:
+            InvalidDecision: With nothing changed, for the first rule broken, checked in this order:
+                ``unknown_vehicle``; ``pallet_not_at_position``; ``pallet_taken`` (the pallet has an exit reservation);
+                ``same_position``; ``holder_retired``; ``destination_not_free``; ``incompatible`` (the type's
+                ``compatible`` refuses the pallet or the destination); ``vehicle_charging``; ``vehicle_busy`` (without
+                `after`, the vehicle has a queue or is busy and not moving); ``queue_order`` (`after` is not the last
+                mission of the queue, or is concluded or revoked); a rule of the holders' ``check_reachable``; a rule of
+                ``rules.check_assign``; ``unreachable`` (no route from the start node to the pallet's node, or from
+                there to the destination's).
         """
         self._check_vehicle(agv)
         origin = self._check_pallet(pallet, destination)
@@ -373,16 +466,22 @@ class Fleet(Entity, kind="fleet"):
         return mission
 
     def revoke(self, mission: Mission) -> None:
-        """Revoke the confirmed `mission`: a mission of the fleet (``unknown_mission``) not started
-        (``mission_started``), then ``rules.check_revoke``, then, for a mission that follows it, the routes of its two
-        legs from the start it would get, as :meth:`assign` composes them (``unreachable``, naming the follower).
+        """Revoke the confirmed `mission`, which has not started.
 
-        Applying: both reservations are released (``revoked``), a mission that followed it follows its predecessor, it
-        leaves the queue (``mission.revoked``) and ``rules.revoked`` is called. A vehicle standing out the retry delay
-        of the mission is ``IDLE`` at once. A vehicle whose next mission it was and that has nothing in progress is
-        raised ``VEHICLE_IDLE`` when its queue is now empty, ``VEHICLE_READY`` when a follower is now next (without a
-        coordinator, it is passed to its traffic controller's ``idle``, or starts the follower). A transport request the
-        mission served stays closed: a model that still wants the transport opens a new one.
+        Both reservations are released, a mission that followed it follows its predecessor, it leaves the queue
+        (``mission.revoked``) and ``rules.revoked`` is called. A vehicle standing out the retry delay of the mission is
+        ``IDLE`` at once. A vehicle whose next mission it was and that has nothing in progress is raised
+        ``VEHICLE_IDLE`` when its queue is now empty and ``VEHICLE_READY`` when a follower is now next.
+
+        A transport request the mission served stays closed: a model that still wants the transport opens a new one.
+
+        Args:
+            mission: A confirmed mission of the fleet.
+
+        Raises:
+            InvalidDecision: With nothing changed, for the first rule broken, checked in this order:
+                ``unknown_mission``; ``mission_started``; a rule of ``rules.check_revoke``; ``unreachable`` (a mission
+                that follows it would have no route from the start it would get; the rule names the follower).
         """
         self._check_mission(mission)
         self._check_rule(self.rules.check_revoke(mission), f"the fleet's rules refuse to revoke {mission.id}")
@@ -415,14 +514,19 @@ class Fleet(Entity, kind="fleet"):
         self.executor.revoked(mission, head=head)
 
     def replace_pallet(self, mission: Mission, pallet: Pallet) -> None:
-        """Give the confirmed `mission` another pallet: the checks of :meth:`revoke` except ``rules.check_revoke`` and
-        the routes of a follower (a mission of the fleet, ``unknown_mission``, not started, ``mission_started``), then
-        those of the pallet in :meth:`assign` (its position, its exit, the destination, ``compatible``, the
-        ``check_reachable`` of its holder), ``rules.check_replace`` and the routes from the mission's start node
-        (``unreachable``).
+        """Give the confirmed `mission`, which has not started, another pallet.
 
-        Applying: the exit reservation moves from the previous pallet to `pallet` (``replaced``) and
-        ``rules.replaced`` is called.
+        The exit reservation moves from the previous pallet to `pallet` and ``rules.replaced`` is called.
+
+        Args:
+            mission: A confirmed mission of the fleet.
+            pallet: The pallet it moves instead, at a position.
+
+        Raises:
+            InvalidDecision: With nothing changed, for the first rule broken, checked in this order:
+                ``unknown_mission``; ``mission_started``; the pallet's rules of :meth:`assign` (its position, its exit,
+                the destination, ``incompatible``, its holder's ``check_reachable``); a rule of ``rules.check_replace``;
+                ``unreachable`` (no route from the mission's start node).
         """
         self._check_mission(mission)
         agv, destination = mission.agv, mission.destination
@@ -440,22 +544,26 @@ class Fleet(Entity, kind="fleet"):
         self.rules.replaced(mission, previous)
 
     def send(self, agv: AGV, target: Node | ParkingArea | ChargingStation, purpose: SendPurpose) -> None:
-        """Move `agv` without a pallet to `target` for `purpose` (``rest``, ``make_way`` or ``charging``).
+        """Move `agv` without a pallet to `target`.
 
-        Validation, in this order: a vehicle of the fleet (``unknown_vehicle``); not busy and with an empty queue
-        (``vehicle_busy``; a vehicle standing still in ``CHARGING_WAIT`` with a charge, its request queued or its
-        travel given up with its place reserved, may be sent to rest or out of the way whatever its queue, a vehicle
-        standing out the retry delay of a mission's give-up may be sent out of the way, and a moving vehicle is
-        busy); an area or a station of the fleet (``unknown_station``); a target
-        that is not the vehicle's node (``same_node``); a parking area with a place available, counting reservations
-        (``parking_full``); a route (``unreachable``); for purpose ``rest``, a target that is not a service node, unless
-        it is a parking area's node (``target_is_service_node``). A node that is the node of a parking area of the fleet
-        is that area: the first of the fleet's areas there with a place available, else the first
-        there, which is refused with ``parking_full``.
+        A place of a parking area is reserved (``parking.reserved``) and the move starts at once. The vehicle takes the
+        place on arrival and frees it when it leaves; a move that ends elsewhere gives the reservation back.
 
-        Applying: a place of the parking area is reserved (``parking.reserved``) and the move starts at once
-        (:meth:`MissionExecutor.move`); the vehicle takes the place on arrival and frees it when it leaves, and a move
-        that ends elsewhere gives the reservation back.
+        A node that is the node of a parking area of the fleet is that area: the first of the fleet's areas there with a
+        place available, else the first there, which is refused with ``parking_full``.
+
+        Args:
+            agv: An idle vehicle of the fleet.
+            target: A node, a parking area or a charging station of the fleet.
+            purpose: ``"rest"``, ``"make_way"`` or ``"charging"``.
+
+        Raises:
+            InvalidDecision: With nothing changed, for the first rule broken, checked in this order:
+                ``unknown_vehicle``; ``vehicle_busy`` (the vehicle is busy, moving or has a queue; a vehicle standing
+                still in ``CHARGING_WAIT`` with a charge may be sent to rest or out of the way, and one standing out the
+                retry delay of a mission's give-up may be sent out of the way); ``unknown_station``; ``same_node``;
+                ``parking_full``; ``unreachable``; ``target_is_service_node`` (for purpose ``rest``, a service node that
+                is not a parking area's node).
         """
         self._check_vehicle(agv)
         if purpose not in _SEND_PURPOSES:
@@ -502,15 +610,21 @@ class Fleet(Entity, kind="fleet"):
         return self.busy(agv)
 
     def charge(self, agv: AGV, station: ChargingStation, until: float = 1.0) -> None:
-        """Charge `agv` at `station` to `until` of its capacity.
+        """Charge `agv` at `station`.
 
-        Validation, in this order: a vehicle of the fleet (``unknown_vehicle``) with a battery (``no_battery``), not
-        busy unless it is moving (``vehicle_busy``), without a charge (``vehicle_charging``); a station of the fleet
-        (``unknown_station``); ``0 < until <= 1`` (``invalid_level``); a level now below ``until * capacity``
-        (``level_reached``); ``rules.check_charge``; a route from :meth:`start_node` (``unreachable``).
+        ``rules.charging`` is called, then a place is reserved and the vehicle travels to it, or its request is queued
+        at a full station. A moving vehicle stops first.
 
-        Applying: ``rules.charging``, then :meth:`MissionExecutor.charge`: a place reserved and the travel to it, or the
-        request queued; a moving vehicle stops first.
+        Args:
+            agv: A vehicle of the fleet with a battery.
+            station: A charging station of the fleet.
+            until: The level to charge to, as a share of the capacity, ``0 < until <= 1``.
+
+        Raises:
+            InvalidDecision: With nothing changed, for the first rule broken, checked in this order:
+                ``unknown_vehicle``; ``no_battery``; ``vehicle_busy`` (busy and not moving); ``vehicle_charging``;
+                ``unknown_station``; ``invalid_level``; ``level_reached`` (the level is not below ``until * capacity``);
+                a rule of ``rules.check_charge``; ``unreachable``.
         """
         self._check_vehicle(agv)
         battery = agv.battery
@@ -535,8 +649,19 @@ class Fleet(Entity, kind="fleet"):
         self.executor.charge(agv, station, until)
 
     def make_way(self, agv: AGV, target: Node | None = None, *, concerned: Sequence[AGV] = ()) -> bool:
-        """The traffic controller asks the idle `agv` to make way for the waiting vehicles `concerned`: the
-        coordinator's ``make_way`` decides; without a coordinator the fleet refuses (False)."""
+        """Ask the idle `agv` to make way for waiting vehicles.
+
+        The traffic controller calls it. The coordinator's ``make_way`` decides; without a coordinator the fleet
+        refuses.
+
+        Args:
+            agv: The idle vehicle that blocks.
+            target: The node to move to; None for the node of the standard search.
+            concerned: The waiting vehicles it blocks.
+
+        Returns:
+            Whether a move was started.
+        """
         coordinator = self._coordinator
         if coordinator is None:
             return False

@@ -158,7 +158,11 @@ class Router(Entity, kind="router"):
         self.env.process(self.generate_job())
 
     def snapshot(self) -> dict[str, Any]:
-        """Current entity state: the owning shop floor's id."""
+        """Current entity state: the owning shop floor's id.
+
+        Returns:
+            The state, a mapping from field name to value, as events and traces record it.
+        """
         return {"shopfloor": self.shopfloor.id, "label": self.label}
 
     def generate_job(self) -> Generator[Timeout, None, NoReturn]:

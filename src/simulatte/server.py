@@ -260,7 +260,11 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
         return f"Server(id={self.id!r})"
 
     def snapshot(self) -> dict[str, Any]:
-        """Current entity state: capacity, job ids of users and queue (in order) and worked time."""
+        """Current entity state: capacity, job ids of users and queue (in order) and worked time.
+
+        Returns:
+            The state, a mapping from field name to value, as events and traces record it.
+        """
         return {
             "capacity": self.capacity,
             "users": [cast(ServerPriorityRequest, request).job.id for request in self.users],

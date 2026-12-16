@@ -74,7 +74,15 @@ def _upper_tail(t: float, df: int) -> float:
 
 
 def t_quantile(p: float, df: int) -> float:
-    """The Student t quantile at probability ``p`` for ``df`` degrees of freedom, to about 1e-12."""
+    """The Student t quantile, to about 1e-12.
+
+    Args:
+        p: The probability.
+        df: The degrees of freedom.
+
+    Returns:
+        The quantile.
+    """
     if isinstance(p, bool) or not isinstance(p, (int, float)) or not 0 < p < 1:
         raise ValueError(f"t_quantile: p must be in (0, 1), got {p!r}")
     if isinstance(df, bool) or not isinstance(df, int) or df < 1:
@@ -132,7 +140,15 @@ class Estimate:
 
 
 def summarize(values: Iterable[float], *, level: float = 0.95) -> Estimate:
-    """Mean and two-sided t interval of ``values`` at ``level``."""
+    """Mean and two-sided t interval of `values`.
+
+    Args:
+        values: One value per replication.
+        level: The confidence level of the intervals, for example 0.95.
+
+    Returns:
+        The estimate.
+    """
     level = _check_level(level)
     data = [_finite(value) for value in values]
     n = len(data)
@@ -148,7 +164,15 @@ def summarize(values: Iterable[float], *, level: float = 0.95) -> Estimate:
 
 
 def bonferroni(level: float, m: int) -> float:
-    """The per-interval level that keeps ``m`` simultaneous intervals at family level ``level``."""
+    """The level of each interval that keeps `m` simultaneous intervals at a family level.
+
+    Args:
+        level: The level the intervals must hold at together.
+        m: The number of intervals.
+
+    Returns:
+        The level of one interval.
+    """
     level = _check_level(level)
     if isinstance(m, bool) or not isinstance(m, int) or m < 1:
         raise ValueError(f"m must be a positive integer, got {m!r}")
@@ -170,10 +194,17 @@ def _usable(value: Any) -> TypeGuard[float]:
 
 
 def paired(a: Mapping[int, float | None], b: Mapping[int, float | None], *, level: float = 0.95) -> Paired:
-    """Paired differences ``b - a`` by replication index only.
+    """Paired differences ``b - a`` by replication index.
 
-    An index present on one side only, or whose value is None or non-finite on either
-    side, is listed in ``missing`` and excluded.
+    An index present on one side only, or whose value is None or not finite on either side, is excluded and listed.
+
+    Args:
+        a: The baseline's values by replication index.
+        b: The other configuration's values by replication index.
+        level: The confidence level of the intervals, for example 0.95.
+
+    Returns:
+        The differences, their estimate and the excluded indices.
     """
     differences: dict[int, float] = {}
     missing = []
@@ -192,11 +223,19 @@ def paired(a: Mapping[int, float | None], b: Mapping[int, float | None], *, leve
 def welch(
     series: Sequence[Sequence[tuple[float, float]]], *, window: int, grid: Sequence[float]
 ) -> list[tuple[float, float]]:
-    """Average replications on ``grid``, then smooth with a centred moving average of ``window`` points.
+    """Average replications on a time grid, then smooth with a centred moving average.
 
-    Each replication is sampled with previous-value interpolation; a grid point before its
-    first sample is skipped for that replication, and a grid point no replication covers is
-    dropped. At the edges the moving average uses the available points.
+    Each replication is sampled with previous-value interpolation. A grid point before a replication's first sample
+    is skipped for that replication, and a grid point no replication covers is dropped. At the edges the moving
+    average uses the available points.
+
+    Args:
+        series: One series per replication, each a sequence of ``(time, value)`` pairs.
+        window: The number of points of the moving average.
+        grid: The times to average at.
+
+    Returns:
+        The smoothed ``(time, value)`` pairs.
     """
     if isinstance(window, bool) or not isinstance(window, int) or window < 1 or window % 2 == 0:
         raise ValueError(f"window must be an odd positive integer, got {window!r}")

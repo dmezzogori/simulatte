@@ -68,31 +68,26 @@ class _RestSlot:
 
 
 class StayInPlace(_RestSlot):
-    """The idle vehicle stays where it is, unless it may not rest there.
+    """Rest slot: the idle vehicle stays where it is, unless it may not rest there.
 
-    A rest slot of the decision round (:meth:`decide`), asked at ``VEHICLE_IDLE``, ``PLACE_FREED`` and ``WAY_FREED``.
-    A vehicle must move when it is at rest (nothing in progress and no queued mission, read as not ``view.busy`` with an
-    empty ``view.queue``; not in a retry delay) and has charged and still stands on its station's node, under any
-    traffic controller, since it holds the place and takes no mission until it leaves, or stands on a service
-    node (``view.on_service_node``, never under free flow), which includes a vehicle queued at a full station in
-    ``CHARGING_WAIT``. Such a vehicle gets the node of the standard search (``view.standard_target``):
-    ``Send(agv, target, "rest")``, a target that is the node of a parking area of the vehicle's fleet with a place
-    available sent as that area, so that the place is reserved. A vehicle whose charge request is queued is never sent
-    to park: its search leaves the parking areas' nodes out. Staying anywhere else is the absence of a decision.
+    Asked at ``VEHICLE_IDLE``, ``PLACE_FREED`` and ``WAY_FREED``. A vehicle at rest (nothing in progress, no queued
+    mission, not in a retry delay) must move in two cases:
 
-    It takes the decision once, at the first round in which it is asked once the vehicle is at rest, and answers no
-    ``Wait``. When the standard search
-    finds no node, the vehicle is kept: the coordinator raises ``WAY_FREED`` for it when another vehicle releases what
-    blocks it (the resources that block every way out of its node, when every way out is blocked; else any release of a
-    traffic resource by another vehicle, ``Coordinator.released``), and the slot asks again then, and at any
-    ``PLACE_FREED``. Nothing else asks again: under a traffic controller of your own that does not notice the
-    coordinator of its releases, a kept vehicle waits for a ``PLACE_FREED``; and when nothing is ever released it stays
-    where it is, a charged one on its station, holding the place (on a service node it may keep a vehicle waiting
-    behind it for good, and with staging areas hold a row).
+    - it has charged and still stands on its station's node, under any traffic controller, since it holds the place;
+    - it stands on a service node under a traffic controller that controls occupancy. That includes a vehicle queued
+      at a full station in ``CHARGING_WAIT``.
 
-    A vehicle whose rest move ended at the current time without leaving its node (for example its first claim given
-    up, ``view.move_returned``) is not sent again at that instant: when it must move it is kept, as one without a
-    target; when it need not move it stays where it is.
+    Such a vehicle gets ``Send(agv, target, "rest")`` to the node of the standard search (``view.standard_target``). A
+    target that is the node of a parking area of its fleet with a place available is sent as that area, so that the
+    place is reserved. A vehicle whose charge request is queued is never sent to park. Staying anywhere else is the
+    absence of a decision; the slot answers no ``Wait``.
+
+    The slot decides once for a vehicle, at the first round in which it is asked once the vehicle is at rest. When the
+    standard search finds no node the vehicle is kept, and the slot asks again when another vehicle releases what blocks
+    it (``WAY_FREED``, raised by ``Coordinator.released``) and at any ``PLACE_FREED``. Under a traffic controller of
+    your own that does not call ``Coordinator.released``, a kept vehicle waits for a ``PLACE_FREED``.
+
+    A vehicle whose rest move ended at the current time without leaving its node is not sent again at that instant.
     """
 
 
@@ -237,15 +232,17 @@ class NearestIdle:
     """Dispatch slot: the nearest idle vehicle carries the oldest request it can serve.
 
     Asked at ``REQUEST_OPENED``, ``VEHICLE_IDLE``, ``POSITION_FREED``, ``PALLET_CREATED`` and ``TIMER``. It takes the
-    open requests in opening order and answers for the first one it can serve: its pallet stands at a position with no
-    exit reservation, and some idle vehicle of a fleet may pick it up there (the origin holder's ``check_reachable``),
-    has a position ``view.first_free(destination, agv)`` (the first free position whose holder lets it drop off there),
-    has a type compatible with the pallet and that position, and has a finite ``view.route_cost`` from
-    ``view.node(agv)`` to the pallet's position (unloaded) and from there to the position (with the pallet's weight).
-    The vehicle of least ``(cost, id)`` gets ``Assign(pallet, position, agv, request=request)`` with its position, so
-    that ``Fleet.assign`` never refuses it for a holder's rule (``lane_blocked``, ``lane_conflict``, ``no_lift``). A
-    request whose destination is full stays open and is served at a later round, such as the one a freed position
-    raises; None when no request can be served.
+    open requests in opening order and answers for the first one it can serve. A request can be served when its pallet
+    stands at a position with no exit reservation and some idle vehicle:
+
+    - may pick it up there (the origin holder's ``check_reachable``);
+    - has a free position at the destination that its holder lets it drop off at (``view.first_free``);
+    - has a type compatible with the pallet and that position;
+    - has a finite ``view.route_cost`` to the pallet's position and from there to the destination.
+
+    The vehicle of least ``(cost, id)`` gets ``Assign(pallet, position, agv, request=request)``. A request whose
+    destination is full stays open and is served at a later round, such as the one a freed position raises. The slot
+    answers None when no request can be served.
     """
 
     listens: frozenset[StrEnum] = _DISPATCH_TRIGGERS
@@ -260,10 +257,9 @@ class NearestIdle:
 class RoundRobin:
     """Dispatch slot: the idle vehicles take the requests in turn.
 
-    The requests and the candidates of :class:`NearestIdle` (idle, allowed by the holders' checks, compatible, with a
-    route to the pallet), in fleet then id order; the vehicle is ``candidates[cursor % len(candidates)]``, with its
-    position, and the cursor advances by one with each answer. Strict turns are not kept when the set of
-    candidates changes between answers.
+    It serves the requests that :class:`NearestIdle` can serve, with the same candidate vehicles, in fleet then id
+    order. The vehicle is ``candidates[cursor % len(candidates)]`` and the cursor advances by one with each answer, so
+    strict turns are not kept when the set of candidates changes between answers.
     """
 
     listens: frozenset[StrEnum] = _DISPATCH_TRIGGERS
@@ -285,26 +281,23 @@ class RoundRobin:
 class NearestParking(_RestSlot):
     """Rest slot: an idle vehicle goes to the nearest parking area with a place.
 
-    Asked at ``VEHICLE_IDLE``, ``PLACE_FREED`` and ``WAY_FREED``, it takes the decisions of :class:`StayInPlace`'s
-    rule, at the same times: for a vehicle at rest raised ``VEHICLE_IDLE`` at the end of a mission or a charge (not of
-    a move of ``Fleet.send``, whatever its purpose, after which a vehicle that may stay stays where the move left it),
-    and for a vehicle that must move (charged and still on the station's node, or on a service node under a controller
-    of occupancy) at the first round it is asked in once the vehicle is at rest and, kept without a move, when what
-    blocks it is released or a place is freed. A vehicle that stands
-    on the node of a parking area of its fleet and need not move stays. For the others: ``Send(agv, area, "rest")`` to
-    the area with a place available (``view.parking_free``) of least ``view.route_cost`` (purpose ``rest``), whether or
-    not its way is free now, ties by the fleet's order of its areas, leaving out an area on the vehicle's own node, an
-    area on a node where it may not rest (a service node under a controller of occupancy, ``view.on_service_node``),
-    from which it would have to move again, and an area on a node the vehicle made way from in its current chain of
-    make-way moves (``view.made_way_from``), where it would be asked to make way again. When no area with a place has a
-    route, it falls back to :class:`StayInPlace`'s rule for that vehicle (which moves it off a service node, and off
-    its station once charged, when the standard search finds a node). A vehicle whose charge request is queued is never
-    sent to a parking area, whose distance its level was not budgeted for: it gets :class:`StayInPlace`'s rule only, the
-    move off a service node under a controller of occupancy, without the parking areas' nodes.
+    Asked at ``VEHICLE_IDLE``, ``PLACE_FREED`` and ``WAY_FREED``. It decides for a vehicle at rest when the vehicle ends
+    a mission or a charge, and for a vehicle that must move by :class:`StayInPlace`'s rule. It does not decide again for
+    a vehicle that may stay and ends a move of ``Fleet.send``: that vehicle stays where the move left it.
 
-    It answers no ``Wait``; a vehicle that must move and gets no move is kept as :class:`StayInPlace` keeps it, and a
-    vehicle whose rest move ended at once where it started is skipped at that instant. None when no vehicle needs a
-    move.
+    A vehicle that stands on the node of a parking area of its fleet and need not move stays. Any other gets ``Send(agv,
+    area, "rest")`` to the area with a place available of least ``view.route_cost``, ties by the fleet's order of its
+    areas. Three kinds of area are left out:
+
+    - an area on the vehicle's own node;
+    - an area on a node where the vehicle may not rest (a service node under a controller that controls occupancy);
+    - an area on a node the vehicle made way from in its current chain of make-way moves.
+
+    When no area with a place has a route, the vehicle gets :class:`StayInPlace`'s rule. So does a vehicle whose charge
+    request is queued: it is never sent to a parking area, whose distance its level was not budgeted for.
+
+    The slot answers no ``Wait``, keeps a vehicle that must move and gets no move as :class:`StayInPlace` does, and
+    answers None when no vehicle needs a move.
     """
 
     def _move(self, view: View, agv: AGV, must: bool) -> Send | None:
@@ -395,18 +388,25 @@ def _way_to_station(view: View, agv: AGV, origin: Node | Position) -> float:
 
 
 class ThresholdThenFull:
-    """Charging slot, the reference: charge at a threshold, up to `until` of the capacity.
+    """Charging slot: charge at a threshold, up to `until` of the capacity.
 
-    Asked at ``VEHICLE_IDLE`` and ``VEHICLE_READY``. It answers only for a vehicle raised with one of them this round
-    that is idle or ready, has no charge and has a battery whose level is below ``until * capacity``, so that it never
-    returns a charge the fleet refuses. For the first such vehicle, in id order, whose ``level / capacity <=
-    threshold``, it answers ``Charge(agv, station, until)`` at the station of least route cost among those whose energy
-    (``view.energy`` from ``view.node(agv)``) the level covers, else at the station of least route cost, ties by the
-    fleet's order; a vehicle for which no station has a route is skipped. A full station queues the vehicle. A ready
-    vehicle keeps its mission confirmed and starts it when the charge has ended.
+    Asked at ``VEHICLE_IDLE`` and ``VEHICLE_READY``. It answers for a vehicle raised with one of them this round that is
+    idle or ready, has no charge and has a battery whose level is below ``until * capacity``. For the first such
+    vehicle, in id order, whose ``level / capacity <= threshold``, it answers ``Charge(agv, station, until)``.
 
-    `threshold` lies in ``[0, 1]`` and `until` in ``(0, 1]``, else ``ValueError``. A threshold at or above the level a
-    rest move leaves (``threshold=1.0`` always) charges again after every rest move of a model that makes them.
+    The station is the one of least route cost among those whose energy from the vehicle's node the level covers, else
+    the one of least route cost, ties by the fleet's order. A vehicle for which no station has a route is skipped. A
+    full station queues the vehicle. A ready vehicle keeps its mission confirmed and starts it when the charge has
+    ended.
+
+    A threshold at or above the level a rest move leaves charges again after every rest move.
+
+    Args:
+        threshold: The share of the capacity at or below which a vehicle is charged, in ``[0, 1]``.
+        until: The share of the capacity to charge to, in ``(0, 1]``.
+
+    Raises:
+        ValueError: `threshold` or `until` is out of its range.
     """
 
     listens: frozenset[StrEnum] = _CHARGING_TRIGGERS
@@ -428,33 +428,33 @@ class ThresholdThenFull:
 
 
 class EnergyAware:
-    """Charging slot: charge before a mission the level does not cover, and an idle vehicle that has just the way to a
-    station left.
+    """Charging slot: charge a vehicle whose level does not cover what it is about to do.
 
-    Asked at ``VEHICLE_IDLE`` and ``VEHICLE_READY``, for the vehicles of :class:`ThresholdThenFull` (raised, idle or
-    ready, without a charge, below ``until * capacity``), in id order. A ready vehicle is charged when its level is
-    below the energy (``view.energy``, summed with ``math.fsum``) from its node to its next mission's origin
-    (unloaded), from the origin to the destination (with the pallet's weight, ``loaded=True``) and from the destination
-    to the nearest station (least route cost), plus ``reserve * capacity``. An idle vehicle is charged when its level
-    is at most the energy from its node to the nearest station plus ``reserve * capacity``: with ``reserve=0.0``, a
-    vehicle below that energy could no longer reach the station, so the idle rule compares with "at most". The
-    station is chosen as :class:`ThresholdThenFull` chooses it, and the charge goes up to `until`.
+    Asked at ``VEHICLE_IDLE`` and ``VEHICLE_READY``, for the vehicles :class:`ThresholdThenFull` answers for, in id
+    order:
 
-    The reserve covers the moves that follow a charging decision, which neither rule sees: the rest slot is asked after
-    the charging slot in the same round and moves a vehicle the charging slot left uncharged, and a make-way move may
-    come at any time. ``reserve * capacity`` must cover the most energy a rest or make-way move of the model adds to
-    the way to a station: the move, plus the way from its target to the nearest station, less the way from where it
-    started. The default 0.0 covers a model without such moves only: after a mission that leaves just the way to the
-    station, a move away from it can empty the battery. The charging slot is asked again at the ``VEHICLE_IDLE`` that
-    ends a move. A mission given to a vehicle on a rest or make-way move starts where the move ends with no
-    ``VEHICLE_READY``, so the ready rule does not see it either: the stock dispatch slots give missions to idle
-    vehicles only, and with a dispatch slot that gives them to moving vehicles the reserve must cover such a mission
-    too (the plant's registry derives it). A ``Charge`` answered in a round at a station with a place makes the
-    vehicle busy, so the rest slot asked after it in the same round does not move it. At a full station the request is
-    queued and the vehicle, in ``CHARGING_WAIT`` where it stands, is not busy: the stock rest slots then make only the
-    move off a service node, under a traffic controller that controls occupancy, and never send it to a parking area.
+    - a ready vehicle is charged when its level is below the energy (``view.energy``) from its node to its next
+      mission's origin, from there to the destination with the pallet, and from the destination to the nearest
+      station, plus ``reserve * capacity``;
+    - an idle vehicle is charged when its level is at most the energy from its node to the nearest station plus
+      ``reserve * capacity``.
 
-    `reserve` lies in ``[0, 1]`` and `until` in ``(0, 1]``, else ``ValueError``.
+    The station is chosen as :class:`ThresholdThenFull` chooses it, and the charge goes up to `until`.
+
+    The reserve covers the moves that follow a charging decision, which neither rule sees: a rest move decided in the
+    same round, a make-way move at any time, and a mission given to a moving vehicle. ``reserve * capacity`` must cover
+    the most energy such a move adds to the way to a station. The default 0.0 suits a model without such moves only:
+    after a mission that leaves just the way to the station, a move away from it can empty the battery.
+
+    A vehicle queued at a full station stands in ``CHARGING_WAIT`` and is not busy: the stock rest slots then only move
+    it off a service node, and never send it to a parking area.
+
+    Args:
+        reserve: The share of the capacity kept beyond the energy computed, in ``[0, 1]``.
+        until: The share of the capacity to charge to, in ``(0, 1]``.
+
+    Raises:
+        ValueError: `reserve` or `until` is out of its range.
     """
 
     listens: frozenset[StrEnum] = _CHARGING_TRIGGERS

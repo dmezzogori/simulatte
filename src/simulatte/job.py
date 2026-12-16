@@ -440,7 +440,11 @@ class ProductionJob(BaseJob, Entity, kind="job"):
         return f"ProductionJob(id='{self.id}', sku='{self.sku}')"
 
     def snapshot(self) -> dict[str, Any]:
-        """Current entity state; times are floats and servers are referenced by id."""
+        """Current entity state; times are floats and servers are referenced by id.
+
+        Returns:
+            The state, a mapping from field name to value, as events and traces record it.
+        """
         finished_at = self.finished_at
         return {
             "sku": self.sku,

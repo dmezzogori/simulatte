@@ -159,8 +159,17 @@ class RunFailure(Exception):
 def fail(env: Environment, kind: FailureKind, message: str, diagnosis: Diagnosis) -> NoReturn:
     """End the run with a :class:`RunFailure`.
 
-    Marks the run of `env` as failed (trace recorders then report the outcome ``failed``), emits ``run.failed``
-    with the diagnosis as wire data when a subscriber wants it, then raises the failure.
+    Marks the run of `env` as failed (trace recorders then report the outcome ``failed``), emits ``run.failed`` with
+    the diagnosis when a subscriber wants it, then raises the failure. This function never returns.
+
+    Args:
+        env: The environment whose run fails.
+        kind: ``"invalid_decision"``, ``"deadlock"``, ``"battery_depleted"`` or ``"stalled"``.
+        message: What happened, for a person.
+        diagnosis: The instant and the vehicles, missions, positions and resources involved.
+
+    Raises:
+        RunFailure: Always.
     """
     failure = RunFailure(kind, message, diagnosis)
     env._report_failure(failure)

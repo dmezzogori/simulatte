@@ -115,41 +115,48 @@ def _kind(item: object) -> str:
 class Coordinator(Entity, kind="coordinator"):
     """The coordinator of an environment: fleets, transport requests and the decision round.
 
-    Built before activation, at most one per environment (``ValueError`` for a second one, ``RuntimeError`` after
-    activation); each fleet of `fleets` joins it (:meth:`add`). `controller` defaults to a :class:`Controller` without
-    slots. Its id is ``name`` when given, otherwise ``coordinator-<n>``; its recorded state is ``requests``, the ids of
-    the open transport requests in opening order (``request.opened``, ``request.closed``). A request closed by an
-    ``Assign`` stays closed if the mission is later revoked.
+    Build it before activation, at most one per environment. Each fleet of `fleets` joins it (:meth:`add`). Its recorded
+    state is ``requests``, the ids of the open transport requests in opening order. A request closed by an ``Assign``
+    stays closed if the mission is later revoked.
 
-    **Triggers.** :meth:`raise_trigger` records a pair ``(trigger, subject)`` once per round and schedules one wake-up
-    event at the current instant, unless one is pending or the round is running: a settle pass follows a processed event
-    only, so the wake-up makes a pass follow a trigger raised from user code or from another settle callback; raised
-    inside a step it is processed at the same instant, before the pass that follows anyway. Every pass a wake-up adds
-    counts towards ``env.settle_limit``. At activation no vehicle trigger is raised; the requests opened and the
-    pallets created before activation are raised at time 0.
+    **Triggers.** :meth:`raise_trigger` records a pair ``(trigger, subject)`` once per round and makes a round follow at
+    the current instant. At activation no vehicle trigger is raised; the requests opened and the pallets created before
+    activation are raised at time 0.
 
-    **The round** runs in the settle pass of an instant at which a trigger was raised, never after a failure of the
-    run. It calls :meth:`before_round` once, then ``controller.decide(view)``, and applies each item in turn: a
-    :class:`Wait` later than now schedules a ``TIMER`` trigger at its time whose subject is the asking slot's name
-    (none for an infinite one), one pending per slot, the earliest; any other item goes through :meth:`apply`, and
-    ``decision.applied`` is emitted. Triggers raised meanwhile join the round's set. ``decide`` is called again while a
-    call applied a decision. A vehicle a :class:`Stay` was applied for is left out of ``view.idle_vehicles`` until the
-    decisions end, so that a slot without memory that answers ``Stay`` stops. Then, in vehicle id order: every ready
-    vehicle starts its next mission; with ``controller.decides_rest``, a vehicle raised ``VEHICLE_IDLE`` that is still
-    idle on a service node, from which the standard search finds a node, fails the run (slot ``rest``, rule
-    ``stay_on_service_node``), unless its last rest move ended at this instant without leaving its node
-    (``view.move_returned`` is ``"rest"``): it is waiting to move, not resting by choice, like a vehicle the standard
-    search finds no node for; every vehicle raised ``VEHICLE_IDLE`` or ``MISSION_RETURNED`` that has nothing in
-    progress is passed to its traffic controller's ``idle`` (dispatch first, then make-way).
+    **The round** runs once the events of an instant are processed, at an instant at which a trigger was raised, and
+    never after a failure of the run:
 
-    An :class:`~simulatte.intralogistics.control.InvalidDecision` fails the run with ``RunFailure("invalid_decision")``:
-    slot the exception's ``slot`` when set, else ``controller.asking``; decision ``repr(item)``; the rule; and
-    :meth:`inputs`. A ``Wait`` not later than now is ``invalid_decision`` with rule ``wait_not_later``. More than
-    `max_round_decisions` items in one round fail the run as ``stalled``, whether or not they changed anything.
+    1. :meth:`before_round` is called once. 2. ``controller.decide(view)`` is called and each item it yields is applied
+    in turn, through :meth:`apply`, with ``decision.applied`` emitted. A ``Wait`` later than now schedules a ``TIMER``
+    trigger at its time for the asking slot, one pending per slot, the earliest. ``decide`` is called again while a call
+    applied a decision. A vehicle a ``Stay`` was applied for is left out of ``view.idle_vehicles`` until the decisions
+    end. 3. In vehicle id order, every ready vehicle starts its next mission. 4. With a controller that decides rest, a
+    vehicle raised ``VEHICLE_IDLE`` that is still idle on a service node from which the standard search finds a node
+    fails the run (slot ``rest``, rule ``stay_on_service_node``). A vehicle whose last rest move ended at this instant
+    without leaving its node is excepted: it is waiting to move. 5. Every vehicle raised ``VEHICLE_IDLE`` or
+    ``MISSION_RETURNED`` that has nothing in progress is passed to its traffic controller's ``idle``.
 
-    **Hooks** of a layer above: :meth:`before_round`, :meth:`apply` and :meth:`inputs`. **Notice** of a traffic
-    controller that controls occupancy: :meth:`released`, which asks the stock rest slots again for the vehicles
-    they keep.
+    **Failures.** An :class:`~simulatte.intralogistics.control.InvalidDecision` fails the run with
+    ``RunFailure("invalid_decision")``; its diagnosis names the slot, the decision, the rule and :meth:`inputs`. A
+    ``Wait`` not later than now is invalid, rule ``wait_not_later``. More than `max_round_decisions` items in one round
+    fail the run as ``stalled``, whether or not they changed anything.
+
+    A layer above extends the round through :meth:`before_round`, :meth:`apply` and :meth:`inputs`. A traffic controller
+    that controls occupancy calls :meth:`released`.
+
+    Args:
+        env: The environment, not yet activated.
+        fleets: The fleets the coordinator takes, each given once.
+        controller: The slots the round asks. Defaults to a :class:`~simulatte.intralogistics.control.Controller`
+            without slots.
+        max_round_decisions: The items one round may apply, an int of at least 1.
+        name: The id of the coordinator; ``coordinator-<n>`` when not given.
+        label: Optional display label; defaults to the id.
+
+    Raises:
+        RuntimeError: The environment is already activated.
+        ValueError: The environment has a coordinator already, a fleet is given twice, or `max_round_decisions` is not
+            an int of at least 1.
     """
 
     state_schema: ClassVar[StateSchema] = StateSchema({"requests": FieldSpec("str", collection="list")})
@@ -203,11 +210,22 @@ class Coordinator(Entity, kind="coordinator"):
 
     @staticmethod
     def of(env: Environment) -> Coordinator | None:
-        """The coordinator of `env`, if one was built."""
+        """The coordinator of `env`.
+
+        Args:
+            env: An environment.
+
+        Returns:
+            Its coordinator, or None if none was built.
+        """
         return coordinator_of(env)
 
     def snapshot(self) -> dict[str, Any]:
-        """Current entity state: the ids of the open requests, in opening order."""
+        """Current entity state: the ids of the open requests, in opening order.
+
+        Returns:
+            The state, a mapping from field name to value, as events and traces record it.
+        """
         return {"requests": [request.id for request in self._requests], "label": self.label}
 
     @property
@@ -226,8 +244,16 @@ class Coordinator(Entity, kind="coordinator"):
         return self._view
 
     def add(self, fleet: Fleet) -> None:
-        """Take `fleet`: its vehicles' triggers and make-way calls come here. Before activation (``RuntimeError``
-        after); a fleet joins one coordinator, once (``ValueError``)."""
+        """Take `fleet`: its vehicles' triggers and make-way calls come here.
+
+        Args:
+            fleet: A fleet that has joined no coordinator.
+
+        Raises:
+            RuntimeError: The environment is already activated.
+            TypeError: `fleet` is not a ``Fleet``.
+            ValueError: The fleet has joined a coordinator already.
+        """
         if self.env.activated:
             raise RuntimeError("Coordinator.add: a fleet joins before activation")
         self._check_joining(fleet)
@@ -246,8 +272,17 @@ class Coordinator(Entity, kind="coordinator"):
     def request(self, pallet: Pallet, destination: Position | Holder) -> TransportRequest:
         """Open a transport request of `pallet` to `destination` (``request.opened``, ``REQUEST_OPENED``).
 
-        ``ValueError`` for a pallet that is not at a position or has an open request; ``TypeError`` for a destination
-        that is neither a position nor a holder."""
+        Args:
+            pallet: A pallet at a position, with no open request.
+            destination: A position, or a holder: the slot that serves the request then chooses the position.
+
+        Returns:
+            The open request.
+
+        Raises:
+            ValueError: The pallet is not at a position or has an open request.
+            TypeError: The destination is neither a position nor a holder.
+        """
         if not isinstance(pallet.holder, Position):
             raise ValueError(f"request: {pallet.id} is not at a position")
         if pallet.request is not None:
@@ -272,8 +307,14 @@ class Coordinator(Entity, kind="coordinator"):
         return request
 
     def cancel(self, request: TransportRequest) -> None:
-        """Close the open `request` without a mission (``request.closed``, reason ``cancelled``); ``ValueError`` for a
-        request that is not open here."""
+        """Close the open `request` without a mission (``request.closed``, reason ``cancelled``).
+
+        Args:
+            request: A request that is open here.
+
+        Raises:
+            ValueError: The request is not open here.
+        """
         if not any(request is open_ for open_ in self._requests):
             raise ValueError(f"cancel: {request.id} is not an open request of {self.id}")
         self._close(request, None, "cancelled")
@@ -297,8 +338,17 @@ class Coordinator(Entity, kind="coordinator"):
     # Triggers
 
     def raise_trigger(self, trigger: StrEnum, subject: object | None = None) -> None:
-        """Record `trigger`, a member of any ``StrEnum``, with `subject` for the round at this instant (once per round)
-        and schedule the round's wake-up (see the class)."""
+        """Record `trigger` for the round at this instant and make the round follow.
+
+        A pair of trigger and subject is recorded once per round. Raised from user code or from another settle callback,
+        the trigger schedules one wake-up event at the current instant, so that a round follows; every such pass counts
+        towards ``env.settle_limit``.
+
+        Args:
+            trigger: A member of any ``StrEnum``: a :class:`~simulatte.intralogistics.control.Trigger` or one of your
+                own.
+            subject: What the trigger is about (a vehicle, a request, a position), or None.
+        """
         if not isinstance(trigger, StrEnum):
             raise TypeError(f"raise_trigger: a trigger is a StrEnum member, got {trigger!r}")
         key = _key(trigger, subject)
@@ -317,15 +367,19 @@ class Coordinator(Entity, kind="coordinator"):
         """Notice from a traffic controller that controls occupancy: it freed `resources` that `agv` held.
 
         A stock rest slot keeps a vehicle that must move and found no move, with the resources that block every way out
-        of its node when they are known (``travel.blocked_ways``), else with none. For each kept vehicle other than
-        `agv` whose resources meet `resources`, or that was kept with none, ``WAY_FREED`` is raised with that vehicle as
-        subject, and the rest slot asks again for it in that instant's round. A kept vehicle is forgotten when it takes
-        work through the coordinator (an applied ``Assign``, ``Send`` or ``Charge``, a make-way move); one commanded
-        directly through its fleet stays kept until the slot decides it again. With no vehicle kept it does nothing.
+        of its node when they are known, else with none. For each kept vehicle other than `agv` whose resources meet
+        `resources`, or that was kept with none, ``WAY_FREED`` is raised with that vehicle as subject, and the rest slot
+        asks again for it in that instant's round. A kept vehicle is forgotten when it takes work through the
+        coordinator; one commanded directly through its fleet stays kept until the slot decides it again.
 
-        ``ReservationController`` calls it when it frees resources (a release, a retain, the end of a travel) and when
-        it ends a both-directions state. A traffic controller of your own that controls occupancy owes the same
-        notice: without it, a vehicle kept is asked again only at a ``PLACE_FREED`` or its own ``VEHICLE_IDLE``."""
+        ``ReservationController`` calls it when it frees resources and when it ends a both-directions state. A traffic
+        controller of your own that controls occupancy owes the same notice: without it, a kept vehicle is asked again
+        only at a ``PLACE_FREED`` or its own ``VEHICLE_IDLE``.
+
+        Args:
+            agv: The vehicle that held the resources.
+            resources: The nodes, segments and zones freed.
+        """
         kept = self._kept
         if not kept:
             return
@@ -384,18 +438,28 @@ class Coordinator(Entity, kind="coordinator"):
         applies there the fixed rules that react to the instant."""
 
     def apply(self, item: object) -> tuple[str, ...]:
-        """Validate and apply the decision `item` through the fleets' commands; return the ids its
-        ``decision.applied`` names. Raises :class:`~simulatte.intralogistics.control.InvalidDecision`, with nothing
-        changed, for a decision that breaks a rule, and ``TypeError`` for an item that is not a decision.
+        """Validate and apply the decision `item` through the fleets' commands.
 
-        ``Assign``: the vehicle's fleet; a pallet with an open request is assigned only with that request
-        (``request_mismatch``); with a request, the request is open (``request_closed``) and names the same pallet and a
-        destination equal to or holding the assigned position (``request_mismatch``); then
-        ``Fleet.assign``, and the request closes with the mission. ``ReplacePallet``: the mission's fleet; a pallet with
-        an open request is refused (``request_mismatch``), since the mission serves no request of it; then
-        ``Fleet.replace_pallet``. ``Stay``: an idle vehicle (``not_idle``), not on a service node from which the
-        standard search finds a node (``stay_on_service_node``) unless its last rest move ended at this instant without
-        leaving its node (``view.move_returned`` is ``"rest"``); nothing changes. The others are their fleet's command.
+        - ``Assign``: a pallet with an open request is assigned only with that request, which must be open and name the
+          same pallet and a destination equal to or holding the assigned position; then ``Fleet.assign``, and the
+              request
+          closes with the mission.
+        - ``ReplacePallet``: a pallet with an open request is refused, since the mission serves no request of it; then
+          ``Fleet.replace_pallet``.
+        - ``Stay``: an idle vehicle, not on a service node from which the standard search finds a node, unless its last
+          rest move ended at this instant without leaving its node. Nothing changes.
+        - ``Revoke``, ``Send`` and ``Charge``: their fleet's command.
+
+        Args:
+            item: A decision.
+
+        Returns:
+            The ids that the ``decision.applied`` event names.
+
+        Raises:
+            InvalidDecision: With nothing changed, for a decision that breaks a rule: a rule of the fleet's command,
+                ``request_mismatch``, ``request_closed``, ``not_idle`` or ``stay_on_service_node``.
+            TypeError: `item` is not a decision.
         """
         if isinstance(item, Assign):
             agv = item.agv
@@ -463,11 +527,19 @@ class Coordinator(Entity, kind="coordinator"):
         raise TypeError(f"apply: {item!r} is not a decision")
 
     def inputs(self, item: object) -> dict[str, Any]:
-        """The inputs of the view that bear on `item`, for the diagnosis of an invalid decision: the raised triggers
-        (``triggers``, pairs of the trigger's value and the subject's id); for a decision about a vehicle its id, node,
-        state, level and queue (``vehicle``, ``node``, ``state``, ``level``, ``queue``); for one about a pallet its id
-        and where it is (``pallet``, ``position``); for one with a destination, the destination and its state
-        (``destination``, ``destination_state``); the mission, target or station named. A layer above adds keys."""
+        """The inputs of the view that bear on `item`, for the diagnosis of an invalid decision.
+
+        A layer above adds keys.
+
+        Args:
+            item: The decision that was refused.
+
+        Returns:
+            A mapping with the raised triggers (``triggers``, pairs of the trigger's value and the subject's id); for a
+            decision about a vehicle ``vehicle``, ``node``, ``state``, ``level`` and ``queue``; for one about a pallet
+            ``pallet`` and ``position``; for one with a destination ``destination`` and ``destination_state``; and the
+            mission, target or station named.
+        """
         found: dict[str, Any] = {"triggers": self._triggers()}
         mission = getattr(item, "mission", None)
         agv = getattr(item, "agv", None)
@@ -694,23 +766,37 @@ class Coordinator(Entity, kind="coordinator"):
     # Make way (spec §7.9, §7.10 of 0.18.0)
 
     def make_way(self, agv: AGV, target: Node | None = None, *, concerned: Sequence[AGV] = ()) -> bool:
-        """Move the idle `agv` out of the way of the waiting vehicles `concerned`, to `target` or, without one, to the
-        node of the standard search for an idle vehicle; whether a move was started (``Fleet.send`` with purpose
-        ``make_way``). When the search finds no node, a service node or a root of capacity above 1 is taken under the
-        same rules.
+        """Move the idle `agv` out of the way of the waiting vehicles `concerned`.
 
-        Nothing happens, and false is returned, for a vehicle that
-        cannot be moved (:meth:`_cannot_make_way`), without a target, for a target that is the vehicle's node, that its
-        fleet's router cannot reach (asked with purpose ``make_way``) or a parking node whose areas are all full, and
-        when the vehicle's previous make-way move ended at the current time on the node it started from, and for a
-        target from which the fleet's router finds no route to where a vehicle with decided work must go next (its
-        charge queued, or a mission's retry delay, ``MissionExecutor.reaches_next``; the search leaves such a node out
-        and searches again). A node the
-        vehicle made way from in its current chain of moves is not a target (a given one is refused, the search skips
-        it), nor does a move start from such a node, which bounds a chain by the number of nodes. The chain ends when
-        the vehicle starts a mission or becomes idle where it blocks no wait and may stay, off a service node; while it
-        lasts, the nodes it made way from are no rest target either (``View.standard_target``). A target that is the
-        node of a parking area of the fleet reserves a place of the first area there with one available.
+        Without a target, the vehicle goes to the node of the standard search for an idle vehicle; when the search finds
+        no node, a service node or a root of capacity above 1 is taken under the same rules. The move is ``Fleet.send``
+        with purpose ``make_way``. A target that is the node of a parking area of the fleet reserves a place of the
+        first area there with one available.
+
+        No move is started:
+
+        - for a vehicle that is not idle, has something in progress or a queued mission. Two exceptions may be moved: a
+          vehicle standing still in ``CHARGING_WAIT`` with a charge, and one standing out the retry delay of a mission's
+          give-up;
+        - without a target, or for a target that is the vehicle's node, that the fleet's router cannot reach, or that is
+            a
+          parking node whose areas are all full;
+        - when the vehicle's previous make-way move ended at the current time on the node it started from;
+        - for a target from which no route leads to where a vehicle with decided work must go next (its queued charge,
+            or
+          a mission in its retry delay);
+        - for a node the vehicle made way from in its current chain of moves, which bounds a chain by the number of
+            nodes.
+
+        The chain ends when the vehicle starts a mission or becomes idle where it blocks no wait and may stay.
+
+        Args:
+            agv: The idle vehicle that blocks.
+            target: The node to move to; None for the node of the standard search.
+            concerned: The waiting vehicles it blocks.
+
+        Returns:
+            Whether a move was started.
         """
         fleet = agv.fleet
         if not isinstance(fleet, Fleet) or not any(fleet is owner for owner in self._fleets):

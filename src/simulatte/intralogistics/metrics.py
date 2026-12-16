@@ -118,6 +118,9 @@ class FleetTimeSeries(Collector):
         series = FleetTimeSeries(fleet).attach(env)
         env.run(until=1000)
         series.plot_fleet_utilization()
+
+    Args:
+        fleet: The fleet whose events the collector takes.
     """
 
     subscribes: ClassVar = (
@@ -382,6 +385,9 @@ class FleetKPIs(Collector):
     over a non-empty window without a change (only for a fleet with a battery). A run that stopped before the warm-up
     ended reports nothing. Attach the collector before the run. A run that ends with a
     :class:`~simulatte.failures.RunFailure` reports its KPIs over the window up to the failure.
+
+    Args:
+        fleet: The fleet whose events the collector takes.
     """
 
     kpis: ClassVar = (
@@ -641,6 +647,9 @@ class TrafficKPIs(Collector):
     the action is in each ``traffic.deadlock`` event. ``scalar_values`` reports every declared count from the
     collector's own counters, which ``on_event`` increments: a subclass that feeds a count KPI through ``observe``
     reports 0 for it. Attach the collector before the run.
+
+    Args:
+        fleet: The fleet whose events the collector takes.
     """
 
     kpis: ClassVar = (

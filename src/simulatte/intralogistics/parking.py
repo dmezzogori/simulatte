@@ -18,17 +18,21 @@ if TYPE_CHECKING:
 
 
 class ParkingArea(Entity, kind="parking_area"):
-    """A facility where idle AGVs wait for their next assignment: `capacity` places on one node. Its id is ``name``.
+    """A facility where idle vehicles wait for their next assignment: a number of places on one node.
 
     A place is reserved when a move to the area is decided (:meth:`reserve`), taken on arrival (:meth:`arrive`) and
-    freed when the vehicle has physically left the area's node (:meth:`leave`); a move that ends elsewhere gives its
-    reservation back (:meth:`release`). Available places are ``capacity - len(parked) - len(reserved)``. :meth:`arrive`
-    before activation records a vehicle that starts on the area's node.
+    freed when the vehicle has left the area's node (:meth:`leave`). A move that ends elsewhere gives its reservation
+    back (:meth:`release`). Available places are ``capacity - len(parked) - len(reserved)``.
 
-    Every place, reserved or taken, holds a request of one ``simpy.Resource`` of `capacity` places.
+    The area emits ``parking.reserved``, ``parking.entered``, ``parking.left`` and ``parking.released``. Its recorded
+    state is ``parked`` (in order of arrival), ``reserved`` (in order of reservation) and ``capacity``.
 
-    Events: ``parking.reserved``, ``parking.entered`` (an arrival), ``parking.left`` and ``parking.released``. Recorded
-    state: ``parked`` (in order of arrival), ``reserved`` (in order of reservation) and ``capacity``.
+    Args:
+        env: The environment.
+        name: The id of the area.
+        node: The handle of the node the area stands on.
+        capacity: The number of places.
+        label: Optional display label; defaults to the id.
     """
 
     state_schema: ClassVar[StateSchema] = StateSchema(
@@ -73,7 +77,11 @@ class ParkingArea(Entity, kind="parking_area"):
     def snapshot(self) -> dict[str, Any]:
         """Current entity state: the ids of the parked AGVs, in order of arrival, of the AGVs holding a reservation, in
         order of reservation, and the capacity, a constant written once in the initial state, as
-        read at construction."""
+        read at construction.
+
+        Returns:
+            The state, a mapping from field name to value, as events and traces record it.
+        """
         return {
             "parked": [agv.id for agv in self._parked],
             "reserved": [agv.id for agv in self._reserved],
@@ -116,7 +124,11 @@ class ParkingArea(Entity, kind="parking_area"):
     def reserve(self, agv: AGV) -> None:
         """Reserve a place for `agv`, at the decision of a move to the area; emits ``parking.reserved``.
 
-        ``ValueError``, changing nothing, when no place is available or `agv` holds one here.
+        Args:
+            agv: A vehicle.
+
+        Raises:
+            ValueError: With nothing changed: no place is available, or the vehicle holds one here.
         """
         self._take_place(agv, "reserve one")
         reserved = self._reserved
@@ -132,11 +144,17 @@ class ParkingArea(Entity, kind="parking_area"):
             )
 
     def arrive(self, agv: AGV) -> None:
-        """`agv` arrived on its reserved place, which it now takes; emits ``parking.entered``.
+        """Record that `agv` arrived on its reserved place, which it now takes; emits ``parking.entered``.
 
         Before activation it records a vehicle that starts on the area's node, which takes a place without a
-        reservation; activation checks that it stands there (``ValueError`` otherwise). After activation ``ValueError``,
-        changing nothing, for a vehicle without a reservation here or that does not stand on the area's node.
+        reservation.
+
+        Args:
+            agv: A vehicle.
+
+        Raises:
+            ValueError: With nothing changed, after activation: the vehicle has no reservation here or does not stand on
+                the area's node. At activation: a vehicle recorded before it does not stand there.
         """
         env = self.env
         build = Deltas.build()
@@ -170,9 +188,16 @@ class ParkingArea(Entity, kind="parking_area"):
         self._starting = []
 
     def release(self, agv: AGV, reason: Literal["preempted", "stopped"]) -> None:
-        """Give back the reservation of `agv`, whose move ended without arriving: ``"preempted"`` (a mission or a charge
-        interrupted it) or ``"stopped"`` (it ended elsewhere); emits ``parking.released``. ``ValueError``, changing
-        nothing, for a vehicle without a reservation here."""
+        """Give back the reservation of `agv`, whose move ended without arriving; emits ``parking.released``.
+
+        Args:
+            agv: A vehicle with a reservation here.
+            reason: ``"preempted"`` when a mission or a charge interrupted the move, ``"stopped"`` when it ended
+                elsewhere.
+
+        Raises:
+            ValueError: With nothing changed: the vehicle has no reservation here.
+        """
         if agv not in self._reserved:
             raise ValueError(f"{self.id}: {agv.id} has no reserved place here")
         self._reserved.remove(agv)
@@ -189,9 +214,13 @@ class ParkingArea(Entity, kind="parking_area"):
             )
 
     def leave(self, agv: AGV) -> None:
-        """Free the place of the parked *agv*, which left the area's node; emits ``parking.left``.
+        """Free the place of the parked `agv`, which left the area's node; emits ``parking.left``.
 
-        Raises ``KeyError``, changing nothing, if the AGV is not parked here.
+        Args:
+            agv: A vehicle.
+
+        Raises:
+            KeyError: With nothing changed: the vehicle is not parked here.
         """
         if agv not in self._parked:
             raise KeyError(agv)

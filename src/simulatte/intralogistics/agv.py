@@ -169,10 +169,17 @@ class AGVType:
 class AGV(Entity, kind="agv"):
     """An automated guided vehicle.
 
-    Its id is ``agv_id`` when given, otherwise ``agv-<n>`` in attachment order; :attr:`agv_id` is an alias of
-    :attr:`id`. Setting :attr:`current_node` keeps the ``agvs`` lists of the node bindings up to date and emits
-    ``agv.placed``; movement along the graph goes through the executor of the vehicle's fleet, which emits the
-    ``agv.move_*`` events. :meth:`transition_to` is the only writer of the state and emits ``agv.state_changed``.
+    Setting :attr:`current_node` emits ``agv.placed``. Movement along the graph goes through the executor of the
+    vehicle's fleet, which emits the ``agv.move_*`` events. :meth:`transition_to` is the only writer of the state and
+    emits ``agv.state_changed``.
+
+    Args:
+        env: The environment.
+        agv_type: The settings the vehicle shares with the others of its kind.
+        agv_id: The id of the vehicle; ``agv-<n>`` in attachment order when not given. :attr:`agv_id` is an alias of
+            :attr:`id`.
+        initial_node: The handle of the node the vehicle starts on, or None for a vehicle placed later.
+        label: Optional display label; defaults to the id.
     """
 
     state_schema: ClassVar[StateSchema] = StateSchema(
@@ -272,11 +279,19 @@ class AGV(Entity, kind="agv"):
                 )
 
     def sample_load_time(self) -> float:
-        """Draw the duration of the next load from the AGV's ``<id>/load`` binding."""
+        """Draw the duration of the next load from the AGV's ``<id>/load`` binding.
+
+        Returns:
+            The duration, in units of simulated time.
+        """
         return self._load_time()
 
     def sample_unload_time(self) -> float:
-        """Draw the duration of the next unload from the AGV's ``<id>/unload`` binding."""
+        """Draw the duration of the next unload from the AGV's ``<id>/unload`` binding.
+
+        Returns:
+            The duration, in units of simulated time.
+        """
         return self._unload_time()
 
     @property
@@ -376,7 +391,11 @@ class AGV(Entity, kind="agv"):
 
     def snapshot(self) -> dict[str, Any]:
         """Current entity state; the node, the pallet, the missions and the fleet are referenced by id.
-        ``battery_capacity`` is the type's, read at construction: a constant, written once in the initial state."""
+        ``battery_capacity`` is the type's, read at construction: a constant, written once in the initial state.
+
+        Returns:
+            The state, a mapping from field name to value, as events and traces record it.
+        """
         node, fleet = self._current_node, self.fleet
         battery, mission = self.battery, self.mission
         return {
@@ -479,10 +498,11 @@ class AGV(Entity, kind="agv"):
         return self._state
 
     def transition_to(self, new_state: AGVState) -> None:
-        """Enter `new_state` (the only writer of the state) and emit ``agv.state_changed``.
+        """Enter `new_state` and emit ``agv.state_changed``. It is the only writer of the state.
 
-        The route of a travel that ended without an event of its own to clear it (:meth:`_end_route`) is cleared here,
-        in the same event."""
+        Args:
+            new_state: The state to enter.
+        """
         env = self.env
         old_state = self._state
         if self.agv_type.idle_power:  # time spent charging does not drain: account up to the charge, resume after it
@@ -585,14 +605,14 @@ class AGV(Entity, kind="agv"):
         return level is not None and level <= 0.0 and self._on_own_station()
 
     def battery_level_now(self) -> float | None:
-        """The battery level now: ``battery.level``, the level as last accounted, less the idle power drained since,
-        floored at 0, which :meth:`accrue_idle_power` would account now; below 0 that accrual fails the run.
-        None without a battery.
+        """The battery level now, with the idle power drained since the level was last accounted.
 
         A pure read: it changes no state and emits nothing, so reports, views and decision slots may use it. While
-        charging or moving it is ``battery.level`` (a move accounts its drain on arrival), and without idle power it is
-        ``battery.level`` exactly. Only ``CHARGING`` stops the drain: a vehicle waiting for a place at a station loses
-        idle power as in any other state.
+        charging or moving it is ``battery.level``, since a move accounts its drain on arrival. Only ``CHARGING``
+        stops the idle drain: a vehicle waiting for a place at a station loses idle power as in any other state.
+
+        Returns:
+            The level, floored at 0, or None without a battery.
         """
         battery = self.battery
         if battery is None:

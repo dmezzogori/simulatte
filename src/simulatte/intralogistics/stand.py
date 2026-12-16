@@ -16,12 +16,23 @@ if TYPE_CHECKING:
 
 
 class Stand(Holder, Entity, kind="stand"):
-    """One position served from one node. It has no source and no sink: its owner creates a pallet on it with
-    ``create_pallet(stand.position, sku)``, which raises while the position is occupied or reserved.
+    """One position served from one node.
 
-    Its services take the base time of the vehicle only, its node is a service node, and every vehicle can reach it.
+    A stand has no source and no sink: its owner creates a pallet on it with ``create_pallet(stand.position, sku)``,
+    which raises while the position is occupied or reserved. Its services take the base time of the vehicle only, its
+    node is a service node, and every vehicle can reach it.
+
     Its recorded state maps the position id to the pallet, the SKU, the mission reserving it and the mission taking
     its pallet (``pallets``, ``skus``, ``reserved``, ``exits``) and holds ``capacity`` (1).
+
+    Args:
+        env: The environment, not yet activated.
+        name: The id of the stand.
+        node: The handle of the node the position is served from.
+        label: Optional display label; defaults to the id.
+
+    Raises:
+        RuntimeError: The environment is already activated.
     """
 
     state_schema: ClassVar[StateSchema] = StateSchema(
@@ -66,7 +77,11 @@ class Stand(Holder, Entity, kind="stand"):
         return self.positions[0].pallet
 
     def snapshot(self) -> dict[str, Any]:
-        """Current entity state: the pallet, SKU and reserving missions of the position when it has them."""
+        """Current entity state: the pallet, SKU and reserving missions of the position when it has them.
+
+        Returns:
+            The state, a mapping from field name to value, as events and traces record it.
+        """
         pallets: dict[str, str] = {}
         skus: dict[str, str] = {}
         reserved: dict[str, str] = {}

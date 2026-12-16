@@ -87,7 +87,11 @@ class PreShopPool(Entity, kind="psp"):
         env.entities.attach(self, name=name, label=label)
 
     def snapshot(self) -> dict[str, Any]:
-        """Current entity state: job ids in FIFO order and the owning shop floor's id."""
+        """Current entity state: job ids in FIFO order and the owning shop floor's id.
+
+        Returns:
+            The state, a mapping from field name to value, as events and traces record it.
+        """
         return {"jobs": [job.id for job in self._psp], "shopfloor": self.shopfloor.id, "label": self.label}
 
     def __len__(self) -> int:
