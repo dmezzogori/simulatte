@@ -21,7 +21,8 @@ You should have done the [tutorial](../tutorial.md).
 3. **Use `StandardTrafficPolicy` for traffic.** Vehicles that go to a station and come back cross the others
    more often, and `WaitOnly` can deadlock two vehicles of one fleet where one leaves its station as the other
    arrives. [The swap of charging and parking](../explanation/traffic.md#the-swap-of-charging-and-parking) draws
-   the case.
+   the case, and [Choosing a traffic policy](../explanation/traffic.md#choosing-a-traffic-policy) compares the
+   two policies.
 4. **Keep `NearestParking` in the `rest` slot.** It moves a vehicle that has charged off its station, so that
    the next one can charge.
 

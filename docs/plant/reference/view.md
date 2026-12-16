@@ -23,7 +23,7 @@ decision reserves anything.
 | `commitment_states(order, sku=None)` | the pallets committed to `order`, of `sku` or of every SKU, counted by state |
 
 `commitment_states` has the five keys of `COMMITMENT_STATES`, in this order: `in_rack`, `to_staging`,
-`in_staging`, `to_truck` and `delivered`.
+`in_staging`, `to_truck` and `delivered`. [Commitment states](fixed-rules.md#commitment-states) defines each.
 
 ### The fields of an order
 
@@ -140,7 +140,7 @@ These come from the generic `View` and are the ones a plant policy most often ne
 |---|---|
 | `now` | the present time |
 | `fleets()` | the plant's fleets |
-| `idle_vehicles(fleet=None)` | the idle vehicles, of one fleet or of all |
+| `idle_vehicles(fleet=None)` | the idle vehicles, of one fleet or of all; a vehicle that has charged and still stands on its station is not among them |
 | `node(agv)` | the node a vehicle is on |
 | `charging(agv)` | whether a vehicle is sent to charge: true from the charge decision until the vehicle leaves the station |
 | `level(agv)` | a vehicle's battery level |

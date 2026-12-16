@@ -109,8 +109,9 @@ fleet B: measured occupancy 0.41
 fleet C: measured occupancy 0.48
 ```
 
-The sizer asks for three docks, a rack of four aisles and eight vehicles, where the reference plant has one
-dock, one aisle and three vehicles.
+The sizer asks for three docks, a rack of four aisles and eight vehicles, where the small reference plant has
+one dock, one aisle and three vehicles. With three vehicles in a fleet the program names `StandardTrafficPolicy`
+for traffic: [Choosing a traffic policy](../explanation/traffic.md#choosing-a-traffic-policy) says why.
 
 ## Read the nominal figures as estimates
 
