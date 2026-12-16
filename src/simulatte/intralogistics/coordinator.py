@@ -431,7 +431,7 @@ class Coordinator(Entity, kind="coordinator"):
         pairs = tuple(self._raised.values()) if ending is None else ending
         return [[trigger.value, _subject_id(subject)] for trigger, subject in pairs]
 
-    # Hooks of a layer above (W49)
+    # Hooks of a layer above
 
     def before_round(self) -> None:
         """Called once per round, before the first call of ``controller.decide``; here it does nothing. A layer above
@@ -569,7 +569,7 @@ class Coordinator(Entity, kind="coordinator"):
                 found[name] = _subject_id(value)
         return found
 
-    # The round (design §5.5)
+    # The round
 
     def _settle(self) -> None:
         """The settle callback: the round, when a trigger was raised at this instant."""
@@ -763,7 +763,7 @@ class Coordinator(Entity, kind="coordinator"):
             raise InvalidDecision("unknown_mission", f"{mission.id} is not a mission of a fleet of {self.id}")
         return fleet
 
-    # Make way (spec §7.9, §7.10 of 0.18.0)
+    # Make way
 
     def make_way(self, agv: AGV, target: Node | None = None, *, concerned: Sequence[AGV] = ()) -> bool:
         """Move the idle `agv` out of the way of the waiting vehicles `concerned`.

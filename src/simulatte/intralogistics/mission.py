@@ -250,7 +250,7 @@ class _Vehicle:
         self.retry: float | None = None  # the delay of the give-up the travel in progress was allowed
         self.origin: Node | None = None  # the node the move in progress started from
         self.ended: _Ended | None = None  # the last move, unless it was cut short or another move was sent since
-        self.give_ups = 0  # the give-ups of moves since the last move or mission that completed (W63)
+        self.give_ups = 0  # the give-ups of moves since the last move or mission that completed
         self.entry: _Entry | None = None  # the lane the vehicle entered and the tail it entered by, until it leaves
         self.trip: _Entry | None = None  # the lane and the tail of the travel in progress, while it runs
 
@@ -718,7 +718,7 @@ class MissionExecutor:
                 pass
         if outcome is not None:  # a move that ended by itself, not cut short
             record.ended = _Ended(float(self.env.now), record.origin, agv.current_node, purpose)
-            record.give_ups = 0 if outcome is TravelOutcome.ARRIVED else record.give_ups + 1  # W63
+            record.give_ups = 0 if outcome is TravelOutcome.ARRIVED else record.give_ups + 1  # until a move arrives
         area = record.area
         if area is not None:
             record.area = None
@@ -737,7 +737,7 @@ class MissionExecutor:
             self._charge_from_rest(agv, record)
         elif pending is not None and pending.state is MissionState.CONFIRMED and agv.queue[:1] == (pending,):
             self._begin(pending, record)
-        elif record.delay is not None:  # a make-way move made during a retry delay that goes on: a wait again (W61)
+        elif record.delay is not None:  # a make-way move made during a retry delay that goes on: a wait again
             agv.transition_to(AGVState.TRAFFIC_WAIT)
         else:
             agv.transition_to(AGVState.IDLE)
@@ -898,7 +898,7 @@ class MissionExecutor:
                 )
             )
         self.fleet.rules.concluded(mission)
-        record.activity, record.give_ups = None, 0  # a mission that completes resets the give-ups of moves (W63)
+        record.activity, record.give_ups = None, 0  # a mission that completes resets the give-ups of moves
         agv.transition_to(AGVState.IDLE)
         self._idle_or_ready(agv)
 
@@ -939,12 +939,12 @@ class MissionExecutor:
         if record.delay is not delay:
             return
         record.delay = None
-        if record.activity == "move":  # a make-way move made during the delay: ready where it ends (W61)
+        if record.activity == "move":  # a make-way move made during the delay: ready where it ends
             return
         agv.transition_to(AGVState.IDLE)
         self._idle_or_ready(agv)
 
-    # Services (W46)
+    # Services
 
     def _service(self, mission: Mission, operation: Operation) -> ProcessGenerator:
         agv, env = mission.agv, self.env

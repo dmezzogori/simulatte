@@ -18,7 +18,7 @@ from simulatte.intralogistics.agv import AGV, AGVState
 from simulatte.intralogistics.control import Assign, Charge, Send, Trigger
 from simulatte.intralogistics.pallet import Position
 
-# ── Rest slots of the decision round (design §5.4, W55, W56) ──────────
+# ── Rest slots of the decision round ──────────
 
 
 class _RestSlot:
@@ -91,7 +91,7 @@ class StayInPlace(_RestSlot):
     """
 
 
-# ── Stock slots of the decision round (design §5.4, W8, W54, W56) ──────
+# ── Stock slots of the decision round ──────
 
 
 def _raised(view: View, *triggers: Trigger) -> list[AGV]:

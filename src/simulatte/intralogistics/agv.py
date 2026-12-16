@@ -228,7 +228,7 @@ class AGV(Entity, kind="agv"):
         self.heading: float | None = None
         """The direction of the last arc traversed, in radians (``atan2`` of its chord); None after
         placement."""
-        # The open traffic wait and the route of the travel under way (studio map spec §6.2), as the objects the
+        # The open traffic wait and the route of the travel under way, as the objects the
         # controller and the travel executor already hold: :attr:`wait` and :attr:`route` turn them into wire values
         # only when read, so a run that nothing observes keeps them at no cost beyond the assignment.
         self._wait: tuple[float, str, Sequence[ClaimItem], Sequence[Blocker]] | None = None

@@ -166,7 +166,7 @@ class LayoutGraph:
     _outgoing: dict[Node, tuple[tuple[Node, Arc], ...]] | None = None
 
     def __init__(self, nodes: Iterable[Node], arcs: Iterable[Arc]) -> None:
-        self._nodes: dict[Node, None] = dict.fromkeys(nodes)  # insertion-ordered (spec §5.3)
+        self._nodes: dict[Node, None] = dict.fromkeys(nodes)  # insertion-ordered
         self._adjacency: dict[Node, dict[Node, Arc]] = defaultdict(dict)
         # What `neighbors` and `arc_between` read: the adjacency itself, but for a layout-built graph.
         self._lookup: dict[Node, dict[Node, Arc]] = self._adjacency

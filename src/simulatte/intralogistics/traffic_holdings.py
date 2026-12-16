@@ -73,7 +73,7 @@ class HoldingsLedger:
         self._held: dict[AGV, dict[Resource, None]] = {}
         self._placed: dict[AGV, None] = {}
         self._exits: dict[AGV, dict[Container, Node]] = {}  # corridors left onto a port, kept until the port goes
-        self._both: dict[Resource, dict[AGV, None]] = {}  # holders of a single-lane segment in both directions (§7.2)
+        self._both: dict[Resource, dict[AGV, None]] = {}  # holders of a single-lane segment in both directions
         self._since: dict[Resource, dict[AGV, float]] = {}  # when each holder's hold of a resource began
         self._mean_hold: dict[Resource, float] = {}  # the average hold duration of each resource released so far
         self._kind_mean: dict[type, float] = {}  # the average of those averages by kind, until the next release
@@ -158,7 +158,7 @@ class HoldingsLedger:
         """The zones and corridors that contain `node`, in id order."""
         return self._containers_at.get(node, ())
 
-    # Admission (spec §7.3)
+    # Admission
 
     def holds(self, agv: AGV, item: ClaimItem) -> bool:
         """Whether `agv` already holds `item`: a corridor or a segment counts only with the same direction."""
@@ -200,7 +200,7 @@ class HoldingsLedger:
         """The items of `claim` that `agv` does not hold yet (including a corridor or segment held the other way)."""
         return tuple(item for item in claim.items if not self.holds(agv, item))
 
-    # Release (spec §7.5)
+    # Release
 
     def releasing(self, agv: AGV, resources: Collection[Resource], named: Collection[Resource]) -> set[Resource]:
         """What a ``release`` of `resources` by `agv` frees, with the zones and corridors that go with them; `named` are

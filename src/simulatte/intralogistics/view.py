@@ -204,7 +204,7 @@ class View:
         meanwhile those nodes are no rest target (:meth:`standard_target`, ``NearestParking``)."""
         return frozenset(self._coordinator._chains.get(agv, ()))
 
-    # The kept vehicles of the stock rest slots (W68): not queries, so kept out of the interface. The slots keep a
+    # The kept vehicles of the stock rest slots: not queries, so kept out of the interface. The slots keep a
     # vehicle through `_keep`; the coordinator forgets it when it takes work.
 
     def _kept(self, agv: AGV) -> bool:

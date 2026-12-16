@@ -558,8 +558,8 @@ class TravelExecutor:
             # cyclic garbage that only a full collection frees.
             del trip.hooks
             # Every travel ends here. A route still set was not cleared by an event of the trip (``agv.move_ended`` at
-            # its last node, ``agv.move_interrupted``): the AGV's next ``agv.state_changed`` clears it (map spec §6.2).
-            # A travel that a failure ends leaves the vehicle as it was (design §5.7).
+            # its last node, ``agv.move_interrupted``): the AGV's next ``agv.state_changed`` clears it.
+            # A travel that a failure ends leaves the vehicle as it was.
             if host.env.failure is None:
                 agv._end_route()
 
@@ -736,14 +736,14 @@ class _Trip:
         self.offsets: tuple[float, ...] = ()
         # The heading change at each node of the route before the arc leaving it (None: the heading is unknown, which
         # turns for free), the position of the node whose turn was served already, and the values the type's turning
-        # callables gave for the nodes of this route (spec §9.4).
+        # callables gave for the nodes of this route.
         self.turns: tuple[float | None, ...] = ()
         agv_type = agv.agv_type
         self.turning = agv_type.corner_speed is not None or agv_type.turn_time is not None
         self.turned = -1
         self.corner_caps: dict[int, float] = {}
         self.turn_waits: dict[int, float] = {}
-        # The run (spec §9.2, §9.3). A profile with limits moves in runs that start and end at rest; one without them
+        # The run. A profile with limits moves in runs that start and end at rest; one without them
         # moves rest to rest, arc by arc, with a look-ahead of 0.
         self.kinematic = isinstance(agv.agv_type.speed_profile, KinematicProfile)
         self.kin: Kinematics | None = None  # the limits sampled when the run started from rest
@@ -774,7 +774,7 @@ class _Trip:
             give_up=self._give_up,
         )
 
-    # The loop (spec §8.1)
+    # The loop
 
     def run(self) -> ProcessGenerator:
         agv = self.agv
@@ -809,7 +809,7 @@ class _Trip:
                     stalled = self.stuck = not math.isfinite(plan.duration)
                 if stalled:  # as the vehicle comes to rest, before a turn and before any claim ahead
                     self._check_stall_energy(current, next_node)
-                if self.turned != self.index:  # spec §8.1 step 5
+                if self.turned != self.index:  # the turn at this node, at rest, once
                     self.turned = self.index
                     wait = self._turn_wait(self.index)
                     if wait > 0.0:
@@ -827,7 +827,7 @@ class _Trip:
 
             if self.request is not None or self.horizon < self._claim_end():
                 self._claim_ahead()  # otherwise there is nothing to take and nothing to ask for
-            if self.horizon == self.index:  # at rest at the horizon with a pending request (spec §8.1 step 3)
+            if self.horizon == self.index:  # at rest at the horizon with a pending request
                 outcome = yield from self._wait()
                 if outcome is not None:
                     return outcome
@@ -874,11 +874,11 @@ class _Trip:
         battery_pct = _level_pct(agv)
         profile = agv.agv_type.speed_profile
         travel_time = profile.travel_time(distance, load_weight, battery_pct, speed_limit=speed_limit)
-        # Described now, with the arguments the travel time was just computed from (spec §6.5).
+        # Described now, with the arguments the travel time was just computed from.
         description = describe_motion(profile, distance, load_weight, battery_pct, speed_limit)
         return _ArcPlan(distance, load_weight, travel_time, description, lambda covered: travel_time)
 
-    # Turning (spec §9.4)
+    # Turning
 
     def _turning(self, name: str, node: int) -> float | None:
         """What the AGV type's callable `name` says for the heading change at position `node` of the route, validated;
@@ -937,7 +937,7 @@ class _Trip:
                 self.executor._interrupted(agv, interrupt.cause)
                 raise
 
-    # Runs (spec §9.2, §9.3)
+    # Runs
 
     def _limits(self) -> Kinematics:
         """The limits a run that starts now would sample: the profile's at the load and the battery level now.
@@ -1184,7 +1184,7 @@ class _Trip:
             offsets.append(offsets[-1] + arc.length)
         self.lengths, self.speed_limits, self.offsets = tuple(lengths), tuple(limits), tuple(offsets)
         self._forget_arc_caps()
-        # Heading changes matter only to a type that turns (spec §9.4); for any other they are never read.
+        # Heading changes matter only to a type that turns; for any other they are never read.
         self.turns = heading_changes(nodes, self.agv.heading) if self.turning else ()
         self.turned = -1
         self.corner_caps, self.turn_waits = {}, {}
@@ -1285,7 +1285,7 @@ class _Trip:
         event = request.event
         if not event.triggered:
             controller.stopped(request)
-        if not event.triggered:  # the claim leaves the AGV waiting (design §5.7)
+        if not event.triggered:  # the claim leaves the AGV waiting
             agv._enter_traffic_wait()
             while True:
                 try:
@@ -1356,7 +1356,7 @@ class _Trip:
                     trail.entries[resource] = clear
             self.controller.retain(agv, [here, *trail.entries])
 
-    # One arc (spec §6.6, §8.1 step 6-7)
+    # One arc
 
     def _traverse(self, current: Node, next_node: Node, plan: _ArcPlan) -> ProcessGenerator:
         """Traverse the arc as `plan` says, releasing each trail entry where the tail clears it."""
@@ -1453,7 +1453,7 @@ class _Trip:
         yield from self._sleep(arrival)
         self.moving = False
         # The arc's energy, then the move's idle power, are drained before ``agv.move_ended``, which reports the level
-        # after both; a drain below zero fails the run here, with the AGV on `current` and its motion set (§5.7). A
+        # after both; a drain below zero fails the run here, with the AGV on `current` and its motion set. A
         # vehicle without a battery drains nothing.
         if agv.battery is not None:
             avg_speed = distance / travel_time if travel_time > 0 else 0.0
@@ -1511,7 +1511,7 @@ class _Trip:
                 del self.lifted[resource]
             self.controller.cleared(self.agv, left)
 
-    # Hooks (spec §7.1)
+    # Hooks
 
     def _remaining(self) -> tuple[Node, ...]:
         return self.route[self.index :]
@@ -1536,7 +1536,7 @@ class _Trip:
         if self._going_on():  # the route is fixed up to the stop
             return False
         here = self.route[self.index]
-        # Standing on the goal in the middle of a step aside means having arrived: nothing to claim (spec §7.9).
+        # Standing on the goal in the middle of a step aside means having arrived: nothing to claim.
         if here == self.goal:
             self._stage(Route((here,), 0.0))
             return True
@@ -1565,7 +1565,7 @@ class _Trip:
             concerned.pop(self.agv, None)
             # A node of the search from which the router finds no route back to the goal is left out and the search
             # made again: the travel would end there (a one-way network). A travel with a tail does not step aside onto
-            # either junction of the row its tail enters (D2): its resumed route would wait there for the row, on the
+            # either junction of the row its tail enters: its resumed route would wait there for the row, on the
             # row's way out. Lane nodes are never candidates (``lane_route``).
             excluded: set[Node] = set(self.executor.tail_junctions(self.tail))
             while True:

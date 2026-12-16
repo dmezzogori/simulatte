@@ -56,7 +56,7 @@ class ParkingArea(Entity, kind="parking_area"):
         self.name = name
         self._node, self._pending_node = node_input(env, node, component="ParkingArea", parameter="node")
         self._resource = simpy.Resource(env, capacity=capacity)
-        self._capacity = int(self._resource.capacity)  # the state's constant, read once (studio map spec §6.4)
+        self._capacity = int(self._resource.capacity)  # a constant of the recorded state, read once
         self._agv_requests: dict[AGV, simpy.resources.resource.Request] = {}  # the request of every place held
         self._parked: list[AGV] = []
         self._reserved: list[AGV] = []

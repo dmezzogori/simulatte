@@ -174,7 +174,8 @@ class Fleet(Entity, kind="fleet"):
         """Distance added to the braking distance of a kinematic vehicle when its travels claim ahead."""
         self.rules: MissionRules = MissionRules() if rules is None else rules
         """The checks and notifications of a layer above."""
-        self._coordinator: _Coordinator | None = None  # the coordinator that took the fleet, set by it (W80)
+        # The coordinator that took the fleet, set by it. Private: no policy may reach the coordinator through a fleet.
+        self._coordinator: _Coordinator | None = None
         env.layout.validate_fleet((*vehicles, *self.parking_areas, *self.charging_stations), self.traffic_controller)
         if any(agv.fleet is not None for agv in vehicles) or len(set(vehicles)) != len(vehicles):
             from simulatte.layout.errors import LayoutError
@@ -582,7 +583,7 @@ class Fleet(Entity, kind="fleet"):
         else:
             node = target
             areas = [candidate for candidate in self.parking_areas if candidate.node == node]
-            if areas:  # the node of a parking area is that area (F-16): the first with a place, else the first
+            if areas:  # the node of a parking area is that area: the first with a place, else the first
                 area = next((candidate for candidate in areas if candidate.available > 0), areas[0])
         here = agv.current_node
         if node == here:

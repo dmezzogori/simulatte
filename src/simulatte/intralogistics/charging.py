@@ -92,7 +92,7 @@ class ChargingStation(Entity, kind="charging_station"):
         self.name = name
         self._node, self._pending_node = node_input(env, node, component="ChargingStation", parameter="node")
 
-        self._n_slots = int(n_slots)  # the state's constant (studio map spec §6.4)
+        self._n_slots = int(n_slots)  # a constant of the recorded state
         self._occupants: list[AGV] = []  # on their places, charging or not: the slots in use
         self._reserved: list[AGV] = []
         self._queue: list[AGV] = []  # the requests, oldest first
@@ -309,7 +309,7 @@ class ChargingStation(Entity, kind="charging_station"):
         try:
             yield from self._charge(agv, target_pct)
         finally:
-            if self.env.failure is None:  # a failed run is left as it was at the failure (design §5.7)
+            if self.env.failure is None:  # a failed run is left as it was at the failure
                 agv.skip_idle_power()  # the time since the charge started was spent charging: it does not drain
         env = self.env
         if env.failure is None and env.wants(ChargingEnded):

@@ -168,10 +168,10 @@ class ReservationController:
         self._queue: list[_Pending] = []  # sorted by key
         self._pending: dict[AGV, _Pending] = {}
         self._counter = 0
-        self._changes = 0  # grants, releases and ends of a state that blocked a claim: a review is due after one (T23)
+        self._changes = 0  # grants, releases and ends of a state that blocked a claim: a review is due after one
         self._revision = 0  # changes of the queue and of the holdings: the view's count of pending claims lives by it
         self.view = ReservationView(self)
-        self._coordinator: Coordinator | None = None  # told of each release (W68); found at activation
+        self._coordinator: Coordinator | None = None  # told of each release; found at activation
         env.on_activate(self._finalize)
 
     # Layout and finalization
@@ -352,8 +352,8 @@ class ReservationController:
         waiting.node = node.id
         blockers = self._blocking(waiting)
         needed = self.ledger.needed(agv, request.claim)
-        agv._open_wait(waiting.since, waiting.node, needed, blockers)  # vehicle state, observed or not (map §6.2)
-        counted = count_traffic("waits", (agv,))  # the fleet's counter, observed or not (map §6.6)
+        agv._open_wait(waiting.since, waiting.node, needed, blockers)  # vehicle state, observed or not
+        counted = count_traffic("waits", (agv,))  # the fleet's counter, observed or not
         env = self._env
         if env.wants(TrafficWaitStarted):
             env.emit(
@@ -564,13 +564,13 @@ class ReservationController:
                 self._take(agv, items)
                 waiting.request.event.succeed(Granted())
                 granted = True
-        for waiting in self._queue:  # dormant waits are reviewed once the network has changed (spec §7.9)
+        for waiting in self._queue:  # dormant waits are reviewed once the network has changed
             if waiting.dormant is not None and waiting.seen != self._changes:
                 delay, waiting.dormant = waiting.dormant, None
                 waiting.seen = self._changes  # the wake-up consumes the change
                 self._schedule(waiting, delay)
 
-    # Waits, reviews and deadlocks (spec §7.8-§7.10)
+    # Waits, reviews and deadlocks
 
     def _blocking(self, waiting: _Pending) -> tuple[Blocker, ...]:
         """The blockers of a pending claim: the AGVs whose holdings make one of its resources inadmissible, by the
@@ -717,7 +717,7 @@ class ReservationController:
             return False
         waiting.stuck = True
         agv = waiting.agv
-        counted = count_traffic("stuck_waits", (agv,))  # the fleet's counter, observed or not (map §6.6)
+        counted = count_traffic("stuck_waits", (agv,))  # the fleet's counter, observed or not
         env = self._env
         if env.wants(TrafficWaitStuck):
             env.emit(
@@ -839,7 +839,7 @@ class ReservationController:
         if not waiting.stopped:
             return
         timer = waiting.timer
-        if timer is not None:  # no timer survives its wait (T23)
+        if timer is not None:  # no timer survives its wait
             waiting.timer = None
             self._env.unschedule(timer)
         agv = waiting.agv
@@ -912,14 +912,14 @@ class ReservationController:
             tried[agv.id] = None
             action = self._attempt(waiting, reaction, "deadlock")
             if action is not None:
-                # each fleet's counter, observed or not (map §6.6), in the order of `ids`
+                # each fleet's counter, observed or not, in the order of `ids`
                 counted = count_traffic("deadlocks", sorted(members, key=lambda member: member.id))
                 if env.wants(TrafficDeadlock):
                     deltas = counter_deltas(Deltas.build(), "deadlocks", counted).done()
                     env.emit(TrafficDeadlock(agvs=ids, victim=agv.id, action=action, deltas=deltas))
                 self._scan()
                 return
-        # each fleet's counter, observed or not (map §6.6), in the order of `ids`
+        # each fleet's counter, observed or not, in the order of `ids`
         counted = count_traffic("deadlocks", sorted(members, key=lambda member: member.id))
         if env.wants(TrafficDeadlock):
             deltas = counter_deltas(Deltas.build(), "deadlocks", counted).done()

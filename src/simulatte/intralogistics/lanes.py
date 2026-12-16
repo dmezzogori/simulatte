@@ -217,7 +217,7 @@ def _zone(where: str, nodes: tuple[Node, ...], zones: Sequence[Zone]) -> Zone:
     return zone
 
 
-# Routes into and out of rows (design §5.6, D3)
+# Routes into and out of rows (routers know nothing of rows: the fleet layer composes them)
 
 
 def lane_route(
