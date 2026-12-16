@@ -13,8 +13,9 @@ experiments), a Studio screenshot, a task map ("I want to..."), the citation wit
 **Get started.** Installation (short; Windows and PyPy linked, not inlined). Quickstart: a shop with stochastic
 arrivals and a release policy, its KPIs, then a recorded run opened in Studio. Concepts: the architecture in brief.
 
-**Production control.** Overview. Tutorials: first shop, release control and dispatching, comparing policies,
-extending the shop floor, many seeds with `Runner`. Galleries: the runnable example pages. Troubleshooting.
+**Production control.** Overview. Tutorials, a series on one shop: build a shop by hand, release control and
+dispatching, extend the shop floor, comparing release policies, many seeds with `Runner`. Galleries: the runnable
+example pages. Reference. Troubleshooting.
 
 **Intralogistics.** Overview with `build_simple_system`. A tutorial series that grows one model: network and
 buffers, fleet and dispatch, parking and rest, your own dispatch slot, charging, traffic control, KPIs. How-tos:
@@ -26,13 +27,14 @@ each.
 
 **Plant warehouse.** Overview: what it is, who it is for, a figure of the plant, the first plant. Tutorial from an
 empty file: run, read KPIs, swap a named policy, write a retrieval policy, compare over replications. How-tos:
-write a decision slot, size a plant, demand of your own and traces, batteries and charging, detect a standstill.
-Reference: configuration, geometry and node ids, fixed rules, slots and triggers, `PlantView`, policy registry,
-KPIs, failures, reference configurations, known limits. Explanation: why deadlocks happen and which traffic policy
-to choose.
+write a decision slot, size a plant, demand of your own and traces, batteries and charging, run an experiment,
+detect a standstill. Explanation: why deadlocks happen and which traffic policy to choose. Reference:
+configuration, sizing, geometry and node ids, fixed rules, slots and triggers, `PlantView`, policy registry,
+demand, KPIs, failures, reference plants, known limits. Examples, one page each.
 
-**Observe and experiment.** Events and KPIs; record and replay a trace; reproducibility (seeds, digest, manifest);
-logging; experiments and comparisons; remote workers; writing components that emit events.
+**Observe and experiment.** Events and KPIs; KPI declarations and the `Collector` class (reference); record and
+replay a trace; reproducibility (seeds, digest, manifest); logging; experiments and comparisons; experiment files
+and results (reference); remote workers; writing components that emit events.
 
 **Studio.** Quickstart (record, `simulatte view`); reading the map; running a model (`@simulatte.model`,
 `simulatte run`, `simulatte studio`); experiments and comparisons in Studio; exporting; giving the map sizes and
@@ -79,29 +81,42 @@ Ask what the reader would be doing when they need the sentence, and put it on th
 | How a contributor checks a change to Studio | Project, Studio development (the commands), `CONTRIBUTING.md` |
 | Something that was true of an earlier version only | nowhere on the site; the changelog has it already |
 
-## Where the present pages sit
+## The pages of the site
 
-During the refactor each present page keeps its path and sits in the section where most of its content will end.
-A worker splits it into typed pages there, and the old path becomes a redirect stub to the page that took over its
-main subject.
+A page's directory follows its section, with three exceptions kept so that published addresses stay valid: the
+Production control overview, tutorials and galleries are in `guides/`, `tutorials/` and `examples/`. A new page
+goes in the directory of its section and type, and is added to that section's block of the navigation.
 
-| Present page | Section | It becomes |
-|--------------|---------|------------|
-| `index.md` | Home | the new home page |
-| `introduction/installation.md`, `basic-usage.md`, `architecture.md` | Get started | Installation, Quickstart, Concepts |
-| `guides/production-planning.md` | Production control | the overview |
-| `tutorials/basic-manufacturing-system.md`, `release-control-and-dispatching.md`, `comparing-release-policies.md`, `shopfloor-extensibility.md`, `multi-run-experiments.md` | Production control | its tutorials |
-| `examples/index.md` and the seven gallery pages | Production control | its galleries |
-| `guides/troubleshooting.md` | Production control | its troubleshooting |
-| `guides/intralogistics.md`, `pallets-and-missions.md`, `decisions.md`, `layout.md` | Intralogistics | overview, how-tos, explanation and reference |
-| `tutorials/building-an-agv-system.md` | Intralogistics | the start of the tutorial series |
-| `examples/intralogistics.md` | Intralogistics | one page per example; the plant examples go to Plant warehouse |
-| `guides/plant.md`, `tutorials/plant-warehouse.md` | Plant warehouse | overview, tutorial, how-tos, reference, explanation |
-| `guides/events-and-traces.md`, `tutorials/logging.md`, `guides/experiments.md`, `guides/remote-workers.md` | Observe and experiment | its pages; the event tables go to Reference |
-| `guides/studio-map.md` | Studio | reading the map; giving the map sizes and positions |
-| `development/studio.md` | Project | Studio development; its user parts move to the Studio section |
-| `api/*.md` | Reference | the API pages |
-| `development/contributing.md`, `agent-skill.md`, `changelog.md` | Project | the same |
-| `running-on-pypy.md` | Project | PyPy |
-| `guides/reinforcement-learning.md`, `tutorials/gymnasium-wrapper.md` | Project | reinforcement learning (experimental) |
-| `guides/index.md`, `tutorials/index.md` | none | removed; their sections no longer exist. They are built and reachable until then |
+| Directory or file | Section | What goes in it |
+|-------------------|---------|-----------------|
+| `index.md` | Home | the home page: the overview of the library, the task map, the citation |
+| `introduction/` | Get started | `installation.md`, `quickstart.md`, `concepts.md`; nothing else |
+| `guides/production-planning.md` | Production control | the section's overview |
+| `tutorials/` | Production control | its tutorials, one page for each step of the series |
+| `examples/` | Production control | its galleries: `index.md` and one page for each family of policies or rules, each embedding a script of `examples/` |
+| `production/` | Production control | `reference.md`, and any further reference page of the section |
+| `guides/troubleshooting.md` | Production control | the symptom tables of a production model |
+| `intralogistics/` | Intralogistics | `index.md`, the overview |
+| `intralogistics/tutorial/` | Intralogistics | the tutorial series that grows one model, in order |
+| `intralogistics/how-to/` | Intralogistics | one task per page |
+| `intralogistics/explanation/` | Intralogistics | the model and its reasons |
+| `intralogistics/reference/` | Intralogistics | rules, tables, rule names, KPIs, known limits |
+| `intralogistics/examples/` | Intralogistics | `index.md` and one page for each script of `examples/intralogistics_*.py` |
+| `plant/` | Plant warehouse | `index.md`, the overview, and `tutorial.md` |
+| `plant/how-to/`, `plant/explanation/`, `plant/reference/`, `plant/examples/` | Plant warehouse | as for Intralogistics; the examples are the scripts `examples/plant_*.py` |
+| `observe/` | Observe and experiment | every page of the section, how-to and reference alike |
+| `studio/` | Studio | what a user sees and does in Studio; `index.md` is its quickstart |
+| `api/`, `api/intralogistics/` | Reference | the API pages, made of mkdocstrings directives with a short introduction |
+| `reference/` | Reference | `events.md`, the event catalogue, and `cli.md`, the command line |
+| `development/` | Project | contributing, Studio development, agent skills, the changelog page, upgrading |
+| `running-on-windows.md`, `running-on-pypy.md` | Project | the platform pages |
+| `guides/reinforcement-learning.md` | Project | the experimental Gymnasium wrapper |
+| `assets/` | none | images (`assets/studio/` for Studio's), stylesheets, scripts and the video |
+
+Every other Markdown file under `docs/` is a redirect stub (`template: redirect.html`) at the address of a page
+that moved: `getting-started.md`, `reference.md`, `ai-skill.md`, `experimental/`, and the old names in
+`introduction/`, `guides/`, `tutorials/` and `examples/`. A stub is never linked from a page and never edited,
+except to change its `location` when its target moves again.
+
+`docs/assets/stylesheets/tables.css` keeps a name in a table from breaking in the middle. A hyphenated name that
+a narrow column still cuts is wrapped as `<span class="nowrap">`.
