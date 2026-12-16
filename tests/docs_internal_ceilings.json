@@ -130,6 +130,7 @@
     "plant/reference/view.md",
     "plant/tutorial.md",
     "production/reference.md",
+    "production/write-a-release-rule.md",
     "reference/cli.md",
     "reference/events.md",
     "running-on-pypy.md",

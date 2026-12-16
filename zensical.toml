@@ -29,6 +29,9 @@ nav = [
       { "Comparing release policies" = "tutorials/comparing-release-policies.md" },
       { "Many seeds with Runner" = "tutorials/multi-run-experiments.md" },
     ]},
+    { "How-to" = [
+      { "Write a release rule" = "production/write-a-release-rule.md" },
+    ]},
     { "Galleries" = [
       { "Overview" = "examples/index.md" },
       { "Benchmark shops" = "examples/benchmark-shops.md" },
@@ -131,15 +134,21 @@ nav = [
     ]},
   ]},
   { "Observe and experiment" = [
-    { "Events and KPIs" = "observe/events-and-kpis.md" },
-    { "KPI declarations and collectors" = "observe/kpi-reference.md" },
-    { "Record and replay a trace" = "observe/traces.md" },
-    { "Reproducibility" = "observe/reproducibility.md" },
-    { "Logging" = "observe/logging.md" },
-    { "Experiments and comparisons" = "observe/experiments.md" },
-    { "Experiment files and results" = "observe/experiment-reference.md" },
-    { "Remote workers" = "observe/remote-workers.md" },
-    { "Writing components that emit events" = "observe/emitting-events.md" },
+    { "How-to" = [
+      { "Events and KPIs" = "observe/events-and-kpis.md" },
+      { "Record and replay a trace" = "observe/traces.md" },
+      { "Logging" = "observe/logging.md" },
+      { "Experiments and comparisons" = "observe/experiments.md" },
+      { "Remote workers" = "observe/remote-workers.md" },
+      { "Writing components that emit events" = "observe/emitting-events.md" },
+    ]},
+    { "Explanation" = [
+      { "Reproducibility" = "observe/reproducibility.md" },
+    ]},
+    { "Reference" = [
+      { "KPI declarations and collectors" = "observe/kpi-reference.md" },
+      { "Experiment files and results" = "observe/experiment-reference.md" },
+    ]},
   ]},
   { "Studio" = [
     { "Quickstart" = "studio/index.md" },

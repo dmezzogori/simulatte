@@ -59,7 +59,7 @@ The distributions of `simulatte.distributions` are `Exponential(rate)`, `Erlang(
 ## Builders
 
 Each builder of `simulatte.builders` makes a shop floor, the machines of the scenario, a router and, except for
-the first two, a pre-shop pool with one release policy.
+the first two, a pre-shop pool with one release policy. The API calls the pre-shop pool `psp`.
 
 | Builder | Release | Parameters of the policy |
 |---|---|---|
@@ -141,9 +141,21 @@ that machine and does the first of these that applies:
    is urgent when its planned slack time is negative.
 3. One job is left in the queue: take the most urgent of them from the pool, to enter the floor a moment later.
 
-An arriving job whose first machine is idle is released at once. `allowance_factor` is the queueing time allowed
-for each operation in the planned slack time; a higher value releases later. SLAR sets planned slack time as the
-dispatching rule.
+An arriving job whose first machine is idle is released at once. SLAR sets planned slack time as the dispatching
+rule.
+
+**Planned slack time.** The planned slack time of a job at a machine is the time left to its due date, less
+the processing time and an allowance of queueing time for each operation from that machine to the end of the
+routing:
+
+```text
+planned slack time = (due date - now) - sum of (processing time + allowance_factor) over the operations left
+```
+
+A job of the pool is measured at its first machine, so the sum is over its whole routing. A higher
+`allowance_factor` lowers the planned slack time, so a job becomes urgent earlier. The dispatching rule
+`planned_slack_time(allowance=)` returns the same quantity.
+
 Land and Gaalman (1998), [doi:10.1016/S0925-5273(98)00052-8](https://doi.org/10.1016/S0925-5273(98)00052-8).
 
 ### SLAR-Limit
@@ -189,6 +201,15 @@ processed next, whether it comes from the queue or from the pool.
 | `total_impact_weights` | `(0.25, 0.25, 0.5)` | weights of the release, authorisation and dispatching parts of the score; they sum to 1 |
 | `focus_weights` | `(0.25, 0.25, 0.25, 0.25, 0.0)` | weights of [FOCUS](#focus), which is the dispatching part |
 
+The score of a job at the machine is the weighted sum of three parts, each between 0 and 1. *W* is the number
+of jobs queued or in process on the floor.
+
+| Part | Value |
+|---|---|
+| Release | for a job of the pool, `1 - W / (2 * wip_target)`, at least 0: high while the floor is under its target. For a queued job, `W / (2 * wip_target)`, at most 1 |
+| Authorisation | 1 if this is the job's last operation. Otherwise `1 - a / loop_target`, at least 0, where `a` is the number of jobs in process at this machine plus those queued or in process at the job's next machine |
+| Dispatching | the [FOCUS](#focus) score of the job at this machine |
+
 An arriving job whose first machine is idle is released without a score, so that an empty shop starts. DRACO
 needs machines of capacity 1.
 Kasper, Land and Teunter (2023), [doi:10.1016/j.ijpe.2022.108768](https://doi.org/10.1016/j.ijpe.2022.108768).
@@ -196,6 +217,7 @@ Kasper, Land and Teunter (2023), [doi:10.1016/j.ijpe.2022.108768](https://doi.or
 ## Writing a release rule
 
 A release rule of your own is a function registered on the pool or on the shop floor.
+[Write a release rule](write-a-release-rule.md) is the how-to, with a complete program.
 
 | Registration | Called with | When |
 |---|---|---|
@@ -330,14 +352,25 @@ before the run; `env.collectors` lists those attached. The collectors of `simula
 
 The plots need Matplotlib, which the `plot` extra installs.
 
+The averages of `EMACollector` are over these values of each completed job:
+
+| Average | Value of a job |
+|---|---|
+| `ema_makespan` | time from its arrival to its completion |
+| `ema_time_in_psp` | time from its arrival to its release from the pool; 0 in a shop with no pool |
+| `ema_time_in_shopfloor` | time from joining the queue of its first machine to leaving its last machine |
+| `ema_total_queue_time` | the sum of its waits in the queues of the machines |
+| `ema_tardy_jobs`, `ema_early_jobs`, `ema_in_window_jobs` | 1 if it finished more than 7 time units after its due date, more than 7 before it, or within 7 of it; else 0 |
+
+Each average starts at 0 and moves by `ema_alpha` times its distance from the value of each job.
+
 **The window.** `env.configure_kpis(warmup=t)` starts the observation window at `t`. The job KPIs of
 `ShopFloorKPIs` count the jobs completed in the window, and `utilization` and `jobs_in_system` are means over
 it. Results are named `<owner id>/<name>`.
 
 **The default collector.** Every `ShopFloor` attaches an `EMACollector` as `shop_floor.metrics`, with the
 smoothing factor `ema_alpha` (default 0.01); `default_metrics=False` leaves it out. Its averages include the
-warm-up. It calls a job tardy or early only when it finishes more than 7 time units from its due date, and
-counts the others in `ema_in_window_jobs`, whereas `ShopFloorKPIs` calls tardy any job completed after its due
+warm-up, and its tardy jobs are not those of `ShopFloorKPIs`, which calls tardy any job completed after its due
 date.
 
 [Extend the shop floor](../tutorials/shopfloor-extensibility.md#2-a-callback-and-a-kpi-of-your-own) writes a

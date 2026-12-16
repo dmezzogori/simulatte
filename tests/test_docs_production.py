@@ -34,6 +34,7 @@ PAGES = {
     "tutorials/shopfloor-extensibility.md": 3,
     "tutorials/comparing-release-policies.md": 3,
     "tutorials/multi-run-experiments.md": 1,
+    "production/write-a-release-rule.md": 1,
 }
 # page -> the number of blocks shown as additions to the program before them.
 ADDITIONS = {"tutorials/basic-manufacturing-system.md": 1, "tutorials/multi-run-experiments.md": 1}

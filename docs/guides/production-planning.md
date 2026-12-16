@@ -26,8 +26,8 @@ graph LR
 
 - The **router** creates jobs. It draws the time between arrivals, the product of each job, its routing, its
   processing times and its due date.
-- The **pre-shop pool** holds the jobs that have arrived and are not yet released. A shop without a pool sends
-  every job to the floor at once.
+- The **pre-shop pool** holds the jobs that have arrived and are not yet released. The API calls it `psp`. A
+  shop without a pool sends every job to the floor at once.
 - The **release policy** takes jobs from the pool: on a clock, when a machine runs out of work, or when the load
   of the machines allows it.
 - The **shop floor** moves a released job through its routing. At each machine the job queues, is processed, and
@@ -123,6 +123,9 @@ your own must behave.
 4. [Comparing release policies](../tutorials/comparing-release-policies.md): the library's policies on one shop.
 5. [Many seeds with Runner](../tutorials/multi-run-experiments.md): replications and an interval on a
    difference.
+
+**How-to**: [Write a release rule](../production/write-a-release-rule.md) of your own on a shop that a builder
+makes.
 
 **Galleries**: [runnable comparisons](../examples/index.md) of every policy and rule on one shop.
 

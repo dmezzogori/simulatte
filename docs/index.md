@@ -76,6 +76,7 @@ seeds, and opens a recorded run in Studio.
 | understand how the parts fit together | [Concepts](introduction/concepts.md) |
 | model a job shop with release control and dispatching rules | [Production control](guides/production-planning.md) |
 | compare release policies | [Comparing release policies](tutorials/comparing-release-policies.md) |
+| try a release rule of my own | [Write a release rule](production/write-a-release-rule.md) |
 | move pallets with a fleet of AGVs | [Intralogistics](intralogistics/index.md) |
 | build an AGV model step by step | [The intralogistics tutorial](intralogistics/tutorial/network-and-buffers.md) |
 | write my own dispatching, rest or charging decisions | [Write a decision slot](intralogistics/how-to/write-a-decision-slot.md) |
