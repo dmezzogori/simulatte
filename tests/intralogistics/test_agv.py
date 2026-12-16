@@ -191,7 +191,7 @@ class TestAGV:
 
 class TestIdlePower:
     """``AGVType.idle_power``: energy per unit time in every state except ``CHARGING_WAIT`` and ``CHARGING``, accounted
-    lazily (spec §9.5)."""
+    lazily."""
 
     @staticmethod
     def _type(profile: TrapezoidalProfile, **options: Any) -> AGVType:

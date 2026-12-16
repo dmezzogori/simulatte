@@ -1,4 +1,4 @@
-"""Fleet, vehicle, request and mission events (spec §6.4, S6; design §5.3 to §5.5, §5.9): every mutation of the
+"""Fleet, vehicle, request and mission events: every mutation of the
 ``agv``, ``fleet``, ``coordinator`` and ``buffer`` state has an event whose deltas carry it.
 
 Mutation sites (functions of ``mission.py`` unless another file is named) and the event whose deltas carry each:
@@ -202,8 +202,7 @@ KEYS = {
 
 
 def test_the_events_of_one_transfer() -> None:
-    """Every event of one transfer, each replayed against the live snapshot (acceptance record, Task 14, lists the
-    events that moved within their instant against 0.18.0's order)."""
+    """Every event of one transfer, each replayed against the live snapshot."""
     env = Environment(debug=True)
     replay = FleetReplay(env)
     coordinator, fleet, agv, source, sink = _fleet(env)
@@ -318,12 +317,12 @@ def test_the_vehicle_holds_its_mission_from_start_to_conclusion() -> None:
     assert ended.deltas.ops == (("set", "agv-0", "mission", None),)
 
 
-# --- open requests (T4) ------------------------------------------------------------------------------------
+# --- open requests -----------------------------------------------------------------------------------------
 
 
 def test_open_requests_replay_at_intermediate_cursors() -> None:
-    """Three requests for one vehicle: the coordinator's ``requests`` replays from the initial state at every cursor;
-    ``request.opened`` and ``request.closed`` replace 0.18.0's ``fleet.pending_changed``."""
+    """Three requests for one vehicle: the coordinator's ``requests`` replays from the initial state at every cursor,
+    from ``request.opened`` and ``request.closed``."""
     env = Environment(debug=True)
     coordinator, fleet, agv, source, sink = _fleet(env, capacity=3)
     requests = [coordinator.request(position.pallet, sink) for position in source.positions if position.pallet]
@@ -349,7 +348,7 @@ def test_open_requests_replay_at_intermediate_cursors() -> None:
     closed = [(e.t, e.request, e.reason) for e, _ in log if isinstance(e, RequestClosed)]
     assert [(request, reason) for _, request, reason in closed] == [(r.id, "assigned") for r in requests]
     assert [t for t, _, _ in closed][0] == 0
-    # A request is open until the round that assigns it; the snapshot after its closing no longer has it.
+    # A request is open until the round that assigns it; the snapshot after its closing does not have it.
     second = next(i for i, (e, _) in enumerate(log) if isinstance(e, RequestClosed) and e.request == requests[1].id)
     assert list(log[second][1][coordinator.id]["requests"]) == [requests[2].id]
 
@@ -361,8 +360,8 @@ def test_open_requests_replay_at_intermediate_cursors() -> None:
 def test_agv_fleet_owner_set_on_fleet_construction(after_activation: bool) -> None:
     env = Environment(debug=True)
     replay = FleetReplay(env)
-    world = declare(env, _line_graph()[1])  # the network is declared before activation (ruling T4-a)
-    shared = _agv_type()  # one type per fleet (W29)
+    world = declare(env, _line_graph()[1])  # the network is declared before activation
+    shared = _agv_type()  # one type per fleet
     agvs = [AGV(env=env, agv_type=shared, initial_node=world.ref(node)) for node in ("C1", "C2")]
     if after_activation:
         env.activate()
@@ -402,7 +401,7 @@ def test_agv_placed_at_bound_node_and_on_direct_assignment(after_activation: boo
     """Node ``agvs`` replay matches when an AGV is created at a bound node or moved by assignment (carried T14)."""
     env = Environment(debug=True)
     replay = FleetReplay(env, FLEET_KINDS | {"node"})  # free traffic: no reservations to replay
-    world = declare(env, _line_graph()[1])  # the network is declared before activation (ruling T4-a)
+    world = declare(env, _line_graph()[1])  # the network is declared before activation
     first = AGV(env=env, agv_type=_agv_type(), initial_node=world.ref("OUT"))
     if after_activation:
         env.activate()
@@ -459,7 +458,7 @@ def test_replay_equals_live_at_every_event_fleet() -> None:
     pallet = system.source.available(skus[0])
     position = next(p for p in system.sink.positions if p.pallet is None and p.reserved_by is None)
     assert pallet is not None
-    system.fleet.assign(pallet, position, agv)  # the move is cut short where the vehicle can stop (W47)
+    system.fleet.assign(pallet, position, agv)  # the move is cut short where the vehicle can stop
     env.run(until=400)
 
     types = set(replay.types)

@@ -1,9 +1,9 @@
-"""Idle power in travels, missions and charging (spec §9.5).
+"""Idle power in travels, missions and charging.
 
 ``AGVType.idle_power`` is energy per unit time in every state except ``CHARGING_WAIT`` and ``CHARGING``. It accrues
 lazily: the level is brought up to date at each event of the AGV that reads or changes the battery, with
 ``agv.battery_changed`` when an accrual outside a move changes it; the drain of a move is folded into
-``agv.move_ended``. A drain that would take the level below zero fails the run (design §5.7).
+``agv.move_ended``. A drain that would take the level below zero fails the run.
 
 Every world runs :class:`FullReplay`, which compares the replayed battery of every AGV with the live one after each
 event; worlds with a ``ReservationController`` also run :class:`TrafficInvariants`.
@@ -165,7 +165,7 @@ def test_no_energy_stop_is_raised_while_the_battery_is_ample(reserve: bool) -> N
 def test_a_battery_that_idle_power_empties_during_a_run_fails_it_at_that_arrival(reserve: bool) -> None:
     """Idle power of 20 per second empties the 1000 within the run. The arc from N6 drains its 10, then the idle power
     of its move would take the level below zero: the run fails at that arrival, before ``agv.move_ended``, with the
-    AGV on N6 and the level it had there (design §5.7). No level ever went below zero."""
+    AGV on N6 and the level it had there. No level ever went below zero."""
     kind = replace(weak(capacity=1000.0), idle_power=20.0)
     w = world(lambda env: line(env, 11), {"A": "N0"}, reserve=reserve, agv_type=kind)
     w.go("A", "N10")
@@ -219,7 +219,7 @@ def test_with_idle_power_the_two_controllers_fail_at_the_same_arrival() -> None:
 @pytest.mark.parametrize("reserve", [False, True])
 def test_without_idle_power_a_critical_level_does_not_stop_the_vehicle(reserve: bool) -> None:
     """With the default idle power of 0: battery 420 arrives at N40 with 20 left; battery 250 passes the nodes where
-    its level is critical at speed, reaches N25 with 0 and fails the run on the next arc (design §5.7)."""
+    its level is critical at speed, reaches N25 with 0 and fails the run on the next arc."""
     w, failure = critical_run(reserve, 420.0, 0.0)
     assert w.outcomes == {"A": TravelOutcome.ARRIVED} and failure is None
     assert w.agvs["A"].battery.level == 20.0
@@ -272,17 +272,16 @@ def test_time_spent_charging_does_not_drain_but_time_queued_for_a_slot_does() ->
     env.run()
     # A brings its level up to date at the start of its charge, 50 - 0.5 * 10, and charges for 55; it holds the place
     # until the rest slot has moved it off the node, at once. B, queued in CHARGING_WAIT for those 55, drains meanwhile:
-    # its level at the start of its charge is 50 - 0.5 * 65, and it charges for 82.5 (only CHARGING stops idle power,
-    # design W48).
+    # its level at the start of its charge is 50 - 0.5 * 65, and it charges for 82.5 (only CHARGING stops idle power).
     assert battery_changes(replay, "A") == [(10.0, 45.0), (65.0, 100.0)]
     assert battery_changes(replay, "B") == [(65.0, 50.0 - 0.5 * 65.0), (65.0 + (100.0 - (50.0 - 0.5 * 65.0)), 100.0)]
     assert [(e.agv, float(e.t)) for e in replay.of(ChargingStarted)] == [("A", 10.0), ("B", 65.0)]
 
 
 def test_a_recharge_outside_the_charging_state_does_not_drain_while_it_charges_but_does_while_it_waits() -> None:
-    """Restated on the station's places (plan 1c, Task 18): A, ``IDLE`` and not ``CHARGING``, recharges on its place
-    from 50 at 0 to 50; B's request is queued, and B, ``IDLE``, waits for the place until A leaves at 50 (the queue of
-    W48, where 0.18.0 waited for a slot), then charges from 25 for 75 without draining. 10 after B's end each drains
+    """A, ``IDLE`` and not ``CHARGING``, recharges on its place
+    from 50 at 0 to 50; B's request is queued, and B, ``IDLE``, waits for the place until A leaves at 50 (the station's
+    queue), then charges from 25 for 75 without draining. 10 after B's end each drains
     again from where its charge, or A's departure, left it."""
     env, replay, (a, b), station = station_world(0.5)
 
@@ -313,8 +312,7 @@ def mission_world(
     power: float,
 ) -> tuple[Environment, FullReplay, Coordinator, AGV, Callable[[], TransportRequest], ChargingStation]:
     """``WH_A_OUT - CORRIDOR - WH_B_IN`` with a charging station on ``WH_B_IN``; the vehicle unloads for 20. The pallet
-    of the source is for the sink, asked for by calling the function returned; the coordinator charges at 0.2 (the
-    type's low threshold of 0.18.0)."""
+    of the source is for the sink, asked for by calling the function returned; the coordinator charges at 0.2."""
     env = Environment(debug=True)
     a_out, corridor, b_in = Node("WH_A_OUT", 0.0, 0.0), Node("CORRIDOR", 5.0, 0.0), Node("WH_B_IN", 10.0, 0.0)
     declared = declare(env, LayoutGraph([a_out, corridor, b_in], [Arc(a_out, corridor), Arc(corridor, b_in)]))
@@ -387,7 +385,7 @@ def test_the_low_battery_check_after_a_mission_finds_the_level_the_unload_wait_d
 
 def test_the_vehicle_shows_the_level_now_without_accounting_it() -> None:
     """Idle at 1 per second for 12: the level now is 38 of 100 while the level as last accounted stays 50, and nothing
-    is emitted (a read is an observer). 0.18.0's ``agv_report`` row is the vehicle's own read now."""
+    is emitted (a read is an observer)."""
     env, replay, coordinator, agv, ask, charger = mission_world(1.0)
     env.run(until=12.0)
     assert agv.battery_level_now() == 38.0 and coordinator.view.level(agv) == 38.0

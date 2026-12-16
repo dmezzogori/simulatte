@@ -1,6 +1,6 @@
-"""Whole-system runs on ``build_simple_system`` (design §5.8): the five-node line ``WH_A_OUT -- N1 -- N2 -- N3 --
-WH_B_IN`` of 0.18.0's integration helper, with a source and a sink in place of its two warehouses, the charging
-station at the centre and the vehicles starting at ``N1``; transfers are transport requests."""
+"""Whole-system runs on ``build_simple_system``: the five-node line ``WH_A_OUT -- N1 -- N2 -- N3 -- WH_B_IN`` with a
+source and a sink at its ends, the charging station at the centre and the vehicles starting at ``N1``; transfers are
+transport requests."""
 
 from __future__ import annotations
 
@@ -89,8 +89,8 @@ class TestTrafficManagement:
     """Two vehicles of length 1 on the line with ``ReservationController`` and node capacity 2.
 
     Both start at ``N1`` and take a transfer each at once, travel together to the source and on to the sink: the
-    simulation terminates and both transfers are delivered. Resting on a node of capacity 2 holds a vehicle wholly
-    (spec §6.6), so neither keeps the segment it arrived on and both can turn back over it.
+    simulation terminates and both transfers are delivered. Resting on a node of capacity 2 holds a vehicle wholly,
+    so neither keeps the segment it arrived on and both can turn back over it.
     """
 
     def test_no_deadlock(self, env: Environment) -> None:

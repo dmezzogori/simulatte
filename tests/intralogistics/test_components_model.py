@@ -1,6 +1,5 @@
-"""The model with every component of plan 2 (``examples/intralogistics_components.py``): a stand, a rack, a staging area
-whose rows are lanes and a dock with trucks, three fleets under ``ReservationController`` with ``WaitOnly`` (design
-§7, §9).
+"""The model with every holder (``examples/intralogistics_components.py``): a stand, a rack, a staging area
+whose rows are lanes and a dock with trucks, three fleets under ``ReservationController`` with ``WaitOnly``.
 
 The example runs through ``runpy`` with its ``Environment`` replaced, in its own namespace, by one that attaches what a
 test needs. The run holds the pallet invariants and replays its deltas after every event; its result does not depend on

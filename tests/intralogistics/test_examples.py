@@ -183,9 +183,9 @@ def test_the_example_writes_out_the_small_reference_plant() -> None:
 
 
 def test_plant_reference_example_runs(capsys) -> None:
-    """The lines that do not depend on the draws (W53): the example's orders, and the numbers computed from them, are
-    measured equal across CPython 3.12 to 3.15 and PyPy 3.12 on one platform and not guaranteed across platforms
-    (W91), and CI runs five interpreters."""
+    """The lines that do not depend on the draws: the example's orders, and the numbers computed from them, are
+    measured equal across CPython 3.12 to 3.15 and PyPy 3.12 on one platform and not guaranteed across platforms,
+    and CI runs five interpreters."""
     example = Path(__file__).resolve().parents[2] / "examples" / "plant_reference.py"
     runpy.run_path(str(example), run_name="__main__")
     output = capsys.readouterr().out
@@ -205,7 +205,7 @@ def test_plant_reference_example_runs(capsys) -> None:
 def test_plant_mini_example_runs_with_the_reference_set_and_writes_its_trace(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The lines that do not depend on the draws (W91); the example runs in a directory of its own, writes its trace
+    """The lines that do not depend on the draws; the example runs in a directory of its own, writes its trace
     there and names the reference set's policies."""
     from tests.intralogistics.plant.named import REFERENCE_SET
 
@@ -242,7 +242,7 @@ def test_plant_user_policy_example_runs(capsys) -> None:
 
 def test_the_two_plant_examples_share_one_plant_and_one_set_of_policies() -> None:
     """``plant_user_policy.py`` repeats the configuration of ``plant_reference.py`` so that each runs alone and in the
-    browser; the copies must stay equal, and the plant is AC-31's, the fourth determinism run of the plant's tests."""
+    browser; the copies must stay equal, and the plant is the one of the plant tests' determinism runs."""
     from tests.intralogistics.plant.named import REFERENCE_SET
     from tests.intralogistics.plant.test_generator import ac31_config
 

@@ -67,8 +67,8 @@ REMOVED_NAMES = tuple(
         ("OrderEMA", "Collector"),
     )
 )
-"""The names of 0.18.0's aggregate layer that 0.19.0 removed (design §5.8, W12), each written in two parts so that the
-removal grep of plan 1c, Task 18 finds no use of them in the tree."""
+"""Names that an older version had and the library no longer has, each written in two parts so that a search of the
+tree for them finds no use, this file included."""
 
 
 def test_removed_modules_are_gone() -> None:

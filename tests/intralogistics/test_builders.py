@@ -67,8 +67,7 @@ class TestImportSurface:
         assert Zone is not None
 
     def test_controller_protocol_exports(self) -> None:
-        """What a third-party traffic controller needs (spec §14: ``Claim`` and ``ClaimRequest`` replace the old
-        types)."""
+        """What a third-party traffic controller needs, ``Claim`` and ``ClaimRequest`` among them."""
         import simulatte.intralogistics as intralogistics
         from simulatte.intralogistics import network, traffic, traffic_policy
 
@@ -250,7 +249,7 @@ class TestBuildSimpleSystem:
         assert len(graph._nodes) == 5
 
     def test_removed_parameters_are_refused(self, env: Environment) -> None:
-        """The warehouses' weight and volume capacities and initial inventories are gone with the warehouses (§5.8)."""
+        """The warehouses' weight and volume capacities and initial inventories are not parameters of the builder."""
         from simulatte.intralogistics import build_simple_system
 
         capacities = [f"agv_{what}_capacity" for what in ("weight", "volume")]
@@ -503,11 +502,10 @@ def test_builder_passes_width_through_to_the_type_and_the_footprint() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_three_transfers_keep_the_018_times() -> None:
-    """Three transfers of the default system conclude at the delivery times of 0.18.0 (the gate of part B, built by
-    the builder): two are served at once, the third when the sink frees a position, by ``vehicle-0``. The final
-    levels are 95.0 and 75.0: with the default threshold of 0.6 ``vehicle-0`` charges at 35.0 (the gate of part B, with
-    the threshold of 0.2, keeps 35.0 and 75.0)."""
+def test_three_transfers_conclude_at_their_pinned_times() -> None:
+    """Three transfers of the default system conclude at pinned delivery times: two are served at once, the third
+    when the sink frees a position, by ``vehicle-0``. The final levels are 95.0 and 75.0: with the default threshold
+    of 0.6 ``vehicle-0`` charges at 35.0."""
     from simulatte.intralogistics import build_simple_system
 
     env = Environment(debug=True)
@@ -579,11 +577,9 @@ DIGEST = "63f5f00fa3313f6c4d2de1db84c9830cef56578e76dc7130e92dfb63dbed1338"
 
 
 def test_builder_digest() -> None:
-    """The digest of a run of the builder's model on the environment's layout, its AGVs named ``vehicle-<i>``. Pinned
-    again for the new layer (buffers, pallets, requests, missions, the coordinator and its decisions replace the
-    warehouses, orders and the fleet coordinator: the run's projection changes with its entities), and again without
-    the vehicle's ``load`` and ``order`` and the fleet's ``pending`` (Task 18, the same events), and again without the
-    charging station's ``swap_pool`` and the ``mode`` of the charging events (W65); the same value in fresh processes
+    """The digest of a run of the builder's model on the environment's layout, its AGVs named ``vehicle-<i>``. The
+    digest covers the run's whole projection (buffers, pallets, requests, missions, the coordinator and its decisions,
+    the vehicles and the charging events), so a change to any of them moves the pin; the same value in fresh processes
     with different ``PYTHONHASHSEED`` values."""
     digests = set()
     for hash_seed in ("0", "1", "123"):

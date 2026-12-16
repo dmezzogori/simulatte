@@ -1,13 +1,10 @@
-"""The fleet in whole-model runs, restated from 0.18.0's ``test_coordinator.py`` on the new layer (W30): missions and
-their times, travels held or rerouted by traffic, the traffic resources a fleet holds, rest and parking after a
-mission, charging at rest, energy failures and the stations a charging slot ranks.
+"""The fleet in whole-model runs: missions and their times, travels held or rerouted by traffic, the traffic resources a
+fleet holds, rest and parking after a mission, charging at rest, energy failures and the stations a charging slot ranks.
 
-Each scenario keeps the network, the starting nodes, the vehicle type and the times of the 0.18.0 test it restates
-(acceptance record, Task 14): a warehouse that was the origin of an order is a source :class:`Buffer` on its bay node
-with the warehouse's pick time, one that was its destination a sink with its put time, and an order is a transport
-request opened at the same time (or a :meth:`Fleet.assign` where the 0.18.0 test drove a fleet that refused to make
-way). The vehicle's load and unload times are its base time of the services, so a pick-up still takes the
-warehouse's pick time and the vehicle's load time.
+In each scenario the origin of a transfer is a source :class:`Buffer` on its bay node with a pick time, its destination
+a sink with a put time, and a transfer is a transport request (or a :meth:`Fleet.assign` where the fleet has no
+coordinator and refuses to make way). The vehicle's load and unload times are its base time of the services, so a
+pick-up takes the buffer's pick time and the vehicle's load time.
 """
 
 from __future__ import annotations
@@ -54,7 +51,7 @@ from tests.intralogistics.traffic_support import FullReplay, World, declare
 SKU_A = SKU(id="SKU-A", weight=5.0, volume=0.1)
 
 FAST = TrapezoidalProfile(max_speed=10.0, acceleration=1000.0, deceleration=1000.0)
-"""Constant-speed profile: 10 m/s, practically instant acceleration and deceleration (0.18.0's ``simple_speed``)."""
+"""Constant-speed profile: 10 m/s, practically instant acceleration and deceleration."""
 
 
 def kind(
@@ -65,8 +62,8 @@ def kind(
     load_time: float = 1.0,
     unload_time: float = 1.0,
 ) -> AGVType:
-    """0.18.0's ``_make_agv_type``: a battery of 1000 and a load and an unload time of 1.0 by default. Its battery
-    thresholds are gone: thresholds are parameters of the charging slots (§5.7)."""
+    """A vehicle type with a battery of 1000 and a load and an unload time of 1.0 by default. It has no battery
+    thresholds: thresholds are parameters of the charging slots."""
     return AGVType(
         name="test-type",
         speed_profile=speed,
@@ -84,7 +81,7 @@ def line(*names: str, spacing: float = 5.0) -> LayoutGraph:
 
 
 SIMPLE = ("WH_A_OUT", "CORRIDOR", "WH_B_IN")
-"""0.18.0's ``_build_simple_system``: ``WH_A_OUT(0,0) -- CORRIDOR(5,0) -- WH_B_IN(10,0)``."""
+"""The simple system's line: ``WH_A_OUT(0,0) -- CORRIDOR(5,0) -- WH_B_IN(10,0)``."""
 
 
 @dataclass
@@ -162,7 +159,7 @@ def model(
     and an empty plain one (capacity `stock`); the stations ``name -> node`` (one place each) and the areas ``name ->
     (node, capacity)``; one fleet of the `vehicles` ``id -> start node``, sharing `agv_type` (default :func:`kind`),
     with `levels` set before anything is observed. `traffic` builds the traffic controller from the environment and
-    the graph handle. `controller`: True for a coordinator with 0.18.0's defaults (``NearestIdle``, ``StayInPlace``,
+    the graph handle. `controller`: True for a coordinator with the stock slots (``NearestIdle``, ``StayInPlace``,
     ``ThresholdThenFull(threshold=0.2)`` when there is a station), a :class:`Controller` for a coordinator with it,
     False or None for a fleet without a coordinator, which refuses every make-way request."""
     world = declare(env, graph, capacities=capacities, **network) if capacities else declare(env, graph, **network)
@@ -235,7 +232,7 @@ def concluded(m: Model) -> list[tuple[float, str]]:
 
 def test_a_held_claim_delays_the_mission_until_released() -> None:
     """The delivery waits at A for B, held by the other vehicle, until that vehicle leaves B at 5; the fleet refuses to
-    move it out of the way (no coordinator), as the still fleet of 0.18.0's tests did."""
+    move it out of the way (no coordinator)."""
     env = Environment()
     m = model(
         env,
@@ -381,13 +378,12 @@ def test_a_vehicle_without_a_node_is_not_placed() -> None:
 )
 @pytest.mark.parametrize("reservation", [False, True], ids=["free_flow", "reservation"])
 def test_the_stock_slots_leave_out_a_vehicle_without_a_node(slots: Any, reservation: bool) -> None:
-    """The review's model (plan 1, I3): ``ghost`` without a node, ``real`` on ``WH_B_IN``, one request at 0, and
-    ``ghost`` raised ``VEHICLE_IDLE`` at 0 with a tenth of its battery (as a user's ``raise_trigger`` may), so that
-    every slot reads it. The view lists neither as idle nor ready a vehicle without a node, and the rest slots do not
-    examine it: no slot asks for its node (``RuntimeError: ghost has no current node`` before), and the request is
-    served by ``real`` under a dispatch slot. 0.18.0's policies skipped such a vehicle in the same way. Under
-    ``ReservationController`` too (vehicles of length 1.0), where the end of the round passes ``ghost`` to the traffic
-    controller's ``idle``."""
+    """``ghost`` without a node, ``real`` on ``WH_B_IN``, one request at 0, and ``ghost`` raised ``VEHICLE_IDLE`` at 0
+    with a tenth of its battery (as a user's ``raise_trigger`` may), so that every slot reads it. The view lists neither
+    as idle nor ready a vehicle without a node, and the rest slots do not examine it: no slot asks for its node (which
+    would raise ``RuntimeError: ghost has no current node``), and the request is served by ``real`` under a dispatch
+    slot. Under ``ReservationController`` too (vehicles of length 1.0), where the end of the round passes ``ghost`` to
+    the traffic controller's ``idle``."""
     env = Environment()
     m = model(
         env,
@@ -437,9 +433,8 @@ def test_a_concluded_mission_keeps_the_destination_node_held() -> None:
 
 
 def test_a_vehicle_reports_its_utilization_and_time_allocation_after_a_mission() -> None:
-    """0.18.0's fleet aggregates (``fleet_utilization``, ``fleet_time_allocation``, ``agv_report``) are gone with its
-    coordinator (§5.8); each vehicle reports its own: a utilization in (0, 1] and shares summing to one, over
-    a run that ends at 5.01."""
+    """The fleet has no aggregate report; each vehicle reports its own: a utilization in (0, 1] and shares summing to
+    one, over a run that ends at 5.01."""
     env = Environment()
     m = model(env, line(*SIMPLE), vehicles={"AGV-1": "WH_A_OUT"})
     m.request()
@@ -498,7 +493,7 @@ def test_a_parking_area_without_a_route_leaves_the_vehicle_where_it_delivered() 
 
 def test_a_rest_move_beyond_the_battery_fails_the_run() -> None:
     """The vehicle has 240 of 1000 after its delivery and ``NearestParking`` sends it 300 m to PARK: the run fails at
-    the first arc of the move, with the vehicle on the node it left (design §5.7)."""
+    the first arc of the move, with the vehicle on the node it left."""
     env = Environment()
     a, b, park = Node(id="A", x=0.0, y=0.0), Node(id="B", x=10.0, y=0.0), Node(id="PARK", x=310.0, y=0.0)
     m = model(
@@ -526,7 +521,7 @@ def test_a_rest_move_beyond_the_battery_fails_the_run() -> None:
 
 def test_a_battery_that_cannot_cover_the_first_arc_fails_the_run() -> None:
     """1 of 100 left: the run fails at the end of the first loaded arc, with the vehicle on the node it left and the
-    mission in loaded travel (design §5.7)."""
+    mission in loaded travel."""
     env = Environment()
     m = model(
         env,
@@ -568,7 +563,7 @@ def test_a_low_battery_after_a_mission_is_charged_at_rest() -> None:
 
 def test_a_vehicle_critical_at_its_destination_delivers_then_charges() -> None:
     """7 of 100 at S, 2 left at D after the 5 m loaded arc: the vehicle delivers, then charges at the station on D
-    (``ThresholdThenFull(threshold=0.05)``; the type's critical threshold is gone, §5.7)."""
+    (``ThresholdThenFull(threshold=0.05)``)."""
     env = Environment()
     m = model(
         env,
@@ -592,7 +587,7 @@ def test_a_charge_beyond_the_battery_fails_the_run() -> None:
     """20 of 100: the delivery A -> B leaves 10, the charging slot sends the vehicle to the only station, 90 m on, and
     the battery is emptied on the arc B -> CS.
 
-    The threshold is 0.15, not 0.18.0's 0.2: the charging slot also decides before a mission starts (§5.4), and at 0.2
+    The threshold is 0.15, not 0.2: the charging slot also decides before a mission starts, and at 0.2
     the ready vehicle, at 20 of 100, would go to charge before its delivery."""
     env = Environment()
     a, b, cs = Node(id="A", x=0.0, y=0.0), Node(id="B", x=10.0, y=0.0), Node(id="CS", x=100.0, y=0.0)
@@ -639,7 +634,7 @@ def test_a_station_without_a_route_is_not_chosen() -> None:
 
 
 def slow_arm(env: Environment, *, router: Router | None = None, at: str = "S", **options: Any) -> Model:
-    """0.18.0's ``_slow_arm_world``: a vehicle at ``S`` (100 of 1000, below the slot's threshold); ``P`` is 10 m away
+    """A vehicle at ``S`` (100 of 1000, below the slot's threshold); ``P`` is 10 m away
     behind a 0.5 m/s limit (20 s), ``Q`` 15 m away (1.5 s at 10 m/s), ``E`` 10 m beyond ``P`` and 25 m beyond ``Q``,
     ``R`` 25 m beyond ``E``; the stations ``CS-P`` and ``CS-Q`` stand on ``P`` and ``Q``, unless `options` gives
     others. The charging slot is ``ThresholdThenFull()``; no buffer."""
@@ -685,7 +680,7 @@ def test_stations_at_equal_cost_keep_the_fleets_order() -> None:
 
 def test_an_invalid_route_fails_the_charging_decision_naming_the_router() -> None:
     """A router whose answer visits a node twice: the charging slot's route query raises the ``ValueError`` of a
-    travel's route, as 0.18.0's charger estimate did."""
+    travel's route."""
 
     class Detour:
         def route(self, request: RouteRequest, view: TrafficView) -> Route | None:

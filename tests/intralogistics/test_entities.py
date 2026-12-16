@@ -1,6 +1,6 @@
-"""Intralogistics entities: kinds, node bindings and deterministic ordering (spec §5), on the fleet layer of design
-§5.3 to §5.5: buffers, fleets, the coordinator and vehicles with the state fields of part B. Requests and missions are
-not entities (§5.9): they are recorded by events and in the ``coordinator`` and ``agv`` state."""
+"""Intralogistics entities: kinds, node bindings and deterministic ordering of buffers, fleets, the coordinator and
+vehicles with their state fields. Requests and missions are not entities: they are recorded by events and in the
+``coordinator`` and ``agv`` state."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def _line_graph() -> tuple[list[Node], LayoutGraph]:
 
 def _buffers(env: Environment, world: World, *, capacity: int = 2) -> tuple[Buffer, Buffer]:
     """WH-A on OUT, a source of ``SKU_A`` with `capacity` positions (pick time 1.0), and WH-B on IN, a sink of two
-    positions (put time 1.0): 0.18.0's two warehouses as the migration rule makes them."""
+    positions (put time 1.0)."""
     source = Buffer(env=env, name="WH-A", node=world.ref("OUT"), capacity=capacity, source=[SKU_A], pick_time=1.0)
     sink = Buffer(env=env, name="WH-B", node=world.ref("IN"), capacity=2, sink=True, put_time=1.0)
     return source, sink
@@ -67,7 +67,7 @@ def _system(
 ) -> tuple[Coordinator | None, Fleet, list[AGV], Buffer, Buffer, World]:
     """A line OUT - C1 - C2 - IN declared on the layout of `env`, with the source WH-A at OUT and the sink WH-B at IN
     (:func:`_buffers`); vehicles start at C1, C2, ...; one fleet and, unless `coordinated` is false, a coordinator with
-    0.18.0's default slots (``NearestIdle``, ``StayInPlace``). Returns the coordinator (or None), the fleet, the
+    the slots ``NearestIdle`` and ``StayInPlace``. Returns the coordinator (or None), the fleet, the
     vehicles, the two buffers and the world."""
     world = declare(env, _line_graph()[1])
     source, sink = _buffers(env, world, capacity=capacity)

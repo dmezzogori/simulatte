@@ -1,4 +1,4 @@
-"""Capacities and traffic counters as entity state (studio map spec §6.4, §6.6).
+"""Capacities and traffic counters as entity state.
 
 The constants ``parking_area.capacity``, ``charging_station.slots`` and ``agv.battery_capacity`` are written once, in
 the initial state, and never in a delta. The ``fleet`` counters ``waits``, ``stuck_waits`` and ``deadlocks`` start at 0
@@ -115,7 +115,7 @@ def test_the_constants_and_the_counters_are_in_the_schemas_the_snapshots_and_the
     classes = {"agv": AGV, "parking_area": ParkingArea, "charging_station": ChargingStation}
     for kind, field in CONSTANTS.items():
         spec = classes[kind].state_schema[field]
-        # a vehicle type without a battery has no capacity (W41): the agv's constant is nullable
+        # a vehicle type without a battery has no capacity: the agv's constant is nullable
         assert (spec.wire_type, spec.nullable) == (("float", True) if kind == "agv" else ("int", False))
     for counter in COUNTERS.values():
         spec = Fleet.state_schema[counter]
@@ -223,7 +223,7 @@ def two_fleets(
 ) -> tuple[Environment, dict[str, AGV], dict[str, Fleet], dict[str, Any]]:
     """`shape` with one ``ReservationController`` shared by the fleets ``one`` (the first AGV of `starts`) and
     ``two`` (the others), without a coordinator, so that their idle AGVs never make way; each fleet's travels may give
-    up as in 0.18.0 (``traffic_support.may_give_up``)."""
+    up by the rule of a raw travel (``traffic_support.may_give_up``)."""
     env = Environment(debug=True)
     FullReplay(env)
     declared = shape(env)
@@ -351,7 +351,7 @@ def test_the_counters_are_kept_without_subscribers() -> None:
 
 def test_the_facility_constants_keep_their_constructed_values() -> None:
     """A later change of the parking area's SimPy resource capacity does not reach the state: the snapshot holds the
-    value the initial state recorded. The station has no SimPy resource since design W65: its constant is its
+    value the initial state recorded. The station has no SimPy resource: its constant is its
     ``n_slots``."""
     env, fleet = facilities_world()
     area, station = fleet.parking_areas[0], fleet.charging_stations[0]

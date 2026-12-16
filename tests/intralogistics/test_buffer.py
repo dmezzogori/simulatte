@@ -1,4 +1,4 @@
-"""The buffer: a holder with a capacity, an optional source or sink, and its layout binding (design §5.2, W23)."""
+"""The buffer: a holder with a capacity, an optional source or sink, and its layout binding."""
 
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ def test_available_is_the_first_pallet_of_the_sku_without_an_exit_or_a_request()
     buffer.positions[2].reserve_exit(FakeMission("m-1"))
     assert buffer.available(A) is None and buffer.available(B) is second
     assert buffer.available(SKU("C", 1.0, 1.0)) is None
-    second._request = FakeMission("request-0")  # the coordinator's mark of an open request (Task 10)
+    second._request = FakeMission("request-0")  # the coordinator's mark of an open request
     assert buffer.available(B) is None
 
 
@@ -299,7 +299,7 @@ def test_a_concrete_node_is_refused() -> None:
 
 
 def test_a_buffer_is_placed_beside_its_node_like_a_facility() -> None:
-    assert placement_defaults("buffer") == placement_defaults("parking_area")  # 0.18.0's warehouse had them too
+    assert placement_defaults("buffer") == placement_defaults("parking_area")
     env = Environment()
     where = world(env)
     Buffer(env=env, name="WH", node=where.ref("Y"), capacity=1)

@@ -1,5 +1,5 @@
-"""Fleet activation (spec §10) on the fleet layer of design §5.3 to §5.5: requests and pallets made before activation,
-a request cancelled before the run, initial placement."""
+"""Fleet activation: requests and pallets made before activation, a request cancelled before the run, initial
+placement."""
 
 from __future__ import annotations
 
@@ -25,8 +25,8 @@ from tests.intralogistics.traffic_support import declare
 
 def test_requests_and_pallets_made_before_activation() -> None:
     """Pallets and requests made before activation are prelude events and part of the initial state; the round of
-    time 0 serves the first request and the second waits for the only vehicle. 0.18.0's ``PENDING_ACTIVATION`` went
-    with its transfer orders (§5.8)."""
+    time 0 serves the first request and the second waits for the only vehicle. Nothing is deferred
+    to the activation."""
     env = Environment()
     created: list[EntityCreated] = []
     env.bus.subscribe(created.append, (EntityCreated,))
@@ -58,9 +58,8 @@ def test_requests_and_pallets_made_before_activation() -> None:
 
 
 def test_a_request_cancelled_before_the_run_is_closed_at_once() -> None:
-    """0.18.0 deferred a submission and a cancellation before activation to it, dispatched the order at 0 and then
-    cancelled it. A request is opened and cancelled at once, before activation: its pallet stays where it is and the
-    round of time 0 has nothing to serve."""
+    """A request is opened and cancelled at once, before activation, not deferred to it: its pallet stays where it is
+    and the round of time 0 has nothing to serve."""
     env = Environment(debug=True)
     FleetReplay(env)  # live state equals the replay at every event, in the prelude and after activation
     coordinator, fleet, (agv,), source, sink, _ = _system(env)
@@ -124,7 +123,7 @@ def test_a_fleet_built_after_activation_cannot_register_with_a_reservation_contr
 
 def test_placement_after_activation_runs_at_construction() -> None:
     env = Environment()
-    world = declare(env, _line_graph()[1])  # the network is declared before activation (ruling T4-a)
+    world = declare(env, _line_graph()[1])  # the network is declared before activation
     agv = AGV(env=env, agv_type=_agv_type(), initial_node=world.ref("C2"))
     env.activate()
     placed: list[tuple[str, str]] = []

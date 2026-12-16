@@ -1,4 +1,4 @@
-"""Observer invariance and determinism of the advanced intralogistics example (spec §13, §17).
+"""Observer invariance and determinism of the advanced intralogistics example.
 
 The real ``examples/intralogistics_advanced.py`` (16 nodes, four buffers, 5 AGVs, its own replenishment process, an
 8-hour shift) runs through ``runpy`` under five observer configurations. The example attaches a ``FleetKPIs`` and a

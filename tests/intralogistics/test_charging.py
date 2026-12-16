@@ -216,7 +216,7 @@ class TestChargingStationMetrics:
 
 
 def test_a_station_without_a_place_is_refused(env: Environment, charging_node: NodeRef) -> None:
-    """A station has at least one place (``simpy.Resource`` refused a capacity of 0 until design W65 removed it)."""
+    """A station has at least one place."""
     with pytest.raises(ValueError, match="'CS': n_slots must be at least 1, got 0"):
         ChargingStation(env=env, name="CS", node=charging_node, n_slots=0)
 
@@ -255,7 +255,7 @@ def test_an_interrupted_charge_changes_no_level_and_frees_the_place_on_leaving(
     assert (station.occupants, station.reserved, station.queue, station.available) == ((), (), (), 1)
 
 
-# ── Charges through the fleet and the choice of a station by route cost (spec §10.4) ──────────────────────────────────
+# ── Charges through the fleet and the choice of a station by route cost ──────────────────────────────────────────────
 
 
 class Plain:
@@ -272,8 +272,7 @@ def test_a_charge_through_the_fleet_holds_its_place_until_the_vehicle_leaves_and
     the decision), ``vehicle-1``'s request waits in the queue with the vehicle in ``CHARGING_WAIT``. The place is held
     after ``vehicle-0``'s level is reached, until the vehicle has left the node (told to move at 100.0); then
     ``vehicle-1`` travels to the station and charges. The counters of the station
-    follow: two recharges, and as much occupied time as the two charges lasted (0.18.0 held a slot for the length of a
-    recharge)."""
+    follow: two recharges, and as much occupied time as the two charges lasted."""
     w = line_world(
         vehicles={"vehicle-0": "N1", "vehicle-1": "N2"},
         levels={"vehicle-0": 50.0, "vehicle-1": 50.0},
@@ -304,7 +303,7 @@ def test_a_charge_through_the_fleet_holds_its_place_until_the_vehicle_leaves_and
 @pytest.mark.parametrize("profile", [Plain(), TrapezoidalProfile(2.0, 1.0, 1.0)], ids=["no-limits", "limits"])
 def test_the_energy_estimate_sums_the_route_arc_lengths(profile: object) -> None:
     """``A -- B`` has an explicit length of 12 m over a 10 m chord, ``B -- C`` its 10 m chord: the estimate of the view
-    is 22, not the 20 of the chords (0.18.0 ``test_the_reachable_charger_estimate_sums_the_route_arc_lengths``)."""
+    is 22, not the 20 of the chords."""
     env = Environment()
     a, b, c = Node("A", 0.0, 0.0), Node("B", 10.0, 0.0), Node("C", 20.0, 0.0)
     m = model(
@@ -320,15 +319,15 @@ def test_the_energy_estimate_sums_the_route_arc_lengths(profile: object) -> None
     env.activate()
     assert m.coordinator is not None
     energy = m.coordinator.view.energy(m.agvs["AGV-1"], m.node("A"), m.node("C"))
-    assert 22.0 - 1e-9 <= energy <= 22.0  # a level of 22.0 covers it, as at 0.18.0's boundary
+    assert 22.0 - 1e-9 <= energy <= 22.0  # a level of 22.0 covers it
 
 
 def test_the_station_a_level_reaches_is_chosen_by_the_level_now() -> None:
     """``FAR`` costs less than ``NEAR`` in time (30 m at full speed against 10 m on an arc limited to 0.2 m/s) and more
     energy (30 against 10). At the decision, at 100.0, a vehicle accounted at 30 that idled at 0.1 is at 20 now: ``FAR``
     (30) is out of its reach and ``NEAR`` (10) is chosen; with no idle power it is at 30, covers both and takes the
-    station of least cost, ``FAR`` (0.18.0 ``test_the_reachable_charger_estimate_reads_the_level_now``: the level now,
-    not the accounted one, decides what a level reaches)."""
+    station of least cost, ``FAR``: the level now,
+    not the accounted one, decides what a level reaches."""
     for power, chosen in ((0.1, "CS-NEAR"), (0.0, "CS-FAR")):
         env = Environment()
         n1, far, near = Node("N1", 0.0, 0.0), Node("FAR", 30.0, 0.0), Node("NEAR", 0.0, 10.0)
@@ -362,9 +361,7 @@ def test_the_station_a_level_reaches_is_chosen_by_the_level_now() -> None:
 
 def test_an_arc_longer_than_its_chord_changes_the_station() -> None:
     """``N`` is 10 m away by its chord but 30 m along its arc; ``F`` is 20 m away. A ranking by chords would take ``N``;
-    the charging slot ranks by the fleet's router, the arc lengths, and takes ``F`` (0.18.0
-    ``test_an_arc_longer_than_its_chord_changes_the_charger_and_the_bay``; the bay half goes with the best bay, which
-    a position with one node does not have)."""
+    the charging slot ranks by the fleet's router, the arc lengths, and takes ``F``."""
     env = Environment()
     a, near, far = Node("A", 0.0, 0.0), Node("N", 10.0, 0.0), Node("F", 0.0, 20.0)
     m = model(

@@ -270,7 +270,7 @@ class TestSubdivide:
 
 
 class TestLayoutBuiltGraphIsReadOnly:
-    """A graph built by the layout resolves its adjacency into containers that refuse every change (spec §5.2), and
+    """A graph built by the layout resolves its adjacency into containers that refuse every change, and
     its lookups cost what an explicit graph's do."""
 
     def _frozen(self) -> tuple[Node, Node, Node, LayoutGraph]:

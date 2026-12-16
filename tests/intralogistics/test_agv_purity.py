@@ -1,4 +1,4 @@
-"""Reading AGV utilization getters must not change AGV accounting (spec §13, observer purity)."""
+"""Reading AGV utilization getters must not change AGV accounting (observer purity)."""
 
 from __future__ import annotations
 

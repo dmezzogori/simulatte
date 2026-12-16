@@ -1,4 +1,4 @@
-"""Fleet collectors on the event bus (spec §12.1-§12.3, §13, D52; design §6.6, the generic part).
+"""Fleet collectors on the event bus.
 
 ``FleetKPIs``, ``TrafficKPIs`` and ``FleetTimeSeries`` are bound to a ``Fleet``."""
 
@@ -512,7 +512,7 @@ def test_a_mission_concluded_before_the_warm_up_is_not_counted() -> None:
 
 
 def test_two_fleets_one_env_scoped() -> None:
-    """Two prefixed systems in one environment, under its one coordinator, give the results each gives alone (S18)."""
+    """Two prefixed systems in one environment, under its one coordinator, give the results each gives alone."""
     alone = {}
     for prefix in ("a-", "b-"):
         env = Environment(seed=5)
@@ -636,7 +636,7 @@ def test_a_fleet_without_a_coordinator_has_no_request_series() -> None:
 
 
 def test_fleet_utilization_from_events_without_touching_agv_state(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The utilization series is computed from ``agv.state_changed`` events (spec §12.3, §13)."""
+    """The utilization series is computed from ``agv.state_changed`` events."""
 
     def run(patched: bool) -> list[tuple[float, float]]:
         env = Environment(seed=3)
@@ -856,7 +856,7 @@ TRAFFIC_KPIS = (
 
 
 def test_traffic_kpis_are_0_over_an_observed_window_without_events() -> None:
-    """W81: a count of a window that was observed is 0, never absent, so a replication without a wait is a 0 in an
+    """A count of a window that was observed is 0, never absent, so a replication without a wait is a 0 in an
     experiment's mean of ``waits``. Under free flow nothing waits: every traffic KPI is 0."""
     env = Environment(seed=3)
     system = build_simple_system(env)

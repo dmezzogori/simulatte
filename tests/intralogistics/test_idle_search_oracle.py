@@ -1,10 +1,10 @@
-"""The idle search that examines its candidates in ranked order (design §12.2), against a frozen copy of today's.
+"""The idle search that examines its candidates in ranked order, against a frozen copy of the plain loop.
 
-``idle_search_oracle.py`` holds today's ``standard_target`` and the wrapper that, at every call of the library's search
-in a run, calls both and fails on a different answer. These tests show that the wrapper reaches every call and detects
-each kind of difference; then they compare the two functions on hand-built scenes with the node expected written out,
-count what the ranked search asks of the router, the controller, the view and user callables, and run the wrapper on
-random worlds.
+``idle_search_oracle.py`` holds the plain ``standard_target`` and the wrapper that, at every call of the library's
+search in a run, calls both and fails on a different answer. These tests show that the wrapper reaches every call and
+detects each kind of difference; then they compare the two functions on hand-built scenes with the node expected written
+out, count what the ranked search asks of the router, the controller, the view and user callables, and run the wrapper
+on random worlds.
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ DECIDING = [
     (9938786, "shortest", "a generic search takes a node whose last leg needs a zone or corridor held against it"),
 ]
 """Worlds in which a rule of the search decides a result, found among 9938600 to 9938999 with each of the three
-routers by running the search with the rule broken under the checking wrapper (Task 8, fix round 1)."""
+routers by running the search with the rule broken under the checking wrapper."""
 PRIORITY = [seed for seed in SEEDS if world_spec(seed).priority][:3]
 """Worlds whose controller has a ``priority_fn``."""
 TWO_FLEETS = [seed for seed in SEEDS if len(world_spec(seed).fleets) == 2][:3]
@@ -568,7 +568,7 @@ class TestRouters:
     ) -> None:
         """P is inadmissible, Q and T pass. With a cost that does not order on one candidate (NaN, or not exactly a
         float or an int), every routed candidate reaches the admissibility test, in node order, and the answer (or the
-        exception) is today's; with one that orders, the search stops at the first candidate that passes."""
+        exception) is the plain loop's; with one that orders, the search stops at the first candidate that passes."""
         router = Forwarding(ShortestDistanceRouter(), odd, lambda found: Route(found.nodes, cost))
         w = fan_world({"B": "FAR"}, router=router, **FULL_ZONE)
         calls: list[Any] = []
@@ -604,7 +604,8 @@ class TestUserCallables:
 
     @pytest.mark.parametrize(("raises_at", "ranked_raises"), [(1, True), (2, False)])
     def test_a_raising_priority_fn_raises_only_if_reached(self, raises_at: int, ranked_raises: bool) -> None:
-        """Today every routed candidate reaches the admissibility test; the ranked search stops at P, which passes."""
+        """In the plain loop every routed candidate reaches the admissibility test; the ranked search stops at P, which
+        passes."""
         count = [0]
 
         def priority(agv: AGV) -> float:
@@ -638,7 +639,7 @@ class TestUserCallables:
     def test_a_raising_view_raises_only_for_an_examined_candidate(
         self, monkeypatch: pytest.MonkeyPatch, fail: tuple[str, str], ranked_raises: bool
     ) -> None:
-        """Today's loop reaches every routed candidate, so it raises for P and for T; the ranked search examines P
+        """The plain loop reaches every routed candidate, so it raises for P and for T; the ranked search examines P
         only."""
         w = fan_world()
         view = w.controller.view
@@ -654,8 +655,8 @@ class TestUserCallables:
     def test_with_a_raising_view_the_ranked_search_reaches_a_candidate_todays_loop_does_not(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The documented difference (design §12.2, "Exceptions"): T is a parking node and ranks first; the view raises
-        for P, first in node order. Today's loop raises at P and never reads T's last leg; the ranked search reads it,
+        """The documented difference when user code raises: T is a parking node and ranks first; the view raises
+        for P, first in node order. The plain loop raises at P and never reads T's last leg; the ranked search reads it,
         takes T and never reaches P."""
         m = mission_world(fan, {"M": "X"}, parking={"PA": ("T", 1)}, controller_options={"derive_corridors": False})
         view, today, ranked = m.controller.view, [], []
@@ -696,7 +697,7 @@ class TestUserCallables:
     def test_a_priority_fn_of_the_agv_alone_gives_todays_run_with_fewer_calls(
         self, monkeypatch: pytest.MonkeyPatch, seed: int
     ) -> None:
-        """User code the checks reach must be a pure function of the model's state (design §12.2, "Purity"): the
+        """User code the checks reach must be a pure function of the model's state: the
         worlds' ``priority_fn``, a function of the AGV alone, gives the same record under each function, run alone
         (the wrapper calls both), and is called fewer times."""
         priority = random_worlds._priority
@@ -798,7 +799,7 @@ def router_of(seed: int) -> str:
     return ROUTERS[(seed + 1) % len(ROUTERS)]
 
 
-# --- no way out (finding I1 of the review of plan 1) ----------------------------------------------------------------
+# --- no way out -------------------------------------------------------------------------------------------------------
 
 
 def exits(env: Any, **network: Any) -> Declared:

@@ -1,5 +1,5 @@
 """The dock and the truck: a place for one truck, and a holder loaded from the dock's node by a drop-off service whose
-phases are the travel in along half the bed and the travel out (design §5.2, W38, W46; companion T-04 to T-07)."""
+phases are the travel in along half the bed and the travel out."""
 
 from __future__ import annotations
 
@@ -228,7 +228,7 @@ def test_one_vehicle_inside_a_truck() -> None:
 
 def test_a_truck_with_a_battery_share_and_without() -> None:
     """The level a profile is asked about is a share of the capacity: 0.5 at a level of 50 of 100, 1.0 without a
-    battery (W41)."""
+    battery."""
     w = DockWorld()
     truck = w.truck()
     battery = w.agvs[0].battery

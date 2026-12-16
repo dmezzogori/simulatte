@@ -1,5 +1,5 @@
-"""``ReservationController`` waits (spec §7.1, §11.2), deadlock detection (§7.8), policy calls and reviews (§7.9),
-idle blockers (§7.10) and ``StandardTrafficPolicy``.
+"""``ReservationController`` waits, deadlock detection, policy calls and reviews, idle blockers and
+``StandardTrafficPolicy``.
 
 Every test builds its world with :func:`world`, which runs :class:`FullReplay` and :class:`TrafficInvariants` over
 every event. Tests drive the controller directly with hand-made claims of node ids; hooks accept or refuse to script
@@ -97,7 +97,7 @@ class StubFleet(Entity, kind="fleet"):
     """What the controller reads of a fleet, with a recording ``make_way`` that starts a move when it accepts.
 
     :func:`world` attaches a stub that has AGVs as a ``fleet`` entity named `name`: the controller counts the traffic
-    events of a vehicle on its fleet (studio map spec §6.6), with the fleet's own counting and snapshot."""
+    events of a vehicle on its fleet, with the fleet's own counting and snapshot."""
 
     state_schema: ClassVar[StateSchema] = Fleet.state_schema
     name: str
@@ -292,7 +292,7 @@ def run_to(w: World, until: float) -> None:
     w.env.run(until=until)
 
 
-# --- waits (spec §7.1, §11.2) ------------------------------------------------------------------------------
+# --- waits -------------------------------------------------------------------------------------------------
 
 
 class TestWaits:
@@ -403,7 +403,7 @@ class TestWaits:
         assert disposition_of(w.agvs["A"]) is Disposition.SERVING
 
 
-# --- policy reactions and directives (spec §7.9) ------------------------------------------------------------
+# --- policy reactions and directives ------------------------------------------------------------------------
 
 
 class TestReactions:
@@ -467,7 +467,7 @@ class TestReactions:
         assert isinstance(w.controller._policy, StandardTrafficPolicy)
 
 
-# --- reviews and stuck waits (spec §7.9, T23) ---------------------------------------------------------------
+# --- reviews and stuck waits --------------------------------------------------------------------------------
 
 
 class TestReviews:
@@ -648,7 +648,7 @@ class TestReviews:
         assert w.replay.of(TrafficWaitStuck) == []
 
     def test_a_chain_of_three_waits_behind_one_idle_agv_reports_all_three(self) -> None:
-        """A rests idle and nobody moves it; B waits on A, C on B, D on C (spec §7.9, stuck waits). Each review
+        """A rests idle and nobody moves it; B waits on A, C on B, D on C. Each review
         reports its wait, once, with its blocker's disposition: ``WAITING`` for a waiting one."""
         w = world({"A": "N4", "B": "N3", "C": "N2", "D": "N1"}, policy=Scripted(blocked=(KeepWaiting(30.0),)))
         w.wait("B", "N4")
@@ -671,7 +671,7 @@ class TestReviews:
     def test_a_stuck_report_reaches_the_waits_behind_it_when_the_blocker_becomes_idle(self) -> None:
         """C waits on B, B on A. A is serving during both first reviews, so neither is stuck and both sleep without a
         timer. When A becomes idle where it stands (nobody moves it), B is reported, and the report reaches C at the
-        same instant, B first (spec §7.9, stuck waits)."""
+        same instant, B first."""
         policy = Scripted(blocked=(KeepWaiting(30.0),))
         w = world({"A": "N2", "B": "N1", "C": "N0"}, policy=policy)
         w.state("A", AGVState.SERVICE)
@@ -737,7 +737,7 @@ class TestReviews:
         assert timers(w) == []
 
 
-# --- waits with no review left (spec §7.9) -------------------------------------------------------------------
+# --- waits with no review left -------------------------------------------------------------------------------
 
 
 KEEP = (KeepWaiting(30.0),)
@@ -758,12 +758,12 @@ def gate_world(policy: Any) -> tuple[World, Segment]:
 
 
 class TestWaitsWithNoReviewLeft:
-    """The audit's holes (a3-T1-i): a wait that becomes stuck while it has no review scheduled is reported at that
+    """A wait that becomes stuck while it has no review scheduled is reported at that
     instant, by the check made at the end of each controller entry that is not a grant or a release. The check calls
-    no policy and schedules nothing: the ``on_blocked`` calls and the review timers are those of the base."""
+    no policy and schedules nothing: the ``on_blocked`` calls and the review timers are those of the reviews alone."""
 
     def test_behind_a_reported_wait_when_its_blocker_comes_to_rest(self) -> None:
-        """Hole R, the ``idle()`` form. X waits behind I, idle, and is reported at 30. I serves; Y stops behind X at
+        """Through ``idle()``. X waits behind I, idle, and is reported at 30. I serves; Y stops behind X at
         32 and its review at 62 finds X's blocker serving: it sleeps. At 70 I is idle again: X is already reported, and
         Y, now stuck, is reported at that instant."""
         policy = Scripted(blocked=KEEP)
@@ -782,7 +782,7 @@ class TestWaitsWithNoReviewLeft:
         assert timers(w) == []
 
     def test_behind_a_reported_wait_whose_blocker_starts_to_wait(self) -> None:
-        """Hole R through a blocker's own wait. X is reported behind I at 30; I travels; Y stops behind X at 32 and
+        """Through a blocker's own wait. X is reported behind I at 30; I travels; Y stops behind X at 32 and
         sleeps after its review at 62. At 65 I stops behind J, idle: I's wait is stuck and has its review at 95, but
         the review's report would not pass X, which is reported already. Y is reported at 65."""
         policy = Scripted(blocked=KEEP)
@@ -801,7 +801,7 @@ class TestWaitsWithNoReviewLeft:
         assert len(policy.of("on_blocked")) == 6
 
     def test_when_detection_waives_a_gate(self) -> None:
-        """Hole A (seed 7702388). E waits for ``N1~N2`` backward behind X, which travels. C stops at 1 for the segment
+        """E waits for ``N1~N2`` backward behind X, which travels. C stops at 1 for the segment
         forward, gated by E, and for N0, where S rests idle; both reviews find E's wait not stuck and sleep. At 40 X
         stops for C's node: the three form a cycle only through E's gate, detection waives it, and nothing is granted.
         C's only blocker is now the idle S: C is reported at that instant, and the report reaches X and E, which wait
@@ -820,7 +820,7 @@ class TestWaitsWithNoReviewLeft:
             (40.0, "X", {"C": "WAITING"}),
             (40.0, "E", {"X": "WAITING"}),
         ]
-        assert timers(w) == [70.0]  # X's first review, as at the base
+        assert timers(w) == [70.0]  # X's first review, which the report does not move
         assert len(policy.of("on_blocked")) == 5
 
     def test_when_a_gating_claim_is_withdrawn(self) -> None:
@@ -843,7 +843,7 @@ class TestWaitsWithNoReviewLeft:
         assert timers(w) == []
 
     def test_when_a_gating_claim_ends_with_a_staged_reaction(self) -> None:
-        """Hole B, a staged reaction. E reviews after 60 s, C after 30: C's review at 31 finds E's wait not stuck and
+        """A staged reaction. E reviews after 60 s, C after 30: C's review at 31 finds E's wait not stuck and
         sleeps. At 60 E's review gives up: its claim leaves the queue and nothing is granted. C is reported at that
         instant, after the review."""
 
@@ -865,7 +865,7 @@ class TestWaitsWithNoReviewLeft:
         assert timers(w) == []
 
     def test_a_wait_under_a_policy_without_reviews_that_opens_stuck(self) -> None:
-        """Hole E. ``reroute_after=None`` keeps waiting with no review: a wait that opens behind an idle AGV nobody
+        """``reroute_after=None`` keeps waiting with no review: a wait that opens behind an idle AGV nobody
         moves is reported as it opens."""
         w = world({"I": "N1", "Y": "N0"}, policy=StandardTrafficPolicy(reroute_after=None))
         w.wait("Y", "N1")
@@ -965,7 +965,7 @@ class TestWaitsWithNoReviewLeft:
         assert policy.of("make_way_target") == []
 
     def test_under_a_policy_without_reviews_a_wait_made_stuck_by_a_release_is_reported_at_the_next_entry(self) -> None:
-        """The limit of spec §7.9 for a policy that asks for no review: B waits for N1, held by M, which travels, and
+        """A limit of the check, for a policy that asks for no review: B waits for N1, held by M, which travels, and
         for N2, held by I, idle; not stuck. At 10 M moves on and releases N1: from then B's only blocker is I, idle,
         and B is stuck, but a grant or a release does not check. B is reported at the next entry that is not a grant
         or a release, here Q's rest at 20, not at 10. (Pins the behaviour as it is: a change of the rule changes this
@@ -983,7 +983,7 @@ class TestWaitsWithNoReviewLeft:
         assert timers(w) == []
 
 
-# --- idle blockers (spec §7.10) -----------------------------------------------------------------------------
+# --- idle blockers ------------------------------------------------------------------------------------------
 
 
 class TestMakeWay:
@@ -1041,7 +1041,7 @@ class TestMakeWay:
         assert policy.of("make_way_target") == []
 
 
-# --- deadlock detection (spec §7.8) -------------------------------------------------------------------------
+# --- deadlock detection -------------------------------------------------------------------------------------
 
 
 class TestDetection:
@@ -1116,7 +1116,7 @@ class TestDetection:
 
     def test_an_unresolved_deadlock_is_reported_and_logged_then_fails_the_run(self) -> None:
         """C waits on a moving AGV, outside the set; B's stop closes {A, B}: the report, the error logged, then
-        ``RunFailure(deadlock)`` with the set's holdings and claims only (design §5.7)."""
+        ``RunFailure(deadlock)`` with the set's holdings and claims only."""
         w = world({"A": "N0", "B": "N1", "C": "N3", "M": "N4"}, policy=Scripted())
         w.state("M", AGVState.UNLOADED_TRAVEL)
         w.wait("A", "N1")
@@ -1131,7 +1131,7 @@ class TestDetection:
         assert dict(diagnosis.detail or {}) == {"victims_tried": ("A", "B")}
 
 
-# --- the wait-only policy (design §5.4, §5.7, W34) ------------------------------------------------------------
+# --- the wait-only policy -------------------------------------------------------------------------------------
 
 
 class TestWaitOnly:
@@ -1172,7 +1172,7 @@ class TestWaitOnly:
         assert request.granted
 
 
-# --- deadlock resolution (spec §7.8, §7.9) ------------------------------------------------------------------
+# --- deadlock resolution ------------------------------------------------------------------------------------
 
 
 class TestResolution:
@@ -1235,7 +1235,7 @@ class TestResolution:
     def behind_a_cycle(
         policy: Any, accept_a: Sequence[str] = (), accept_b: Sequence[str] = (), *, fails: bool = False
     ) -> tuple[World, dict[str, ClaimRequest]]:
-        """The reviewer's case on ``line(5)``: C (unloaded, accepts a reroute) waits behind the cycle of A and B (both
+        """On ``line(5)``, C (unloaded, accepts a reroute) waits behind the cycle of A and B (both
         loaded); B's stop closes the set {A, B, C}. With `fails`, B's stop raises ``RunFailure``: no round breaks the
         set."""
         w = world({"A": "N0", "B": "N1", "C": "N2"}, policy=policy)
@@ -1336,7 +1336,7 @@ class TestResolution:
         assert (caught.value.kind, caught.value.diagnosis.vehicles) == ("deadlock", ("A", "B"))
 
 
-# --- StandardTrafficPolicy (spec §7.9) ----------------------------------------------------------------------
+# --- StandardTrafficPolicy ----------------------------------------------------------------------------------
 
 
 def a_wait(
