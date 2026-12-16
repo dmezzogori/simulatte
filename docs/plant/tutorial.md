@@ -395,6 +395,10 @@ def build(env, layout, params):
     plant.attach_kpis()
 ```
 
+The experiment calls `build` once for each replication, with three arguments: `env` is the environment of that
+replication, already seeded; `layout` is `env.layout`, which this model does not use, since `build_plant` lays
+the plant out itself; `params` is a `Params` with the values of the configuration.
+
 Then `pyproject.toml`, which makes the directory a project and says which files a run captures:
 
 ```toml
@@ -435,7 +439,8 @@ the directory:
 uv run simulatte experiment run retrieval.experiment.json
 ```
 
-It takes about fifteen seconds and prints an id for the run, then the count of replications by state:
+It takes about fifteen seconds. The first line it prints holds the id of the run, shown here as `<run id>`, and
+the table counts the replications by state:
 
 ```text
 retrieval <run id> completed
@@ -444,7 +449,12 @@ FifoPallet/base	0	0	10	0	0	0	0
 LowestThenNearest/base	0	0	10	0	0	0	0
 ```
 
-Ask for the results with the first configuration as the baseline, writing the id of your run for `RUN_ID`:
+The experiment names a configuration by its label and its layout variant, joined by `/`. This experiment lists
+no layout variants, so it has the one of the project, labelled `base`, and the two configurations are
+`FifoPallet/base` and `LowestThenNearest/base`.
+
+Ask for the results with the first configuration as the baseline. Write the id from the first line of the output
+above in place of `RUN_ID`:
 
 ```bash
 uv run simulatte experiment results RUN_ID --baseline "FifoPallet/base"

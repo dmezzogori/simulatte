@@ -46,7 +46,7 @@ config.write("plant.json")
 print("plant.json written")
 ```
 
-`python make_config.py` writes `plant.json`, which you can also edit by hand.
+`uv run python make_config.py` writes `plant.json`, which you can also edit by hand.
 [The JSON form](../reference/configuration.md#the-json-form) describes the file.
 
 ### 3. Write the model
@@ -157,7 +157,8 @@ configuration	pending	dispatched	succeeded	failed	lost	cancelled	reused
 uv run simulatte experiment results RUN_ID --baseline "0.5 kWh/base"
 ```
 
-Write the id of your run for `RUN_ID`. A configuration is named by its label and `/base`.
+Write the id of your run, which the first line of the output above holds, in place of `RUN_ID`. A configuration
+is named by its label and its layout variant, which is `base` in an experiment that lists none.
 
 ```text
 battery <run id> completed
@@ -267,6 +268,8 @@ with RunStore.open(".simulatte") as store:
         else:
             print(f"{row.label}, {row.kpi}: no pair, {row.removed_by_failure} removed by a failure")
 ```
+
+Run it with `uv run python study.py`:
 
 ```text
 completed
