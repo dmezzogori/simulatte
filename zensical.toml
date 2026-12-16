@@ -8,68 +8,79 @@ site_dir = "site"
 extra_css = ["assets/stylesheets/pyodide-run.css", "assets/stylesheets/version-badge.css"]
 extra_javascript = ["assets/javascripts/pyodide-run.js"]
 
+# The sections are those of the documentation's site map (.claude/skills/simulatte-docs/references/site-map.md).
 nav = [
-  { "Introduction" = [
-    { "Overview" = "index.md" },
+  { "Home" = "index.md" },
+  { "Get started" = [
     { "Installation" = "introduction/installation.md" },
-    { "Running on PyPy" = "running-on-pypy.md" },
     { "Basic Usage" = "introduction/basic-usage.md" },
     { "Core Concepts & Architecture" = "introduction/architecture.md" },
   ]},
-  { "Guides" = [
-    { "Overview" = "guides/index.md" },
-    { "Production Planning & Control" = "guides/production-planning.md" },
-    { "Intralogistics" = "guides/intralogistics.md" },
-    { "Pallets, Positions & Missions" = "guides/pallets-and-missions.md" },
-    { "Decision Slots & the Coordinator" = "guides/decisions.md" },
-    { "The Plant Warehouse Model" = "guides/plant.md" },
-    { "Events, Traces & KPIs" = "guides/events-and-traces.md" },
-    { "Layouts & Networks" = "guides/layout.md" },
-    { "The Studio map" = "guides/studio-map.md" },
-    { "Experiments & Comparisons" = "guides/experiments.md" },
-    { "Remote Workers" = "guides/remote-workers.md" },
-    { "Reinforcement Learning" = "guides/reinforcement-learning.md" },
+  { "Production control" = [
+    { "Overview" = "guides/production-planning.md" },
+    { "Tutorials" = [
+      { "Basic manufacturing system" = "tutorials/basic-manufacturing-system.md" },
+      { "Release control and dispatching" = "tutorials/release-control-and-dispatching.md" },
+      { "Comparing release policies" = "tutorials/comparing-release-policies.md" },
+      { "ShopFloor extensibility" = "tutorials/shopfloor-extensibility.md" },
+      { "Multi-run experiments" = "tutorials/multi-run-experiments.md" },
+    ]},
+    { "Galleries" = [
+      { "Overview" = "examples/index.md" },
+      { "Benchmark shop environments" = "examples/benchmark-shops.md" },
+      { "Dispatching — stateless rules" = "examples/dispatching-stateless.md" },
+      { "Dispatching — parameterized rules" = "examples/dispatching-parameterized.md" },
+      { "Dispatching — system-state (FOCUS)" = "examples/dispatching-focus.md" },
+      { "Release — workload control" = "examples/release-workload.md" },
+      { "Release — WIP cap" = "examples/release-wip.md" },
+      { "Release — triggers & starvation" = "examples/release-triggers.md" },
+    ]},
     { "Troubleshooting" = "guides/troubleshooting.md" },
   ]},
-  { "Tutorials" = [
-    { "Overview" = "tutorials/index.md" },
-    { "Basic manufacturing system" = "tutorials/basic-manufacturing-system.md" },
-    { "Release control and dispatching" = "tutorials/release-control-and-dispatching.md" },
-    { "ShopFloor extensibility" = "tutorials/shopfloor-extensibility.md" },
-    { "Multi-run experiments" = "tutorials/multi-run-experiments.md" },
-    { "Logging" = "tutorials/logging.md" },
-    { "Gymnasium wrapper (RL)" = "tutorials/gymnasium-wrapper.md" },
-    { "Comparing release policies" = "tutorials/comparing-release-policies.md" },
+  { "Intralogistics" = [
+    { "Overview" = "guides/intralogistics.md" },
     { "Building an AGV system" = "tutorials/building-an-agv-system.md" },
-    { "The plant warehouse" = "tutorials/plant-warehouse.md" },
+    { "Pallets, Positions & Missions" = "guides/pallets-and-missions.md" },
+    { "Decision Slots & the Coordinator" = "guides/decisions.md" },
+    { "Layouts & Networks" = "guides/layout.md" },
+    { "Examples" = "examples/intralogistics.md" },
   ]},
-  { "Examples" = [
-    { "Overview" = "examples/index.md" },
-    { "Benchmark shop environments" = "examples/benchmark-shops.md" },
-    { "Dispatching — stateless rules" = "examples/dispatching-stateless.md" },
-    { "Dispatching — parameterized rules" = "examples/dispatching-parameterized.md" },
-    { "Dispatching — system-state (FOCUS)" = "examples/dispatching-focus.md" },
-    { "Release — workload control" = "examples/release-workload.md" },
-    { "Release — WIP cap" = "examples/release-wip.md" },
-    { "Release — triggers & starvation" = "examples/release-triggers.md" },
-    { "Intralogistics" = "examples/intralogistics.md" },
+  { "Plant warehouse" = [
+    { "The Plant Warehouse Model" = "guides/plant.md" },
+    { "Tutorial" = "tutorials/plant-warehouse.md" },
   ]},
-  { "API Reference" = [
-    { "Overview" = "api/index.md" },
-    { "Core" = "api/core.md" },
-    { "Release Policies" = "api/release-policies.md" },
-    { "Dispatching Rules" = "api/dispatching-rules.md" },
-    { "Intralogistics" = "api/intralogistics.md" },
-    { "Layout" = "api/layout.md" },
-    { "Events & Traces" = "api/events-and-traces.md" },
-    { "Utilities" = "api/utilities.md" },
-    { "Experimental" = "api/experimental.md" },
+  { "Observe and experiment" = [
+    { "Events, Traces & KPIs" = "guides/events-and-traces.md" },
+    { "Logging" = "tutorials/logging.md" },
+    { "Experiments & Comparisons" = "guides/experiments.md" },
+    { "Remote Workers" = "guides/remote-workers.md" },
   ]},
-  { "Development" = [
+  { "Studio" = [
+    { "The Studio map" = "guides/studio-map.md" },
+  ]},
+  { "Reference" = [
+    { "API" = [
+      { "Overview" = "api/index.md" },
+      { "Core" = "api/core.md" },
+      { "Release Policies" = "api/release-policies.md" },
+      { "Dispatching Rules" = "api/dispatching-rules.md" },
+      { "Intralogistics" = "api/intralogistics.md" },
+      { "Layout" = "api/layout.md" },
+      { "Events & Traces" = "api/events-and-traces.md" },
+      { "Utilities" = "api/utilities.md" },
+      { "Experimental" = "api/experimental.md" },
+    ]},
+  ]},
+  { "Project" = [
     { "Contributing" = "development/contributing.md" },
-    { "Studio" = "development/studio.md" },
+    { "Studio development" = "development/studio.md" },
     { "Agent Skill" = "development/agent-skill.md" },
     { "Changelog" = "development/changelog.md" },
+    { "Running on PyPy" = "running-on-pypy.md" },
+    { "Reinforcement learning (experimental)" = [
+      { "Overview" = "guides/reinforcement-learning.md" },
+      { "Gymnasium wrapper" = "tutorials/gymnasium-wrapper.md" },
+    ]},
   ]},
 ]
 
