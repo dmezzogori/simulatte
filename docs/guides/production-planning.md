@@ -61,10 +61,10 @@ for name, kpis in {
     "immediate release": run(build_immediate_release_system),
     "SLAR": run(build_slar_system, allowance_factor=3.0),
 }.items():
-    print(
-        f"{name:<18} jobs on the floor {kpis['shopfloor/jobs_in_system']:5.1f}   "
-        f"makespan {kpis['shopfloor/makespan']:5.1f}   tardy {kpis['shopfloor/tardy_fraction']:.1%}"
-    )
+    jobs = kpis["shopfloor/jobs_in_system"]
+    makespan = kpis["shopfloor/makespan"]
+    tardy = kpis["shopfloor/tardy_fraction"]
+    print(f"{name:<18} jobs on the floor {jobs:5.1f}   makespan {makespan:5.1f}   tardy {tardy:.1%}")
 ```
 
 ```text

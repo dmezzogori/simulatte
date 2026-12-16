@@ -23,7 +23,8 @@ npx skills add https://github.com/dmezzogori/simulatte/tree/main/skills/simulatt
 
 An agent loads a skill by itself when your request or your code concerns Simulatte: an import of `simulatte`, a
 class of the library, or a question about a job shop or an AGV fleet. You can also ask for a skill by its name,
-`simulatte:dev` or `simulatte-intralogistics`; in Claude Code, type the name after a slash.
+`simulatte:dev` or `simulatte-intralogistics`; in Claude Code, type the name after a slash. The two names are
+written differently, the first with a colon and the second with a hyphen.
 
 ## What each skill covers
 

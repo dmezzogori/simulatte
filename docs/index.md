@@ -25,20 +25,16 @@ factory, on the same demand and the same seeds:
 This page shows what a model looks like and where each task is documented. To write your first model, go to the
 [Quickstart](introduction/quickstart.md).
 
-<video id="intro-video" controls preload="metadata" playsinline poster="assets/video/poster.jpg" style="width: 100%; border-radius: 8px;">
-  <source src="assets/video/simulatte-promo.mp4" type="video/mp4">
-  <track kind="captions" src="assets/video/simulatte-promo.en.vtt" srclang="en" label="English">
-  Simulatte in 60 seconds: <a href="assets/video/simulatte-promo.mp4">download the video</a>.
-</video>
-
 ## A recorded run in Studio
 
-<!-- Figure: examples/plant_mini.py as it is (seed 0, the configuration's own), run with simulatte 0.19.0;
-     `simulatte view plant_mini.simtrace`, window 1440 x 860, timeline at t = 2,122.337 s, Overview tab selected. -->
-![Studio showing a small plant warehouse: a production line, a rack, two staging areas and a dock on the map, a vehicle carrying a pallet to the truck at the dock, and the Overview panel listing vehicles, orders and facilities](assets/studio-plant-mini.png)
+<!-- Figure: examples/plant_mini.py as it is (seed 0, the configuration's own); `simulatte view plant_mini.simtrace`,
+     window 1280 x 800, timeline at t = 2,240 s, Overview tab and vehicle B-1 selected. It is the map and the top
+     of the panel cut from assets/studio/viewer-plant.png, which scripts/docs/studio_screenshots.mjs captures. -->
+![Studio showing a small plant warehouse: a production line, a rack, two staging areas and a dock on the map, two vehicles carrying pallets, the route of the selected one, and the Overview panel listing vehicles and orders](assets/studio-plant-mini.png)
 
-A small plant warehouse, replayed in Studio. The map shows the rack, the staging areas and the truck at the dock;
-the panel on the right lists what every vehicle is doing and the state of each order.
+A small plant warehouse, replayed in Studio. The map shows the rack, the staging areas and the truck at the dock,
+with the route of the selected vehicle; the panel on the right lists what every vehicle is doing and the state
+of each order.
 
 ## A first model
 
@@ -99,6 +95,14 @@ seeds, and opens a recorded run in Studio.
 | move my code to a newer version | [Upgrading](development/upgrading.md) |
 | get help from an AI coding agent | [Agent skills](development/agent-skill.md) |
 | contribute | [Contributing](development/contributing.md) |
+
+## Simulatte in 60 seconds
+
+<video id="intro-video" controls preload="metadata" playsinline poster="assets/video/poster.jpg" style="width: 100%; border-radius: 8px;">
+  <source src="assets/video/simulatte-promo.mp4" type="video/mp4">
+  <track kind="captions" src="assets/video/simulatte-promo.en.vtt" srclang="en" label="English">
+  Simulatte in 60 seconds: <a href="assets/video/simulatte-promo.mp4">download the video</a>.
+</video>
 
 ## Citing Simulatte
 

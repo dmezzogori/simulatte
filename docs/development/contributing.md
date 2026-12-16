@@ -6,7 +6,9 @@ also covers building Studio and the wheel.
 
 ## Workflow
 
-1. **Clone the repository.** Pull requests from forks are not accepted.
+1. **Clone the repository.** Pull requests from forks are not accepted, so you need write access to the
+   repository to open one. Without it, report the bug or propose the change in an
+   [issue](https://github.com/dmezzogori/simulatte/issues).
 2. **Create a branch from `main`**: `feature/<name>` for new functionality, `fix/<name>` for a bug fix.
 3. **Install the dependencies and the pre-commit hooks:**
 

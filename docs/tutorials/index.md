@@ -1,4 +1,4 @@
 ---
 template: redirect.html
-location: /
+location: /guides/production-planning/
 ---

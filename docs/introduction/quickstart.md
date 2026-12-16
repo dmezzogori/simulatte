@@ -60,6 +60,10 @@ The program has three parts:
 The builder returns the parts of the system by name: `system.psp` (the pool), `system.servers`,
 `system.shop_floor`, `system.router` (the arrival process) and `system.policy`.
 
+Time has no unit in a production model. `until=5000` is 5,000 time units, and the processing times, the due
+dates and `check_timeout` are in the same unit: read it as minutes or hours, as suits your shop. The
+intralogistics and plant models count in seconds and metres.
+
 `simulatte.builders` has one builder for each release policy, and `build_immediate_release_system` for a shop
 with no pool. [Production control](../guides/production-planning.md) lists them.
 

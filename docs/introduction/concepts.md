@@ -93,6 +93,11 @@ A vehicle travels the route that a router finds on the layout's network. By defa
 another; a `ReservationController` makes them wait for the nodes and segments they need. Start at
 [Intralogistics](../intralogistics/index.md).
 
+!!! note "Two things are called router"
+    The `Router` of production control, `simulatte.router.Router`, is the arrival process: it creates the jobs.
+    A router of intralogistics, such as `ShortestDistanceRouter`, finds the route of a vehicle on the network.
+    They share the name and nothing else.
+
 The [plant warehouse](../plant/index.md) is a complete model built from these parts, with a decision slot for
 every choice in the plant.
 
