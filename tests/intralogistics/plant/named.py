@@ -96,7 +96,7 @@ def area_assignment_text(text: str) -> str:
 class AsFirstWorded(OldestRequestNearestVehicle):
     """``OldestRequestNearestVehicle`` without its reservation: the first request that can be served is served, and a
     request passed over for the aisle rule reserves no aisle for itself. Never in the registry; it serves only to
-    measure what the reservation costs (the benchmarks' ``--policy as-first-worded``)."""
+    measure what the reservation costs (the benchmarks' ``--policy no-aisle-reservation``)."""
 
     def reserve(self, aisles: frozenset[str]) -> frozenset[str]:
         return frozenset()

@@ -13,7 +13,7 @@ run of each of the reference table and the realistic-seeds benchmark that the li
 ``benchmarks/plant_realistic_seeds.py``: one seed of the example in a fresh worker process with both variants, and the
 variants' wrappers and the lines' states in this process on the small reference plant.
 
-The scripts name the reference plants ``SR-01`` to ``SR-04`` in their options and their output, so those names stand
+The scripts name the reference plants ``sr01`` to ``sr04`` in their options and their output, so those names stand
 here as values.
 """
 
@@ -151,7 +151,7 @@ def test_plant_deadlock_survey_runs_two_seeds(tmp_path: Path, capsys: pytest.Cap
         "family sr03a-d (part constant, traffic wait-only, policy named, area assignment AssignAtRetrievalStart, "
         "invariants True; commit " in summary
     )
-    assert summary.count("failure rate 0/1 (0.0 %); W71's first residual 0, other 0") == 2
+    assert summary.count("failure rate 0/1 (0.0 %); residual deadlocks 0, other 0") == 2
     assert "REPEATED" not in summary and f"traces: {rows[0]['trace']}" in summary
     # --out appends: a second file read with the first repeats every row, which the summary flags
     assert plant_deadlock_survey.main(["--summary", str(out), str(out)]) == 0
@@ -201,8 +201,8 @@ def test_plant_deadlock_survey_reports_failures_and_defects(capsys: pytest.Captu
     # a row without an area assignment is read as a run under AssignAtRelease
     assert "REPEATED 2 rows of ('f', None, 'seed=3', 3, 'wait-only', 'named', 'AssignAtRelease')" in out
     assert "failures by kind and shape: deadlock/residual 1, stalled 1" in out
-    assert "failure rate 2/5 (40.0 %); W71's first residual 1, other 1" in out
-    assert "seed=1 (seed 1) deadlock residual at 3512.100" in out and "stood still (W82, limit 600 s): 1" in out
+    assert "failure rate 2/5 (40.0 %); residual deadlocks 1, other 1" in out
+    assert "seed=1 (seed 1) deadlock residual at 3512.100" in out and "stood still (limit 600 s): 1" in out
     assert "cut, past the step cap or raised: seed=3" in out and "DEFECT seed=4" in out
 
 
@@ -456,15 +456,15 @@ def test_plant_load_reports_failures_and_profiles(capsys: pytest.CaptureFixture[
 
 @pytest.mark.timeout(60)  # measured: 4 s with its four fresh worker processes
 def test_plant_reference_table_runs_two_scenarios(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """The two small plants (``SR-01`` and ``SR-02`` to the script) on seed 20261129 under both area assignment
+    """The two small plants (``sr01`` and ``sr02`` to the script) on seed 20261129 under both area assignment
     policies, each run in a fresh worker process: the table goes to standard output and to ``--out`` equal, in three
     parts, with the area assignment, the demand trace's hash, the platform and the interpreter of the worker, and
     ``--json`` holds one record per run."""
     out, runs = tmp_path / "table.md", tmp_path / "runs.jsonl"
     argv = [
         "--scenarios",
-        "SR-01",
-        "SR-02",
+        "sr01",
+        "sr02",
         "--seeds",
         "20261129",
         "--jobs",
@@ -481,10 +481,10 @@ def test_plant_reference_table_runs_two_scenarios(tmp_path: Path, capsys: pytest
         assert heading in captured.out
     rows = [json.loads(line) for line in runs.read_text(encoding="utf-8").splitlines()]
     assert [(row["scenario"], row["area_assignment"], row["outcome"], row["end"]) for row in rows] == [
-        ("SR-01", "AssignAtRelease", "completed", 3600.0),
-        ("SR-01", "AssignAtRetrievalStart", "completed", 3600.0),
-        ("SR-02", "AssignAtRelease", "completed", 3600.0),
-        ("SR-02", "AssignAtRetrievalStart", "completed", 3600.0),
+        ("sr01", "AssignAtRelease", "completed", 3600.0),
+        ("sr01", "AssignAtRetrievalStart", "completed", 3600.0),
+        ("sr02", "AssignAtRelease", "completed", 3600.0),
+        ("sr02", "AssignAtRetrievalStart", "completed", 3600.0),
     ]
     for row in rows:
         assert row["demand_trace"] in captured.out and row["demand_trace"].startswith("sha256:")
@@ -496,7 +496,7 @@ def test_plant_reference_table_runs_two_scenarios(tmp_path: Path, capsys: pytest
         line
         for line in captured.out.splitlines()
         if line.startswith(
-            ("| SR-01 | 20261129 | AssignAtRetrievalStart | A ", "| SR-02 | 20261129 | AssignAtRelease | A ")
+            ("| sr01 | 20261129 | AssignAtRetrievalStart | A ", "| sr02 | 20261129 | AssignAtRelease | A ")
         )
     )
     assert sr01.endswith("| 0 / 0 | - |") and not sr02.endswith("| - |")
@@ -514,11 +514,11 @@ def test_plant_reference_table_runs_two_scenarios(tmp_path: Path, capsys: pytest
     kpi_rows = [
         [cell.strip() for cell in line.strip("|").split("|")]
         for line in captured.out.split("**Orders, missions")[1].splitlines()
-        if line.startswith("| SR-0")
+        if line.startswith("| sr0")
     ]
     orders, fleets = kpi_rows[:4], kpi_rows[4:]
     assert len(kpi_rows) == 8 and all(len(row) == 12 for row in orders) and all(len(row) == 8 for row in fleets)
-    names = {"SR-01": "small", "SR-02": "with batteries"}
+    names = {"sr01": "small", "sr02": "with batteries"}
     shown = []
     for order_row, fleet_row in zip(orders, fleets, strict=True):
         plant, seed, area, due, completed, late, _, _, missions, _, stock, _ = order_row
@@ -565,11 +565,11 @@ def test_plant_reference_table_formats_rows_and_flags_runs() -> None:
         }
 
     rows = [
-        completed("SR-04", 2, first, 1),
-        completed("SR-01", 9, second, 0),
-        completed("SR-01", 9, first, 0),
+        completed("sr04", 2, first, 1),
+        completed("sr01", 9, second, 0),
+        completed("sr01", 9, first, 0),
         {
-            "scenario": "SR-01",
+            "scenario": "sr01",
             "seed": 1,
             "area_assignment": first,
             "outcome": "raised",
@@ -579,21 +579,21 @@ def test_plant_reference_table_formats_rows_and_flags_runs() -> None:
         },
     ]
     text = plant_reference_table.table(rows)
-    lines = [line for line in text.splitlines() if line.startswith("| SR-")]
+    lines = [line for line in text.splitlines() if line.startswith("| sr0")]
     assert [line.split("|")[1:4] for line in lines[:4]] == [
-        [" SR-01 ", " 1 ", f" {first} "],
-        [" SR-01 ", " 9 ", f" {first} "],
-        [" SR-01 ", " 9 ", f" {second} "],
-        [" SR-04 ", " 2 ", f" {first} "],
+        [" sr01 ", " 1 ", f" {first} "],
+        [" sr01 ", " 9 ", f" {first} "],
+        [" sr01 ", " 9 ", f" {second} "],
+        [" sr04 ", " 2 ", f" {first} "],
     ]
-    assert f"| SR-01 | 9 | {second} | 3600 | 3600 | completed | `sha256:ab` | P | I |" in text
-    assert f"| SR-01 | 1 | {first} | - | - | raised | - | P | I |" in text
-    assert f"| SR-01 | 9 | {first} | 2 | 2 | - | - | - | 26.0 / - / - | - | 1.6 / 6 | 0.259 |" in text
+    assert f"| sr01 | 9 | {second} | 3600 | 3600 | completed | `sha256:ab` | P | I |" in text
+    assert f"| sr01 | 1 | {first} | - | - | raised | - | P | I |" in text
+    assert f"| sr01 | 9 | {first} | 2 | 2 | - | - | - | 26.0 / - / - | - | 1.6 / 6 | 0.259 |" in text
     assert (
-        f"| SR-01 | 9 | {second} | A 0.250 / B 0.500 | 7 | 0 | 0 / 0 | - |" in text
-        and f"| SR-04 | 2 | {first} | A 0.250 / B 0.500 | 7 | 0 | 1 / 0 | - |" in text
+        f"| sr01 | 9 | {second} | A 0.250 / B 0.500 | 7 | 0 | 0 / 0 | - |" in text
+        and f"| sr04 | 2 | {first} | A 0.250 / B 0.500 | 7 | 0 | 1 / 0 | - |" in text
     )
-    assert plant_reference_table.problems(rows) == [f"SR-01 seed 1 {first}: raised: ValueError: no"]
+    assert plant_reference_table.problems(rows) == [f"sr01 seed 1 {first}: raised: ValueError: no"]
     lull = {"coordinator/time_since_last_mission": 700.0}
     assert not plant_reference_table.stood_still(lull)
     assert plant_reference_table.stood_still(lull | {"coordinator/orders_incomplete": 1.0})
@@ -606,12 +606,12 @@ def test_plant_reference_table_lists_a_run_the_limit_cuts(tmp_path: Path, capsys
     """A limit shorter than the run: the parent stops the worker, the run is listed as ``cut`` with no figures, and the
     exit status is 1."""
     runs = tmp_path / "runs.jsonl"
-    argv = ["--scenarios", "SR-02", "--seeds", "1", "--area-assignments", "AssignAtRelease", "--jobs", "1"]
+    argv = ["--scenarios", "sr02", "--seeds", "1", "--area-assignments", "AssignAtRelease", "--jobs", "1"]
     assert plant_reference_table.main([*argv, "--limit", "0.01", "--json", str(runs)]) == 1
     captured = capsys.readouterr()
-    assert "SR-02 seed 1 AssignAtRelease: cut at 0 s" in captured.err
-    assert "NOT COMPLETED SR-02 seed 1 AssignAtRelease: cut" in captured.err and "exit status 1" in captured.err
-    assert "| SR-02 | 1 | AssignAtRelease | - | - | cut | - |" in captured.out
+    assert "sr02 seed 1 AssignAtRelease: cut at 0 s" in captured.err
+    assert "NOT COMPLETED sr02 seed 1 AssignAtRelease: cut" in captured.err and "exit status 1" in captured.err
+    assert "| sr02 | 1 | AssignAtRelease | - | - | cut | - |" in captured.out
     (row,) = (json.loads(line) for line in runs.read_text(encoding="utf-8").splitlines())
     assert row["outcome"] == "cut" and "kpis" not in row and row["limit"] == 0.01
 
@@ -625,11 +625,11 @@ def test_plant_reference_table_arguments(capsys: pytest.CaptureFixture[str]) -> 
     args = plant_reference_table.parser().parse_args(["--seeds", "1", "2"])
     specs = plant_reference_table.specs_of(args)
     assert [(spec.scenario, spec.seed, spec.area_assignment) for spec in specs][:3] == [
-        ("SR-04", 1, "AssignAtRelease"),
-        ("SR-04", 1, "AssignAtRetrievalStart"),
-        ("SR-04", 2, "AssignAtRelease"),
+        ("sr04", 1, "AssignAtRelease"),
+        ("sr04", 1, "AssignAtRetrievalStart"),
+        ("sr04", 2, "AssignAtRelease"),
     ]
-    assert len(specs) == 16 and args.jobs == 3 and args.sr04_observation == plant_reference_table.SR04_OBSERVATION
+    assert len(specs) == 16 and args.jobs == 3 and args.load_observation == plant_reference_table.LOAD_OBSERVATION
 
 
 @pytest.mark.timeout(300)  # measured: 25.7 s with its fresh worker process

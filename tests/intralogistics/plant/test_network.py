@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import dataclasses
 import random
+import re
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from fractions import Fraction
@@ -785,7 +786,7 @@ def test_the_package_exports_the_network() -> None:
 
 def test_no_scenario_literal_in_the_network_module() -> None:
     source = Path(network_module.__file__).read_text(encoding="utf-8")
-    assert "SR-0" not in source
+    assert re.search(r"\bSR-\d", source) is None  # no reference plant by its old code
 
 
 def test_conflicting_roles_raise_naming_the_node() -> None:

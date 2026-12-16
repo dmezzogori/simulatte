@@ -81,7 +81,7 @@ from tests.intralogistics.plant.test_chronology import (
     expected_kpis,
 )
 from tests.intralogistics.plant.test_determinism import streams
-from tests.intralogistics.plant.test_generator import ac31_config
+from tests.intralogistics.plant.test_generator import automatic_profiles_config
 from tests.intralogistics.plant.test_reference_missions import Checked, CheckedC
 from tests.intralogistics.plant.test_sr01 import STEPS, Recorded, run_sr01
 
@@ -97,12 +97,12 @@ def sr03a_d_config() -> PlantConfig:
 
 
 def drawn_config() -> PlantConfig:
-    """The plant of ``examples/plant_reference.py`` (``test_generator.ac31_config``): the small reference plant with
-    12 SKUs, code shares 0.2, 0.3, 0.5, pallet shares 0.5, 0.3, 0.2, four
+    """The plant of ``examples/plant_reference.py`` (``test_generator.automatic_profiles_config``): the small
+    reference plant with 12 SKUs, code shares 0.2, 0.3, 0.5, pallet shares 0.5, 0.3, 0.2, four
     profiles, degrees 1 to 2, simplified mode at 45 %, ``Q`` 6, interarrival exponential(600), its profiles constructed
     and calibrated (``prepare_demand``). Its lead time is the small reference plant's constant 1200 s, equal to
     ``k``."""
-    return prepare_demand(ac31_config()).config
+    return prepare_demand(automatic_profiles_config()).config
 
 
 SCENARIOS: dict[str, tuple[Callable[[], PlantConfig], Callable[[], DemandFactory]]] = {
