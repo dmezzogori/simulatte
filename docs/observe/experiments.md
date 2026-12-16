@@ -44,6 +44,14 @@ def build(env, layout, params):
     ShopFloorKPIs(system.shop_floor).attach(env)
 ```
 
+`@simulatte.model` marks the function that builds the model, so that a command can run it with the seed and the
+parameters it chooses. The function takes three arguments:
+
+- `env` is the `Environment` of the replication, already seeded.
+- `layout` is `env.layout`. A shop with no vehicles does not use it.
+- `params` is an instance of `Params`, a frozen dataclass with one field for each parameter. `Annotated` adds
+  to a field the range its value must be in and a description.
+
 The function builds the model and does not run it. The decorator gives the stopping rule: each replication runs
 to time 2,000 and its KPIs are observed from time 500. The KPIs of an experiment are the scalars of the
 collectors that the model attaches.
@@ -98,6 +106,9 @@ The command runs the thirty replications, each in a fresh process and several at
 The first line gives the name of the experiment, the id of the run and its state. Each configuration has a
 label, `<parameters>/<layout>`, and a count of its replications by state.
 
+The id of a run has 64 characters. This page shows its first twelve, followed by `…`. A command takes the whole
+id and refuses a part of it: copy it from the first line, or from `simulatte experiment status`.
+
 The results are kept in the directory `.simulatte` of the project. Running the same file again starts nothing:
 the command finds the run and prints its table. `simulatte experiment status` lists the runs of the project
 with their ids.
@@ -108,10 +119,10 @@ with their ids.
 
 ## 4. Read the results
 
-Pass the run id to `experiment results`:
+Pass the whole id of the run to `experiment results`, in place of `RUN_ID`:
 
 ```bash
-simulatte experiment results 9e74939c3afd…
+simulatte experiment results RUN_ID
 ```
 
 ```text
@@ -143,7 +154,7 @@ The three intervals of the makespan overlap, which says little: the replications
 to the next than the configurations differ from each other. Ask for the differences against one configuration:
 
 ```bash
-simulatte experiment results 9e74939c3afd… --baseline "wl_norm_level=5.0/base"
+simulatte experiment results RUN_ID --baseline "wl_norm_level=5.0/base"
 ```
 
 The command prints the table above, and then:
@@ -226,7 +237,7 @@ give you the events of a replication to watch in Studio:
   equals the original.
 
 ```bash
-simulatte replay 7b2c50dbbffc…
+simulatte replay REQUEST_ID
 ```
 
 ```text
@@ -234,12 +245,16 @@ verified: replay e99b180a4b1a… of 7b2c50dbbffc… attempt 817c6aeebaf4… at /
 ```
 
 A replay is `verified` when it reproduces the digest, the KPIs and the Python environment of the original, and
-`unverified` with a reason otherwise. The trace is `run.simtrace` in the directory the command prints. The id
-to pass is the request id of the replication, which you read from the store:
+`unverified` with a reason otherwise. The trace is `run.simtrace` in the directory the command prints.
+
+`REQUEST_ID` is the request id of the replication, 64 characters as well. No command prints it: read it from
+the store with a script in the project's directory. Each line it prints is the position of the configuration
+in the experiment, counted from 0, the index of the replication, its state and its request id:
 
 ```python
 from simulatte.execution.store import RunStore
 
+run_id = "RUN_ID"  # the whole id of the run
 with RunStore.open(".simulatte") as store:
     for item in store.replications(run_id):
         print(item["configuration"], item["index"], item["status"], item["request_id"])
