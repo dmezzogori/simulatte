@@ -127,7 +127,10 @@ read than to see.
   defined, so add yours to it). In a tutorial or how-to the recording is made by the page's own program, which the
   script reads out of the page, so that the picture shows what the reader will get; elsewhere by a script in
   `examples/`. Capture scripts live under `scripts/docs/`, never under `studio/`, whose files are fingerprinted
-  into the built assets. Use a 1280-pixel window at scale 1.5 and keep an image under about 450 kB. Write beside
+  into the built assets. A page's content column is about 700 pixels wide, and an image is shrunk to it: capture at
+  scale 1.5 in a window no wider than the picture needs, 1000 pixels for a whole window and a 720-pixel canvas
+  for a map alone. Cut an image that would still be shrunk below about two thirds to the part the page talks
+  about, and look at every image at 700 pixels before you commit it. Keep an image under about 450 kB. Write beside
   the image, in an HTML comment, the program, the seed and the time of the frame.
 - **Annotations**: numbered marks drawn by the capture script, and a numbered list under the image that says what
   each mark is.
