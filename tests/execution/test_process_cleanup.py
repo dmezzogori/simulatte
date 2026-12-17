@@ -61,6 +61,36 @@ def test_ordinary_descendants_reaped_on_exit_or_cancel(tmp_path, parent_exit):
         process.close()
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX group/guardian integration")
+def test_group_of_unreaped_descendants_counts_as_gone():
+    m = api()
+    # The holder starts a descendant in the child's group, then leaves the group and never reaps it. After the
+    # terminate the group holds one zombie, and macOS answers a signal to such a group with EPERM, not ESRCH.
+    holder = (
+        "import os,subprocess,sys,time\n"
+        'subprocess.Popen([sys.executable,"-c","import time; time.sleep(60)"])\n'
+        "os.setpgid(0,0)\nprint(os.getpid(),flush=True)\ntime.sleep(60)\n"
+    )
+    script = (
+        "import subprocess,sys,time\n"
+        f'holder=subprocess.Popen([sys.executable,"-c",{holder!r}],stdout=subprocess.PIPE)\n'
+        "print(holder.stdout.readline().decode().strip(),flush=True)\ntime.sleep(60)\n"
+    )
+    process = m.ContainedProcess.start([sys.executable, "-I", "-S", "-c", script])
+    holder_pid = None
+    try:
+        holder_pid = int(process.stdout.readline())
+        process.terminate()
+        assert process.wait(timeout=5) == -signal.SIGTERM
+        assert process._guardian.returncode == 0
+    finally:
+        try:
+            process.close()
+        finally:
+            if holder_pid is not None:
+                os.kill(holder_pid, signal.SIGKILL)
+
+
 @pytest.mark.skipif(os.name != "posix", reason="POSIX lifeline integration")
 def test_supervisor_hard_death_cleans_cpu_bound_child(tmp_path):
     m = api()

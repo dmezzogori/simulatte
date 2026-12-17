@@ -178,7 +178,8 @@ class ContainedProcess:
 def _signal_group(pid: int, signum: int) -> None:
     try:
         os.killpg(pid, signum)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):
+        # macOS answers EPERM, not ESRCH, while every process left in the group has exited and awaits its reaper.
         pass
 
 
