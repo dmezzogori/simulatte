@@ -1,17 +1,17 @@
 {
   "scenario": "sr01_config()",
   "order": "order-1",
-  "source": "Derived by hand from the plant's rules and the lengths of the small reference plant's network, with the test policies of policies.py and their aisle rule off. A-1's events from A2's wait end on include the 6.3 s that A-1 takes from W0:0 to W0:out, the end of the aisle's zone, where its wait for the zone ends: from rest at 0.5 m/s2 the first metre takes 2 s and the remaining 4.3 m at 1 m/s take 4.3 s (W0:0 at x = 5.6, W0:out at x = 10.9)",
+  "source": "Derived by hand from the plant's rules and the lengths of the small reference plant's network, with the test policies of policies.py and their aisle rule off. Every vehicle is 2 m long with a gap of 0.5 m and runs at 1 m/s, accelerating and braking at 0.5 m/s2: from rest the first metre takes 2 s, and a stop at a node is braked over its last metre in 2 s. A vehicle holds a node until its front is one extent, 2.5 m, past it, so the aisle's zone (W0:in to W0:out, capacity 1, claimed one leg before its first member) is held 2.5 s after the front of a vehicle that leaves it at 1 m/s passes its last node. No two vehicles meet on a backbone, so no pass is slowed. A-1's waits on L1 (A2, A4, A6) end when B-1, leaving W0:0 from rest, has its front 2.5 m past W0:out: 2 s for the first metre and 4.3 m at 1 m/s to W0:out (W0:0 at x = 5.6, W0:out at x = 10.9), then 2.5 s, 8.8 s after its pick-up (652.5, 714.8 and 778.9: 661.3, 723.6 and 787.7). B-1 waits on B:3 (B2, B3) when it reaches B:3 while A-1, leaving W0:0 for L1, still holds the zone: A-1's front is 2.5 m past W0:in (0.6 m from W0:0) 4.1 s after it leaves (2 s for the first metre, then 2.1 m), at 700.2 after A4's start at 696.1 and at 764.3 after A6's start at 760.2. Unhindered, B-1 would pass B:3 at 1 m/s 9.6 s before it reaches W0:0 (8.6 m, the last metre braked); it asks for the leg B:3 to B:4 with the zone before it must brake, is refused, stops on B:3 1 s after it would have passed (699.7 and 763.6), waits until the zone is released and starts again from rest: 1 s braking, the wait, and 1 s accelerating. B2 is 2.5 s late from then on and B3 5.2 s, which B3's late start (2.5 s) and its own stop (2.7 s) make. Every other duration is that of the same leg without a wait.",
   "simultaneous": "Events are listed in the order derived for the run. Times are compared with an absolute tolerance of 1e-9 s, which the test fixes. Events with equal times belong to one causal chain and their order is compared exactly, except the pairs listed in 'unordered', which come from independent chains that meet at one instant in exact arithmetic: the run may give them in either order (and float sums may separate them by less than the tolerance). Within one instant the derived order is: the physical updates of the event (pick-up or drop-off end with its hooks, then the travel that starts from it, including a traffic wait that opens or ends), then the fixed rules of the settle pass (production assignment, then admission), then the decisions of the round in slot order (area assignment, missions A and B, missions C, rest), then the starts of the ready vehicles in fleet order (A, B, C). The orders fixed by the decision round (physical updates before the settle pass, production before admission, decisions in slot order, starts after decisions) and by causality are compared exactly. The groups listed in 'assumed_order' are ordered as listed only on the assumption that the plant does that work in the holders' picked_up and dropped_off hooks (mission.py, the end of the base pick-up and drop-off) rather than at settle; no rule fixes them, and a difference in their order alone is to be explained, not counted as a wrong value.",
   "assumed_order": [
     {"time": 643.5, "events": [{"event": "production.started", "subject": "pallet-3"}, {"event": "traffic.wait_started", "subject": "A2"}]},
-    {"time": 705.2, "events": [{"event": "batch.completed", "subject": "order-1/S1"}, {"event": "traffic.wait_started", "subject": "A4"}]},
-    {"time": 766.8, "events": [{"event": "batch.completed", "subject": "order-1/S2"}, {"event": "traffic.wait_started", "subject": "A6"}]},
-    {"time": 805.2, "events": [{"event": "mission.placed", "subject": "B3"}, {"event": "column.opened", "subject": "area-0.0/10"}, {"event": "mission.concluded", "subject": "B3"}]},
+    {"time": 707.7, "events": [{"event": "batch.completed", "subject": "order-1/S1"}, {"event": "traffic.wait_started", "subject": "A4"}]},
+    {"time": 771.8, "events": [{"event": "batch.completed", "subject": "order-1/S2"}, {"event": "traffic.wait_started", "subject": "A6"}]},
+    {"time": 810.4, "events": [{"event": "mission.placed", "subject": "B3"}, {"event": "column.opened", "subject": "area-0.0/10"}, {"event": "mission.concluded", "subject": "B3"}]},
     {"time": 1896.1, "events": [{"event": "mission.picked_up", "subject": "C3"}, {"event": "column.done", "subject": "area-0.0/11"}]},
     {"time": 2023.3, "events": [{"event": "mission.picked_up", "subject": "C6"}, {"event": "column.done", "subject": "area-0.0/10"}, {"event": "area.freed", "subject": "area-0.0"}]}
   ],
-  "labels": "Event names are labels for the derived facts. The subject of traffic.wait_started and traffic.wait_ended is the mission whose travel waits (the generic event names the vehicle, A-1, and carries node A:1, the next node of the route; the vehicle stands on L1). mission.picking_up and mission.dropping_off are the arrivals at the service node; they equal the start of the service only because no lock is contended in order 1. mission.picked_up is the end of the base pick-up (pallet on board), mission.placed the end of the base drop-off.",
+  "labels": "Event names are labels for the derived facts. The subject of traffic.wait_started and traffic.wait_ended is the mission whose travel waits (the generic event names the vehicle and carries the next node of the route: A-1 stands on L1 before A:1, B-1 on B:3 before B:4). mission.picking_up and mission.dropping_off are the arrivals at the service node; they equal the start of the service only because no lock is contended in order 1. mission.picked_up is the end of the base pick-up (pallet on board), mission.placed the end of the base drop-off.",
   "unordered": [
     [
       {
@@ -36,13 +36,13 @@
       "line": "stand-L1",
       "quantity": 4,
       "assigned": 600.0,
-      "completed": 705.2
+      "completed": 707.7
     },
     "order-1/S2": {
       "line": "stand-L1",
       "quantity": 2,
-      "assigned": 705.2,
-      "completed": 766.8
+      "assigned": 707.7,
+      "completed": 771.8
     }
   },
   "missions": {
@@ -286,7 +286,7 @@
     "missions_A": 6,
     "missions_B": 6,
     "missions_C": 6,
-    "traffic_waits": 3,
+    "traffic_waits": 5,
     "operational_waits": 0,
     "lane_waits": 0,
     "stuck_waits": 0,
@@ -427,37 +427,32 @@
     {
       "event": "traffic.wait_ended",
       "subject": "A2",
-      "time": 658.8
+      "time": 661.3
     },
     {
       "event": "mission.dropping_off",
       "subject": "A2",
-      "time": 666.4
+      "time": 668.9
     },
     {
       "event": "mission.placed",
       "subject": "A2",
-      "time": 670.4
+      "time": 672.9
     },
     {
       "event": "mission.concluded",
       "subject": "A2",
-      "time": 670.4
+      "time": 672.9
     },
     {
       "event": "mission.confirmed",
       "subject": "A3",
-      "time": 670.4
+      "time": 672.9
     },
     {
       "event": "mission.started",
       "subject": "A3",
-      "time": 670.4
-    },
-    {
-      "event": "mission.picking_up",
-      "subject": "A3",
-      "time": 678.0
+      "time": 672.9
     },
     {
       "event": "mission.dropping_off",
@@ -465,384 +460,409 @@
       "time": 678.4
     },
     {
+      "event": "mission.picking_up",
+      "subject": "A3",
+      "time": 680.5
+    },
+    {
+      "event": "mission.placed",
+      "subject": "B1",
+      "time": 682.4
+    },
+    {
+      "event": "mission.concluded",
+      "subject": "B1",
+      "time": 682.4
+    },
+    {
+      "event": "mission.confirmed",
+      "subject": "B2",
+      "time": 682.4
+    },
+    {
+      "event": "mission.started",
+      "subject": "B2",
+      "time": 682.4
+    },
+    {
       "event": "mission.picked_up",
       "subject": "A3",
-      "time": 682.0
+      "time": 684.5
     },
     {
       "event": "production.started",
       "subject": "pallet-4",
-      "time": 682.0
-    },
-    {
-      "event": "mission.placed",
-      "subject": "B1",
-      "time": 682.4
-    },
-    {
-      "event": "mission.concluded",
-      "subject": "B1",
-      "time": 682.4
-    },
-    {
-      "event": "mission.confirmed",
-      "subject": "B2",
-      "time": 682.4
-    },
-    {
-      "event": "mission.started",
-      "subject": "B2",
-      "time": 682.4
+      "time": 684.5
     },
     {
       "event": "pallet.created",
       "subject": "pallet-4",
-      "time": 687.0
+      "time": 689.5
     },
     {
       "event": "mission.dropping_off",
       "subject": "A3",
-      "time": 689.6
+      "time": 692.1
     },
     {
       "event": "mission.placed",
       "subject": "A3",
-      "time": 693.6
+      "time": 696.1
     },
     {
       "event": "mission.concluded",
       "subject": "A3",
-      "time": 693.6
+      "time": 696.1
     },
     {
       "event": "mission.confirmed",
       "subject": "A4",
-      "time": 693.6
+      "time": 696.1
     },
     {
       "event": "mission.started",
       "subject": "A4",
-      "time": 693.6
+      "time": 696.1
+    },
+    {
+      "event": "traffic.wait_started",
+      "subject": "B2",
+      "time": 699.7
+    },
+    {
+      "event": "traffic.wait_ended",
+      "subject": "B2",
+      "time": 700.2
     },
     {
       "event": "mission.picking_up",
       "subject": "A4",
-      "time": 701.2
+      "time": 703.7
     },
     {
       "event": "mission.picked_up",
       "subject": "A4",
-      "time": 705.2
+      "time": 707.7
     },
     {
       "event": "batch.completed",
       "subject": "order-1/S1",
-      "time": 705.2
+      "time": 707.7
     },
     {
       "event": "traffic.wait_started",
       "subject": "A4",
-      "time": 705.2
+      "time": 707.7
     },
     {
       "event": "batch.assigned",
       "subject": "order-1/S2",
-      "time": 705.2
+      "time": 707.7
     },
     {
       "event": "production.started",
       "subject": "pallet-5",
-      "time": 705.2
+      "time": 707.7
     },
     {
       "event": "mission.picking_up",
       "subject": "B2",
-      "time": 708.3
+      "time": 710.8
     },
     {
       "event": "pallet.created",
       "subject": "pallet-5",
-      "time": 710.2
+      "time": 712.7
     },
     {
       "event": "mission.picked_up",
       "subject": "B2",
-      "time": 712.3
+      "time": 714.8
     },
     {
       "event": "traffic.wait_ended",
       "subject": "A4",
-      "time": 718.6
+      "time": 723.6
     },
     {
       "event": "mission.dropping_off",
       "subject": "A4",
-      "time": 727.1
+      "time": 732.1
     },
     {
       "event": "mission.placed",
       "subject": "A4",
-      "time": 731.1
+      "time": 736.1
     },
     {
       "event": "mission.concluded",
       "subject": "A4",
-      "time": 731.1
+      "time": 736.1
     },
     {
       "event": "mission.confirmed",
       "subject": "A5",
-      "time": 731.1
+      "time": 736.1
     },
     {
       "event": "mission.started",
       "subject": "A5",
-      "time": 731.1
+      "time": 736.1
     },
     {
       "event": "mission.dropping_off",
       "subject": "B2",
-      "time": 739.0
+      "time": 741.5
     },
     {
       "event": "mission.picking_up",
       "subject": "A5",
-      "time": 739.6
+      "time": 744.6
     },
     {
       "event": "mission.placed",
       "subject": "B2",
-      "time": 743.0
+      "time": 745.5
     },
     {
       "event": "mission.concluded",
       "subject": "B2",
-      "time": 743.0
+      "time": 745.5
     },
     {
       "event": "mission.confirmed",
       "subject": "B3",
-      "time": 743.0
+      "time": 745.5
     },
     {
       "event": "mission.started",
       "subject": "B3",
-      "time": 743.0
+      "time": 745.5
     },
     {
       "event": "mission.picked_up",
       "subject": "A5",
-      "time": 743.6
+      "time": 748.6
     },
     {
       "event": "production.started",
-      "subject": "pallet-6",
-      "time": 743.6
-    },
-    {
-      "event": "pallet.created",
       "subject": "pallet-6",
       "time": 748.6
     },
     {
+      "event": "pallet.created",
+      "subject": "pallet-6",
+      "time": 753.6
+    },
+    {
       "event": "mission.dropping_off",
       "subject": "A5",
-      "time": 751.2
+      "time": 756.2
     },
     {
       "event": "mission.placed",
       "subject": "A5",
-      "time": 755.2
+      "time": 760.2
     },
     {
       "event": "mission.concluded",
       "subject": "A5",
-      "time": 755.2
+      "time": 760.2
     },
     {
       "event": "mission.confirmed",
       "subject": "A6",
-      "time": 755.2
+      "time": 760.2
     },
     {
       "event": "mission.started",
       "subject": "A6",
-      "time": 755.2
+      "time": 760.2
+    },
+    {
+      "event": "traffic.wait_started",
+      "subject": "B3",
+      "time": 763.6
+    },
+    {
+      "event": "traffic.wait_ended",
+      "subject": "B3",
+      "time": 764.3
     },
     {
       "event": "mission.picking_up",
       "subject": "A6",
-      "time": 762.8
+      "time": 767.8
     },
     {
       "event": "mission.picked_up",
       "subject": "A6",
-      "time": 766.8
+      "time": 771.8
     },
     {
       "event": "batch.completed",
       "subject": "order-1/S2",
-      "time": 766.8
+      "time": 771.8
     },
     {
       "event": "traffic.wait_started",
       "subject": "A6",
-      "time": 766.8
+      "time": 771.8
     },
     {
       "event": "mission.picking_up",
       "subject": "B3",
-      "time": 769.7
+      "time": 774.9
     },
     {
       "event": "mission.picked_up",
       "subject": "B3",
-      "time": 773.7
+      "time": 778.9
     },
     {
       "event": "traffic.wait_ended",
       "subject": "A6",
-      "time": 780.0
+      "time": 787.7
     },
     {
       "event": "mission.dropping_off",
       "subject": "A6",
-      "time": 788.5
+      "time": 796.2
     },
     {
       "event": "mission.placed",
       "subject": "A6",
-      "time": 792.5
+      "time": 800.2
     },
     {
       "event": "mission.concluded",
       "subject": "A6",
-      "time": 792.5
+      "time": 800.2
     },
     {
       "event": "mission.dropping_off",
       "subject": "B3",
-      "time": 801.2
+      "time": 806.4
     },
     {
       "event": "mission.placed",
       "subject": "B3",
-      "time": 805.2
+      "time": 810.4
     },
     {
       "event": "column.opened",
       "subject": "area-0.0/10",
-      "time": 805.2
+      "time": 810.4
     },
     {
       "event": "mission.concluded",
       "subject": "B3",
-      "time": 805.2
+      "time": 810.4
     },
     {
       "event": "mission.confirmed",
       "subject": "B4",
-      "time": 805.2
+      "time": 810.4
     },
     {
       "event": "mission.started",
       "subject": "B4",
-      "time": 805.2
+      "time": 810.4
     },
     {
       "event": "mission.picking_up",
       "subject": "B4",
-      "time": 831.8
+      "time": 837.0
     },
     {
       "event": "mission.picked_up",
       "subject": "B4",
-      "time": 835.8
+      "time": 841.0
     },
     {
       "event": "mission.dropping_off",
       "subject": "B4",
-      "time": 859.6
+      "time": 864.8
     },
     {
       "event": "mission.placed",
       "subject": "B4",
-      "time": 863.6
+      "time": 868.8
     },
     {
       "event": "mission.concluded",
       "subject": "B4",
-      "time": 863.6
+      "time": 868.8
     },
     {
       "event": "mission.confirmed",
       "subject": "B5",
-      "time": 863.6
+      "time": 868.8
     },
     {
       "event": "mission.started",
       "subject": "B5",
-      "time": 863.6
+      "time": 868.8
     },
     {
       "event": "mission.picking_up",
       "subject": "B5",
-      "time": 888.3
+      "time": 893.5
     },
     {
       "event": "mission.picked_up",
       "subject": "B5",
-      "time": 892.3
+      "time": 897.5
     },
     {
       "event": "mission.dropping_off",
       "subject": "B5",
-      "time": 917.8
+      "time": 923.0
     },
     {
       "event": "mission.placed",
       "subject": "B5",
-      "time": 921.8
+      "time": 927.0
     },
     {
       "event": "mission.concluded",
       "subject": "B5",
-      "time": 921.8
+      "time": 927.0
     },
     {
       "event": "mission.confirmed",
       "subject": "B6",
-      "time": 921.8
+      "time": 927.0
     },
     {
       "event": "mission.started",
       "subject": "B6",
-      "time": 921.8
+      "time": 927.0
     },
     {
       "event": "mission.picking_up",
       "subject": "B6",
-      "time": 946.4
+      "time": 951.6
     },
     {
       "event": "mission.picked_up",
       "subject": "B6",
-      "time": 950.4
+      "time": 955.6
     },
     {
       "event": "mission.dropping_off",
       "subject": "B6",
-      "time": 975.8
+      "time": 981.0
     },
     {
       "event": "mission.placed",
       "subject": "B6",
-      "time": 979.8
+      "time": 985.0
     },
     {
       "event": "mission.concluded",
       "subject": "B6",
-      "time": 979.8
+      "time": 985.0
     },
     {
       "event": "truck.arrived",

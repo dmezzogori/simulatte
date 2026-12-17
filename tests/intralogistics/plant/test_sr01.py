@@ -42,7 +42,7 @@ from tests.intralogistics.plant.support import (
 )
 
 STEPS = 100_000
-"""The cap of SimPy steps of a run of the small reference plant with the test policies: it takes about 4,300."""
+"""The cap of SimPy steps of a run of the small reference plant with the test policies: it takes about 5,700."""
 
 
 def approx(value: float) -> Any:
@@ -129,7 +129,7 @@ def test_sr01_runs_to_its_horizon_with_test_policies(tmp_path: Path) -> None:
     plant, env = found.plant, found.plant.env
     failed = [event for event in found.events if isinstance(event, RunFailed)]
     assert env.now == plant.horizon == 3600.0 and env.failure is None and failed == []
-    assert found.steps < STEPS and found.invariants.checked == len(found.events) > 10_000
+    assert found.steps < STEPS and found.invariants.checked == len(found.events) > 9_000
 
     orders = plant.orders()
     assert [order.id for order in orders] == [f"order-{n}" for n in range(1, 6)]

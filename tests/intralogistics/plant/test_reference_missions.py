@@ -57,6 +57,7 @@ from simulatte.intralogistics.plant import (
 from simulatte.intralogistics.plant import policy as policy_of
 from simulatte.intralogistics.plant.config import PlantConfig
 from tests.intralogistics.plant.support import (
+    POINT_VEHICLES,
     SR01_ROWS,
     SR03A_ROWS,
     AsFirstWorded,
@@ -1130,7 +1131,7 @@ def test_the_row_rule_keeps_fleet_c_out_of_the_dock_deadlock(case: str) -> None:
     of ``SEED_7125``. Neither fails (so no deadlock names a lane zone or ``D1``), no wait for a lane zone starts, and
     every C answer keeps the row rule. In ``three`` C-3 twice waits on ``C:0`` for the junction ``C:1``, which C-1 and
     C-2 hold on their way to rows 3 and 2: the wait names ``lane:SA0.0:1``, claimed with the leg onto its junction,
-    which no vehicle holds; it is not a wait for the row."""
+    which no vehicle holds; it is not a wait for the row. The vehicles are points, as in ``test_rows.py``."""
     overrides: dict[str, Any] = {"run.warm_up": 0, "run.observation_duration": 3600}
     if case == "three":
         overrides |= {"fleets.N_A": 3, "fleets.N_B": 3, "fleets.N_C": 3, "run.seed": 7144}
@@ -1139,7 +1140,7 @@ def test_the_row_rule_keeps_fleet_c_out_of_the_dock_deadlock(case: str) -> None:
     else:
         overrides |= {"run.seed": 7125}
         orders = SEED_7125
-    config = sr03a_config().with_overrides(overrides)
+    config = sr03a_config().with_overrides({**POINT_VEHICLES, **overrides})
     run = named_run(config, orders)
     checked_run(run.plant, steps=STEPS)()
     assert run.plant.env.failure is None and run.plant.env.now == 3600.0

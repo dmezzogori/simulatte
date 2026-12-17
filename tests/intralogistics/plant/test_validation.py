@@ -23,7 +23,7 @@ from simulatte.intralogistics.plant.config import (
     SkuRecord,
 )
 from simulatte.intralogistics.plant.validation import ConfigError, Problem, validate
-from tests.intralogistics.plant.support import sr01_sizing_base
+from tests.intralogistics.plant.support import POINT_VEHICLES, sr01_sizing_base
 
 
 def paths(problems: tuple[Problem, ...]) -> list[str]:
@@ -251,8 +251,9 @@ BAD_VALUES: list[tuple[str, Any]] = [
 
 @pytest.mark.parametrize(("path", "value"), BAD_VALUES)
 def test_one_fault_is_one_problem_at_its_parameter(path: str, value: Any) -> None:
-    """A value out of its range is listed once, with the path, the value and the constraint."""
-    problem = single(sr01_config().replace(path, value))
+    """A value out of its range is listed once, with the path, the value and the constraint. The vehicles are points,
+    so that a short distance to a junction is not also a warning."""
+    problem = single(sr01_config().with_overrides(POINT_VEHICLES).replace(path, value))
     assert problem.path == path
     assert problem.severity == "error"
     assert problem.rule in ("wrong_type", "invalid_value", "backbone_spacing")
@@ -590,7 +591,7 @@ def test_the_vehicle_width_is_absent_by_default_and_the_shared_fleet_agrees_on_i
 def test_a_passing_speed_that_no_vehicle_can_use_is_a_warning() -> None:
     """With congestion on, a passing speed does nothing while every vehicle is a point: length plus gap is 0 in all
     three fleets. One vehicle with a body, or no congestion, is enough for no warning."""
-    config = sr01_config().replace("network.passing_speed", "0.5")
+    config = sr01_config().with_overrides({**POINT_VEHICLES, "network.passing_speed": "0.5"})
     problem = single(config)
     assert (problem.rule, problem.path, problem.severity) == (
         "passing_speed_unused",
@@ -600,6 +601,7 @@ def test_a_passing_speed_that_no_vehicle_can_use_is_a_warning() -> None:
     assert problem.value == "0.5"
     assert validate(config, complete=False) == (problem,)
     assert validate(sr01_config()) == ()
+    assert validate(sr01_config().with_overrides(POINT_VEHICLES)) == ()
     assert validate(config.replace("network.congestion", False)) == ()
     for path, value in (("fleets.C.vehicle_length", 1), ("fleets.B.min_gap", "0.5")):
         assert validate(config.replace(path, value)) == (), path
@@ -621,7 +623,7 @@ def test_a_vehicle_longer_than_the_way_to_its_junction_is_a_warning(fleet: str, 
     while it serves: one warning per fleet, at its vehicle length, naming the service point and the distance. The
     comparison is strict and exact."""
     path = f"fleets.{fleet}.vehicle_length"
-    config = sr01_config()
+    config = sr01_config().with_overrides(POINT_VEHICLES)
     assert validate(config.replace(path, distance)) == ()
     over = Decimal(distance) + Decimal("0.1")
     problem = single(config.replace(path, over))
@@ -644,7 +646,7 @@ def test_a_long_vehicle_of_every_fleet_gives_one_warning_for_each() -> None:
 def test_the_shared_fleet_is_warned_once_at_a_and_judged_on_the_union_of_its_service_points() -> None:
     """A and B are one fleet under shared management: the line (2.5 m) and the slots and rows of both count, and the
     warning is at ``fleets.A.vehicle_length`` only."""
-    shared = sr01_config().replace("fleets.management_AB", "shared")
+    shared = sr01_config().with_overrides({**POINT_VEHICLES, "fleets.management_AB": "shared"})
     assert validate(shared.with_overrides({"fleets.A.vehicle_length": "2.5", "fleets.B.vehicle_length": "2.5"})) == ()
     problem = single(shared.with_overrides({"fleets.A.vehicle_length": "2.6", "fleets.B.vehicle_length": "2.6"}))
     assert (problem.rule, problem.path) == ("vehicle_blocks_junction", "fleets.A.vehicle_length")
@@ -656,7 +658,9 @@ def test_a_distance_that_cannot_be_read_gives_no_warning_for_a_long_vehicle() ->
     distance is made up for it, and nothing raises. A at 3 m is past its line (2.5 m), B at 3.2 m past its first slot
     (3.1 m); with ``d_1`` negative A has neither distance, and with ``pallet_front`` 0 no slot has one and B's rows
     (3.3 m) are not exceeded."""
-    long = sr01_config().with_overrides({"fleets.A.vehicle_length": 3, "fleets.B.vehicle_length": "3.2"})
+    long = sr01_config().with_overrides(
+        {**POINT_VEHICLES, "fleets.A.vehicle_length": 3, "fleets.B.vehicle_length": "3.2"}
+    )
     assert [(p.rule, p.path) for p in validate(long)] == [
         ("vehicle_blocks_junction", "fleets.A.vehicle_length"),
         ("vehicle_blocks_junction", "fleets.B.vehicle_length"),
@@ -674,7 +678,7 @@ def test_a_distance_that_cannot_be_read_gives_no_warning_for_a_long_vehicle() ->
 def test_the_geometry_of_a_transverse_warehouse_and_of_the_rows_sets_the_distances() -> None:
     """In a transverse plant the nearest slot is 3.6 m from its crossing; a row's first position is 3.3 m from its
     junction in the small plant, and a pallet of another size moves it."""
-    transverse = sr03a_config().with_overrides({"fleets.management_AB": "separate"})
+    transverse = sr03a_config().with_overrides({**POINT_VEHICLES, "fleets.management_AB": "separate"})
     # B reaches slots (3.6 m) and rows (3.3 m): the rows are nearer.
     assert validate(transverse.replace("fleets.B.vehicle_length", "3.3")) == ()
     problem = single(transverse.replace("fleets.B.vehicle_length", "3.4"))
@@ -888,6 +892,7 @@ def test_every_problem_is_listed() -> None:
     """Ten faults across sections give ten problems, none corrected; the object is unchanged."""
     config = sr02_config().with_overrides(
         {
+            **POINT_VEHICLES,
             "demand.Q": 34,
             "demand.order_interarrival_time": Dist.uniform(5, 5),
             "production.line_utilization": 0,

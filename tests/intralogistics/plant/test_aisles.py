@@ -102,15 +102,15 @@ def assert_ran_to_the_horizon(found: Run) -> int:
 
 def test_sr03a_runs_to_its_horizon_under_wait_only() -> None:
     """The transverse plant with the test policies under ``WaitOnly`` and the ten orders of :data:`SR03A_ROWS` runs to
-    3600 with no failure. Orders 1 to 7 complete, each truck leaving 186.1 or 189.3 s after its arrival; orders 8 to 10
-    are issued and not complete. Each of the four AB vehicles concludes A and B missions, each C vehicle 21 C missions.
-    With the policies' rule of one active mission per aisle, 3 traffic waits are for an aisle zone."""
+    3600 with no failure. Orders 1 to 7 complete, each truck leaving 199.15 or 202.35 s after its arrival; orders 8 to
+    10 are issued and not complete. Each of the four AB vehicles concludes A and B missions, each C vehicle 21 C
+    missions. With the policies' rule of one active mission per aisle, 5 traffic waits are for an aisle zone."""
     found = run(sr03a_config(), SR03A_ROWS)
-    assert assert_ran_to_the_horizon(found) == 3
+    assert assert_ran_to_the_horizon(found) == 5
     orders = found.plant.orders()
     assert len(orders) == 10
     assert [order.completed for order in orders] == [True] * 7 + [False] * 3
-    ends = [1686.1, 1989.3, 2286.1, 2589.3, 2886.1, 3189.3, 3486.1]
+    ends = [1699.15, 2002.35, 2299.15, 2602.35, 2899.15, 3202.35, 3499.15]
     assert [order.loading_end for order in orders[:7]] == [approx(t) for t in ends]
     ab = ("AB-1", "AB-2", "AB-3", "AB-4")
     kinds = {agv: {kind for (vehicle, kind) in found.concluded if vehicle == agv} for agv in ab}
@@ -122,7 +122,7 @@ def test_sr03a_runs_to_its_horizon_under_wait_only() -> None:
     ("overrides", "vehicles", "aisle_waits"),
     [
         ({"fleets.N_B": 2, "network.parking_capacity.B": 2}, {"A-1": 30, "B-1": 15, "B-2": 15, "C-1": 18}, 0),
-        ({"fleets.management_AB": "shared"}, {"AB-1": 33, "AB-2": 27, "C-1": 18}, 5),
+        ({"fleets.management_AB": "shared"}, {"AB-1": 33, "AB-2": 27, "C-1": 18}, 10),
     ],
     ids=["N_B=2", "shared"],
 )

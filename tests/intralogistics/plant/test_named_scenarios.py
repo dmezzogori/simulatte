@@ -47,6 +47,8 @@ from simulatte.intralogistics.events import (
     MissionConfirmed,
     MissionStarted,
     ParkingLeft,
+    TrafficReleased,
+    TrafficReserved,
     TrafficWaitStarted,
 )
 from simulatte.intralogistics.mission import Mission
@@ -116,9 +118,9 @@ transverse plant with their fixed demand, and the small reference plant with dra
 with the named policies."""
 
 DIGESTS = {
-    "sr01": "a388e35ec485b8a6fa5dbf759cec18532f704fab478b6faa8d38b1ddd9b5be59",
-    "sr02": "b8a35b0094523c586ffc8d2c5fda5819c1f3a3470cb8f6e68b09c855f83b6bc3",
-    "sr03a": "5e8ce30e1ede667a78487a75eff7ac249f3205a1181166ea351b2994f6d91fac",
+    "sr01": "09f1adaa0cb259aea99cd2a04cf8d536799875b76766e696716b831337896613",
+    "sr02": "ce834e5e8b8bf7d0503acf12e1e91e4af099aa24f4a5c903b96fb9584b30a221",
+    "sr03a": "c3ab1037f7754ba7c423d9a5224aa7bc3748d8daf1b7ac423bb143825e85e8e7",
 }
 """The digests of the three fixed-demand runs with the named policies, equal on every supported interpreter. They
 cover the coordinator's recorded yard and orders. The drawn run's is not pinned: drawn demand is not guaranteed equal
@@ -363,8 +365,10 @@ def test_sr03a_with_an_order_every_300_s_runs_with_named_policies() -> None:
     capacity 1 and the end aisles two-lane, and an order every 300 s (eleven orders, 300 to 3300 s), runs to 3600 with
     ``PlantInvariants`` after every event and no failure. Each of ``AB-1`` to ``AB-4`` concludes at least one A and one
     B mission; at most one vehicle is in each row and in each aisle zone at every event (the invariants' lane and aisle
-    checks); no ``traffic.wait_started`` names a lane zone among its resources (no vehicle waits for a row); no answer
-    of the missions slots names a held aisle or a held row."""
+    checks); no vehicle waits for a row: one ``traffic.wait_started`` names a lane zone, AB-1's on ``B:3`` at 2953.876
+    for ``B:2``, the junction of row 1, which AB-2's body holds on its way down backbone B, and that lane zone, claimed
+    with the leg onto its junction, is held by no vehicle; no answer of the missions slots names a held aisle or a held
+    row."""
     config = sr03a_d_config()
     ab, c = Checked(), CheckedC()
     found = run_named(
@@ -381,8 +385,17 @@ def test_sr03a_with_an_order_every_300_s_runs_with_named_policies() -> None:
     done = concluded(found)
     for agv in ("AB-1", "AB-2", "AB-3", "AB-4"):
         assert done[(agv, "A")] >= 1 and done[(agv, "B")] >= 1, (agv, done)
-    waits = [e for e in found.events if isinstance(e, TrafficWaitStarted)]
-    assert [e for e in waits if any(r.startswith("lane:") for r in e.resources)] == []
+    holders: dict[str, set[str]] = {}
+    lane_waits = []
+    for e in found.events:
+        if isinstance(e, TrafficReserved | TrafficReleased):
+            for resource in e.resources:
+                held = holders.setdefault(resource, set())
+                (held.add if isinstance(e, TrafficReserved) else held.discard)(e.agv)
+        elif isinstance(e, TrafficWaitStarted) and any(r.startswith("lane:") for r in e.resources):
+            lanes = [r for r in e.resources if r.startswith("lane:")]
+            lane_waits.append((round(float(e.t), 3), e.agv, e.node, e.blockers, [holders.get(r, set()) for r in lanes]))
+    assert lane_waits == [(2953.876, "AB-1", "B:2", ("AB-2",), [set()])]
     assert ab.broken == [] and c.broken == []
 
 

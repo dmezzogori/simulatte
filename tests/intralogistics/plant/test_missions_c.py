@@ -44,6 +44,7 @@ from simulatte.intralogistics.plant import (
 from simulatte.intralogistics.policies import NearestParking
 from tests.intralogistics.plant.policies import AssignmentNearest
 from tests.intralogistics.plant.support import (
+    POINT_VEHICLES,
     Assigning,
     IdleSlot,
     PlantInvariants,
@@ -261,11 +262,11 @@ def test_three_vehicles_are_in_one_area_at_once_one_per_row() -> None:
 
 
 def test_a_b_vehicle_leaves_its_row_while_others_pass() -> None:
-    """Three B vehicles: B-1 finishes its drop-off at (3, 11) while B-2 and B-3 are sent up backbone B past the
+    """Three B vehicles, points: B-1 finishes its drop-off at (3, 11) while B-2 and B-3 are sent up backbone B past the
     junction ``B:3`` of row 3, both to rest on ``B:4``, which has two places (``W0:out`` is an aisle's node and a
     service node, where no vehicle may rest): B-1 leaves the row by its left access node, the one it
     entered by, and nothing enters row 3 from the end of its drop-off until it has left the row."""
-    plant = lanes_plant(SEED + 3, **{"fleets.N_B": 3, "network.parking_capacity.B": 3})
+    plant = lanes_plant(SEED + 3, **{**POINT_VEHICLES, "fleets.N_B": 3, "network.parking_capacity.B": 3})
     env, area, rack = plant.env, plant.areas[0], plant.racks[0]
     invariants = PlantInvariants(plant)
     pallet = create_pallet(rack.slot(1, 2, "left", 0), plant.coordinator.skus["S1"])

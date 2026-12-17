@@ -747,15 +747,19 @@ def test_row_geometry_against_the_vehicle_length(name: str, config: PlantConfig,
     reference plants): a vehicle longer than it (``length + min_gap``) holds the junction, and the backbone segment
     behind it, through the whole service at the first column. (b) The rest and make-way targets whose last leg from a
     node of capacity 1 is shorter than the vehicle: the standard search checks the target node and only the last leg's
-    segment, so such a vehicle rests with its tail where a waiter may need it. The reference vehicles have length and
-    gap 0, which reach neither; a 1.6 m vehicle reaches (b) at legs of 1 m, those of ``BASE_LEGS`` and, in the two small
-    plants, six more."""
+    segment, so such a vehicle rests with its tail where a waiter may need it. The reference vehicles, 2 m long with a
+    gap of 0.5 m, stay below (a) and reach (b) at the legs of 1 m and at the legs of 2 m between a base piece and its
+    parking path: 21 in the two small plants, 15 in the others. A 1.6 m vehicle reaches (b) at legs of 1 m, those of
+    ``BASE_LEGS`` and, in the two small plants, six more."""
     g, net = build(config)
     distances = junction_to_first_position(net)
     assert len(distances) == 6 * len(g.areas)
     assert all(distance == pytest.approx(first, abs=1e-12) for distance in distances.values())
     reference = float(config.get("fleets.B.vehicle_length") + config.get("fleets.B.min_gap"))
-    assert reference == 0 and short_last_legs(net, reference) == []
+    assert reference == 2.5 < first
+    reached = short_last_legs(net, reference)
+    assert len(reached) == {"sr01": 21, "sr02": 21, "sr03a": 15, "sr04": 15}[name]
+    assert {leg[2] for leg in reached} == {1.0, 2.0} and set(BASE_LEGS) <= set(reached)
     legs = short_last_legs(net, 1.6)
     assert len(legs) == {"sr01": 15, "sr02": 15, "sr03a": 9, "sr04": 9}[name]
     assert {leg[2] for leg in legs} == {1.0} and set(BASE_LEGS) <= set(legs)

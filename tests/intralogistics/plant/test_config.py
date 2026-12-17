@@ -34,7 +34,7 @@ from simulatte.intralogistics.plant.config import (
 )
 from simulatte.intralogistics.plant.sizing import DemandSummary, Targets, size
 from simulatte.intralogistics.plant.validation import validate
-from tests.intralogistics.plant.support import fixed_composer, sr01_sizing_base
+from tests.intralogistics.plant.support import POINT_VEHICLES, fixed_composer, sr01_sizing_base
 
 
 def empty() -> PlantConfig:
@@ -363,7 +363,7 @@ def test_with_defaults_fills_the_defaults_and_lists_them() -> None:
 
 def test_the_passing_speed_and_the_vehicle_width_are_optional_and_have_no_default() -> None:
     """Neither is written while absent, neither is filled by the defaults, and a given value survives a round trip."""
-    config = sr01_config()
+    config = sr01_config().with_overrides(POINT_VEHICLES)
     data = json.loads(config.to_json())
     assert "passing_speed" not in data["network"]
     assert all("vehicle_width" not in data["fleets"][f] for f in "ABC")

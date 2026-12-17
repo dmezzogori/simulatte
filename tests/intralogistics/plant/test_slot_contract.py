@@ -61,6 +61,7 @@ from simulatte.intralogistics.plant import (
 from simulatte.intralogistics.policies import NearestParking, ThresholdThenFull
 from tests.intralogistics.plant.policies import ReleaseFirstFree, test_controller
 from tests.intralogistics.plant.support import (
+    POINT_VEHICLES,
     DrawnDemand,
     PlantInvariants,
     approx,
@@ -696,10 +697,11 @@ def test_what_a_policy_may_read_reaches_no_realisation_of_the_demand() -> None:
 
 
 def free_flow_config(*, congestion: bool) -> PlantConfig:
-    """The small plant with batteries with shared A and B, the vehicles at 0.9, two C vehicles, with or without
-    ``congestion``."""
+    """The small plant with batteries with point vehicles, shared A and B, the vehicles at 0.9, two C vehicles, with
+    or without ``congestion``."""
     return sr02_config().with_overrides(
         {
+            **POINT_VEHICLES,
             "network.congestion": congestion,
             "fleets.management_AB": "shared",
             "fleets.N_C": 2,

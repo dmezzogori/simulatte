@@ -39,6 +39,7 @@ from simulatte.intralogistics.traffic_policy import WaitOnly
 from simulatte.layout import Explicit, Layout, LayoutError, LayoutLimits
 from simulatte.server import Server
 from tests.intralogistics.plant.support import (
+    POINT_VEHICLES,
     fixed_demand,
     idle_controller,
     sr01_config,
@@ -467,7 +468,7 @@ def test_sr01_vehicle_types() -> None:
         limits = profile.limits()
         assert (limits.accel, limits.decel) == (0.5, 0.5)
         assert (kind.load_time, kind.unload_time) == (4.0, 4.0)
-        assert (kind.length, kind.min_gap) == (0.0, 0.0)
+        assert (kind.length, kind.width, kind.min_gap) == (2.0, 0.8, 0.5)
         assert kind.battery_capacity is None and kind.depletion_fn is None and kind.idle_power == 0.0
         assert kind.lift == (None if key == "C" else LiftSpeeds(0.5, 0.5, 0.5, 0.5)), key
     assert [agv.battery for fleet in plant.fleets.values() for agv in fleet.vehicles] == [None, None, None]
@@ -565,13 +566,14 @@ def test_congestion_false_selects_free_flow() -> None:
 
 
 def test_the_vehicle_width_is_given_to_the_vehicle_type_and_is_absent_otherwise() -> None:
-    plant = build(sr01_config().with_overrides({"fleets.A.vehicle_width": "0.8", "fleets.C.vehicle_width": "0.9"}))
+    points = sr01_config().with_overrides(POINT_VEHICLES)
+    plant = build(points.with_overrides({"fleets.A.vehicle_width": "0.8", "fleets.C.vehicle_width": "0.9"}))
     assert {key: fleet.vehicles[0].agv_type.width for key, fleet in plant.fleets.items()} == {
         "A": 0.8,
         "B": None,
         "C": 0.9,
     }
-    assert build().fleets["A"].vehicles[0].agv_type.width is None
+    assert build(points).fleets["A"].vehicles[0].agv_type.width is None
 
 
 def travel(plant: Plant, agv: Any, goal: str) -> Any:
@@ -587,9 +589,10 @@ def travel(plant: Plant, agv: Any, goal: str) -> Any:
 
 
 def backbone_meeting(**given: Any) -> tuple[float, list[Any]]:
-    """The load plant with vehicles of fleet A of length 2 m and gap 0.5 m, one at each end of its backbone and sent to
-    the other end at once: the time they take, and their moves."""
-    config = sr04_config().with_overrides({"fleets.A.vehicle_length": 2, "fleets.A.min_gap": "0.5", **given})
+    """The load plant with point vehicles but those of fleet A, of length 2 m and gap 0.5 m, and no passing speed but
+    `given`, one at each end of its backbone and sent to the other end at once: the time they take, and their moves."""
+    bodies = {"fleets.A.vehicle_length": 2, "fleets.A.min_gap": "0.5"}
+    config = sr04_config().with_overrides({**POINT_VEHICLES, **bodies, **given})
     env = plant_environment(config)
     moves: list[Any] = []
     env.bus.subscribe(moves.append, (AgvMoveStarted,))

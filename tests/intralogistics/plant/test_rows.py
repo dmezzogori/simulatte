@@ -26,6 +26,7 @@ from simulatte.intralogistics.plant.control import PlantTrigger
 from simulatte.intralogistics.plant.view import PlantView
 from tests.intralogistics.plant.policies import AssignmentNearest, test_controller
 from tests.intralogistics.plant.support import (
+    POINT_VEHICLES,
     SR01_ROWS,
     approx,
     checked_run,
@@ -320,11 +321,11 @@ seed 7125 before 3432 s, written as a fixed demand."""
 
 
 def dock_case(case: str, *, row_rule: bool) -> Plant:
-    """The transverse plant (``sr03a_config()``: two docks of one staging area each) under ``WaitOnly`` with a horizon
-    of 3600 s, the test policies and one of two missions C policies. ``"three"``: three vehicles a fleet and three
-    places in each parking area, the test policies' missions C (:class:`RowRule` when `row_rule`), the orders of
-    :data:`SEED_7144`. ``"two"``: the plant's own fleets, two C vehicles, :class:`NearestPallet`, the orders of
-    :data:`SEED_7125`."""
+    """The transverse plant (``sr03a_config()``: two docks of one staging area each) with point vehicles, under
+    ``WaitOnly`` with a horizon of 3600 s, the test policies and one of two missions C policies. ``"three"``: three
+    vehicles a fleet and three places in each parking area, the test policies' missions C (:class:`RowRule` when
+    `row_rule`), the orders of :data:`SEED_7144`. ``"two"``: the plant's own fleets, two C vehicles,
+    :class:`NearestPallet`, the orders of :data:`SEED_7125`."""
     overrides: dict[str, Any] = {"run.warm_up": 0, "run.observation_duration": 3600}
     if case == "three":
         overrides |= {"fleets.N_A": 3, "fleets.N_B": 3, "fleets.N_C": 3, "run.seed": 7144}
@@ -334,7 +335,7 @@ def dock_case(case: str, *, row_rule: bool) -> Plant:
     else:
         overrides |= {"run.seed": 7125}
         missions_c, orders = NearestPallet(row_rule=row_rule), SEED_7125
-    config = sr03a_config().with_overrides(overrides)
+    config = sr03a_config().with_overrides({**POINT_VEHICLES, **overrides})
     env = plant_environment(config)
     controller = test_controller(config, missions_c=missions_c)
     return build_plant(env, config, controller=controller, demand=fixed_demand(orders))

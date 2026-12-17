@@ -14,7 +14,7 @@ rate per charge: about 1 run in 30 of the load plant (``sr04_config()``) with a 
 generic layer lets a vehicle claim a dead-end branch whole, so the swap is a known limit, resolved under
 ``StandardTrafficPolicy``.
 
-The requested resources are pinned with the segments between the nodes.
+The vehicles are points. The requested resources are pinned with the segments between the nodes.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from simulatte.intralogistics.events import ChargingEnded, ChargingStarted, Traf
 from simulatte.intralogistics.plant import build_plant, plant_environment
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly
 from tests.intralogistics.plant.policies import test_controller
-from tests.intralogistics.plant.support import approx, fixed_demand, sr01_config
+from tests.intralogistics.plant.support import POINT_VEHICLES, approx, fixed_demand, sr01_config
 
 CHARGE_ENDED = 115.1
 """When B-2 ends the charge it began at 1 s: the battery is 1 kWh, charged from 0.5 at 0.001 kWh/s to 0.6."""
@@ -59,6 +59,7 @@ def swap(traffic: Any, delay: float) -> Swap:
     charge ends, and the resources B-2 is seen to ask for (``B:park``, ``PB``) show it."""
     config = sr01_config().with_overrides(
         {
+            **POINT_VEHICLES,
             "fleets.N_B": 2,
             "network.parking_capacity.B": 2,
             "energy.battery": "active",
