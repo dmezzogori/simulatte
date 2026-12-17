@@ -9,6 +9,7 @@ Run from the repository root; the table goes to standard output and the progress
   uv run --all-extras python benchmarks/plant_reference_table.py --load-observation 2592000 --jobs 3
   uv run --all-extras python benchmarks/plant_reference_table.py --scenarios sr01 sr02 --seeds 20261129
   uv run --all-extras python benchmarks/plant_reference_table.py --area-assignments AssignAtRelease
+  uv run --all-extras python benchmarks/plant_reference_table.py --point-vehicles
 
 What runs. Each scenario (``--scenarios``) on each seed (``--seeds``, by default 20261129 to 20261131) under each area
 assignment policy (``--area-assignments``, both by default: ``AssignAtRelease`` and the reference set's
@@ -28,6 +29,11 @@ configuration and seed, so a pair of rows differs by the area assignment alone.
   configuration's own window is 2,592,000 s (``--load-observation 2592000``, about six minutes a run on a
   workstation). The demand is drawn (exponential interarrival with a mean of 3,600 s, uniform lead time), so its
   orders depend on the seed and, across platforms, on the maths library.
+
+The reference configurations carry vehicles with a body (length, width and gap) and a passing speed, and the runs use
+them. With ``--point-vehicles`` every run applies ``POINT_VEHICLES`` of ``tests/intralogistics/plant/support.py`` to its
+configuration: vehicles of no length, gap or width that pass at no cost, as the table was first published. The table
+does not say which it is; the runs' records (``--json``) do (``point_vehicles``).
 
 The table is a pure function of the runs: no wall time, load or commit is in it (those go to standard error), so that
 two runs of the script on one machine print the same bytes, which ``--out`` writes to a file. It has three parts: the
@@ -81,6 +87,7 @@ from simulatte.intralogistics.plant import (  # noqa: E402
 from simulatte.intralogistics.plant.config import Dist, PlantConfig  # noqa: E402
 from tests.intralogistics.lane_worlds import StepLimit, bounded  # noqa: E402
 from tests.intralogistics.plant.named import area_assignment, area_assignment_text, named_controller  # noqa: E402
+from tests.intralogistics.plant.support import POINT_VEHICLES  # noqa: E402
 
 MAX_JOBS = 3
 """At most three worker processes."""
@@ -156,7 +163,8 @@ NAMES = tuple(scenario.name for scenario in SCENARIOS)
 @dataclass(frozen=True)
 class RunSpec:
     """One run, as sent to a worker: the scenario's name, the seed, the area assignment policy, the load plant's
-    observation window, the limits and the log level."""
+    observation window, the limits and the log level; ``point_vehicles`` applies ``POINT_VEHICLES`` to the
+    configuration."""
 
     scenario: str
     seed: int
@@ -165,12 +173,14 @@ class RunSpec:
     limit: float = LIMIT
     step_cap: int = STEPS
     log_level: str = "ERROR"
+    point_vehicles: bool = False
 
 
 def config_of(spec: RunSpec) -> PlantConfig:
-    """The scenario's configuration with the run's seed."""
+    """The scenario's configuration with the run's seed, and with point vehicles when the run asks for them."""
     scenario = next(found for found in SCENARIOS if found.name == spec.scenario)
-    return scenario.build(spec.observation).with_overrides({"run.seed": spec.seed})
+    config = scenario.build(spec.observation).with_overrides({"run.seed": spec.seed})
+    return config.with_overrides(POINT_VEHICLES) if spec.point_vehicles else config
 
 
 def platform_name() -> str:
@@ -515,6 +525,12 @@ def parser() -> argparse.ArgumentParser:
         help=f"the load plant's observation window in seconds (default {LOAD_OBSERVATION:.0f}; the configuration's own "
         "is 2592000)",
     )
+    found.add_argument(
+        "--point-vehicles",
+        action="store_true",
+        help="run with point vehicles that pass at no cost (the overrides POINT_VEHICLES) instead of the reference "
+        "plants' vehicles with a body and a passing speed",
+    )
     found.add_argument("--jobs", type=_jobs, default=MAX_JOBS, help=f"worker processes, 1 to {MAX_JOBS} (default 3)")
     found.add_argument("--limit", type=_positive, default=LIMIT, help="wall-clock seconds a run may take (default 900)")
     found.add_argument("--steps", type=int, default=STEPS, help="SimPy steps a run may take")
@@ -528,7 +544,7 @@ def specs_of(args: argparse.Namespace) -> list[RunSpec]:
     """The runs the arguments ask for, the longest first (the load plant), so that the pool ends together."""
     names = [name for name in reversed(NAMES) if name in args.scenarios]
     return [
-        RunSpec(name, seed, policy, args.load_observation, args.limit, args.steps, args.log_level)
+        RunSpec(name, seed, policy, args.load_observation, args.limit, args.steps, args.log_level, args.point_vehicles)
         for name in names
         for seed in args.seeds
         for policy in args.area_assignments
@@ -555,7 +571,10 @@ def main(argv: list[str] | None = None) -> int:
     specs = specs_of(args)
     started = time.perf_counter()
     commit = _commit()
-    _say(f"{len(specs)} runs, jobs {args.jobs}, a fresh process per run; commit {commit}; {_uptime()}")
+    _say(
+        f"{len(specs)} runs, jobs {args.jobs}, a fresh process per run; commit {commit}; "
+        f"{'point vehicles' if args.point_vehicles else 'vehicles with a body'}; {_uptime()}"
+    )
     rows: list[dict[str, Any]] = []
     ends = run_bounded(run_one, [(spec,) for spec in specs], [spec.limit for spec in specs], jobs=args.jobs)
     with contextlib.closing(ends):  # on an error or an interrupt the runs under way are stopped
