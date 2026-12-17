@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 import simpy
 
 from simulatte.intralogistics.agv import AGVState
-from simulatte.intralogistics.network import Claim
+from simulatte.intralogistics.network import Claim, Segment
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Sequence
@@ -38,8 +38,53 @@ class Disposition(Enum):
 
 
 @dataclass(frozen=True)
+class Passing:
+    """A slow stretch of a two-lane arc, decided when the claim for it was granted.
+
+    A vehicle granted a segment that opposite traffic may pass on, while another vehicle holds it in the opposite
+    direction, has to slow down for the length of the two vehicles' meeting.
+
+    Attributes:
+        segment: The segment on which the vehicle passes.
+        stretch: The length of the slow stretch, in metres: more than 0 and at most the segment's length.
+        speed: The passing speed of the controller, in metres per unit of simulation time.
+    """
+
+    segment: Segment
+    stretch: float
+    speed: float
+
+    def cap(self, speed: float) -> float:
+        """The speed cap of the segment for a vehicle that without the pass could cover it at `speed`.
+
+        The cap is the one speed at which the whole segment takes as long as covering the stretch at the passing
+        speed and the rest at `speed`.
+
+        Args:
+            speed: The vehicle's speed cap of the segment without the pass.
+
+        Returns:
+            `speed` when the passing speed is not lower, the passing speed when the stretch is the whole segment,
+            else the speed described above.
+        """
+        if self.speed >= speed:
+            return speed
+        length = self.segment.length
+        if self.stretch >= length:
+            return self.speed
+        return length / (length / speed + self.stretch * (1.0 / self.speed - 1.0 / speed))
+
+
+@dataclass(frozen=True)
 class Granted:
-    """The request was granted."""
+    """The request was granted.
+
+    Attributes:
+        passings: The slow stretches the vehicle has to keep on the segments of the claim, in claim order; empty when
+            the controller applies no passing speed or no segment is passed.
+    """
+
+    passings: tuple[Passing, ...] = ()
 
 
 @dataclass(frozen=True)

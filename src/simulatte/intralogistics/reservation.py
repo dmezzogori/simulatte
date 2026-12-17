@@ -16,6 +16,7 @@ changes.
 
 from __future__ import annotations
 
+import math
 from bisect import insort
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NoReturn, cast
@@ -42,6 +43,7 @@ from simulatte.intralogistics.traffic import (
     GiveUp,
     Granted,
     KeepWaiting,
+    Passing,
     Reroute,
     Rerouted,
     StayIdle,
@@ -128,10 +130,15 @@ class ReservationController:
         priority_fn: The priority of a vehicle's claims, higher first; 0 for every vehicle by default. It must be a pure
             function of the model's state; how many times it is called is not specified.
         no_corridor: Ids of nodes to leave out of corridor derivation.
+        passing_speed: The speed, in metres per unit of simulation time, at which a vehicle passes an oncoming one on a
+            segment that opposite traffic may pass on. When the controller grants a claim with such a segment that
+            another vehicle holds in the opposite direction, the grant carries a :class:`Passing` for the segment,
+            as long as the two vehicles need to get past each other; the default None applies no passing speed.
 
     Raises:
         TypeError: `no_corridor` is a single string.
-        ValueError: At activation: an id of `no_corridor` is not a node of the graph.
+        ValueError: `passing_speed` is not positive and finite; at activation, an id of `no_corridor` is not a node
+            of the graph.
     """
 
     controls_occupancy = True
@@ -147,7 +154,11 @@ class ReservationController:
         policy: TrafficPolicy | None = None,
         priority_fn: Callable[[AGV], float] | None = None,
         no_corridor: Iterable[str] = (),
+        passing_speed: float | None = None,
     ) -> None:
+        if passing_speed is not None and not (math.isfinite(passing_speed) and passing_speed > 0):
+            raise ValueError(f"passing_speed {passing_speed} must be positive and finite, or None")
+        self._passing_speed = passing_speed
         self._env = env
         if isinstance(no_corridor, str):
             raise TypeError(f"no_corridor: give an iterable of node ids, not the string {no_corridor!r}")
@@ -566,14 +577,40 @@ class ReservationController:
                     continue
                 self._dequeue(waiting)
                 self._end_wait(waiting, "granted")
+                passings = self._passings(agv, items) if self._passing_speed is not None else ()
                 self._take(agv, items)
-                waiting.request.event.succeed(Granted())
+                waiting.request.event.succeed(Granted(passings))
                 granted = True
         for waiting in self._queue:  # dormant waits are reviewed once the network has changed
             if waiting.dormant is not None and waiting.seen != self._changes:
                 delay, waiting.dormant = waiting.dormant, None
                 waiting.seen = self._changes  # the wake-up consumes the change
                 self._schedule(waiting, delay)
+
+    def _passings(self, agv: AGV, items: Sequence[ClaimItem]) -> tuple[Passing, ...]:
+        """The passes `agv` makes on the segments of `items`, in claim order, given the holdings before the grant.
+
+        On a segment that opposite traffic may pass on, the stretch is the mean extent of the two vehicles, as long as
+        the segment at most; the largest over the holders in the opposite direction counts.
+        """
+        assert self._passing_speed is not None
+        found: list[Passing] = []
+        own = extent(agv)
+        for item in items:
+            segment = item.resource
+            if not isinstance(segment, Segment) or not segment.passing:
+                continue
+            stretch = max(
+                (
+                    min(segment.length, (own + extent(holder)) / 2)
+                    for holder in self.ledger.holders(segment)
+                    if holder is not agv and self.ledger.direction(segment, holder) != item.direction
+                ),
+                default=0.0,
+            )
+            if stretch > 0:
+                found.append(Passing(segment, stretch, self._passing_speed))
+        return tuple(found)
 
     # Waits, reviews and deadlocks
 
