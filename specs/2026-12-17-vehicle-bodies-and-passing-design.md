@@ -1,9 +1,9 @@
 # Vehicle bodies, a passing cost and two-lane drawing
 
-Issues #115 and #116. Status: draft, awaiting Davide's approval.
+Issues #115 and #116. Status: approved by Davide on 2026-12-17.
 
 "(call)" marks a choice Davide did not make himself. Those shown to him in the conversation were accepted there; the
-rest are listed for his review in "Calls to check".
+rest are listed in "Calls approved with the design".
 
 ## Intent
 
@@ -231,7 +231,7 @@ A vehicle with no length is still drawn 1 m by 1 m, as documented. The reference
 - Names of internal members, the split into commits, and which tests carry each check.
 - One branch and one pull request close both issues. The map part can be built independently of the other two.
 
-## Calls to check
+## Calls approved with the design
 
 1. The slow stretch is bounded by the size of the two vehicles.
 2. Passing a vehicle that stands on a two-lane node costs nothing.
