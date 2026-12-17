@@ -9,10 +9,11 @@ from typing import Any
 import pytest
 
 from simulatte.environment import Environment
-from simulatte.intralogistics.agv import LiftSpeeds
+from simulatte.intralogistics.agv import AGVState, LiftSpeeds
 from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.dock import Dock, Truck
+from simulatte.intralogistics.events import AgvMoveStarted
 from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.pallet import create_pallet
 from simulatte.intralogistics.parking import ParkingArea
@@ -43,6 +44,7 @@ from tests.intralogistics.plant.support import (
     sr01_config,
     sr02_config,
     sr03a_config,
+    sr04_config,
 )
 
 SR01_REQUIRED = (
@@ -560,6 +562,70 @@ def test_congestion_false_selects_free_flow() -> None:
     plant = build(sr01_config().replace("network.congestion", False))
     assert isinstance(plant.traffic_controller, FreeFlowController)
     assert all(fleet.traffic_controller is plant.traffic_controller for fleet in plant.fleets.values())
+
+
+def test_the_vehicle_width_is_given_to_the_vehicle_type_and_is_absent_otherwise() -> None:
+    plant = build(sr01_config().with_overrides({"fleets.A.vehicle_width": "0.8", "fleets.C.vehicle_width": "0.9"}))
+    assert {key: fleet.vehicles[0].agv_type.width for key, fleet in plant.fleets.items()} == {
+        "A": 0.8,
+        "B": None,
+        "C": 0.9,
+    }
+    assert build().fleets["A"].vehicles[0].agv_type.width is None
+
+
+def travel(plant: Plant, agv: Any, goal: str) -> Any:
+    """Move `agv` of fleet A to the node `goal`, as a mission does."""
+    nodes = {node.id: node for node in plant.env.layout.prepare().network.graph.nodes}
+
+    def mission() -> Any:
+        agv.transition_to(AGVState.UNLOADED_TRAVEL)
+        yield from plant.fleets["A"].executor.travels.travel(agv, nodes[goal], loaded=False, purpose="travel")
+        agv.transition_to(AGVState.IDLE)
+
+    return plant.env.process(mission())
+
+
+def backbone_meeting(**given: Any) -> tuple[float, list[Any]]:
+    """The load plant with vehicles of fleet A of length 2 m and gap 0.5 m, one at each end of its backbone and sent to
+    the other end at once: the time they take, and their moves."""
+    config = sr04_config().with_overrides({"fleets.A.vehicle_length": 2, "fleets.A.min_gap": "0.5", **given})
+    env = plant_environment(config)
+    moves: list[Any] = []
+    env.bus.subscribe(moves.append, (AgvMoveStarted,))
+    plant = build(config, env)
+    env.activate()
+    first, second = plant.fleets["A"].vehicles
+    env.run(until=travel(plant, second, "A:6"))
+    env.run(until=travel(plant, first, "A:0"))
+    start, mark = env.now, len(moves)
+    env.run(until=travel(plant, first, "A:6") & travel(plant, second, "A:0"))
+    return env.now - start, moves[mark:]
+
+
+def test_a_passing_speed_slows_two_vehicles_that_meet_on_a_backbone() -> None:
+    """Two vehicles crossing on the two-lane backbone take the same time as long as the passing speed is absent, and
+    longer with 0.5 m/s: the moves on the arcs where they pass are recorded longer."""
+    free, free_moves = backbone_meeting()
+    slowed, slowed_moves = backbone_meeting(**{"network.passing_speed": "0.5"})
+    assert slowed > free
+    assert backbone_meeting(**{"network.passing_speed": "100"}) == (free, free_moves)
+
+    def durations(moves: list[Any]) -> dict[tuple[str, str, str], float]:
+        return {(m.agv, m.from_node, m.to_node): m.t_end - m.t for m in moves}
+
+    before, after = durations(free_moves), durations(slowed_moves)
+    assert after.keys() == before.keys()
+    assert any(after[key] > before[key] + 1e-9 for key in before)
+    assert all(after[key] >= before[key] - 1e-9 for key in before)
+
+
+def test_a_passing_speed_without_congestion_builds_and_runs() -> None:
+    config = sr01_config().with_overrides({"network.passing_speed": "0.5", "network.congestion": False})
+    plant = build(config)
+    assert isinstance(plant.traffic_controller, FreeFlowController)
+    plant.env.run(until=60)
+    assert plant.env.now == 60
 
 
 def test_sr02_battery() -> None:

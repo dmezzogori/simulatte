@@ -233,6 +233,10 @@ BAD_VALUES: list[tuple[str, Any]] = [
     ("fleets.B.v_descent_unloaded", -1),
     ("fleets.A.vehicle_length", -1),
     ("fleets.C.min_gap", -1),
+    ("fleets.A.vehicle_width", 0),
+    ("fleets.C.vehicle_width", -1),
+    ("network.passing_speed", 0),
+    ("network.passing_speed", -1),
     ("fleets.fleet_utilization.A", 0),
     ("fleets.fleet_utilization.C", "1.5"),
     ("fleets.fleet_availability.B", "1.5"),
@@ -562,6 +566,102 @@ def test_a_cross_aisle_of_one_place_in_a_transverse_warehouse_under_congestion_i
     assert validate(config.replace("network.congestion", False)) == ()
     # A longitudinal warehouse has no end aisles to hold a vehicle out of a rack aisle.
     assert validate(sr01_config().replace("network.cross_aisle_capacity", 1)) == ()
+
+
+@pytest.mark.parametrize("value", [0, -1])
+def test_a_passing_speed_and_a_vehicle_width_must_be_above_zero(value: int) -> None:
+    for path in ("network.passing_speed", "fleets.A.vehicle_width"):
+        problem = single(sr01_config().replace(path, value))
+        assert (problem.path, problem.rule, problem.severity) == (path, "invalid_value", "error")
+
+
+def test_the_vehicle_width_is_absent_by_default_and_the_shared_fleet_agrees_on_it() -> None:
+    """Under shared management A and B take one width: one given and one absent differ, as do two values."""
+    shared = sr01_config().replace("fleets.management_AB", "shared")
+    assert validate(shared.replace("fleets.A.vehicle_width", "0.8").replace("fleets.B.vehicle_width", "0.8")) == ()
+    for a, b in (("0.8", None), (None, "0.8"), ("0.8", "0.9")):
+        problem = single(shared.with_overrides({"fleets.A.vehicle_width": a, "fleets.B.vehicle_width": b}))
+        assert (problem.rule, problem.path) == ("shared_fleet_vehicles", "fleets.A.vehicle_width")
+    # Separate fleets may differ, and C is not a party to the shared fleet.
+    separate = sr01_config().with_overrides({"fleets.A.vehicle_width": "0.8", "fleets.C.vehicle_width": "0.9"})
+    assert validate(separate) == ()
+
+
+def test_a_passing_speed_that_no_vehicle_can_use_is_a_warning() -> None:
+    """With congestion on, a passing speed does nothing while every vehicle is a point: length plus gap is 0 in all
+    three fleets. One vehicle with a body, or no congestion, is enough for no warning."""
+    config = sr01_config().replace("network.passing_speed", "0.5")
+    problem = single(config)
+    assert (problem.rule, problem.path, problem.severity) == (
+        "passing_speed_unused",
+        "network.passing_speed",
+        "warning",
+    )
+    assert problem.value == "0.5"
+    assert validate(config, complete=False) == (problem,)
+    assert validate(sr01_config()) == ()
+    assert validate(config.replace("network.congestion", False)) == ()
+    for path, value in (("fleets.C.vehicle_length", 1), ("fleets.B.min_gap", "0.5")):
+        assert validate(config.replace(path, value)) == (), path
+    # A fleet whose size cannot be read leaves the question open.
+    assert [p.rule for p in validate(config.replace("fleets.A.vehicle_length", -1))] == ["invalid_value"]
+
+
+JUNCTION_CASES = [
+    ("A", "line", "2.5"),
+    ("B", "rack slot", "3.1"),
+    ("C", "dock", "2.5"),
+]
+"""A fleet, its nearest service point to a junction in the small reference plant, and that distance in metres."""
+
+
+@pytest.mark.parametrize(("fleet", "point", "distance"), JUNCTION_CASES)
+def test_a_vehicle_longer_than_the_way_to_its_junction_is_a_warning(fleet: str, point: str, distance: str) -> None:
+    """A vehicle whose length plus gap exceeds the distance from a service point to its junction holds the junction
+    while it serves: one warning per fleet, at its vehicle length, naming the service point and the distance. The
+    comparison is strict and exact."""
+    path = f"fleets.{fleet}.vehicle_length"
+    config = sr01_config()
+    assert validate(config.replace(path, distance)) == ()
+    over = Decimal(distance) + Decimal("0.1")
+    problem = single(config.replace(path, over))
+    assert (problem.rule, problem.path, problem.severity) == ("vehicle_blocks_junction", path, "warning")
+    assert point in problem.constraint and f"{distance} m" in problem.constraint
+    assert problem.value == str(over)
+    # The gap counts as much as the length.
+    gap = config.with_overrides({path: "2", f"fleets.{fleet}.min_gap": str(over - 2)})
+    assert [(p.rule, p.path) for p in validate(gap)] == [("vehicle_blocks_junction", path)]
+    assert validate(config.with_overrides({path: str(over), "network.congestion": False})) == ()
+
+
+def test_a_long_vehicle_of_every_fleet_gives_one_warning_for_each() -> None:
+    config = sr01_config().with_overrides({f"fleets.{f}.vehicle_length": 4 for f in "ABC"})
+    assert [(p.rule, p.path) for p in validate(config)] == [
+        ("vehicle_blocks_junction", f"fleets.{f}.vehicle_length") for f in "ABC"
+    ]
+
+
+def test_the_shared_fleet_is_warned_once_at_a_and_judged_on_the_union_of_its_service_points() -> None:
+    """A and B are one fleet under shared management: the line (2.5 m) and the slots and rows of both count, and the
+    warning is at ``fleets.A.vehicle_length`` only."""
+    shared = sr01_config().replace("fleets.management_AB", "shared")
+    assert validate(shared.with_overrides({"fleets.A.vehicle_length": "2.5", "fleets.B.vehicle_length": "2.5"})) == ()
+    problem = single(shared.with_overrides({"fleets.A.vehicle_length": "2.6", "fleets.B.vehicle_length": "2.6"}))
+    assert (problem.rule, problem.path) == ("vehicle_blocks_junction", "fleets.A.vehicle_length")
+    assert "line" in problem.constraint
+
+
+def test_the_geometry_of_a_transverse_warehouse_and_of_the_rows_sets_the_distances() -> None:
+    """In a transverse plant the nearest slot is 3.6 m from its crossing; a row's first position is 3.3 m from its
+    junction in the small plant, and a pallet of another size moves it."""
+    transverse = sr03a_config().with_overrides({"fleets.management_AB": "separate"})
+    # B reaches slots (3.6 m) and rows (3.3 m): the rows are nearer.
+    assert validate(transverse.replace("fleets.B.vehicle_length", "3.3")) == ()
+    problem = single(transverse.replace("fleets.B.vehicle_length", "3.4"))
+    assert "row" in problem.constraint and "3.3 m" in problem.constraint
+    # Longer pallets leave a smaller margin: 2.5 + (13.6 - 10 x 1.22) / 2 = 3.2 m.
+    wide = transverse.with_overrides({"warehouse.pallet_side_2": "1.22", "fleets.B.vehicle_length": "3.3"})
+    assert "3.2 m" in single(wide).constraint
 
 
 # --- skus and composition -------------------------------------------------------------------------------------------

@@ -606,6 +606,9 @@ class NetworkConfig(_Node):
         cross_aisle_capacity: The vehicles a cross-aisle node admits, above 0; 2 by default.
         congestion: Whether vehicles wait for one another; True by default. False selects free flow: capacities and
             lanes are not enforced and no deadlock occurs.
+        passing_speed: The speed, in m/s, above 0, to which a vehicle is slowed on an arc where it passes an oncoming
+            one, under congestion; absent by default, which turns the rule off. It has no effect while every vehicle is
+            a point or with congestion off.
         parking_capacity: The places of the parking area of each interface A, B and C, at least the vehicles parked
             there at the start; by default each fleet's vehicle count. It always holds the three keys.
     """
@@ -617,6 +620,7 @@ class NetworkConfig(_Node):
     node_capacity: int | None = None
     cross_aisle_capacity: int | None = None
     congestion: bool | None = None
+    passing_speed: Real | None = None
     parking_capacity: Mapping[ABC, int | None] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -630,7 +634,7 @@ class NetworkConfig(_Node):
 
 @dataclass(frozen=True)
 class VehicleConfig(_Node):
-    """The vehicle parameters of one fleet. All are required but the last two.
+    """The vehicle parameters of one fleet. All are required but the last three.
 
     Attributes:
         v_loaded: The speed with a pallet on board, in m/s, above 0.
@@ -645,6 +649,8 @@ class VehicleConfig(_Node):
         v_descent_unloaded: The descent speed without a pallet.
         vehicle_length: The vehicle's length, in metres, at least 0; 0 by default (a point vehicle).
         min_gap: The least gap between two vehicles, in metres, at least 0; 0 by default.
+        vehicle_width: The vehicle's width, in metres, above 0; absent by default, which leaves half the length. It
+            only changes how the vehicle is drawn. Under shared management A and B give the same width or none.
     """
 
     v_loaded: Real | None = None
@@ -659,6 +665,7 @@ class VehicleConfig(_Node):
     v_descent_unloaded: Real | None = None
     vehicle_length: Real | None = None
     min_gap: Real | None = None
+    vehicle_width: Real | None = None
 
 
 @dataclass(frozen=True)

@@ -361,6 +361,24 @@ def test_with_defaults_fills_the_defaults_and_lists_them() -> None:
     assert config.with_defaults() == config
 
 
+def test_the_passing_speed_and_the_vehicle_width_are_optional_and_have_no_default() -> None:
+    """Neither is written while absent, neither is filled by the defaults, and a given value survives a round trip."""
+    config = sr01_config()
+    data = json.loads(config.to_json())
+    assert "passing_speed" not in data["network"]
+    assert all("vehicle_width" not in data["fleets"][f] for f in "ABC")
+    filled = config.with_defaults()
+    assert filled.network.passing_speed is None and filled.fleets.A.vehicle_width is None
+    given = config.with_overrides({"network.passing_speed": "0.5", "fleets.A.vehicle_width": "0.8"})
+    assert given.with_defaults().get("network.passing_speed") == Decimal("0.5")
+    data = json.loads(given.to_json())
+    assert data["network"]["passing_speed"] == 0.5 and data["fleets"]["A"]["vehicle_width"] == 0.8
+    assert "vehicle_width" not in data["fleets"]["B"]
+    back = PlantConfig.from_json(given.to_json())
+    assert back == given and back.to_json() == given.to_json()
+    assert (back.get("network.passing_speed"), back.get("fleets.A.vehicle_width")) == (Decimal("0.5"), Decimal("0.8"))
+
+
 def test_a_field_given_equal_to_its_default_stays_given() -> None:
     config = sr01_config().replace("production.k_initial", 86400).with_defaults()
     assert config.origin("production.k_initial") == "given"
