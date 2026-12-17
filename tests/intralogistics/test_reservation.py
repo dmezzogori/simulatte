@@ -587,6 +587,12 @@ class TestPassingCap:
     def test_the_exact_caps(self, stretch: float, passing_speed: float, cap: float) -> None:
         assert Passing(self.segment, stretch, passing_speed).cap(1.0) == cap
 
+    def test_the_cap_never_exceeds_the_speed(self) -> None:
+        # A passing speed one unit in the last place below the speed: the formula alone rounds above the speed.
+        length, speed = 28.71467599625387, 0.7778874196636403
+        segment = Segment(Node("a", 0, 0), Node("b", length, 0), length, True)
+        assert Passing(segment, 4.156880727982614, 0.7778874196636401).cap(speed) == speed
+
 
 class TestPassingGrant:
     def meeting(self, **options: Any) -> World:

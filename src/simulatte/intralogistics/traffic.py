@@ -66,14 +66,14 @@ class Passing:
 
         Returns:
             `speed` when the passing speed is not lower, the passing speed when the stretch is the whole segment,
-            else the speed described above.
+            else the speed described above; never more than `speed`, also where the formula rounds above it.
         """
         if self.speed >= speed:
             return speed
         length = self.segment.length
         if self.stretch >= length:
             return self.speed
-        return length / (length / speed + self.stretch * (1.0 / self.speed - 1.0 / speed))
+        return min(speed, length / (length / speed + self.stretch * (1.0 / self.speed - 1.0 / speed)))
 
 
 @dataclass(frozen=True)
