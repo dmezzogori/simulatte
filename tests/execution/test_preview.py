@@ -97,11 +97,23 @@ def test_preview_refuses_invalid_forms_and_closed_owner(tmp_path):
 
 
 @pytest.mark.parametrize("action", ["revision", "shutdown", "timeout"])
-def test_blocked_preview_fences_changes_and_cleans_worker(tmp_path, action):
+def test_blocked_preview_fences_changes_and_cleans_worker(tmp_path, action, monkeypatch):
     import threading
     import time
 
     marker = tmp_path / "entered"
+    expire = threading.Event()
+    if action == "timeout":
+        # The budget runs from the call, and a slow start of the child would spend it before the build is entered.
+        # It expires here when the test says so, after the build is entered, however long the start took.
+        remaining = Coordinator._remaining
+
+        def expired_on_request(deadline):
+            if expire.is_set():
+                raise TimeoutError("Attempt deadline expired during preparation")
+            return remaining(deadline)
+
+        monkeypatch.setattr(Coordinator, "_remaining", staticmethod(expired_on_request))
     model = MODEL.replace(
         "    server =",
         "    child = __import__('subprocess').Popen([__import__('sys').executable, "
@@ -117,9 +129,7 @@ def test_blocked_preview_fences_changes_and_cleans_worker(tmp_path, action):
 
         def preview():
             try:
-                coordinator.inputs.preview_layout(
-                    state.revision, {"schema_version": "1.0"}, timeout=8 if action == "timeout" else 20
-                )
+                coordinator.inputs.preview_layout(state.revision, {"schema_version": "1.0"}, timeout=20)
             except Exception as error:
                 errors.append(error)
 
@@ -136,6 +146,8 @@ def test_blocked_preview_fences_changes_and_cleans_worker(tmp_path, action):
             coordinator.store.create_revision({"changed": True}, expected=state.revision)
         elif action == "shutdown":
             coordinator.close()
+        else:
+            expire.set()
         thread.join(20)
         assert not thread.is_alive() and errors
         assert isinstance(errors[0], RevisionConflict if action != "timeout" else (TimeoutError, ExecutionFailure))

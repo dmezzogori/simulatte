@@ -19,6 +19,11 @@ All notable changes to Simulatte are documented here.
 
 - `PLANT_RULE_IDS` and the `rule_id` key of the inputs of a plant diagnosis: the rule name is the identifier.
 
+### Fixed
+
+- A contained process whose descendants have all exited but are not yet reaped no longer fails with `Invalid child
+  exit status` on macOS: the guardian took the `EPERM` that macOS gives for a signal to such a group as an error.
+
 ### Documentation
 
 - The site is rewritten as user documentation in nine sections (Get started, Production control, Intralogistics,
