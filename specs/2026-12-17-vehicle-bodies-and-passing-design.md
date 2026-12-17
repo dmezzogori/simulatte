@@ -141,8 +141,8 @@ from the rules; it is not copied from a run.
 
 - `validate` gives a warning, not an error, when congestion is on and a fleet's length plus gap exceeds the distance from
   a service point that fleet uses to its junction: the first position of a row, the first slot of a rack aisle, a line
-  or a dock. The junction is the backbone node, or in a transverse warehouse, for a rack slot, the aisle's crossing
-  with an end or cross aisle. The vehicle then holds the junction during its service. Equal lengths give no warning.
+  or a dock. The junction is the backbone node, or for a rack slot the nearest of that node and the
+  aisle's crossings with an end or cross aisle. The vehicle then holds the junction during its service. Equal lengths give no warning.
 - The 1 m last legs (backbone bases, parking and station paths) are shorter than the reference vehicle. This stays a
   documented limit with no warning. The verification below must show that the reference plants do not stand still on it.
 - A vehicle that stops on a node of capacity above 1 releases everything behind it, so its body no longer holds floor
