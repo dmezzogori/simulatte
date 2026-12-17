@@ -1,5 +1,6 @@
 import type { Point } from "../project";
 import { positionIndex } from "./fill";
+import type { Drawn } from "./lanes";
 import type { Shipping } from "./shipping";
 
 /** How the scene draws vehicles and facilities: a symbol of fixed pixel size, or the true footprint. */
@@ -109,6 +110,11 @@ export interface VehicleItem extends Point {
   batteryCapacity: number | null;
   /** Pixels: the fan-out of vehicles sharing a position, at symbol level. */
   offset: Point;
+  /**
+   * Where and how it is drawn at true size: in the right-hand lane of a passing strip, else `x`, `y` and `heading`.
+   * Symbol level does not read it.
+   */
+  drawn: Drawn;
   /** What the vehicle is doing, in words. */
   doing: string;
   /** The map label at true-size level. */
@@ -482,6 +488,9 @@ export function naturalCompare(a: string, b: string): number {
   return x.length - y.length || (a < b ? -1 : a > b ? 1 : 0);
 }
 
+/** The key of a place: the places that are the same to six decimals have the same key. */
+export const placeKey = (p: Point): string => `${p.x.toFixed(6)}|${p.y.toFixed(6)}`;
+
 /**
  * Items sharing a position are spread along x, in natural id order and centred, by `symbolPx` plus 2 px
  *. Returns the pixel offset of each id.
@@ -492,7 +501,7 @@ export function fanOut(
 ): Map<string, Point> {
   const groups = new Map<string, string[]>();
   for (const item of items) {
-    const key = `${item.x.toFixed(6)}|${item.y.toFixed(6)}`;
+    const key = placeKey(item);
     (groups.get(key) ?? groups.set(key, []).get(key)!).push(item.id);
   }
   const offsets = new Map<string, Point>();

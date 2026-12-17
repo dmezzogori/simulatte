@@ -298,6 +298,8 @@ export class Projector {
         places,
         fleets: map.fleets,
         facilities: map.facilities,
+        strips: cache!.floor!.strips,
+        laneWidth: map.laneWidth,
       });
       map.waitLines = buildWaitLines(map.vehicles);
       map.traffic = summarizeTraffic(map.vehicles, frame.state);

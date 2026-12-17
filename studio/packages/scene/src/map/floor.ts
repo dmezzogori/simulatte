@@ -9,7 +9,7 @@ const held = (v: unknown): boolean => ids(v).length > 0;
  * Code-unit order, as `network.py` joins a segment's two node ids. Python compares code points; the two orders differ
  * only for characters outside the Basic Multilingual Plane (a surrogate pair against a code unit above U+D7FF).
  */
-const stripId = (a: string, b: string): string => (a < b ? `${a}~${b}` : `${b}~${a}`);
+export const stripId = (a: string, b: string): string => (a < b ? `${a}~${b}` : `${b}~${a}`);
 
 export interface FloorInput {
   time: number;

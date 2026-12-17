@@ -3,9 +3,13 @@ import type { PreparedFrame } from "@simulatte/playback";
 import { Projector } from "../src/project";
 import { motionSpeed } from "../src/motion";
 import { expandHolds, focusPoint, overlayFor, strongHolds } from "../src/map/overlay";
+import { describe as describeEntity } from "../src/map/describe";
 import { holderOf, nameOf, positionPoint, routeIndex, type MapModel, type Shown, type VehicleItem } from "../src/map/model";
 import { onMap, pickMap } from "../src/draw/pick";
-import { loadFrame, loadFrozen } from "./fixtures";
+import { drawWaitLine } from "../src/draw/traffic";
+import { vehicleFrame } from "../src/draw/vehicle";
+import type { Graphics } from "pixi.js";
+import { loadFrame, loadFrozen, withPassing } from "./fixtures";
 
 const projectFrame = (frame: PreparedFrame) => new Projector(frame.initialState ?? frame.state).project(frame);
 const mapOf = (name: string, frame: PreparedFrame = loadFrame(name)): MapModel => {
@@ -767,5 +771,74 @@ describe("the selection on warehouse-sprites", () => {
     expect(focusPoint(map, "T1", 8)).toEqual(focusPoint(map, "D2", 8));
     const line = facility(map, "L2");
     expect(focusPoint(map, "L2s")).toEqual({ x: line.x, y: line.y });
+  });
+});
+
+describe("vehicles in the lanes of a passing strip", () => {
+  // C~D and D~M2 pass: AGV-1 waits at C to enter D, AGV-2 comes from M2 to D, on arcs of the same lanes
+  const frame = withPassing(loadFrame("corridor-wait"), [
+    ["C", "D"],
+    ["D", "M2"],
+  ]);
+  const map = mapOf("corridor-wait", frame);
+  const half = map.laneWidth / 2;
+  const agv1 = vehicle(map, "AGV-1"),
+    agv2 = vehicle(map, "AGV-2");
+
+  it("keeps the position and the heading of the model and draws the right-hand lane", () => {
+    expect(agv1).toMatchObject({ x: 35, y: 0, heading: 0 });
+    expect(agv1.drawn.x).toBe(35);
+    expect(agv1.drawn.y).toBeCloseTo(-half, 12);
+    expect(agv1.drawn.heading).toBe(0);
+    expect(agv2.drawn.x).toBe(agv2.x);
+    expect(agv2.drawn.y).toBeCloseTo(half, 12);
+    expect(agv2.drawn.heading).toBeCloseTo(Math.PI, 12);
+  });
+  it("draws a vehicle off the passing strips where it is", () => {
+    expect(vehicle(map, "AGV-3").drawn).toEqual({ x: vehicle(map, "AGV-3").x, y: vehicle(map, "AGV-3").y, heading: vehicle(map, "AGV-3").heading });
+    const plain = mapOf("corridor-wait");
+    for (const v of plain.vehicles) expect(v.drawn).toEqual({ x: v.x, y: v.y, heading: v.heading });
+  });
+  it("is drawn at true size and not at symbol level", () => {
+    const at = vehicleFrame(agv1, 40, "true");
+    expect(at).toMatchObject({ x: agv1.drawn.x, y: agv1.drawn.y, heading: agv1.drawn.heading });
+    const symbol = vehicleFrame(agv1, 8, "symbol");
+    expect(symbol.y).toBe(agv1.y - agv1.offset.y / 8);
+    expect(symbol.x).toBe(agv1.x + agv1.offset.x / 8);
+  });
+  it("is where focus centres at true size, and not at symbol level", () => {
+    expect(focusPoint(map, "AGV-1", 40)).toEqual({ x: agv1.drawn.x, y: agv1.drawn.y });
+    expect(focusPoint(map, "AGV-1", 8)).toEqual({ x: agv1.x + agv1.offset.x / 8, y: agv1.y - agv1.offset.y / 8 });
+    expect(focusPoint(map, "AGV-1")).toEqual({ x: agv1.x, y: agv1.y });
+  });
+  it("starts the route ahead where the vehicle is drawn", () => {
+    expect(overlayFor(map, "AGV-1")!.route[0]).toEqual({ x: agv1.drawn.x, y: agv1.drawn.y });
+    expect(overlayFor(map, "AGV-2")!.route[0]).toEqual({ x: agv2.drawn.x, y: agv2.drawn.y });
+  });
+  it("draws the wait line between the places drawn at true size, and between the symbols at symbol level", () => {
+    const points = (scale: number, detail: "true" | "symbol") => {
+      const seen: [number, number][] = [];
+      const g = {
+        moveTo: (x: number, y: number) => (seen.push([x, y]), g),
+        lineTo: (x: number, y: number) => (seen.push([x, y]), g),
+        stroke: () => g,
+      };
+      drawWaitLine(g as unknown as Graphics, map.waitLines[0]!, map, scale, detail);
+      return seen;
+    };
+    // a point on the line through the two drawn places has no distance from it
+    const off = (p: [number, number], a: { x: number; y: number }, b: { x: number; y: number }) =>
+      ((p[0] - a.x) * (b.y - a.y) - (p[1] - a.y) * (b.x - a.x)) / Math.hypot(b.x - a.x, b.y - a.y);
+    const solid = points(40, "true");
+    expect(solid.length).toBeGreaterThan(2);
+    for (const p of solid) expect(off(p, agv1.drawn, agv2.drawn)).toBeCloseTo(0, 9);
+    expect(Math.abs(off(solid[0]!, agv1, agv2))).toBeGreaterThan(0.1);
+    const symbol = vehicleFrame(agv1, 8, "symbol"),
+      other = vehicleFrame(agv2, 8, "symbol");
+    for (const p of points(8, "symbol")) expect(off(p, symbol, other)).toBeCloseTo(0, 9);
+  });
+  it("leaves what the detail says about the vehicle as recorded", () => {
+    expect(describeEntity(map, frame.state, "AGV-1")!.map((l) => l.text)).toContain("At node C · heading 0°");
+    expect(describeEntity(map, frame.state, "AGV-2")!.map((l) => l.text)).toContain("On M2 → D · heading 180° · speed 1.5 m/s");
   });
 });
