@@ -131,6 +131,7 @@ describe("map labels on the plant", () => {
     const keys = shownKeys(view);
     for (const id of ["area-0.0", "area-0.1", "parking-C", "station-A", "rack-W0", "dock-D0"])
       expect(keys).toContain(`${id}:count`);
+    for (const id of ["parking-A", "parking-B"]) expect(keys).not.toContain(`${id}:count`);
     const count = view.texts.find((t) => t.key === "area-0.1\u0000count")!,
       name = view.texts.find((t) => t.key === "area-0.1\u0000name")!;
     expect(view.rect(count).left).toBeGreaterThan(view.rect(name).right);
@@ -493,8 +494,8 @@ describe("vehicle labels", () => {
 
   it("keeps a moving vehicle's label where it was while that place is free", () => {
     /** Moves one vehicle 900 px along x, one pixel a frame, and counts the changes of its label's place. */
-    function sweep(name: string, id: string, memory: boolean): { changes: number; short: number } {
-      const view = vehiclesOf(name);
+    function sweep(name: string, id: string, memory: boolean, at: View = {}): { changes: number; short: number } {
+      const view = vehiclesOf(name, at);
       const start = view.map.vehicles.find((v) => v.id === id)!,
         scale = view.camera.scale;
       let held = new Map<string, number>(),
@@ -503,7 +504,11 @@ describe("vehicle labels", () => {
         changes = 0,
         short = 0;
       for (let d = -300; d < 600; d++) {
-        const moved: VehicleItem = { ...start, x: start.x + d / scale };
+        const moved: VehicleItem = {
+          ...start,
+          x: start.x + d / scale,
+          drawn: { ...start.drawn, x: start.drawn.x + d / scale },
+        };
         const vehicles = view.map.vehicles.map((v) => (v.id === id ? moved : v));
         const placed = vehicleLabels({ ...view.vehicleInput, vehicles, ...(memory ? { held } : {}) }, view.cache.field);
         held = new Map(placed.map((t) => [t.vehicle, t.candidate]));
@@ -518,29 +523,34 @@ describe("vehicle labels", () => {
       }
       return { changes, short };
     }
+    const rack = { scale: 30, x: 7.95, y: 2.8 },
+      dock = { scale: 30, x: 44, y: 2.8 };
     const runs = [
-      ["plant", "A-1"],
-      ["plant", "C-1"],
-      ["components", "C-2"],
+      ["plant-passing", "AB-3", { scale: 30, x: 2.5, y: 4.5 }],
+      ["plant-passing", "AB-2", { scale: 30, x: 2.5, y: 4.5 }],
+      ["plant-yard", "C-1", dock],
+      ["plant", "A-1", rack],
+      ["plant", "C-1", dock],
+      ["components", "C-2", {}],
     ] as const;
-    const without = runs.map(([name, id]) => sweep(name, id, false)),
-      held = runs.map(([name, id]) => sweep(name, id, true));
+    const without = runs.map(([name, id, at]) => sweep(name, id, false, at)),
+      held = runs.map(([name, id, at]) => sweep(name, id, true, at));
     const total = (r: { changes: number }[]) => r.reduce((sum, x) => sum + x.changes, 0),
       shortStays = (r: { short: number }[]) => r.reduce((sum, x) => sum + x.short, 0);
-    // measured: 9 changes without memory, 6 with; 2 stays shorter than 16 px without, 1 with. All of them are in the
-    // components sweep: the plant's two vehicles meet no text along their sweeps at its true-size fit. The bound
-    // is on the count with memory, which is what the memory is for; the count without it only shows that the sweeps
-    // meet obstacles.
-    expect(total(without)).toBeGreaterThanOrEqual(9);
-    expect(total(held)).toBeLessThanOrEqual(7);
+    // measured over the six sweeps: 28 changes without memory and 18 with; 2 stays shorter than 16 px without and 1
+    // with (the components sweep). The sweeps of the plant are at 30 px/m, where the label goes above or below the
+    // vehicle and meets the ids of the nodes it passes. The bounds leave room around the measured values.
+    expect(total(without)).toBeGreaterThanOrEqual(20);
+    expect(total(held)).toBeLessThan(total(without));
+    expect(total(held)).toBeLessThanOrEqual(22);
     expect(shortStays(held)).toBeLessThan(shortStays(without));
     expect(shortStays(held)).toBeLessThanOrEqual(2);
   });
 
   it("gives up a held place when it is blocked, and ignores one for a vehicle not held", () => {
     const view = vehiclesOf("plant");
-    // C-1's rule place is above (0). Held on left (3), which is free, it stays; held on below (1), which is blocked, it
-    // takes the rule's place
+    // C-1's rule place is above (0). Held on left (3), which no text meets, it stays; held on below (1), which a text
+    // meets, it takes the rule's place (a place over the dock's frame is not blocked, only texts block)
     const place = (held: Map<string, number>) =>
       vehicleLabels({ ...view.vehicleInput, held }, view.cache.field).find((t) => t.vehicle === "C-1")!.candidate;
     expect(place(new Map())).toBe(0);

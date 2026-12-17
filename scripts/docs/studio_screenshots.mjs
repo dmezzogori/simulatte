@@ -21,7 +21,7 @@
 //                studio-plant-mini.png: examples/plant_mini.py (the environment's seed, 0), t = 2,240 s
 //   model        studio-*.png: the model of docs/studio/running-a-model.md in a temporary project, seed 0, and the
 //                experiment of docs/studio/experiments.md
-//   harness      map-wait.png, map-yard.png: the harness shots corridor-true and plant-yard-fit, cut to their content
+//   harness      map-wait.png, map-yard.png: the harness shots corridor-true and plant-yard-symbol, cut to their content
 //
 // A page shows an image about 700 pixels wide. So the window is no wider than it must be: 1000 pixels for a whole
 // window, and for a map alone the width at which the canvas is 720 pixels. An image that would still be scaled to
@@ -82,7 +82,7 @@ const COMPARE = [1, 11];
  * corridor, and the end of the plant with the staging areas, the dock and the yard.
  */
 const WAIT_CUT = {x: 300, y: 110, width: 1800, height: 580};
-const YARD_CUT = {x: 870, y: 250, width: 1400, height: 580};
+const YARD_CUT = {x: 520, y: 370, width: 1400, height: 400};
 
 const uv = (args, cwd) => execFileSync("uv", ["run", "--project", root, ...args], {cwd, stdio: ["ignore", "pipe", "inherit"]});
 
@@ -412,7 +412,7 @@ try {
     const frames = join(work, "harness");
     execFileSync("node", [join(root, "studio/harness/render.mjs"), frames], {stdio: ["ignore", "ignore", "inherit"]});
     await cut(join(frames, "corridor-true.png"), join(out, "map-wait.png"), 2, WAIT_CUT);
-    await cut(join(frames, "plant-yard-fit.png"), join(out, "map-yard.png"), 2, YARD_CUT);
+    await cut(join(frames, "plant-yard-symbol.png"), join(out, "map-yard.png"), 2, YARD_CUT);
   }
 } finally {
   await browser.close();

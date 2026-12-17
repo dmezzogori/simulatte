@@ -26,7 +26,7 @@ describe("the floor's reading aids", () => {
       expect(floorMarksAt(plant, scale), `${scale} marks`).toBe(marks);
     }
   });
-  it("begin where true size does with vehicles of 1 m or less: nothing changes for them", () => {
+  it("show exactly from true size with vehicles of 1 m or less", () => {
     const bare = mapOf("bare-layout");
     expect(bare.threshold).toBeCloseTo(22, 9);
     for (const scale of [10, 21.9, 22, 30]) expect(floorMarksAt(bare, scale), `${scale}`).toBe(detailAt(bare, scale) === "true");

@@ -61,6 +61,8 @@ const SHOTS = [
   // the plant at 2480 s with two trucks in the yard and two orders late: whole, at the dock's closed end, with
   // the Overview panel and with the dock's detail
   { name: "plant-yard-fit", frame: "plant-yard" },
+  // the same frame below the scale at which a 2 m vehicle is drawn at true size: symbols and the facilities' counts
+  { name: "plant-yard-symbol", frame: "plant-yard", scale: 10 },
   { name: "plant-yard-true", frame: "plant-yard", scale: 30, x: 44, y: 2.8 },
   { name: "plant-yard-panel", frame: "plant-yard", panel: 1, width: 1640 },
   { name: "plant-yard-dock-detail", frame: "plant-yard", detail: "dock-D0", width: 1640 },

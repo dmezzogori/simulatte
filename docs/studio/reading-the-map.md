@@ -110,7 +110,7 @@ Under free flow, the default, nothing is held and nothing is tinted.
 
 ![The map of a plant whose yard holds two trucks, one of them late: the yard's text, a dock's count and a staging area's count are amber](../assets/studio/map-yard.png)
 
-<!-- The harness shot `plant-yard-fit` (node studio/harness/render.mjs): the fixture plant-yard of studio/fixtures/map, the small reference plant with three fixed orders, recorded by `record_yard` of tests/fixtures/traces/generate_map_frames.py with seed 9950200, at t = 2,480 s. -->
+<!-- The harness shot `plant-yard-symbol` (node studio/harness/render.mjs): the fixture plant-yard of studio/fixtures/map, the small reference plant with three fixed orders, recorded by `record_yard` of tests/fixtures/traces/generate_map_frames.py with seed 9950200, at t = 2,480 s. -->
 
 A plant's yard, where trucks wait for their dock, has no place in the layout. The map shows its count beyond
 the closed end of the docks: `yard · 2 trucks`.
