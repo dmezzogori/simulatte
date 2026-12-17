@@ -7,8 +7,9 @@ pending. A vehicle whose profile reports kinematic limits moves in runs: it keep
 distance ahead, plans its speeds from its node to the last node it holds and passes nodes at speed. A
 profile without limits traverses each arc rest to rest with its travel time and motion description. At a node the
 AGV type's ``corner_speed`` caps the speed and its ``turn_time`` makes the vehicle stop and wait at rest before it
-leaves. An interrupt received while moving truncates the plan at the first node of the horizon where the vehicle
-can be at rest. A run plans to its claim horizon whatever the battery level: each arc's energy is drained on
+leaves. An arc for which a grant names a pass (``Granted.passings``) is crossed under the lower cap the pass gives
+it. An interrupt received while moving truncates the plan at the first node of the horizon where the vehicle can be
+at rest. A run plans to its claim horizon whatever the battery level: each arc's energy is drained on
 arrival, and a drain that would take the level below zero fails the run.
 With a controller that controls occupancy it keeps a trail of the nodes and segments behind the vehicle and
 releases each when the tail clears it. A waiting travel answers the controller through its
@@ -63,7 +64,7 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.parking import ParkingArea
     from simulatte.intralogistics.routing import Router
     from simulatte.intralogistics.speed import MotionDescription
-    from simulatte.intralogistics.traffic import ClaimRequest, TrafficController
+    from simulatte.intralogistics.traffic import ClaimRequest, Passing, TrafficController
 
 __all__ = ["TravelExecutor", "TravelHost", "TravelOutcome", "estimate_arc_energy", "standard_target"]
 
@@ -761,9 +762,12 @@ class _Trip:
         self.passing: frozenset[Node] | None = None
         self.arrival_speed = 0.0  # the planned speed at the end of the arc being traversed
         self.load_weight = 0.0  # the load weight of the run, read when it starts from rest
-        # Per route and run: the arc caps ``min(v_max, speed_limit)`` under the run's limits, filled when first asked
-        # for and dropped when the route or the limits change.
+        # Per route and run: the arc caps ``min(v_max, speed_limit)`` under the run's limits, lowered on the arcs of
+        # :attr:`passings`, filled when first asked for and dropped when the route, the limits or the passings change.
         self.arc_caps: list[float] | None = None
+        # The passes the grants named on arcs of the route, by the route position where the arc starts; each holds for
+        # that one crossing, and they are dropped with the claims they came with.
+        self.passings: dict[int, Passing] = {}
         self.hooks = WaitHooks(
             route=self._remaining,
             loaded=self._carrying,
@@ -797,6 +801,7 @@ class _Trip:
 
             current, next_node = self.route[self.index], self.route[self.index + 1]
             plan: _ArcPlan | None = None
+            slowed = False  # the rest plan was made with the pass of this arc
             if self.speed == 0.0:  # at rest: the turn, then a run starts here
                 agv.accrue_idle_power()  # idle power over the waits at rest is accounted before the level is read
                 self.load_weight = self._load()
@@ -806,6 +811,7 @@ class _Trip:
                     stalled = self.stuck = cannot_move(kin)
                 else:
                     plan = self._rest_plan(current, next_node)
+                    slowed = self.index in self.passings
                     stalled = self.stuck = not math.isfinite(plan.duration)
                 if stalled:  # as the vehicle comes to rest, before a turn and before any claim ahead
                     self._check_stall_energy(current, next_node)
@@ -835,6 +841,8 @@ class _Trip:
 
             if plan is None:
                 plan = self._run_plan()
+            elif not slowed and self.index in self.passings:  # the arc was granted with a pass since the plan was made
+                plan = self._rest_plan(current, next_node)
             yield from self._traverse(current, next_node, plan)
             if self.speed > 0.0:  # passed at speed: a stop request takes effect where the run ends at rest
                 continue
@@ -863,7 +871,12 @@ class _Trip:
         agv._depleted(Depleted(battery.level, energy), "arc", self.purpose, (current, next_node), distance, ())
 
     def _rest_plan(self, current: Node, next_node: Node) -> _ArcPlan:
-        """The rest-to-rest plan of the arc from the profile's ``travel_time`` and motion description."""
+        """The rest-to-rest plan of the arc from the profile's ``travel_time`` and motion description.
+
+        On an arc of :attr:`passings` the speed limit given to both is the pass's cap of the arc's own limit, or, for an
+        arc without one, of its length over its travel time without the pass. An arc whose travel time without the pass
+        is not finite and positive is not slowed, nor one whose cap is not below that speed.
+        """
         agv = self.agv
         graph = self.host.graph
         distance = graph.length(current, next_node)
@@ -874,6 +887,13 @@ class _Trip:
         battery_pct = _level_pct(agv)
         profile = agv.agv_type.speed_profile
         travel_time = profile.travel_time(distance, load_weight, battery_pct, speed_limit=speed_limit)
+        passing = self.passings.get(self.index)
+        if passing is not None and math.isfinite(travel_time) and travel_time > 0:
+            speed = distance / travel_time if speed_limit is None else speed_limit
+            cap = passing.cap(speed)
+            if cap < speed:
+                speed_limit = cap
+                travel_time = profile.travel_time(distance, load_weight, battery_pct, speed_limit=speed_limit)
         # Described now, with the arguments the travel time was just computed from.
         description = describe_motion(profile, distance, load_weight, battery_pct, speed_limit)
         return _ArcPlan(distance, load_weight, travel_time, description, lambda covered: travel_time)
@@ -950,14 +970,16 @@ class _Trip:
         return checked_limits(profile, self.load_weight, _level_pct(self.agv))
 
     def _arc_caps(self) -> list[float]:
-        """The cap ``min(v_max, speed_limit)`` of every arc of the route under the run's limits, computed once per route
-        and run."""
+        """The cap ``min(v_max, speed_limit)`` of every arc of the route under the run's limits, lowered to the pass's
+        cap on the arcs of :attr:`passings`; computed once per route and run, and again when a grant names a pass."""
         caps = self.arc_caps
         if caps is None:
             kin = self.kin
             assert kin is not None
             v_max = kin.v_max
             caps = self.arc_caps = [v_max if limit is None else min(v_max, limit) for limit in self.speed_limits]
+            for position, passing in self.passings.items():
+                caps[position] = passing.cap(caps[position])
         return caps
 
     def _forget_arc_caps(self) -> None:
@@ -1168,7 +1190,8 @@ class _Trip:
         return True
 
     def _follow(self, route: Route, reason: str) -> None:
-        """Make `route` the current route, nothing granted ahead, and emit ``agv.routed``. The AGV is at rest."""
+        """Make `route` the current route, nothing granted ahead and no pass, and emit ``agv.routed``. The AGV is at
+        rest."""
         nodes = self.route = route.nodes
         self.index = self.horizon = self.end = self.plan_from = 0
         self.profiles = ()
@@ -1183,6 +1206,7 @@ class _Trip:
             limits.append(arc.speed_limit)
             offsets.append(offsets[-1] + arc.length)
         self.lengths, self.speed_limits, self.offsets = tuple(lengths), tuple(limits), tuple(offsets)
+        self.passings.clear()
         self._forget_arc_caps()
         # Heading changes matter only to a type that turns; for any other they are never read.
         self.turns = heading_changes(nodes, self.agv.heading) if self.turning else ()
@@ -1315,16 +1339,33 @@ class _Trip:
 
     def _granted(self, request: ClaimRequest) -> None:
         """Take the grant of `request` if it is still the trip's pending request: extend the horizon by the claim's
-        legs and lift the claimed resources out of the trail (they lie ahead now, no longer behind the vehicle).
+        legs, keep the passes the grant names on them and lift the claimed resources out of the trail (they lie ahead
+        now, no longer behind the vehicle).
 
         Both the travel process and the request's event callback call it; the second call finds nothing to do, and so
-        does a call for a request the trip has withdrawn or that ended with a directive.
+        does a call for a request the trip has withdrawn or that ended with a directive. The passes are those of the
+        grant, decided when it was made, whenever it is taken. They lie beyond the horizon in force before the grant,
+        where the plan in force ends at rest, so the vehicle can always slow down for them.
         """
         if self.request is not request or not request.granted:
             return
         self.request = None
         claim = request.claim
+        start = self.horizon
         self.horizon += claim.legs
+        passings = cast("Granted", request.event.value).passings
+        if passings:
+            route = self.route
+            by_ends = {(passing.segment.a, passing.segment.b): passing for passing in passings}
+            added = False
+            for k in range(start, self.horizon):
+                u, v = route[k], route[k + 1]
+                passing = by_ends.get((u, v) if u.id < v.id else (v, u))
+                if passing is not None:
+                    self.passings[k] = passing
+                    added = True
+            if added:
+                self._forget_arc_caps()
         if self.occupancy:
             entries = self.executor._trail(self.agv).entries
             for item in claim.items:
@@ -1333,11 +1374,14 @@ class _Trip:
                     self.lifted[item.resource] = clear
 
     def _settle(self) -> None:
-        """Withdraw a pending request and keep only what the body overlaps."""
+        """Withdraw a pending request and keep only what the body overlaps; the passes go with the claims ahead."""
         request = self.request
         if request is not None:
             self.controller.withdraw(request)
         self.request = None
+        if self.passings:
+            self.passings.clear()
+            self._forget_arc_caps()
         self._retain()
 
     def _retain(self) -> None:
