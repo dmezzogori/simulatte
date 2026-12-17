@@ -801,7 +801,8 @@ class _Trip:
 
             current, next_node = self.route[self.index], self.route[self.index + 1]
             plan: _ArcPlan | None = None
-            slowed = False  # the rest plan was made with the pass of this arc
+            slowed = False  # the rest plan was made with the slow arc of this position
+            level = 1.0  # the battery level the rest plan was made with
             if self.speed == 0.0:  # at rest: the turn, then a run starts here
                 agv.accrue_idle_power()  # idle power over the waits at rest is accounted before the level is read
                 self.load_weight = self._load()
@@ -810,7 +811,8 @@ class _Trip:
                     kin = self._limits()
                     stalled = self.stuck = cannot_move(kin)
                 else:
-                    plan = self._rest_plan(current, next_node)
+                    level = _level_pct(agv)
+                    plan = self._rest_plan(current, next_node, level)
                     slowed = self.index in self.passings
                     stalled = self.stuck = not math.isfinite(plan.duration)
                 if stalled:  # as the vehicle comes to rest, before a turn and before any claim ahead
@@ -841,8 +843,8 @@ class _Trip:
 
             if plan is None:
                 plan = self._run_plan()
-            elif not slowed and self.index in self.passings:  # the arc was granted with a pass since the plan was made
-                plan = self._rest_plan(current, next_node)
+            elif not slowed and self.index in self.passings:  # granted with a pass since the plan was made, at `level`
+                plan = self._rest_plan(current, next_node, level)
             yield from self._traverse(current, next_node, plan)
             if self.speed > 0.0:  # passed at speed: a stop request takes effect where the run ends at rest
                 continue
@@ -870,12 +872,14 @@ class _Trip:
             return
         agv._depleted(Depleted(battery.level, energy), "arc", self.purpose, (current, next_node), distance, ())
 
-    def _rest_plan(self, current: Node, next_node: Node) -> _ArcPlan:
-        """The rest-to-rest plan of the arc from the profile's ``travel_time`` and motion description.
+    def _rest_plan(self, current: Node, next_node: Node, battery_pct: float) -> _ArcPlan:
+        """The rest-to-rest plan of the arc from the profile's ``travel_time`` and motion description at the battery
+        level `battery_pct`, a share of the capacity.
 
-        On an arc of :attr:`passings` the speed limit given to both is the pass's cap of the arc's own limit, or, for an
-        arc without one, of its length over its travel time without the pass. An arc whose travel time without the pass
-        is not finite and positive is not slowed, nor one whose cap is not below that speed.
+        On an arc of :attr:`passings` the speed limit given to both is the pass's cap of the arc's length over its
+        travel time without the pass, which already respects the arc's own limit, and no more than that limit. An arc
+        whose travel time without the pass is not finite and positive is not slowed, nor one whose cap is not below
+        that speed.
         """
         agv = self.agv
         graph = self.host.graph
@@ -884,15 +888,14 @@ class _Trip:
         arc = graph.arc_between(current, next_node)
         assert arc is not None
         speed_limit = arc.speed_limit
-        battery_pct = _level_pct(agv)
         profile = agv.agv_type.speed_profile
         travel_time = profile.travel_time(distance, load_weight, battery_pct, speed_limit=speed_limit)
-        passing = self.passings.get(self.index)
-        if passing is not None and math.isfinite(travel_time) and travel_time > 0:
-            speed = distance / travel_time if speed_limit is None else speed_limit
-            cap = passing.cap(speed)
+        slow = self.passings.get(self.index)
+        if slow is not None and math.isfinite(travel_time) and travel_time > 0:
+            speed = distance / travel_time
+            cap = slow.cap(speed)
             if cap < speed:
-                speed_limit = cap
+                speed_limit = cap if speed_limit is None else min(cap, speed_limit)
                 travel_time = profile.travel_time(distance, load_weight, battery_pct, speed_limit=speed_limit)
         # Described now, with the arguments the travel time was just computed from.
         description = describe_motion(profile, distance, load_weight, battery_pct, speed_limit)
@@ -978,12 +981,12 @@ class _Trip:
             assert kin is not None
             v_max = kin.v_max
             caps = self.arc_caps = [v_max if limit is None else min(v_max, limit) for limit in self.speed_limits]
-            for position, passing in self.passings.items():
-                caps[position] = passing.cap(caps[position])
+            for position, slow in self.passings.items():
+                caps[position] = slow.cap(caps[position])
         return caps
 
     def _forget_arc_caps(self) -> None:
-        """Drop the arc caps of :meth:`_arc_caps`: the route or the limits changed."""
+        """Drop the arc caps of :meth:`_arc_caps`: the route or the limits changed, or a grant carried a pass."""
         self.arc_caps = None
 
     def _start_run(self, kin: Kinematics | None = None) -> None:
@@ -1356,13 +1359,13 @@ class _Trip:
         passings = cast("Granted", request.event.value).passings
         if passings:
             route = self.route
-            by_ends = {(passing.segment.a, passing.segment.b): passing for passing in passings}
+            by_ends = {(slow.segment.a, slow.segment.b): slow for slow in passings}
             added = False
             for k in range(start, self.horizon):
                 u, v = route[k], route[k + 1]
-                passing = by_ends.get((u, v) if u.id < v.id else (v, u))
-                if passing is not None:
-                    self.passings[k] = passing
+                slow = by_ends.get((u, v) if u.id < v.id else (v, u))
+                if slow is not None:
+                    self.passings[k] = slow
                     added = True
             if added:
                 self._forget_arc_caps()

@@ -41,48 +41,61 @@ class Steady:
         return distance / (1.0 if speed_limit is None else min(1.0, speed_limit))
 
 
+class Drained:
+    """A profile without limits whose speed, in m/s, is the battery's level as a share of its capacity."""
+
+    def travel_time(
+        self, distance: float, load_weight: float = 0.0, battery_level: float = 1.0, speed_limit: float | None = None
+    ) -> float:
+        return distance / (battery_level if speed_limit is None else min(battery_level, speed_limit))
+
+
 def cart(profile: Any = None, *, length: float = 2.0, gap: float = 0.5, **options: Any) -> AGVType:
+    """A vehicle of :func:`kinematic` unless `profile` is given, without a battery unless `options` give one."""
     return AGVType(
         name="cart",
         speed_profile=kinematic() if profile is None else profile,
-        battery_capacity=None,
         length=length,
         min_gap=gap,
-        **options,
+        **{"battery_capacity": None, **options},
     )
 
 
 def passing_graph(
-    env: Environment, points: list[tuple[str, float, float]], links: list[tuple[str, str]], **network: Any
+    env: Environment,
+    points: list[tuple[str, float, float]],
+    links: list[tuple[str, str]],
+    *,
+    speed_limit: float | None = None,
+    **network: Any,
 ) -> World:
-    """The ``(id, x, y)`` nodes joined by two-way passing arcs; `network` goes to ``Explicit``."""
+    """The ``(id, x, y)`` nodes joined by two-way passing arcs of `speed_limit`; `network` goes to ``Explicit``."""
     nodes = {name: Node(name, x, y) for name, x, y in points}
-    arcs = [Arc(nodes[a], nodes[b], passing=True) for a, b in links]
+    arcs = [Arc(nodes[a], nodes[b], speed_limit=speed_limit, passing=True) for a, b in links]
     return declare(env, LayoutGraph(nodes.values(), arcs), **network)
 
 
-def passing_line(arc: float, arcs: int) -> Any:
-    """``N0 ... N{arcs}`` `arc` metres apart, joined by passing arcs."""
+def passing_line(arc: float, arcs: int, **network: Any) -> Any:
+    """``N0 ... N{arcs}`` `arc` metres apart, joined by passing arcs; `network` goes to :func:`passing_graph`."""
     points = [(f"N{i}", arc * i, 0.0) for i in range(arcs + 1)]
     links = [(f"N{i}", f"N{i + 1}") for i in range(arcs)]
-    return lambda env: passing_graph(env, points, links)
+    return lambda env: passing_graph(env, points, links, **network)
 
 
 def travels(
     shape: Any, agvs: dict[str, str], *, passing_speed: float | None, agv_type: AGVType, **options: Any
 ) -> TravelWorld:
-    """A world of nodes of capacity 4 under ``WaitOnly``, without derived corridors and without the dead-end rule,
-    which would claim the last two legs of a route at once and could add a second pass to a meeting."""
+    """A world of nodes of capacity 4 under ``WaitOnly``, without derived corridors and, unless `options` say
+    otherwise, without the dead-end rule, which would claim the last two legs of a route at once and could add a second
+    pass to a meeting."""
     return world(
         shape,
         agvs,
         agv_type=agv_type,
-        policy=options.pop("policy", WaitOnly()),
         derive_corridors=False,
-        hold_back_dead_ends=False,
         node_capacity=4,
         passing_speed=passing_speed,
-        **options,
+        **{"policy": WaitOnly(), "hold_back_dead_ends": False, **options},
     )
 
 
@@ -98,14 +111,18 @@ def meeting(
     profile: Any = None,
     length: float = 2.0,
     gap: float = 0.5,
+    speed_limit: float | None = None,
+    **options: Any,
 ) -> TravelWorld:
-    """One vehicle from each end of a line of `total` metres in arcs of `arc` metres, both leaving at 0; run."""
+    """One vehicle from each end of a line of `total` metres in arcs of `arc` metres and `speed_limit`, both leaving
+    at 0; run. `options` go to :func:`travels`."""
     arcs = round(total / arc)
     w = travels(
-        passing_line(arc, arcs),
+        passing_line(arc, arcs, speed_limit=speed_limit),
         {"A": "N0", "B": f"N{arcs}"},
         passing_speed=passing_speed,
         agv_type=cart(profile, length=length, gap=gap),
+        **options,
     )
     w.go("A", f"N{arcs}")
     w.go("B", "N0")
@@ -169,6 +186,26 @@ def test_a_profile_without_limits_is_slowed_too() -> None:
     assert duration(slowed) == 12.5
 
 
+@pytest.mark.parametrize("speed_limit", [1.2, 3.0])
+def test_a_limit_the_vehicle_does_not_reach_leaves_the_cost(speed_limit: float) -> None:
+    w = meeting(10.0, 30.0, passing_speed=0.5, profile=Steady(), speed_limit=speed_limit)
+    assert (arrival(w, "A"), arrival(w, "B")) == (30.0, 32.5)
+
+
+def test_a_limit_below_the_vehicles_speed_is_the_speed_slowed_from() -> None:
+    # At 0.8 m/s an arc takes 12.5 s; with the pass, 2.5 m at 0.5 m/s and 7.5 m at 0.8 m/s take 5 + 9.375 = 14.375 s.
+    w = meeting(10.0, 30.0, passing_speed=0.5, profile=Steady(), speed_limit=0.8)
+    assert arrival(w, "A") == 37.5
+    assert arrival(w, "B") == pytest.approx(12.5 + 14.375 + 12.5)
+
+
+def test_a_pass_on_one_leg_of_a_longer_claim_slows_that_leg_only() -> None:
+    # With the dead-end rule, A claims N1-N2 and N2-N3 at once at 10, while B, just arrived on N2, still holds N2-N3.
+    w = meeting(10.0, 30.0, passing_speed=0.5, profile=Steady(), hold_back_dead_ends=True)
+    moves = [(e.from_node, e.t, duration(e)) for e in w.of(AgvMoveStarted, agv="A")]
+    assert moves == [("N0", 0.0, 10.0), ("N1", 10.0, 10.0), ("N2", 20.0, 12.5)]
+
+
 # --- no pass, no cost ----------------------------------------------------------------------------------------------
 
 
@@ -197,20 +234,82 @@ def test_a_stopped_vehicle_on_a_roomy_node_is_passed_free() -> None:
     assert w.events == run(None).events
 
 
+def turning_meeting(
+    passing_speed: float | None, agv_type: AGVType, *, b_leaves: float, room_on_x: int = 1
+) -> TravelWorld:
+    """A goes N0, C, X and turns on C; B goes X to C from `b_leaves`; X has room for `room_on_x`."""
+    w = travels(
+        lambda env: passing_graph(
+            env,
+            [("N0", 0.0, 0.0), ("C", 10.0, 0.0), ("X", 10.0, 10.0)],
+            [("N0", "C"), ("C", "X")],
+            capacities={"X": room_on_x},
+        ),
+        {"A": "N0", "B": "X"},
+        passing_speed=passing_speed,
+        agv_type=agv_type,
+    )
+    w.go("A", "X")
+    w.go("B", "C", at=b_leaves)
+    w.env.run()
+    return w
+
+
+def eight_seconds(angle: float) -> float:
+    return 8.0 if angle > 1.0 else 0.0
+
+
+def test_a_pass_granted_before_a_turn_does_not_replan_with_a_later_battery_level() -> None:
+    # B is on X-C when A comes to rest on C at 10: the claim of C-X is granted at once with a pass, before the turn,
+    # whose idle power lowers the level. A passing speed of 5 m/s does not slow the arc, so nothing changes.
+    agv_type = cart(Drained(), battery_capacity=100.0, idle_power=1.0, turn_time=eight_seconds)
+    free = turning_meeting(None, agv_type, b_leaves=5.0, room_on_x=2).events
+    assert turning_meeting(5.0, agv_type, b_leaves=5.0, room_on_x=2).events == free
+
+
 # --- the cap and the plan ------------------------------------------------------------------------------------------
+
+
+def test_a_pass_granted_while_moving_slows_the_arc_ahead() -> None:
+    # A claims 21 m beyond its next arc. Its claim of N2-N3 waits for C to leave N3, which C does at 2 onto N3-N2; it is
+    # granted with a pass at 5.16, while A is on N0-N1, so A passes N2 at 0.8 m/s and crosses N2-N3 slowed.
+    def run(passing_speed: float | None) -> TravelWorld:
+        w = travels(
+            passing_line(10.0, 4, capacities={"N3": 1}),
+            {"A": "N0", "C": "N3"},
+            passing_speed=passing_speed,
+            agv_type=cart(),
+            lookahead_margin=20.0,
+        )
+        w.go("A", "N4")
+        w.go("C", "N0", at=2.0)
+        w.env.run()
+        return w
+
+    (slowed,) = [e for e in run(0.5).of(AgvMoveStarted, agv="A") if e.from_node == "N2"]
+    (free,) = [e for e in run(None).of(AgvMoveStarted, agv="A") if e.from_node == "N2"]
+    assert slowed.motion["v0"] == pytest.approx(0.8)
+    assert free.motion["v0"] == 1.0
+    assert duration(slowed) > duration(free)
+
+
+def test_a_stop_request_keeps_the_cap_of_the_arc_ahead() -> None:
+    # A is granted N4-N5 with a pass on N3 at 31 and interrupted at 31.5 on N3-N4. Passing N4 at 0.8 m/s, it can
+    # stop only on N5: it crosses N4-N5 at 0.8 m/s, then brakes over the last 0.64 m in 1.6 s.
+    w = travels(passing_line(10.0, 8), {"A": "N0", "B": "N8"}, passing_speed=0.5, agv_type=cart())
+    w.interrupt(w.go("A", "N8"), 31.5)
+    w.go("B", "N0")
+    w.env.run()
+    assert w.caught == {"A": "cancelled"}
+    last = w.of(AgvMoveStarted, agv="A")[-1]
+    assert (last.from_node, last.to_node, last.motion["v0"]) == ("N4", "N5", pytest.approx(0.8))
+    assert duration(last) == pytest.approx((10.0 - 0.64) / 0.8 + 1.6)
 
 
 def test_the_cap_survives_a_turn_before_the_arc() -> None:
     # A stops on C to turn for 8 s towards X. Its claim of C-X waits for B to leave X, which B does during the turn,
     # onto C-X: the claim is granted with a pass, and A crosses C-X at 0.8 m/s from rest to rest.
-    shape = lambda env: passing_graph(  # noqa: E731
-        env, [("N0", 0.0, 0.0), ("C", 10.0, 0.0), ("X", 10.0, 10.0)], [("N0", "C"), ("C", "X")], capacities={"X": 1}
-    )
-    agv_type = cart(turn_time=lambda angle: 8.0 if angle > 1.0 else 0.0)
-    w = travels(shape, {"A": "N0", "B": "X"}, passing_speed=0.5, agv_type=agv_type)
-    w.go("A", "X")
-    w.go("B", "C", at=12.5)
-    w.env.run()
+    w = turning_meeting(0.5, cart(turn_time=eight_seconds), b_leaves=12.5)
     (into_c,) = w.of(AgvMoveStarted, agv="A")[:1]
     assert into_c.t_end == pytest.approx(12.0)
     (crossing,) = [e for e in w.of(AgvMoveStarted, agv="A") if e.from_node == "C"]
