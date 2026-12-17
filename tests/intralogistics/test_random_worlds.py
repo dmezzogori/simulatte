@@ -1270,6 +1270,29 @@ def test_a_controller_that_reports_waits_stuck_too_eagerly_does_not_clear_the_ho
     assert "stuck report of a wait that reaches a blocker not at rest" in _kinds(record)
 
 
+PASSING_SEEDS = (29, 51, 184, 242, 293, 468)
+"""Worlds with passing arcs in which, under a passing speed, a vehicle is granted an arc that an oncoming one holds."""
+
+
+def test_worlds_run_under_a_passing_speed_with_no_violation_and_with_passes(monkeypatch):
+    """Six worlds run with ``passing_speed=0.2`` on every arc they declare passing: the monitor reports no violation,
+    and the set makes at least one pass (the passes counted are those of the grants)."""
+    passes = []
+    granted = ReservationController._passings
+
+    def counting(self, agv, items):
+        found = granted(self, agv, items)
+        passes.extend(found)
+        return found
+
+    monkeypatch.setattr(ReservationController, "_passings", counting)
+    for seed in PASSING_SEEDS:
+        record = run_world(world_spec(seed), passing_speed=0.2)
+        assert record.violations == (), seed
+    assert passes
+    assert all(passing.speed == 0.2 for passing in passes)
+
+
 @pytest.mark.parametrize(("seed", "controller", "router"), sorted(SAFETY))
 def test_a_run_of_the_safety_check_returns_with_no_violation(seed, controller, router):
     spec = world_spec(seed)
