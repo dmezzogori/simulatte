@@ -1,4 +1,4 @@
-"""Semantic projection and digest (spec §9.1, §9.2).
+"""Semantic projection and digest.
 
 The *semantic projection* of a run is what two runs must share to count as the same trajectory: the
 initial state and every domain event with its deltas, without presentation fields (display-only payload
@@ -42,7 +42,7 @@ class Fingerprint:
     """Comparable summary of a run: the semantic digest (None when none is enabled) and the KPI scalars.
 
     `kpis` maps ``"<scope id>/<kpi name>"`` to the scalar, so two systems sharing an environment never merge
-    their results (spec §12.1). ``kpi.sample`` events are observer events: they never enter the digest.
+    their results. ``kpi.sample`` events are observer events: they never enter the digest.
     """
 
     digest: str | None
@@ -169,7 +169,7 @@ def _presentation_everywhere(field: str) -> bool:
 
 
 class DigestAccumulator:
-    """BLAKE2b-256 of a semantic projection (spec §9.2), fed one item at a time.
+    """BLAKE2b-256 of a semantic projection, fed one item at a time.
 
     Every item is prefixed by its byte length as a big-endian u64. :attr:`kinds` maps the live entity ids to
     their kind: :meth:`feed_state` sets it from the ``"$kind"`` entries of the initial state, and every
@@ -287,7 +287,7 @@ class SemanticDigest:
 
         It is available after :meth:`share_tails`, only for the event this digest projected last, when that event
         has no presentation payload field and its operations, a tuple, are already immutable wire values that the
-        projection kept unchanged (so a recorder may keep them, ruling R30); otherwise None.
+        projection kept unchanged (so a recorder may keep them); otherwise None.
         """
         last = self._last
         if last is not None and last[0] is event:
@@ -312,7 +312,7 @@ class SemanticDigest:
         ops: list[Any] = []
         event_ops = event.deltas.ops
         # Shared only when the recorder can keep the operations themselves: a tuple of tuples that are already
-        # immutable wire values (prepared_op returns those unchanged), which nobody can change after emit (R30).
+        # immutable wire values (prepared_op returns those unchanged), which nobody can change after emit.
         unchanged = type(event_ops) is tuple
         for op in event_ops:
             if not op:

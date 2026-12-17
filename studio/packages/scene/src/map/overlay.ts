@@ -11,7 +11,7 @@ import {
   type WaitLine,
 } from "./model";
 
-/** What a selection highlights on the map (spec section 5.5). */
+/** What a selection highlights on the map. */
 export interface Overlay {
   /** Ids of the nodes, segments and zones the selected vehicle holds. */
   holds: readonly string[];
@@ -27,7 +27,7 @@ export interface Overlay {
 const NONE: Overlay = { holds: [], route: [], waitLine: null, flow: null, related: [] };
 
 /**
- * The part of the vehicle's route still ahead (spec section 6.2), from its position on the route (`routeIndex`): a
+ * The part of the vehicle's route still ahead, from its position on the route (`routeIndex`): a
  * vehicle on a node continues after it; a moving one from the node it is heading to, preceded by its position.
  * A vehicle that is not on its route has none. Nodes the layout does not know are skipped.
  */
@@ -41,7 +41,7 @@ function routeAhead(model: MapModel, vehicle: VehicleItem): Point[] {
 }
 
 /**
- * The flow of a vehicle's mission (M12): from `positionPoint` of its origin to that of its destination, each falling
+ * The flow of a vehicle's mission: from `positionPoint` of its origin to that of its destination, each falling
  * back to the centre of its holder; null without a mission under way or when an end is on neither.
  */
 export function missionFlow(model: MapModel, vehicle: VehicleItem): readonly [Point, Point] | null {
@@ -67,7 +67,7 @@ export function expandHolds(model: MapModel, ids: readonly string[]): Set<string
 }
 
 /**
- * The facility an id is part of: the dock of a truck, the production line of its stand (P8, P11). Null for any other id.
+ * The facility an id is part of: the dock of a truck, the production line of its stand. Null for any other id.
  */
 export function ownerOf(model: MapModel, id: string): FacilityItem | null {
   const dock = model.facilities.find((f) => f.shape?.kind === "dock" && f.shape.truck?.id === id);

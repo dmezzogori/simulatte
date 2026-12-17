@@ -1,5 +1,7 @@
-"""SR-04 under load with the named policies: the measurements of companion §16.4 (plan 4, Task 58; AC-54, P4-D17;
-design W85, W87, W88).
+"""What a month of the load plant costs to run with the named policies: wall time, steps, memory and trace size.
+
+The script runs the load plant, ``sr04_config()``, to the end of its observation window, one seed a run, and writes one
+JSON line per run with the cost of the run and what the plant did; ``--summary`` prints the lines again as a report.
 
 Run from the repository root, one run at a time for the timings:
   uv run --all-extras python benchmarks/plant_load.py --seeds 20261129 20261130 20261131 --out load.jsonl
@@ -7,54 +9,58 @@ Run from the repository root, one run at a time for the timings:
   uv run --all-extras python benchmarks/plant_load.py --seeds 20261129 --trace --profile --out load.jsonl
   uv run --all-extras python benchmarks/plant_load.py --seeds 20261129 20261130 20261131 --traffic standard \
       --out load.jsonl
-  uv run --all-extras python benchmarks/plant_load.py --seeds 20261129 20261130 20261131 --policy as-first-worded \
+  uv run --all-extras python benchmarks/plant_load.py --seeds 20261129 20261130 20261131 --policy no-aisle-reservation \
       --jobs 3 --out load.jsonl
   uv run --all-extras python benchmarks/plant_load.py --summary load.jsonl
 
-What runs. SR-04 (``sr04_config()`` of ``simulatte.intralogistics.plant``, its ``run.seed`` the seed) with the
-built-in demand and ``FixedComposer`` (every order [(S1, 22), (S2, 11)]), the named policies of SR-01
-(``named_controller(config)``: W77, W86, W88 and F-34) with the area assignment policy of ``--area-assignment``, the
-reference set's ``AssignAtRetrievalStart`` by default or ``AssignAtRelease`` (W96; the measurements of W85 and AC-54
-before W96 ran ``AssignAtRelease``), under ``WaitOnly`` or, with ``--traffic standard``,
-``StandardTrafficPolicy``; ``--policy as-first-worded`` puts ``AsFirstWorded`` in the missions A and B slot (W88's
-reservation off). Each run goes to ``t_1 = warm_up + observation_duration = 3,196,800 s``; ``--horizon H`` sets
-``run.warm_up`` 0 and ``run.observation_duration`` H instead. ``PlantInvariants`` are off, as the aisle investigation
-ran SR-04 (they cost about eighteen times the run); ``--invariants on`` checks them after every event. ``--trace``
-attaches a ``TraceRecorder`` at level ``full`` (kept in ``--keep DIR``, else removed once measured). ``--profile`` runs
-under ``cProfile`` instead (a separate run: its wall time is not a measurement of the run).
-
+What runs. The load plant (``sr04_config()`` of ``simulatte.intralogistics.plant``, its ``run.seed`` the seed) with the
+built-in demand and ``FixedComposer`` (every order [(S1, 22), (S2, 11)]) and the named policies
+(``named_controller(config)``, the reference set). ``--area-assignment`` names the area assignment policy: the reference
+set's ``AssignAtRetrievalStart`` by default, ``AssignAtRetrievalStart:F`` for that ``margin_factor``, or
+``AssignAtRelease``. The traffic policy is ``WaitOnly`` or, with ``--traffic standard``, ``StandardTrafficPolicy``.
+``--policy no-aisle-reservation`` puts ``AsFirstWorded`` in the missions A and B slot: the named policy without its
+reservation of a rack aisle for the oldest request that was passed over. Each run goes to ``t_1 = warm_up +
+observation_duration = 3,196,800 s``; ``--horizon H`` sets ``run.warm_up`` 0 and ``run.observation_duration`` H instead.
+``PlantInvariants`` are off, since they cost about eighteen times the run; ``--invariants on`` checks them after every
+event. ``--trace`` attaches a ``TraceRecorder`` at level ``full`` (kept in ``--keep DIR``, else removed once measured).
+``--profile`` runs under ``cProfile`` instead (a separate run: its wall time is not a measurement of the run).
 Processes. Each run is one fresh worker process (a ``ProcessPoolExecutor`` with the ``spawn`` start method and
 ``max_tasks_per_child=1``), at most ``--jobs`` at once (1 by default, so that timings are taken one run at a time; at
 most 4), with a wall-clock limit per run (``--limit``, by ``SIGALRM``: POSIX only) and a cap of ``--steps`` SimPy
 steps (``step_cap`` in the row; ``steps`` is the count taken); a run cut by either is counted apart (``cut``,
 ``step_cap``), with the steps it took and the instant it reached, and never as reaching its horizon.
 
-What each run records, one JSON line appended to ``--out`` (and printed): the spec; the commit (``+dirty`` when the tree
-has changes), the machine (architecture, processor, cores, memory, operating system), the interpreter and the package
-versions; the 1-, 5- and 15-minute load averages before and after the run, and the 1-minute load average sampled by the
-parent every 10 s while the run is under way (count, mean, most); the outcome (``completed``, ``stood_still`` by the
-survey's own rule, the guide's filter as first written (W82; as amended it reads the idle rule only while work is
-pending), a ``RunFailure`` kind with its diagnosis and, for a deadlock, its shape, ``cut``, ``step_cap``, ``raised``);
-the wall seconds from creating the environment to closing it (the trace flushed), of which the build; the
-SimPy steps processed (events processed) and the events emitted on the bus (domain and observer events with a
-subscriber, ``env``'s sequence counter); peak memory (``ru_maxrss`` of the worker, in bytes, and its value before the
-build: the interpreter and the imports); bytes written by kind (the events trace, the demand trace under
-``env.artifacts_dir``); steps per wall second and simulated over wall seconds; the pallets created (in the run and in
-the window), the missions concluded in the run and by type in the window (``PlantKPIs``); the semantic digest where the
-run computes one (a traced run: the trace recorder enables it); the count of ``PlantInvariants`` checks with
-``--invariants on``; the final state (orders issued and completed, backlog past and not past its deadline, trucks in the
-yard and at the docks, ready pallets waiting on the lines' stands, rack slots occupied, pallets in staging); the orders'
-staging (W96): the orders whose every expected position (A-30) received its drop-off, the instant of the last of those
-drop-offs, and how many were staged after their appointment, by how much at most, and how many orders past their
-appointment at the run's end were not staged; every KPI
-of ``Plant.attach_kpis`` (mission times from ``PlantKPIs``, which splits them by mission phase: ``FleetKPIs`` counts the
-time on a truck bed as service time, W87); the deadlocks resolved and unresolved, each counted once; and the time the
-production lines wait for a pick-up (W88), read from ``PlantKPIs`` (W92) as ``plant_deadlock_survey.py`` reads it. With
-``--profile``, the profile: the own time of the functions of each part of the code (a partition: reference policies, the
-plant's view, the rest of the plant, stock slots, routing, traffic, travel and motion, recording, KPIs, the event bus,
-the layout, SimPy, the standard library; a builtin's or the standard library's own time goes to its callers' parts) and
-the cumulative time of entry points (the reference policies' ``decide`` and ``choose``, the routers' ``route``, the
-decision round), which overlap one another, with the functions of most own time.
+What each run records, one JSON line appended to ``--out`` (and printed):
+
+- the spec; the commit (``+dirty`` when the tree has changes), the machine (architecture, processor, cores, memory,
+  operating system), the interpreter and the package versions;
+- the 1-, 5- and 15-minute load averages before and after the run, and the 1-minute load average sampled by the parent
+  every 10 s while the run is under way (count, mean, most);
+- the outcome: ``completed``; ``stood_still``, by the two rules of ``plant_deadlock_survey.py`` (which do not ask
+  whether work was pending, so a lull of the demand is labelled so too); a ``RunFailure`` kind with its diagnosis
+  and, for a deadlock, its shape; ``cut``; ``step_cap``; ``raised``;
+- the wall seconds from creating the environment to closing it (the trace flushed), of which the build; the SimPy
+  steps processed and the events emitted on the bus (domain and observer events with a subscriber, ``env``'s sequence
+  counter); steps per wall second and simulated over wall seconds;
+- peak memory (``ru_maxrss`` of the worker, in bytes, and its value before the build: the interpreter and the
+  imports); bytes written by kind (the events trace, the demand trace under ``env.artifacts_dir``);
+- the pallets created (in the run and in the window), the missions concluded in the run and by type in the window
+  (``PlantKPIs``); the semantic digest where the run computes one (a traced run: the trace recorder enables it); the
+  count of ``PlantInvariants`` checks with ``--invariants on``;
+- the final state: orders issued and completed, backlog past and not past its deadline, trucks in the yard and at the
+  docks, ready pallets waiting on the lines' stands, rack slots occupied, pallets in staging;
+- the orders' staging: the orders whose every expected position in their staging area received its drop-off, the
+  instant of the last of those drop-offs, how many were staged after their appointment and by how much at most, and
+  how many orders past their appointment at the run's end were not staged;
+- every KPI of ``Plant.attach_kpis`` (read the mission times from ``PlantKPIs``, which splits them by mission phase:
+  ``FleetKPIs`` counts the time on a truck bed as service time); the deadlocks resolved and unresolved, each counted
+  once; and the time the production lines wait for a pick-up, as ``plant_deadlock_survey.py`` reads it.
+
+With ``--profile``, the profile: the own time of the functions of each part of the code (a partition: reference
+policies, the plant's view, the rest of the plant, stock slots, routing, traffic, travel and motion, recording, KPIs,
+the event bus, the layout, SimPy, the standard library; a builtin's or the standard library's own time goes to its
+callers' parts) and the cumulative time of entry points (the reference policies' ``decide`` and ``choose``, the
+routers' ``route``, the decision round), which overlap one another, with the functions of most own time.
 
 ``--summary FILE ...`` prints the rows again, with each profile's overhead against the unprofiled run of the same
 seed and mode. The exit status is 1 when a run ended ``invalid_decision`` or ``stalled`` (a defect) or raised, else 0.
@@ -132,14 +138,14 @@ from tests.intralogistics.plant.named import (  # noqa: E402
 from tests.intralogistics.plant.support import PlantInvariants  # noqa: E402
 
 SEEDS = (20261129, 20261130, 20261131)
-"""AC-54's three replications (§16.4)."""
+"""The three seeds of the examples above and of the plant's reference table."""
 
 T_1 = 3196800.0
-"""SR-04's ``t_1 = warm_up + observation_duration`` (604,800 s + 2,592,000 s)."""
+"""The load plant's ``t_1 = warm_up + observation_duration`` (604,800 s + 2,592,000 s)."""
 
 STEPS = 80_000_000
-"""The default step cap: about ten times the steps a run to ``t_1`` takes (measured: SR-04 seed 20261129 to ``t_1``
-under ``WaitOnly`` takes 7.2 million SimPy steps)."""
+"""The default step cap: about ten times the steps a run to ``t_1`` takes (seed 20261129 to ``t_1`` under
+``WaitOnly`` takes 7.2 million SimPy steps)."""
 
 SAMPLE = 10.0
 """Seconds between two samples of the load average taken by the parent process while runs are under way."""
@@ -172,7 +178,7 @@ class LoadSpec:
 
 
 def config_of(spec: LoadSpec) -> PlantConfig:
-    """SR-04 with the run's seed; with a horizon, warm-up 0 and observation the horizon (the stage-6 amendment)."""
+    """The load plant with the run's seed; with a horizon, warm-up 0 and observation the horizon."""
     values: dict[str, Any] = {"run.seed": spec.seed}
     if spec.horizon is not None:
         values |= {"run.warm_up": 0, "run.observation_duration": spec.horizon}
@@ -399,9 +405,10 @@ class Counts:
 
 
 class Staging:
-    """When each assigned order was staged (W96): the first instant at which a drop-off has happened at every one of its
-    expected positions (A-30), checked at each ``pallet.moved`` and ``mission.concluded`` (a B mission concludes at the
-    end of its drop-off) while the order is assigned and not yet staged."""
+    """When each assigned order was staged: the first instant at which a drop-off has happened at every one of the
+    positions of its staging area that it is expected to fill, checked at each ``pallet.moved`` and
+    ``mission.concluded`` (a B mission concludes at the end of its drop-off) while the order is assigned and not yet
+    staged."""
 
     def __init__(self, plant: Plant) -> None:
         self.plant = plant
@@ -429,7 +436,7 @@ class Staging:
 
 
 def _final(plant: Plant, kpis: Mapping[str, float]) -> dict[str, Any]:
-    """The state at the run's end: the backlog and the trucks from the KPIs of the window (0 when absent, W81), the
+    """The state at the run's end: the backlog and the trucks from the KPIs of the window (0 when absent), the
     pallets from the holders."""
     slots = sum(len(rack.positions) for rack in plant.racks)
     occupied = sum(len(rack.pallets()) for rack in plant.racks)
@@ -455,7 +462,7 @@ def _plant_run(spec: LoadSpec, directory: Path, row: dict[str, Any]) -> None:
         "traffic": "StandardTrafficPolicy" if spec.traffic == "standard" else "WaitOnly",
         "area_assignment": area_assignment(spec.area_assignment),
     }
-    if spec.policy == "as-first-worded":
+    if spec.policy == "no-aisle-reservation":
         slots["missions_ab"] = AsFirstWorded()
     env = plant_environment(config, log_level=spec.log_level, artifacts_dir=directory)
     plant = build_plant(
@@ -613,7 +620,7 @@ def _kpi(kpis: Mapping[str, float], name: str, form: str = ".1f") -> str:
 
 
 def _sum_suffix(kpis: Mapping[str, float], suffix: str) -> float:
-    """The sum over fleets of the KPIs named ``*<suffix>``, 0 when none (W81)."""
+    """The sum over fleets of the KPIs named ``*<suffix>``, 0 when none."""
     return math.fsum(value for name, value in kpis.items() if name.endswith(suffix))
 
 
@@ -687,11 +694,11 @@ def _print_row(row: Mapping[str, Any]) -> None:
     waits = ", ".join(
         f"{line} {total:.1f} s ({row['line_wait_share'][line]:.4f})" for line, total in row["line_wait"].items()
     )
-    print(f"  lines' wait for a pick-up (W88): {waits}")
+    print(f"  lines' wait for a pick-up: {waits}")
     staging = row.get("staging")
     if staging is not None:
         print(
-            f"  staging (W96): orders staged {staging['orders_staged']}, after their appointment "
+            f"  staging: orders staged {staging['orders_staged']}, after their appointment "
             f"{staging['staged_after_appointment']} (at most {staging['staged_after_appointment_max']:.1f} s after), "
             f"past their appointment and not staged {staging['past_appointment_not_staged']}; rack occupancy max "
             f"{_kpi(kpis, 'coordinator/rack_occupancy_max', '.0f')}"
@@ -762,18 +769,32 @@ def summarize(rows: Sequence[Mapping[str, Any]]) -> int:
 def main(argv: list[str] | None = None) -> int:
     """Run the runs asked for, or print the report of ``--summary``; see the module's docstring."""
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    parser.add_argument("--seeds", nargs="+", type=int, help=f"the seeds (AC-54: {' '.join(map(str, SEEDS))})")
+    parser.add_argument(
+        "--seeds", nargs="+", type=int, help=f"the seeds, one run each (for example {' '.join(map(str, SEEDS))})"
+    )
     parser.add_argument("--horizon", type=_positive, help="run to H with warm-up 0 and observation H (default t_1)")
-    parser.add_argument("--traffic", choices=("wait-only", "standard"), default="wait-only")
-    parser.add_argument("--policy", choices=("named", "as-first-worded"), default="named")
+    parser.add_argument(
+        "--traffic",
+        choices=("wait-only", "standard"),
+        default="wait-only",
+        help="the traffic policy: WaitOnly (default) or StandardTrafficPolicy",
+    )
+    parser.add_argument(
+        "--policy",
+        choices=("named", "no-aisle-reservation"),
+        default="named",
+        help="the missions A and B policy: the named one (default), or it without its reservation of a rack aisle",
+    )
     parser.add_argument(
         "--area-assignment",
         type=area_assignment_text,
         default="AssignAtRetrievalStart",
-        help="the area assignment policy (default the reference set's, W96): a name, or AssignAtRetrievalStart:F for "
-        "its margin_factor F (W103)",
+        help="the area assignment policy (default the reference set's): a name, or AssignAtRetrievalStart:F for "
+        "its margin_factor F",
     )
-    parser.add_argument("--invariants", choices=("on", "off"), default="off")
+    parser.add_argument(
+        "--invariants", choices=("on", "off"), default="off", help="PlantInvariants after every event (default off)"
+    )
     parser.add_argument("--trace", action="store_true", help="record a full events trace")
     parser.add_argument("--profile", action="store_true", help="run under cProfile")
     parser.add_argument("--keep", type=Path, help="keep the events trace and the profile of each run here")

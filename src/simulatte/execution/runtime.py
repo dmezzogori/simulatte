@@ -20,7 +20,7 @@ class RuntimeChanged(ValueError):
 
 
 def provisioning_spec_hash(spec) -> str:
-    """The remote environment key: the uv provisioning spec minus ``trusted_runtime_hash`` (D47, D101)."""
+    """The remote environment key: the uv provisioning spec minus ``trusted_runtime_hash``."""
     return canonical_hash(
         "provisioning-spec-v1", {name: value for name, value in _plain(spec).items() if name != "trusted_runtime_hash"}
     )

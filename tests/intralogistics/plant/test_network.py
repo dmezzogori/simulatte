@@ -1,10 +1,11 @@
-"""The plant's network, generated from its geometry (companion G-30 to G-38, P3-D1, W72; AC-13, AC-49), and the geometry
-of the staging rows against the vehicle's length (the limit of plan 1's standard search)."""
+"""The plant's network, generated from its geometry, and the geometry of the staging rows against the vehicle's length
+(a limit of the standard search for idle targets)."""
 
 from __future__ import annotations
 
 import dataclasses
 import random
+import re
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from fractions import Fraction
@@ -108,7 +109,7 @@ def crossings(graph: LayoutGraph) -> list[tuple[str, str]]:
 
 
 def row_ids(area: str, row: int) -> list[str]:
-    """The ids of a staging row from its left access node to its right one (G-34)."""
+    """The ids of a staging row from its left access node to its right one."""
     return [f"{area}:{row}.in", *(f"{area}:{row}.{c}" for c in range(1, 12)), f"{area}:{row}.out"]
 
 
@@ -131,7 +132,7 @@ def test_the_checks_find_what_they_look_for() -> None:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# AC-49: SR-01
+# The small reference plant's network, node by node
 
 
 INTERFACES = {"A": D("2.5"), "B": D("13.4"), "C": D(32)}
@@ -146,7 +147,8 @@ VERTICALS = [D("5.6"), D("6.5"), D("7.4"), D("8.5"), D("9.4"), D("10.3")]
 
 
 def sr01_points() -> dict[str, tuple[Fraction, Fraction]]:
-    """§16.1 "Geometry" and "Network", by the ids of the plan."""
+    """The point of every node of the small reference plant, written out from its dimensions and not read from the
+    generator, by node id."""
     points: dict[str, tuple[Fraction, Fraction]] = {"L1": (D(0), D("2.8")), "D0": (D("34.5"), D("2.8"))}
     for f, x in INTERFACES.items():
         points |= {
@@ -168,7 +170,7 @@ def sr01_points() -> dict[str, tuple[Fraction, Fraction]]:
 
 
 def sr01_connections() -> list[tuple[str, str]]:
-    """§16.1 "Network": every connection, by ids."""
+    """Every connection of the small reference plant, written out by hand, by node ids."""
     pairs: list[tuple[str, str]] = []
     for f in INTERFACES:
         pairs += [(f"{f}:base-", f"{f}:0"), (f"{f}:0", f"{f}:base+")]
@@ -183,13 +185,16 @@ def sr01_connections() -> list[tuple[str, str]]:
     return pairs
 
 
-def test_ac49_sr01_network() -> None:
+def test_the_small_plant_has_its_hand_written_network() -> None:
+    """The small reference plant's network has the nodes, connections and lengths written out by hand; the parking and
+    station accesses are distinct; there is a node at every crossing, no duplicated arc and no access on the long side
+    of an area; every service node is reachable both ways in an empty plant."""
     config = sr01_config()
     g, net = build(config)
     nodes = nodes_by_id(net)
     points = sr01_points()
 
-    # 124 nodes at §16.1's coordinates, each the float of its exact value.
+    # 124 nodes at the hand-written coordinates, each the float of its exact value.
     assert len(nodes) == len(points) == 124
     assert {node_id: (node.x, node.y) for node_id, node in nodes.items()} == {
         node_id: (float(x), float(y)) for node_id, (x, y) in points.items()
@@ -235,7 +240,8 @@ def test_ac49_sr01_network() -> None:
                 inside = float(area.box.x0) <= min(source.x, target.x) < float(area.box.x1)
                 assert not (along and inside), (source.id, target.id)
 
-    # Capacities: 2 on the 18 backbone nodes (P3-D1), 1 on the parking and station nodes (one place each), 1 elsewhere.
+    # Capacities: 2 on the 18 backbone nodes (two-lane backbones), 1 on the parking and station nodes (one place each),
+    # 1 elsewhere.
     backbone = {f"{f}:{j}" for f in "ABC" for j in range(len(HEIGHTS[f]))}
     assert len(backbone) == 18
     assert dict(net.capacities) == {node_id: 2 if node_id in backbone else 1 for node_id in points}
@@ -258,8 +264,8 @@ def test_ac49_sr01_network() -> None:
     assert {roles[n] for area, row in ROWS for n in (row_ids(area, row)[0], row_ids(area, row)[-1])} == {"row_access"}
     assert set(roles) == set(points)
 
-    # Six lane zones (W37, plan 2 D1): capacity 1, hold-back, the row's 13 nodes and its 12 consecutive pairs; then the
-    # aisle's zone (W72, G-38): capacity 1, hold-back, its 8 nodes from W0:in to W0:out and their 7 consecutive pairs.
+    # Six lane zones: capacity 1, hold-back, the row's 13 nodes and its 12 consecutive pairs; then the aisle's zone:
+    # capacity 1, hold-back, its 8 nodes from W0:in to W0:out and their 7 consecutive pairs.
     aisle = ["W0:in", *(f"W0:{v}" for v in range(6)), "W0:out"]
     assert dict(net.zones) == {
         **{
@@ -274,9 +280,9 @@ def test_ac49_sr01_network() -> None:
     }
     assert list(net.zones)[-1] == "aisle:W0" and net.aisle_zones == ("aisle:W0",)
 
-    # 103 service nodes (G-36): the line, the aisle zone's 8 nodes (the 6 rack service nodes and, W72 with W56, the
-    # accesses W0:in and W0:out; 101 before W72's fix), 66 positions, 12 row access nodes, their 12 junctions, the
-    # dock and the 3 stations.
+    # 103 service nodes: the line, the aisle zone's 8 nodes (the 6 rack service nodes and the accesses W0:in and
+    # W0:out, where a resting vehicle would close the aisle), 66 positions, 12 row access nodes, their 12 junctions,
+    # the dock and the 3 stations.
     junctions = {f"B:{j}" for j in (1, 2, 3, 5, 6, 7)} | {f"C:{j}" for j in (1, 2, 3, 5, 6, 7)}
     rows = {n for area, row in ROWS for n in row_ids(area, row)}
     assert net.service_nodes == frozenset({"L1", "D0", "SA", "SB", "SC", *aisle, *rows, *junctions})
@@ -308,8 +314,8 @@ def test_explicit_declares_the_network() -> None:
 
 
 def test_one_lane_backbones() -> None:
-    """``backbone_lanes=1`` (the evidence of P3-D1 only): the backbone nodes keep ``node_capacity`` and no arc passes;
-    nothing else changes."""
+    """``backbone_lanes=1``, which the builder never uses and the tests of one-lane deadlocks do: the backbone nodes
+    keep ``node_capacity`` and no arc passes; nothing else changes."""
     _, two = build(sr01_config())
     _, one = build(sr01_config(), backbone_lanes=1)
     assert set(one.capacities.values()) == {1}
@@ -324,7 +330,7 @@ def test_one_lane_backbones() -> None:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# SR-03A: a transverse warehouse with a cross aisle (§16.3)
+# The transverse plant: a transverse warehouse with a cross aisle
 
 
 def backbone_heights(net: PlantNetwork, f: str) -> list[float]:
@@ -335,12 +341,13 @@ def backbone_heights(net: PlantNetwork, f: str) -> list[float]:
     return [node.y for node in found]
 
 
-def test_sr03a_network() -> None:
+def test_the_transverse_plant_has_its_backbones_cross_aisle_and_aisle_zones() -> None:
     config = sr03a_config()
     g, net = build(config)
     nodes = nodes_by_id(net)
-    # The backbones connect exactly the heights of §16.3: A the lines and the three horizontal aisles; B the aisles
-    # and the six rows; C the six rows and the two docks, which share the heights of the middle rows.
+    # The backbones connect exactly the heights of the lines, aisles and rows: A the lines and the three horizontal
+    # aisles; B the aisles and the six rows; C the six rows and the two docks, which share the heights of the middle
+    # rows.
     rows = [9.6, 10.4, 11.2, 12.8, 13.6, 14.4]
     assert backbone_heights(net, "A") == [0, 3, 6, 12, 18, 21]
     assert backbone_heights(net, "B") == sorted([0, 3, 12, 21, *rows])
@@ -353,15 +360,15 @@ def test_sr03a_network() -> None:
     assert graph.arc_between(nodes["L2"], a12) is not None and graph.arc_between(a12, nodes["H1:in"]) is not None
     assert (nodes["H1:in"].x, nodes["H1:in"].y) == (5, 12) and (nodes["H1:out"].x, nodes["H1:out"].y) == (16.2, 12)
     # The cross aisle (h 1): its crossings X0:0 and X0:1 and its two accesses admit cross_aisle_capacity, and its arcs
-    # pass (G-36); the horizontal connectors at its height do not.
+    # pass; the horizontal connectors at its height do not.
     cross = ["H1:in", "X0:0", "X0:1", "H1:out"]
     assert [net.capacities[n] for n in cross] == [2, 2, 2, 2]
     assert [(nodes[n].x, nodes[n].y) for n in ("X0:0", "X0:1")] == [(7.8, 12), (13.4, 12)]
     found = connections(graph)
     assert all(found[frozenset(pair)][1] for pair in chain(*cross))
     assert not any(found[frozenset(pair)][1] for pair in (("L2", "A:3"), ("A:3", "H1:in"), ("H1:out", "B:5")))
-    # The end aisles (h 0 and 2) are two-lane like the cross aisle (W72, G-36 as amended): capacity 2 and passing arcs;
-    # their connectors to the backbones are not.
+    # The end aisles (h 0 and 2) are two-lane like the cross aisle, so that a vehicle held out of a rack aisle can wait
+    # on one: capacity 2 and passing arcs; their connectors to the backbones are not.
     for h in (0, 2):
         end = [f"H{h}:in", f"H{h}:0", f"H{h}:1", f"H{h}:out"]
         assert [net.capacities[n] for n in end] == [2, 2, 2, 2]
@@ -375,7 +382,7 @@ def test_sr03a_network() -> None:
         assert len(connectors) == 2 and not any(found[pair][1] for pair in connectors)
         assert {nodes[n].y for n in end} == {3 if h == 0 else 21}
     # Each service aisle runs from the lower end aisle to the upper one through its six verticals and the cross aisle;
-    # its zone (W72, G-38) holds the six verticals and the pairs inside each block, no crossing and no pair with one.
+    # its zone holds the six verticals and the pairs inside each block, no crossing and no pair with one.
     for k, x in enumerate((7.8, 13.4)):
         aisle = [f"H0:{k}", f"W{k}:0", f"W{k}:1", f"W{k}:2", f"X0:{k}", f"W{k}:3", f"W{k}:4", f"W{k}:5", f"H2:{k}"]
         assert all(frozenset(pair) in found and not found[frozenset(pair)][1] for pair in chain(*aisle))
@@ -415,10 +422,10 @@ def test_a_longitudinal_cross_aisle() -> None:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# AC-13: docks taller than the warehouse
+# Docks taller than the warehouse: the warehouse is centred, not resized
 
 
-def test_ac13_docks_taller_than_the_warehouse() -> None:
+def test_docks_taller_than_the_warehouse_centre_it_and_keep_its_size() -> None:
     one, net_one = build(sr01_config().replace("docks.N_docks", 1))
     three, net_three = build(sr01_config().replace("docks.N_docks", 3))
     assert (one.Y_layout, three.Y_layout) == (F(28, 5), F(92, 5))
@@ -434,12 +441,12 @@ def test_ac13_docks_taller_than_the_warehouse() -> None:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Review Focus 4, network side: a pallet whose staging margins are not dyadic
+# Exact coordinates: a pallet whose staging margins are not dyadic
 
 
 def exact_points(g: PlantGeometry, net: PlantNetwork, config: PlantConfig) -> dict[str, tuple[Fraction, Fraction]]:
-    """The exact point of every node id, read from the geometry by the plan's id scheme (and, for the backbones, the
-    heights that G-31 connects), independently of the generator."""
+    """The exact point of every node id, read from the geometry by the id scheme (and, for the backbones, the
+    heights of the lines, aisles, rows and docks they connect), independently of the generator."""
     longitudinal = config.get("warehouse.warehouse_layout") == "longitudinal"
     x = {"A": g.x_A, "B": g.x_B, "C": g.x_C}
     points: dict[str, tuple[Fraction, Fraction]] = {}
@@ -494,18 +501,18 @@ def assert_exact_coordinates(g: PlantGeometry, net: PlantNetwork, config: PlantC
         assert length == float(abs(bx - ax) + abs(by - ay)), pair
 
 
-def test_review_focus_4_exact_network_coordinates() -> None:
+def test_node_coordinates_are_the_floats_of_exact_values() -> None:
     config = sr01_config().with_overrides(
         {"warehouse.pallet_side_1": 0.7, "warehouse.pallet_side_2": 1.0, "warehouse.pallet_front": 0.7}
     )
     g, net = build(config)
     assert_exact_coordinates(g, net, config)
     nodes = nodes_by_id(net)
-    # Row 2 of the first area is at 6/5, whose float is 1.2; the companion's formula summed in floats gives
+    # Row 2 of the first area is at 6/5, whose float is 1.2; the same formula summed in floats gives
     # 1.1999999999999997. The first vertical is at 111/20 (5.55, not 5.549999999999999).
     assert nodes["SA0.0:2.1"].y == 1.2 != 0.15 + (2 - 0.5) * 0.7
     assert nodes["W0:0"].x == 5.55 != 5 + 0.1 + 0.1 + 0.7 / 2
-    # The connector from an access node to the nearest position is 9/5 m (G-34), from the exact difference.
+    # The connector from an access node to the nearest position is 9/5 m, from the exact difference.
     found = connections(net.graph)
     assert found[frozenset(("SA0.0:2.in", "SA0.0:2.1"))][0] == 1.8
     for config in (sr01_config(), sr03a_config(), sr04_config()):
@@ -523,8 +530,9 @@ SEEDS = range(9950000, 9950200)
 def random_config(seed: int) -> PlantConfig:
     """A plant drawn by `seed`: orientation; ``N_x`` and ``N_y`` in 1 to 5; ``n`` in 0 to 2 with ``N > n``;
     ``N_docks`` 1 to 4; ``p`` 1 or 2; ``N_lines`` 1 to 4; a pallet among 0.8 x 1.2, 0.7 x 1.0 and 0.8 x 1.0, its
-    shorter side to the front (the plan's 1.0 x 1.2 does not fit G-10 and is replaced; acceptance record, Decisions);
-    ``d_1``, ``d_2`` and ``d_3`` each in {2.5, 5, 7.5}. Everything else is SR-01's."""
+    shorter side to the front (eleven pallets of 1.0 x 1.2 along a row are longer than the staging area, so that
+    format is not drawn); ``d_1``, ``d_2`` and ``d_3`` each in {2.5, 5, 7.5}. Everything else is the small reference
+    plant's."""
     rng = random.Random(seed)
     layout = rng.choice(("longitudinal", "transverse"))
     N_x, N_y = rng.randint(1, 5), rng.randint(1, 5)
@@ -548,7 +556,7 @@ def random_config(seed: int) -> PlantConfig:
 
 
 def lane_checks(net: PlantNetwork, g: PlantGeometry) -> None:
-    """Plan 2's ``StagingArea`` lane checks on every area, on a fresh environment with the network declared through
+    """``StagingArea``'s lane checks on every area, on a fresh environment with the network declared through
     ``explicit()`` and each area bound by node id (drop-offs from the left, pick-ups from the right)."""
     env = Environment()
     env.layout.set_network(net.explicit())
@@ -571,10 +579,10 @@ def lane_checks(net: PlantNetwork, g: PlantGeometry) -> None:
 
 
 def aisle_checks(net: PlantNetwork, g: PlantGeometry) -> None:
-    """W72, G-38: one zone ``aisle:W<k>`` per service aisle, capacity 1 with hold-back, after the lane zones; its member
+    """One zone ``aisle:W<k>`` per service aisle, capacity 1 with hold-back, after the lane zones; its member
     nodes are every node on the aisle's axis between its ends that is not a crossing (a slot, or longitudinal a
     warehouse access), its pairs the consecutive member nodes on the axis with no crossing between them. Every member
-    node is a service node (W72 with W56), and no crossing is."""
+    node is a service node, and no crossing is."""
     longitudinal = g.end_aisles == ()
     nodes = nodes_by_id(net)
     assert net.aisle_zones == tuple(f"aisle:W{aisle.index}" for aisle in g.aisles)
@@ -600,7 +608,7 @@ def aisle_checks(net: PlantNetwork, g: PlantGeometry) -> None:
 
 def junction_ports(net: PlantNetwork) -> list[str]:
     """The junctions of the rows that have capacity 1 and fewer than three neighbours: a junction that is not a port
-    drops the stretch of its chain outside the row (W67, ruling R11)."""
+    drops the stretch of its chain outside the row, which then gets neither corridor nor zone."""
     nodes = nodes_by_id(net)
     graph = net.graph
     found = []
@@ -615,7 +623,7 @@ def junction_ports(net: PlantNetwork) -> list[str]:
 
 
 def expected_capacities(net: PlantNetwork, g: PlantGeometry, config: PlantConfig) -> tuple[dict[str, int], set[str]]:
-    """G-36 with P3-D1 and W72, from the roles and the geometry: the backbone nodes 2, the parking nodes
+    """The capacity of every node, from the roles and the geometry: the backbone nodes 2, the parking nodes
     ``parking_capacity``, the station nodes ``N_f``, the nodes on an internal cross aisle or, transverse, an end aisle
     ``cross_aisle_capacity`` (in a transverse warehouse its two accesses too, the ends of its chain), every other node
     ``node_capacity``; and the nodes on a cross or end aisle."""
@@ -671,14 +679,14 @@ def test_generated_networks_are_sound(seed: int) -> None:
 
 def test_one_lane_junctions_that_are_not_ports() -> None:
     """With single-lane backbones the top junction of a backbone has two neighbours and capacity 1, so the stretch of
-    its chain outside the row gets neither corridor nor zone (W67); the two-lane backbones make every junction a port.
+    its chain outside the row gets neither corridor nor zone; the two-lane backbones make every junction a port.
     """
     assert junction_ports(build(sr01_config(), backbone_lanes=1)[1]) == ["B:7", "C:7"]
     assert junction_ports(build(sr01_config())[1]) == []
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# The geometry of the rows against the vehicle's length (the limit of plan 1's standard search)
+# The geometry of the rows against the vehicle's length (a limit of the standard search for idle targets)
 
 
 def junction_to_first_position(net: PlantNetwork) -> dict[str, float]:
@@ -718,30 +726,29 @@ BASE_LEGS = [
     for f in "ABC"
     for leg in ((f"{f}:base+", f"{f}:0", 1.0), (f"{f}:base-", f"{f}:0", 1.0), (f"{f}:park", f"P{f}", 1.0))
 ]
-"""Legs of 1 m into a node that is not a service node from a node of capacity 1 in every reference scenario: the base
-pieces and the parking paths' last metre. In SR-01 and SR-02, whose parking areas and stations have one place, the legs
-out of them are six more. Before W72's fix the aisles' accesses (``W<k>:in``, ``W<k>:out``) were not service nodes,
-and the legs of 0.6 m into them from the aisles' end verticals were the shortest in SR-01, SR-02 and SR-04."""
+"""Legs of 1 m into a node that is not a service node from a node of capacity 1 in every reference plant: the base
+pieces and the parking paths' last metre. In the small reference plant and the small plant with batteries, whose
+parking areas and stations have one place, the legs out of them are six more. The aisles' accesses (``W<k>:in``,
+``W<k>:out``) are service nodes, so the legs of 0.6 m into them from the aisles' end verticals do not count."""
 
 
 @pytest.mark.parametrize(
     ("name", "config", "first"),
     [
-        ("SR-01", sr01_config(), 3.3),
-        ("SR-02", sr02_config(), 3.3),
-        ("SR-03A", sr03a_config(), 3.3),
-        ("SR-04", sr04_config(), 3.3),
+        ("sr01", sr01_config(), 3.3),
+        ("sr02", sr02_config(), 3.3),
+        ("sr03a", sr03a_config(), 3.3),
+        ("sr04", sr04_config(), 3.3),
     ],
 )
 def test_row_geometry_against_the_vehicle_length(name: str, config: PlantConfig, first: float) -> None:
     """(a) The distance from a row's junction to the first position of its row, on either side (2.5 + 0.8 m in the
-    reference scenarios): a vehicle longer than it (``length + min_gap``) holds the junction, and the backbone segment
+    reference plants): a vehicle longer than it (``length + min_gap``) holds the junction, and the backbone segment
     behind it, through the whole service at the first column. (b) The rest and make-way targets whose last leg from a
     node of capacity 1 is shorter than the vehicle: the standard search checks the target node and only the last leg's
     segment, so such a vehicle rests with its tail where a waiter may need it. The reference vehicles have length and
-    gap 0, which reach neither; a 1.6 m vehicle (the lane stress's world 9940095) reaches (b) at legs of 1 m, those of
-    ``BASE_LEGS`` and, in SR-01 and SR-02, six more (17 legs in SR-01, SR-02 and SR-04 before W72's fix made the
-    aisles' accesses service nodes, the shortest of 0.6 m into them)."""
+    gap 0, which reach neither; a 1.6 m vehicle reaches (b) at legs of 1 m, those of ``BASE_LEGS`` and, in the two small
+    plants, six more."""
     g, net = build(config)
     distances = junction_to_first_position(net)
     assert len(distances) == 6 * len(g.areas)
@@ -749,7 +756,7 @@ def test_row_geometry_against_the_vehicle_length(name: str, config: PlantConfig,
     reference = float(config.get("fleets.B.vehicle_length") + config.get("fleets.B.min_gap"))
     assert reference == 0 and short_last_legs(net, reference) == []
     legs = short_last_legs(net, 1.6)
-    assert len(legs) == {"SR-01": 15, "SR-02": 15, "SR-03A": 9, "SR-04": 9}[name]
+    assert len(legs) == {"sr01": 15, "sr02": 15, "sr03a": 9, "sr04": 9}[name]
     assert {leg[2] for leg in legs} == {1.0} and set(BASE_LEGS) <= set(legs)
 
 
@@ -779,7 +786,7 @@ def test_the_package_exports_the_network() -> None:
 
 def test_no_scenario_literal_in_the_network_module() -> None:
     source = Path(network_module.__file__).read_text(encoding="utf-8")
-    assert "SR-0" not in source
+    assert re.search(r"\bSR-\d", source) is None  # no reference plant by its old code
 
 
 def test_conflicting_roles_raise_naming_the_node() -> None:
@@ -797,8 +804,8 @@ def ids(values: Iterable[Node]) -> list[str]:
 
 
 def test_resolve_lanes_sees_each_junction_on_its_backbone() -> None:
-    """The lanes of SR-01 resolve with the junctions of §16.1: the B node at the row's height on the left, the C node
-    on the right."""
+    """The lanes of the small reference plant resolve with a junction on each backbone: the B node at the row's height
+    on the left, the C node on the right."""
     g, net = build(sr01_config())
     env = Environment()
     env.layout.set_network(net.explicit())

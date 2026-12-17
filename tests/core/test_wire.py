@@ -237,7 +237,7 @@ class TestPackUnpack:
         assert upk(msgpack.packb(0.5, use_single_float=True)) == 0.5
 
     def test_rejects_duplicate_keys_after_unescaping(self) -> None:
-        # Hand-built maps: the encoder never produces these, a hostile or broken writer might (R4).
+        # Hand-built maps: the encoder never produces these, a hostile or broken writer might.
         same = b"\x82\xa1a\x01\xa1a\x02"  # {"a": 1, "a": 2}
         with pytest.raises(ValueError, match="duplicate map key"):
             upk(same)
@@ -364,7 +364,7 @@ def test_freeze_accepts_scalar_subclasses_like_before() -> None:
 
 
 class _Spy:
-    """Collects the user-level methods that the wire functions called (they must call none, spec §6.1)."""
+    """Collects the user-level methods that the wire functions called (they must call none)."""
 
     calls: ClassVar[list[str]] = []
 
@@ -442,7 +442,7 @@ class _SpyDict(dict):  # type: ignore[type-arg]
 
 
 class TestNoUserCode:
-    """Wire conversions read subclasses of built-in types through the built-in methods (spec §6.1)."""
+    """Wire conversions read subclasses of built-in types through the built-in methods."""
 
     @pytest.fixture(autouse=True)
     def _reset(self) -> None:
@@ -507,7 +507,7 @@ class TestNoUserCode:
             def __len__(self) -> int:  # pragma: no cover - must never be called
                 raise AssertionError("user code")
 
-        # A proxy may wrap a user mapping, whose methods reading it would call (ruling R34): not a wire value either.
+        # A proxy may wrap a user mapping, whose methods reading it would call: not a wire value either.
         for value in (Custom(), MappingProxyType({"k": 1}), MappingProxyType(Custom())):
             with pytest.raises(TypeError, match="not a wire value"):
                 freeze(value)
@@ -527,7 +527,7 @@ class TestWireFloat:
         assert _Spy.calls == []
 
     def test_stdlib_numbers_convert(self) -> None:
-        """Ruling R32: Fraction and Decimal are framework-safe and convert with float()."""
+        """Fraction and Decimal are framework-safe and convert with float()."""
         from decimal import Decimal
         from fractions import Fraction
 
@@ -555,7 +555,7 @@ class TestWireFloat:
             assert wire_float_or_none(value) is None and math.isnan(wire_float(value))
 
     def test_numpy_scalars_convert_and_nothing_else_from_numpy(self) -> None:
-        """Ruling R34: NumPy scalar numbers (numpy.number, numpy.bool_) convert; object arrays and other arrays, and
+        """NumPy scalar numbers (numpy.number, numpy.bool_) convert; object arrays and other arrays, and
         subclasses that define their own ``__float__``, are not numbers for events. numpy is installed with
         gymnasium or matplotlib; minimal installations skip only these NumPy-specific assertions."""
         np = pytest.importorskip("numpy")
@@ -578,7 +578,7 @@ class TestWireFloat:
             assert wire_float_or_none(value) is None
 
     def test_numpy_times_and_complex_numbers_are_not_numbers_for_events(self) -> None:
-        """Ruling R34 (fix wave 3): timedelta64 (a numpy.signedinteger), NaT, datetime64 and complex scalars are not
+        """timedelta64 (a numpy.signedinteger), NaT, datetime64 and complex scalars are not
         numbers for events. float() would raise or drop the imaginary part only when observed; they are NaN or None,
         wire_time raises its documented TypeError and a priority is null."""
         import warnings
@@ -602,7 +602,7 @@ class TestWireFloat:
 
 
 class TestWireEqual:
-    """Replay value equality is canonical-encoding equality (ruling R31, spec §6.2, §9.1)."""
+    """Replay value equality is canonical-encoding equality."""
 
     NAN = float("nan")
     VALUES: ClassVar[list[Any]] = [
@@ -617,7 +617,7 @@ class TestWireEqual:
             for b in self.VALUES:
                 assert wire_equal(a, b) is (canonical_pack(a) == canonical_pack(b)), (a, b)
 
-    def test_cases_of_the_ruling(self) -> None:
+    def test_types_nan_and_signed_zeros_by_canonical_encoding(self) -> None:
         assert not wire_equal(True, 1) and not wire_equal(1, True) and not wire_equal(False, 0)
         assert not wire_equal(1, 1.0) and not wire_equal(1.0, 1)
         assert wire_equal(float("nan"), float("nan")) and wire_equal((1, float("nan")), (1, float("nan")))
@@ -645,7 +645,7 @@ class TestWireEqual:
 @pytest.mark.parametrize("n", [197, 198, 200, 1000])
 def test_leading_byte_order_mark_is_kept_at_every_length(n: int) -> None:
     """Strings keep a leading U+FEFF, short or long, as keys or values (mirrored in
-    ``studio/packages/trace/test/hostile.test.ts``: the TS library used to drop it above 200 bytes)."""
+    ``studio/packages/trace/test/hostile.test.ts``: a decoder may drop it above 200 bytes)."""
     text = "\ufeff" + "x" * n
     assert upk(wpack([text, "x" * n]))[0] == text
     assert len(upk(wpack({text: 1, "x" * n: 2}))) == 2

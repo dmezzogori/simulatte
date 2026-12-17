@@ -4,7 +4,7 @@ import { LEGEND_RACK, legendSections, type LegendEntry } from "../src/draw/legen
 import { drawSwatch } from "../src/map/legend-view";
 import { PALETTE } from "../src/draw/palette";
 
-// The map's legend (D1): its entries, its swatches drawn by the map's own functions through `CanvasPen`, and the
+// The map's legend: its entries, its swatches drawn by the map's own functions through `CanvasPen`, and the
 // pen's rule for a path, which is Pixi's.
 
 /** A 2D context that records each painted path: its commands, how it was painted and with which style. */
@@ -124,7 +124,7 @@ describe("the legend's entries", () => {
   it("hold the trail alone without a map", () => {
     expect(legendSections(false).flatMap((s) => s.entries.map((e) => e.id))).toEqual(["trail"]);
   });
-  it("say the rack's rule (D1): its two faces, its levels as rows, level 0 by the aisle", () => {
+  it("say the rack's rule: its two faces, its levels as rows, level 0 by the aisle", () => {
     const text = entry("rack").text;
     expect(text).toContain("one rack is the two faces of one aisle");
     expect(text).toContain("a band's rows are the rack's levels side by side, level 0 (the floor) by the aisle");

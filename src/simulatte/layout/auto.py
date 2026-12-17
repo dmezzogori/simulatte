@@ -1,10 +1,10 @@
 """Pure layered-v1/layered-v2/layered-v3 presentation defaults and deterministic cell packing.
 
-``layered-v2`` is ``layered-v1`` plus two inputs a target may carry (studio map spec §6.5): a vehicle's ``size``, its
-default footprint, and a facility's ``node_ids``, which place it at its node instead of in the grid (§6.3).
-``layered-v3`` adds the kinds of 0.19.0: a rack, a staging area and a dock carry an ``outline``, four corners that
+``layered-v2`` is ``layered-v1`` plus two inputs a target may carry: a vehicle's ``size``, its
+default footprint, and a facility's ``node_ids``, which place it at its node instead of in the grid.
+``layered-v3`` adds the warehouse kinds: a rack, a staging area and a dock carry an ``outline``, four corners that
 place them where they stand, and a stand and a production line are placed beside their node. One implementation serves
-the three names; a bundle is named ``layered-v3`` exactly when a target is of a kind of 0.19.0, else ``layered-v2``
+the three names; a bundle is named ``layered-v3`` exactly when a target is of a warehouse kind, else ``layered-v2``
 exactly when a target carries ``size`` or ``node_ids``, so every other bundle keeps its name, its output and its
 hashes.
 
@@ -38,7 +38,7 @@ _TARGET_FIELDS = frozenset({"kind", "explicitly_placed", "graph_position", "node
 _OUTLINED = frozenset(kind for kind, placement in PLACEMENTS.items() if placement == "outlined")
 """The kinds placed by their own outline: their target carries one and needs one."""
 _CENTRED = frozenset(kind for kind, placement in PLACEMENTS.items() if placement == "centred")
-"""Bound kinds centred on their node with a default footprint of 3 m by 3 m (studio map spec §6.3, M21)."""
+"""Bound kinds centred on their node with a default footprint of 3 m by 3 m."""
 _NOT_OBSTACLES = frozenset({"node", *_CENTRED})
 """Explicit placements a node-placed buffer may overlap."""
 _ZERO_MEAN = 1e-9
@@ -54,10 +54,10 @@ class TargetMetadata:
     canonical bound node. An unbound AGV has no derived world position.
     size is an AGV's ``(length, width)``, its default footprint, present when its
     type declares a length; node_ids are the nodes a buffer, parking area,
-    charging station or a component of 0.19.0 is bound to, in binding order. Either
-    names the algorithm ``layered-v2`` (studio map spec §6.5). outline is the four
+    charging station or a component of a warehouse kind is bound to, in binding order. Either
+    names the algorithm ``layered-v2``. outline is the four
     corners of a rack, staging area or dock, counter-clockwise from the first; the
-    kinds of 0.19.0 (``KINDS_1_2``) all carry ``node_ids``, and name the algorithm
+    warehouse kinds (``KINDS_1_2``) all carry ``node_ids``, and name the algorithm
     ``layered-v3``.
     """
 
@@ -84,17 +84,17 @@ class TargetMetadata:
                 raise LayoutError("size requires an agv target and a (length, width) pair")
             object.__setattr__(self, "size", tuple(number(value, "size", positive=True) for value in self.size))
         if self.node_ids is not None:
-            if self.kind == "warehouse":  # 0.18.0's warehouse bound to its nodes, which 0.19.0 replaced with buffers
+            if self.kind == "warehouse":  # a kind that only an older version wrote; this one does not read it
                 raise LayoutError(
-                    "a target of kind 'warehouse' was written by simulatte 0.18.0; this version does not read it "
-                    "(0.19.0 replaced warehouses with buffers). simulatte 0.18.0 reads it, and Studio opens a trace "
-                    "that holds it",
+                    "a target of kind 'warehouse' was written by an older version of simulatte; this version does not "
+                    "read it. Studio opens a trace that holds it; run the model again with this version, which places "
+                    "buffers where the older one placed warehouses",
                     code="legacy-warehouse",
                 )
             if self.kind not in _BOUND_KINDS or not isinstance(self.node_ids, tuple) or not self.node_ids:
                 raise LayoutError(
-                    f"node_ids requires a buffer, parking_area or charging_station target (or a kind of 0.19.0) and "
-                    f"ids, got a target of kind {self.kind!r}"
+                    "node_ids requires a buffer, parking_area, charging_station, stand, rack, staging_area, dock or "
+                    f"production_line target and ids, got a target of kind {self.kind!r}"
                 )
             for node in self.node_ids:
                 id_key(node)
@@ -156,7 +156,7 @@ class TargetMetadata:
 
 @dataclass(frozen=True)
 class NetworkGeometry:
-    """The positions of the network's nodes and the neighbours of each, the inputs of the facility rule (§6.3).
+    """The positions of the network's nodes and the neighbours of each, the inputs of the facility rule.
 
     A neighbour is joined to the node by an arc in either direction and is listed once, in id order. Preparation builds
     it from the resolved graph; re-resolution builds it from the bundle's saved ``network.graph`` record, which holds
@@ -187,8 +187,8 @@ class NetworkGeometry:
 
 
 def auto_algorithm(targets: Iterable[TargetMetadata]) -> str:
-    """``layered-v3`` exactly when a target is of a kind of 0.19.0, else ``layered-v2`` exactly when a target carries
-    ``size`` or ``node_ids``, else ``layered-v1``."""
+    """``layered-v3`` exactly when a target is of a warehouse kind (``KINDS_1_2``), else ``layered-v2`` exactly when
+    a target carries ``size`` or ``node_ids``, else ``layered-v1``."""
     level = 0
     for target in targets:
         if target.kind in KINDS_1_2:
@@ -509,7 +509,7 @@ def _place_facilities(
     sizes: Mapping[str, tuple[float, float]],
     obstacles: Mapping[str, Bounds],
 ) -> None:
-    """Studio map spec §6.3: each of `keys`, in id order, at the first node it is bound to.
+    """Place each of `keys`, in id order, at the first node it is bound to.
 
     A parking area or a charging station is centred on its node. A buffer is moved from its node along the direction
     away from the network by half its extent along it plus 1 m, then further by its own extent while its raw footprint
@@ -582,7 +582,7 @@ def auto_layout(
         diagnostics.append(LayoutDiagnostic(code, "warning", path or ("placements", key), None, key, message))
 
     explicit = explicit_values.explicit_data.get("placements", {})
-    facing = []  # the facilities the rule of §6.3 places at their node, in id order
+    facing = []  # the facilities placed at their node, in id order
     outlined = {}  # the targets placed at the centre of their outline: key -> exact padded bounds
     for key, target in ordered.items():
         defaults = placement_defaults(target.kind, explicitly_placed=target.explicitly_placed)
@@ -599,7 +599,7 @@ def auto_layout(
             centre, rotation, default_footprint["width"], default_footprint["depth"] = _outline_frame(target.outline)
             default_footprint["height"] = 0.0
         if target.node_ids is not None:
-            # layered-v2: placed from its node, which the network must hold (studio map spec §6.3), unless its
+            # layered-v2: placed from its node, which the network must hold, unless its
             # position is explicit or explicitly unset; only a station the rule places gets the 3 m by 3 m default
             if network is None or any(node not in network.positions for node in target.node_ids):
                 raise LayoutError(f"node_ids of {key} name a node that is not in the network")
@@ -646,7 +646,7 @@ def auto_layout(
     occupancy = {**pinned, **outlined}
     if facing:
         # Placed before the grid, which then avoids them as it avoids explicit placements. Without such
-        # facilities (every layered-v1 bundle) the occupancy is the explicit placements alone, as before. The
+        # facilities (every layered-v1 bundle) the occupancy is the explicit placements alone. The
         # outlined targets are obstacles of the rule, as explicit placements are.
         assert network is not None
         obstacles = {**unpadded, **{key: (b[0] + 1, b[1] + 1, b[2] - 1, b[3] - 1) for key, b in outlined.items()}}

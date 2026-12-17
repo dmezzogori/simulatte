@@ -1,4 +1,4 @@
-"""Services in phases (design W46): a holder's ``service`` returns the phases around the vehicle's base time and its
+"""Services in phases: a holder's ``service`` returns the phases around the vehicle's base time and its
 ``service_lock`` may make the service exclusive; the mission and the vehicle go through them in a fixed order, a phase
 drains the battery at its end, and the service events are emitted only for a service with a phase or a lock."""
 
@@ -56,7 +56,7 @@ class PhasedBuffer(Buffer):
 
 class ServingBuffer(PhasedBuffer, kind="serving_buffer"):
     """A phased buffer that records which vehicle serves each position (``serving``, position id to vehicle id), set
-    when the service starts and cleared when it ends, as plan 2's racks record theirs. Its deltas ride on the service
+    when the service starts and cleared when it ends, as racks record theirs. Its deltas ride on the service
     events, whose declared touches do not name this kind: its worlds run without debug mode."""
 
     state_schema = StateSchema({**Buffer.state_schema, "serving": FieldSpec("str", collection="map")})
@@ -236,7 +236,7 @@ def test_a_drain_in_a_phase_fails_the_run() -> None:
 
 
 def test_a_base_only_service_emits_no_service_event() -> None:
-    """Plan 1's buffer missions: every expected time and event sequence of a mission between plain buffers."""
+    """Missions between buffers: every expected time and event sequence of a mission between plain buffers."""
     w = line_world()
     agv = w.agvs["vehicle-0"]
     pallet = w.source.positions[0].pallet
@@ -255,10 +255,10 @@ def test_a_base_only_service_emits_no_service_event() -> None:
 
 
 def test_a_holder_records_its_service_through_the_service_hooks() -> None:
-    """Review I3: the executor opens and closes a reported service through ``Holder._begin_service`` and
-    ``_end_service``. A holder that records which vehicle serves a position changes that state at the start and at the
-    end of the service, and supplies the deltas of ``service.started`` and ``service.ended``: the full replay holds at
-    every event, and a run without subscribers changes the state at the same instants."""
+    """The executor opens and closes a reported service through ``Holder._begin_service`` and ``_end_service``. A holder
+    that records which vehicle serves a position changes that state at the start and at the end of the service, and
+    supplies the deltas of ``service.started`` and ``service.ended``: the full replay holds at every event, and a run
+    without subscribers changes the state at the same instants."""
     drop = Service(before=Phase("lift", 6.0), after=Phase("descent", 3.0))
     seen: dict[bool, list[tuple[float, dict[str, str]]]] = {}
     for observed in (True, False):

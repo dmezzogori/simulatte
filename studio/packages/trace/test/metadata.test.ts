@@ -174,7 +174,7 @@ it.each([
   await expect(openTrace(buildTrace({ ...INITIAL, layout }))).rejects.toThrow(TraceCorrupted);
 });
 
-// The corridor example: its vehicle type has length 1.2 and no width, so its bundle is layered-v2 (studio map spec §6.5).
+// The corridor example: its vehicle type has length 1.2 and no width, so its bundle is layered-v2.
 const exampleExpected = JSON.parse(readFileSync(new URL("../../../../tests/fixtures/traces/generated/example_traffic.expected.json", import.meta.url), "utf8")) as { layout: Record<string, any> };
 
 it("opens a layered-v2 bundle whose vehicles carry their size, and keeps layered-v1 for the others", async () => {
@@ -189,7 +189,7 @@ it("opens a layered-v2 bundle whose vehicles carry their size, and keeps layered
   expect(layoutExpected.layout["algorithms"]).toEqual({ auto: "layered-v1", network: "network-v1", hash: "layout-hash-v1" });
 });
 
-// a buffer carries the node it is bound to; a warehouse of a 0.18.0 trace keeps opening (Review Focus 3)
+// a buffer carries the node it is bound to; a warehouse of an older trace keeps opening
 it.each([
   ["buffer", ["a"]],
   ["warehouse", ["a", "b"]],
@@ -203,8 +203,8 @@ it.each([
   expect((trace.layout?.["targets"] as any).store.node_ids).toEqual(ids);
 });
 
-// the 0.18.0 release's trace of the corridor example, which the Python reader of 0.19.0 refuses (Review Focus 4)
-it("opens a trace recorded by 0.18.0 whose warehouses are bound to their nodes", async () => {
+// an older release's trace of the corridor example, which the Python reader refuses
+it("opens a trace recorded by an older version whose warehouses are bound to their nodes", async () => {
   const legacy = new URL("../../../../tests/fixtures/traces/legacy/example_traffic-0.18.0.simtrace.gz", import.meta.url);
   const trace = await openTrace(new Uint8Array(gunzipSync(readFileSync(legacy))).buffer);
   const targets = trace.layout?.["targets"] as Record<string, { kind: string; node_ids?: string[] }>;
@@ -253,7 +253,7 @@ it("rejects the layered-v2 name without its fields, and the fields under layered
   const renamed = structuredClone(exampleExpected.layout);
   renamed["algorithms"].auto = renamed["auto"].algorithm = "layered-v1";
   await expect(openTrace(buildTrace({ ...INITIAL, layout: renamed }))).rejects.toThrow(TraceCorrupted);
-  // the example's targets carry both fields (size since Task 11, node_ids since Task 12): both are taken out
+  // the example's targets carry both fields (`size` and `node_ids`): both are taken out
   const halved = structuredClone(exampleExpected.layout);
   for (const t of Object.values(halved["auto"].targets) as Record<string, unknown>[]) {
     delete t["size"];

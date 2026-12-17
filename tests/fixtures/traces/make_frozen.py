@@ -1,4 +1,4 @@
-"""Make the frozen trace fixtures (spec §11.4, T13). Run once; never regenerated automatically.
+"""Make the frozen trace fixtures. Run once; never regenerated automatically.
 
 The frozen fixtures in ``frozen/`` are binary files committed as they were written, so that a decoder regression
 in either language shows up as a failure instead of being regenerated away. This script records how they were made.

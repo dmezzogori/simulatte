@@ -406,7 +406,7 @@ def _results_text(document):
 
 
 def _artifacts_text(document, labels):
-    """The sha256 of each replication's artifacts by index (W91): one row per distinct hash, naming the configurations
+    """The sha256 of each replication's artifacts by index: one row per distinct hash, naming the configurations
     that published it, so that a plant's demand traces show whether the configurations faced the same demand."""
     from tabulate import tabulate
 

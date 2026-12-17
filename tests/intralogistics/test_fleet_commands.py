@@ -1,6 +1,5 @@
-"""The commands of a fleet (design §5.3, W25, W29, W49): each validates completely before it changes anything and
-raises ``InvalidDecision`` with the rule it breaks; the reservations and queues they make and undo; the hook of a layer
-above (``MissionRules``)."""
+"""The commands of a fleet: each validates completely before it changes anything and raises ``InvalidDecision`` with the
+rule it breaks; the reservations and queues they make and undo; the hook of a layer above (``MissionRules``)."""
 
 from __future__ import annotations
 
@@ -404,11 +403,11 @@ def test_the_error_keeps_its_rule_and_slot_through_a_copy() -> None:
     assert "test_refused" in control.RULES
     with pytest.raises(ValueError, match="non-empty string"):
         register_rules([""])
-    assert len(Trigger) == 11  # WAY_FREED added by W68
+    assert len(Trigger) == 11  # WAY_FREED among them
 
 
 def test_assign_then_revoke_in_one_instant_gives_both_reservations_back() -> None:
-    """Review Focus 1: a mission revoked in the round in which it was confirmed (a coordinator keeps it ready)."""
+    """A mission revoked in the round in which it was confirmed (a coordinator keeps it ready)."""
     w, rules = commands_world()
     w.fleet._coordinator = _Ready()
     agv, p = w.agvs[v0], pallet(w, 0)

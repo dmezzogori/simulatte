@@ -1,4 +1,4 @@
-"""Semantic projection and digest (spec §9.1, §9.2)."""
+"""Semantic projection and digest."""
 
 from __future__ import annotations
 

@@ -170,12 +170,9 @@ PINNED_BUNDLES = {
     "valid-traffic-lattice": "1139feed0e7341f15bf2b1ecd7e2892ca93a9246f76538f36cb0eed1bb0ac36e",
     "valid-unset": "859fddbbb411ce36a75f8901f3cf37f524838c0cffa454fd544d4d4708efce9a",
     "code:line": "e9e85da59f7f582af9224c471407951165270e269511124e8b65c85478d3903f",
-    # Re-pinned when the vehicle size entered the bundle (studio map Task 11): its cart has length 0.5, so its target
-    # carries size [0.5, 0.25] and the bundle is layered-v2. With the size withheld it is f88b12dc...aa91331, as before.
-    # Re-pinned when facilities were placed at their node (Task 12): its two warehouses, its parking area and its
-    # charging station carry node_ids and new positions. With the node_ids withheld it is b4f0e40f...da140cc21.
-    # Re-pinned when its two warehouses became buffers (plan 1c, Task 15): the kind is ``buffer`` and each target has
-    # the one node of its buffer. The positions are those of the warehouses beside the same nodes.
+    # The system's cart has length 0.5, so its target carries size [0.5, 0.25] and the bundle is layered-v2. Its two
+    # buffers, its parking area and its charging station carry node_ids and are placed beside their nodes; each
+    # buffer's target has the one node of its buffer.
     "code:system": "c1981627174333d58e9edb9ffd66e4e7a14ee0775be8255c8325493aa3fded04",
     "code:chord_only_square": "4978578e56733e34f5a86c9835bdb237715ce8979742b1f9f1c8ccbcbbf5a5bc",
     "code:shop10": "40c22e1a7d45de449c7270538333991b672075cacf2100fa53a62014f713aace",
@@ -202,9 +199,8 @@ def _pinned_model(name):
 
 
 @pytest.mark.parametrize("name", sorted(PINNED_BUNDLES))
-def test_whole_bundles_are_those_of_the_commit_before_the_bundle_became_lazy(name):
-    """The digests were read at 2946ebb, where preparation built and validated the bundle (spec §9), except
-    ``code:system``, re-pinned by the studio map work (vehicle size), when facilities were placed at their node and
-    when its warehouses became buffers (see the comment at the pin)."""
+def test_whole_bundles_keep_their_pinned_digests(name):
+    """The bundle is built on first read, not by preparation, and every byte of it is pinned: a change to what a
+    bundle holds, or to when it is built, that alters one of these models moves its digest."""
     bundle = _pinned_model(name).prepare().bundle
     assert hashlib.sha256(json.dumps(bundle.to_dict(), sort_keys=True).encode()).hexdigest() == PINNED_BUNDLES[name]

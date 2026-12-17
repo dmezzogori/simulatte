@@ -10,9 +10,9 @@ import { cellsAlong, mergeFactor } from "../src/draw/holders";
 import { loadFrame } from "./fixtures";
 
 /**
- * The frame of examples/plant_warehouse.py (SR-01) with seed 19 at 1912 s, the first whole second at which the line is
+ * The frame of examples/plant_warehouse.py (the small reference plant) with seed 19 at 1912 s, the first whole second at which the line is
  * not free, a truck at the dock holds at least two pallets with a vehicle inside it, the rack holds at least four
- * pallets and both staging areas hold pallets (plan 5, Task 69). Every kind of the plant comes from the recording:
+ * pallets and both staging areas hold pallets. Every kind of the plant comes from the recording:
  * nothing is added by hand.
  */
 const FACILITY_KINDS = new Set<string>([
@@ -142,7 +142,7 @@ describe("plant", () => {
   });
 });
 
-describe("a parking area with a vehicle on its way (I6)", () => {
+describe("a parking area with a vehicle on its way", () => {
   // examples/plant_warehouse.py's recording at 772 s: parking-A records parked [] and reserved ["A-1"], capacity 1,
   // while A-1 drives to it empty
   it("counts the reserved place on the map, in the Overview line and in the click detail", async () => {

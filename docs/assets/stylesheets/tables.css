@@ -1,0 +1,13 @@
+/* Names in tables. The theme lets inline code break anywhere, which in a narrow column cuts a name in the middle
+   (`traffic.wait_` / `started`). Inside a table a piece of code breaks only at its spaces; a table that then
+   needs more room than the page scrolls sideways in its own wrapper. */
+.md-typeset table:not([class]) code {
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+/* A name with hyphens can still break at one of them (`--arrivals`, `server-<n>`). Where a table shows that,
+   wrap the name: <span class="nowrap">`--arrivals`</span>. */
+.md-typeset .nowrap {
+  white-space: nowrap;
+}

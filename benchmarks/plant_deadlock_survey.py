@@ -1,74 +1,85 @@
-"""The plant's reference scenarios with the named policies, run by family: SR-03A surveyed under ``WaitOnly``, the aisle
-investigation's and the review's families, and ``StandardTrafficPolicy`` measured on them (plan 4, Task 57; design
-W85, W88; P4-D16, P4-D18).
+"""How often the reference plants deadlock or stand still with the named policies, by family of runs.
+
+The script runs one of the plant's reference configurations many times, on different seeds or demands, under
+``WaitOnly`` or ``StandardTrafficPolicy``, and writes one JSON line per run; ``--summary`` prints the rates. It is how
+the deadlock rates of the plant's known limits are reproduced.
 
 Run from the repository root, one batch at a time:
   uv run --all-extras python benchmarks/plant_deadlock_survey.py --seeds 20261129 9960200:9960400 --out const.jsonl
   uv run --all-extras python benchmarks/plant_deadlock_survey.py --random 9960400:9960600 --out random.jsonl
   uv run --all-extras python benchmarks/plant_deadlock_survey.py --family sr01-fixed --out sr01-fixed.jsonl
   uv run --all-extras python benchmarks/plant_deadlock_survey.py --family sr04-battery --traffic standard --out b.jsonl
-  uv run --all-extras python benchmarks/plant_deadlock_survey.py --family sr01-fixed --policy as-first-worded \
+  uv run --all-extras python benchmarks/plant_deadlock_survey.py --family sr01-fixed --policy no-aisle-reservation \
       --out f.jsonl
   uv run --all-extras python benchmarks/plant_deadlock_survey.py --summary const.jsonl random.jsonl
 
-What runs. ``--seeds`` (seeds or half-open ranges ``a:b``) runs the survey's constant part, family ``sr03a-d``: AC-53's
-set-up, SR-03A with an order every 300 s by ``builtin_demand(composer=FixedComposer())`` (eleven orders, 300 to 3300 s),
-``run.seed`` the run's seed. ``--random`` runs the survey's random part on the seeds given, family ``sr03a-drawn``: the
-review's SR-03A with interarrival exponential(300) and ``DrawnDemand`` (``tests/intralogistics/plant/support.py``; its
-draws are not guaranteed across platforms, W53 and W91, and each line names the interpreter). ``--family NAME`` runs a
-family of Task 57's table with its own runs (:data:`FAMILIES`: the investigation's nine, the review's eleven,
-``sr04-battery`` and ``swap``); ``--first N`` keeps its first N runs. Every run uses the named policies
-(``named_controller(config)``, the reference set, ``ThresholdThenFull`` where the battery is active) with the area
-assignment policy of ``--area-assignment``, the reference set's ``AssignAtRetrievalStart`` by default or
-``AssignAtRelease`` (W96; the measurements of W85 before W96 ran ``AssignAtRelease``), with ``PlantInvariants`` after
-every event (``--invariants off`` leaves them out; the SR-04 families run without them by default, as the investigation
-ran SR-04), under ``WaitOnly`` or, with ``--traffic standard``, ``StandardTrafficPolicy``. ``--policy as-first-worded``
-replaces the missions A and B slot by ``tests/intralogistics/plant/named.py``'s ``AsFirstWorded`` (W88's reservation
-off), for the W88 comparison. The ``swap`` family is ``tests/intralogistics/plant/test_swap.py``'s ``swap(traffic,
-delay)`` for the delays 0, 1 and 2 s, run as that test builds it (its controller, no orders); ``--policy`` does not
-apply to it.
+What runs. Three options choose the runs:
+
+- ``--seeds`` (seeds or half-open ranges ``a:b``) runs family ``sr03a-d``: the transverse plant, ``sr03a_config()``,
+  for one hour with an order every 300 s by ``builtin_demand(composer=FixedComposer())`` (eleven orders, 300 to
+  3300 s), ``run.seed`` the run's seed.
+- ``--random`` runs family ``sr03a-drawn`` on the seeds given: the same plant with an exponential interarrival of mean
+  300 s and ``DrawnDemand`` (``tests/intralogistics/plant/support.py``). Its draws are not guaranteed to be equal
+  across platforms, and each line names the interpreter.
+- ``--family NAME`` runs a family of :data:`FAMILIES` with its own runs; ``--first N`` keeps its first N runs. A
+  family is a reference configuration with some fields changed and a rule for the demand: orders at a fixed spacing
+  (``-fixed``), drawn before the run (``-random``, ``sr04``), on a list of seeds (``-seed``) or drawn by
+  ``DrawnDemand`` during the run (``-drawn``, ``sr04-shared``, ``sr04-battery``). ``swap`` is the two-vehicle case of
+  ``tests/intralogistics/plant/test_swap.py``, ``swap(traffic, delay)`` for the delays 0, 1 and 2 s, run as that test
+  builds it (its controller, no orders); ``--policy`` does not apply to it.
+
+Every run uses the named policies (``named_controller(config)``, the reference set, ``ThresholdThenFull`` where the
+battery is active) with the area assignment policy of ``--area-assignment``: the reference set's
+``AssignAtRetrievalStart`` by default, ``AssignAtRetrievalStart:F`` for that ``margin_factor``, or
+``AssignAtRelease``. ``PlantInvariants`` run after every event (``--invariants off`` leaves them out; the families of
+the load plant, ``sr04_config()``, run without them by default, since their runs are long). The traffic policy is
+``WaitOnly`` or, with ``--traffic standard``, ``StandardTrafficPolicy``. ``--policy no-aisle-reservation`` replaces the
+missions A and B slot by ``AsFirstWorded`` of ``tests/intralogistics/plant/named.py``: the named policy without its
+reservation of a rack aisle for the oldest request that was passed over, to measure what that reservation costs.
 
 Processes. Each run is one fresh worker process (a ``ProcessPoolExecutor`` with the ``spawn`` start method and
 ``max_tasks_per_child=1``), at most ``--jobs`` (4) at once, with a wall-clock limit per run (``--limit``, by default
-the family's of the table) by ``SIGALRM``, so the script runs on POSIX only; ``--in-process`` runs them one after
-another in this process instead (for a quick look; the smoke test and the campaigns use the pool), and restores the
-caller's own ``ITIMER_REAL`` after each run. A run cut by its limit is counted apart as ``cut``, and one past its
-step cap (where the table gives one: 400,000 for the investigation's one-hour families, 8,000,000 for ``sr04``) as
-``step_cap``; neither is a run to the horizon.
+the family's) by ``SIGALRM``, so the script runs on POSIX only; ``--in-process`` runs them one after another in this
+process instead, for a quick look, and restores the caller's own ``ITIMER_REAL`` after each run. A run cut by its
+limit is counted apart as ``cut``, and one past its family's step cap (400,000 for the one-hour families, 8,000,000
+for ``sr04``) as ``step_cap``; neither is a run to the horizon.
 
-What each run records, one JSON line in ``--out`` (and a line on standard output): the family, part, label, seed,
-traffic, policy, area assignment and invariants; the outcome (``completed``; ``stood_still`` by the survey's own rule,
-the guide's filter as first written (W82's two rules, limit 600 s, the test's ``stood_still``; W82 as amended reads the
-idle rule only while work is pending, so a lull is labelled ``stood_still`` here); a ``RunFailure`` kind; ``cut``;
-``step_cap``; ``raised``); for a ``RunFailure`` its instant, vehicles, the node of each, held and requested resources,
-message and, for a deadlock, its shape (``test_policy_legality.shape_of``: ``residual`` is W71's first residual,
-``swap``, ``aisle_crossing``, ``lane``, ``other``); the two standstill rules apart (``stuck_and_open``: a stuck wait
-reported and a wait open at the end; ``open_or_idle``: a wait open, or no mission concluded, for at least the last
-600 s); the orders issued and completed (by the end of the run) and every KPI of ``Plant.attach_kpis`` (``PlantKPIs``,
-``FleetKPIs``, ``TrafficKPIs``: among them ``fleet-<key>/stuck_waits``, ``coordinator/traffic_wait_open_max``,
-``coordinator/time_since_last_mission``, ``coordinator/orders_due_completed``,
-``coordinator/<a|b|c>_mission_time_mean``, ``fleet-<key>/waits``, ``give_ups``), over the window up to a failure after
-one; ``deadlocks_resolved`` and
-``deadlocks_unresolved``, each ``traffic.deadlock`` in the window counted once (``TrafficKPIs`` counts one in every
-fleet with a vehicle in it, so its per-fleet counts are not summed); the commit (``git rev-parse HEAD`` at the start of
-the batch, ``+dirty`` when the tree has changes), the interpreter and the demand trace's ``sha256``; with ``--trace
-LABEL|SEED ... --trace-dir DIR``, the path of the full trace recorded for those runs
-(``<family>_<label>_<traffic>_<policy>_<area assignment>.simtrace``; not for ``swap``); and the time the production
-lines wait for a pick-up (W88), read from ``PlantKPIs`` (W92): for each line's stand, the share of the window in which a
-finished pallet stood on it waiting for its A pick-up (``coordinator/<line id>:pickup_wait_share``), and that share
-times the window, the time summed over the line's pallets. ``--out`` appends.
+What each run records, one JSON line in ``--out`` (and a line on standard output); ``--out`` appends:
+
+- the family, part, label, seed, traffic, policy, area assignment and invariants;
+- the outcome: ``completed``; ``stood_still``; a ``RunFailure`` kind; ``cut``; ``step_cap``; ``raised``. A run stood
+  still when a stuck wait was reported and a traffic wait is open at the end (``stuck_and_open``), or when a traffic
+  wait has been open, or no mission concluded, for at least the last 600 s (``open_or_idle``). The second rule does
+  not ask whether work was pending, so a lull of the demand is labelled ``stood_still`` too; the two rules are also
+  recorded apart;
+- for a ``RunFailure`` its instant, vehicles, the node of each, held and requested resources, message and, for a
+  deadlock, its shape (``test_policy_legality.shape_of``: ``residual``, two nodes each held by two vehicles that ask
+  for the other; ``swap``; ``aisle_crossing``; ``lane``; ``other``);
+- the orders issued and completed by the end of the run, and every KPI of ``Plant.attach_kpis`` (``PlantKPIs``,
+  ``FleetKPIs``, ``TrafficKPIs``: among them ``fleet-<key>/stuck_waits``, ``coordinator/traffic_wait_open_max``,
+  ``coordinator/time_since_last_mission``, ``coordinator/orders_due_completed``,
+  ``coordinator/<a|b|c>_mission_time_mean``, ``fleet-<key>/waits``, ``give_ups``), over the window up to a failure
+  after one;
+- ``deadlocks_resolved`` and ``deadlocks_unresolved``, each ``traffic.deadlock`` in the window counted once
+  (``TrafficKPIs`` counts one in every fleet with a vehicle in it, so its per-fleet counts are not summed);
+- the commit (``git rev-parse HEAD`` at the start of the batch, ``+dirty`` when the tree has changes), the interpreter
+  and the demand trace's ``sha256``;
+- with ``--trace LABEL|SEED ... --trace-dir DIR``, the path of the full trace recorded for those runs
+  (``<family>_<label>_<traffic>_<policy>_<area assignment>.simtrace``; not for ``swap``);
+- the time the production lines wait for a pick-up, read from ``PlantKPIs``: for each line's stand, the share of the
+  window in which a finished pallet stood on it waiting for its pick-up
+  (``coordinator/<line id>:pickup_wait_share``), and that share times the window.
 
 ``--summary FILE ...`` reads such lines and prints, per family, part, traffic, policy and area assignment (a line
-without one ran ``AssignAtRelease``): the commit; the runs, the
-runs to the horizon, cut, past the step cap and raised; the failures by kind and shape with their seeds and the rate;
-the runs that stood still with their KPIs; the means over the runs to the horizon of the orders completed, mission
-times (the mean of the per-run means, over the runs that have the KPI), traffic waits, stuck waits and give-ups
-(summed over fleets, over the runs that have them; ``-`` for none), deadlocks resolved and the lines' wait for a
-pick-up; the traces; and the wall times. Rows repeated with the same family, part, label, seed, traffic, policy and
-area assignment are flagged ``REPEATED``.
+without an area assignment ran ``AssignAtRelease``): the commit; the runs, the runs to the horizon, cut, past the step
+cap and raised; the failures by kind and shape with their seeds and the rate; the runs that stood still with their
+KPIs; the means over the runs to the horizon of the orders completed, mission times (the mean of the per-run means,
+over the runs that have the KPI), traffic waits, stuck waits and give-ups (summed over fleets, over the runs that have
+them; ``-`` for none), deadlocks resolved and the lines' wait for a pick-up; the traces; and the wall times. Rows
+repeated with the same family, part, label, seed, traffic, policy and area assignment are flagged ``REPEATED``.
 
-The exit status is 1 when a run ended ``invalid_decision`` or ``stalled`` (a defect: the task's stop condition) or
-raised, 0 otherwise; gates are read from the summary, not from the status.
+The exit status is 1 when a run ended ``invalid_decision`` or ``stalled`` (a defect of a policy or of the library) or
+raised, 0 otherwise. A deadlock or a standstill does not change it: read those from the summary.
 """
 
 from __future__ import annotations
@@ -131,13 +142,13 @@ from tests.intralogistics.plant.support import (  # noqa: E402
 from tests.intralogistics.plant.test_policy_legality import LIMIT, shape_of  # noqa: E402
 
 MAX_JOBS = 4
-"""At most four worker processes (the stage's rule on processes)."""
+"""At most four worker processes, so that a batch leaves the machine usable."""
 
 NO_CAP = 10**12
-"""The step bound of a family for which the table gives no step cap: the wall-clock limit bounds the run."""
+"""The step bound of a family with no step cap of its own: the wall-clock limit bounds the run."""
 
 COMPOSITION = (("S1", 4), ("S2", 2))
-"""SR-01's composition, the rows' unless drawn."""
+"""The composition of an order of the small reference plant, the rows' unless drawn."""
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -167,7 +178,7 @@ class RunSpec:
 
 @dataclass(frozen=True)
 class Family:
-    """A family of Task 57's table: its configuration and demand for a run (`build`), its runs as ``(label, seed,
+    """A family of runs: its configuration and demand for a run (`build`), its runs as ``(label, seed,
     param)``, its horizon, step cap, wall-clock limit and whether ``PlantInvariants`` run by default."""
 
     name: str
@@ -188,17 +199,17 @@ def _parking(n: int, roles: str = "ABC") -> dict[str, int]:
 
 
 LEAD_NEAR = {"demand.order_lead_time": Dist.uniform(7200, 14400)}
-"""The review's "lead near"."""
+"""A short lead time, 2 to 4 hours, so that orders come due within a run of a day or two."""
 
 
 def spacing_rows(s: float, count: int) -> tuple[tuple[float, Any], ...]:
-    """`count` rows every `s` seconds from `s` (as ``SR01_ROWS`` and ``SR03A_ROWS`` are), SR-01's composition; rows at
-    or after the horizon are never issued."""
+    """`count` rows every `s` seconds from `s` (as ``SR01_ROWS`` and ``SR03A_ROWS`` are), each of
+    :data:`COMPOSITION`; rows at or after the horizon are never issued."""
     return tuple((s * n, COMPOSITION) for n in range(1, count + 1))
 
 
 def probe_rows(i: int, mean: float) -> tuple[tuple[float, Any], ...]:
-    """The investigation's probe-drawn rows: ``random.Random(i)``, ``t = 0``; for each row ``t = float(int(t +
+    """Rows drawn before the run from the index `i`: ``random.Random(i)``, ``t = 0``; for each row ``t = float(int(t +
     expovariate(1 / mean)) + 1)``, stop when ``t >= 3600``; then ``first = randint(0, 6)``, the composition ``(("S1",
     first), ("S2", 6 - first))`` with a zero left out. The order of the draws decides the stream."""
     rng = random.Random(i)
@@ -213,7 +224,7 @@ def probe_rows(i: int, mean: float) -> tuple[tuple[float, Any], ...]:
 
 
 def sr04_rows(seed: int) -> list[Order]:
-    """The investigation's SR-04 rows, drawn before the run: ``random.Random(seed)``, ``t += expovariate(1 / 3600)``
+    """The load plant's rows, drawn before the run: ``random.Random(seed)``, ``t += expovariate(1 / 3600)``
     while ``t < 3196800``, each row's appointment ``t + uniform(172800, 345600)`` drawn after its ``t``, composition
     ``(("S1", 22), ("S2", 11))``, deviation 0, deadline the appointment + 7200; built as ``Order`` objects (their lead
     time is drawn, which ``orders_of`` refuses)."""
@@ -280,7 +291,7 @@ def _seeds(first: int, count: int) -> tuple[tuple[str, int, float], ...]:
 NB2 = {"fleets.N_B": 2, "network.parking_capacity.B": 2}
 SHARED = {"fleets.management_AB": "shared"}
 ONE_HOUR = 400_000
-"""The step cap of the investigation's one-hour families."""
+"""The step cap of the one-hour families."""
 
 
 def _sr01_spacing(spec: RunSpec) -> Any:
@@ -290,9 +301,10 @@ def _sr01_spacing(spec: RunSpec) -> Any:
 FAMILIES: dict[str, Family] = {
     family.name: family
     for family in (
-        # the survey (Task 57): its constant part is AC-53's set-up; its random part is the review's sr03a-drawn
+        # the transverse plant with an order every 300 s; its seeds come from --seeds
         Family("sr03a-d", _survey, (), 3600.0),
-        # the aisle investigation's nine families (specs/research/2026-12-02-warehouse-aisle-deadlock.md)
+        # one-hour runs of the small and the transverse plant with orders at a fixed spacing or drawn before the run,
+        # and the load plant for five days: the families that show deadlocks on a backbone and at a rack aisle
         Family("sr01-fixed", _rows(sr01_config, {}, _sr01_spacing), _spacings(300, 790), 3600.0, ONE_HOUR),
         Family("sr01_nb2-fixed", _rows(sr01_config, NB2, _sr01_spacing), _spacings(300, 790), 3600.0, ONE_HOUR),
         Family(
@@ -326,7 +338,8 @@ FAMILIES: dict[str, Family] = {
             ONE_HOUR,
         ),
         Family("sr04", _sr04, _seeds(20261129, 50), 432000.0, 8_000_000, invariants=False),
-        # the review's families (specs/research/2026-12-02-warehouse-stage-5-review.md, section 3)
+        # demand drawn during the run on larger fleets, more lines, docks and cross aisles, shared fleets and a small
+        # battery: the families that load the traffic policies
         Family(
             "sr03a-drawn",
             _drawn(sr03a_config, {"demand.order_interarrival_time": Dist.exponential(300)}, 3600.0),
@@ -485,7 +498,7 @@ FAMILIES: dict[str, Family] = {
             172800.0,
             invariants=False,
         ),
-        # W84's minimal case, as test_swap.py builds it
+        # two vehicles that exchange a charging station and a parking area, as test_swap.py builds it
         Family(
             "swap",
             lambda spec: (sr01_config(), None),
@@ -494,7 +507,7 @@ FAMILIES: dict[str, Family] = {
         ),
     )
 }
-"""Task 57's families by name, with ``sr03a-d``, the survey's constant part (its seeds come from ``--seeds``)."""
+"""The families by name, with ``sr03a-d``, whose seeds come from ``--seeds``."""
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -511,7 +524,7 @@ def _alarm(signum: int, frame: Any) -> None:
 
 
 def line_waits(plant: Plant, kpis: Mapping[str, float], window: float) -> tuple[dict[str, float], dict[str, float]]:
-    """The time the production lines wait for a pick-up (W88), read from ``PlantKPIs`` (W92): by the id of each line's
+    """The time the production lines wait for a pick-up, read from ``PlantKPIs``: by the id of each line's
     stand, the time a finished pallet stood on it waiting for its A pick-up within the observation window (the share
     times `window`) and the share ``coordinator/<line id>:pickup_wait_share``; both 0 for an empty window, where the
     KPI is absent."""
@@ -582,10 +595,9 @@ def _failure(failure: RunFailure, nodes: Mapping[str, str | None]) -> dict[str, 
 
 
 def standstill(kpis: Mapping[str, float], limit: float = LIMIT) -> dict[str, bool]:
-    """The survey's own two rules of a standstill, the guide's filter as first written (W82), apart:
-    ``stuck_and_open``, a stuck wait reported and a wait open at the end; ``open_or_idle``, a wait open, or no mission
-    concluded, for at least the last `limit` seconds. W82 as amended reads the idle rule only while work is pending;
-    this one does not."""
+    """The survey's two rules of a standstill, apart: ``stuck_and_open``, a stuck wait reported and a wait open at the
+    end; ``open_or_idle``, a wait open, or no mission concluded, for at least the last `limit` seconds. The idle rule
+    does not ask whether work was pending, so it also marks a lull of the demand."""
     open_wait = kpis.get("coordinator/traffic_wait_open_max", 0.0)
     stuck = any(value > 0 for name, value in kpis.items() if name.endswith("/stuck_waits"))
     return {
@@ -600,7 +612,7 @@ def _plant_run(spec: RunSpec, family: Family) -> dict[str, Any]:
         "traffic": "StandardTrafficPolicy" if spec.traffic == "standard" else "WaitOnly",
         "area_assignment": area_assignment(spec.area_assignment),
     }
-    if spec.policy == "as-first-worded":
+    if spec.policy == "no-aisle-reservation":
         slots["missions_ab"] = AsFirstWorded()
     env = plant_environment(config, log_level=spec.log_level)
     plant = build_plant(env, config, controller=named_controller(config, **slots), demand=demand)
@@ -721,7 +733,7 @@ def _seed_list(rows: Iterable[Mapping[str, Any]]) -> str:
 
 
 def _area_assignment(row: Mapping[str, Any]) -> str:
-    """The area assignment policy of `row`; a line written before W96 has none and ran ``AssignAtRelease``."""
+    """The area assignment policy of `row`; a line that names none ran ``AssignAtRelease``."""
     return str(row.get("area_assignment", "AssignAtRelease"))
 
 
@@ -770,8 +782,8 @@ def summarize(rows: Sequence[Mapping[str, Any]]) -> int:
         print(f"  failures by kind and shape: {listed or '-'}")
         residual = sum(1 for row in failed if row["failure"].get("shape") == "residual")
         print(
-            f"  failure rate {len(failed)}/{len(found)} ({100 * len(failed) / len(found):.1f} %); W71's first "
-            f"residual {residual}, other {len(failed) - residual}"
+            f"  failure rate {len(failed)}/{len(found)} ({100 * len(failed) / len(found):.1f} %); residual deadlocks "
+            f"{residual}, other {len(failed) - residual}"
         )
         for row in failed:
             failure = row["failure"]
@@ -781,7 +793,7 @@ def summarize(rows: Sequence[Mapping[str, Any]]) -> int:
                 f"{failure['held']}; requested {failure['requested']}"
             )
         still = [row for row in found if row["outcome"] == "stood_still"]
-        print(f"  stood still (W82, limit {LIMIT:g} s): {len(still)}")
+        print(f"  stood still (limit {LIMIT:g} s): {len(still)}")
         for row in still:
             kpis = row["kpis"]
             print(
@@ -802,7 +814,7 @@ def summarize(rows: Sequence[Mapping[str, Any]]) -> int:
         traced = [row["trace"] for row in found if row.get("trace")]
         if traced:
             print(f"  traces: {' '.join(traced)}")
-        print(f"  means over the {len(horizon)} runs to the horizon (count KPIs 0 when absent, W81):")
+        print(f"  means over the {len(horizon)} runs to the horizon (count KPIs 0 when absent):")
         with_orders = [row for row in horizon if "orders_completed" in row]
         print(
             f"    orders completed {_mean([row['orders_completed'] for row in with_orders])} (of "
@@ -940,20 +952,45 @@ def _commit() -> str | None:
 def main(argv: list[str] | None = None) -> int:
     """Run the runs asked for, or print the summary of ``--summary``; see the module's docstring."""
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    parser.add_argument("--seeds", nargs="+", help="the survey's constant part (AC-53's set-up) on these seeds")
-    parser.add_argument("--random", nargs="+", help="the survey's random part (sr03a-drawn) on these seeds")
-    parser.add_argument("--family", choices=sorted(name for name in FAMILIES if name != "sr03a-d"))
+    parser.add_argument(
+        "--seeds",
+        nargs="+",
+        help="family sr03a-d, the transverse plant with an order every 300 s, on these seeds or ranges a:b",
+    )
+    parser.add_argument(
+        "--random",
+        nargs="+",
+        help="family sr03a-drawn, the transverse plant with drawn demand, on these seeds or ranges a:b",
+    )
+    parser.add_argument(
+        "--family", choices=sorted(name for name in FAMILIES if name != "sr03a-d"), help="one family, with its own runs"
+    )
     parser.add_argument("--first", type=int, help="only the first N runs of --family")
-    parser.add_argument("--traffic", choices=("wait-only", "standard"), default="wait-only")
-    parser.add_argument("--policy", choices=("named", "as-first-worded"), default="named")
+    parser.add_argument(
+        "--traffic",
+        choices=("wait-only", "standard"),
+        default="wait-only",
+        help="the traffic policy: WaitOnly (default) or StandardTrafficPolicy",
+    )
+    parser.add_argument(
+        "--policy",
+        choices=("named", "no-aisle-reservation"),
+        default="named",
+        help="the missions A and B policy: the named one (default), or it without its reservation of a rack aisle",
+    )
     parser.add_argument(
         "--area-assignment",
         type=area_assignment_text,
         default="AssignAtRetrievalStart",
-        help="the area assignment policy (default the reference set's, W96): a name, or AssignAtRetrievalStart:F for "
-        "its margin_factor F (W103)",
+        help="the area assignment policy (default the reference set's): a name, or AssignAtRetrievalStart:F for "
+        "its margin_factor F",
     )
-    parser.add_argument("--invariants", choices=("default", "on", "off"), default="default")
+    parser.add_argument(
+        "--invariants",
+        choices=("default", "on", "off"),
+        default="default",
+        help="PlantInvariants after every event: the family's default, on or off",
+    )
     parser.add_argument("--jobs", type=_jobs, default=min(MAX_JOBS, os.cpu_count() or 1), help="1 to 4 processes")
     parser.add_argument("--limit", type=_positive, help="wall-clock seconds per run (default: the family's)")
     parser.add_argument("--log-level", default="ERROR", help="the environments' log level (default ERROR)")

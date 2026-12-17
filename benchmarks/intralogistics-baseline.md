@@ -18,13 +18,13 @@ workload is not the earlier one, so the time does not compare with the figures b
 
 `intralogistics.py` ran the same advanced-example workload on released `simulatte==0.12.0` and the current
 branch. Cross-version modes were `none`, `default` and `default_logging`; `bare`, `kpi`, `digest` and `full`
-required SP1. These comparisons were report-only.
+required the event bus and the trace, which 0.12.0 lacks. These comparisons were report-only.
 
 ### Compatibility and equal work
 
 The shim translates warehouse `pick_time`/`put_time` and AGV `load_time`/`unload_time` to the release's
 `*_time_fn` arguments. Durations, capacities, layout, dispatch strategy and replenishment policy are identical.
-The release has no environment RNG streams, so the shim implements SP1's `simulatte-rng-v1` seed derivation
+The release has no environment RNG streams, so the shim implements the branch's `simulatte-rng-v1` seed derivation
 for the same three outbound streams: SKU/quantity, interval and due-date offset. It draws through the same
 `random.Random` methods in the same order. Run both versions with the same interpreter and dependency versions;
 the benchmark does not promise that CPython and PyPy draw identical sequences.
@@ -39,7 +39,7 @@ All common modes retain the default INFO logging. This workload does not deliber
 Results include both an input hash and a lifecycle trajectory hash. The hashes cover all submitted orders,
 including replenishment: submission index, SKU, quantity, warehouse names, arrival and due date; the trajectory
 also includes status, dispatch/pick/delivery times and assigned AGV. Submission indices replace 0.12.0's random
-UUID order ids. Zero-count statuses are omitted because SP1 adds `PENDING_ACTIVATION`. No physical inputs,
+UUID order ids. Zero-count statuses are omitted because the branch adds `PENDING_ACTIVATION`. No physical inputs,
 nonzero counts, lifecycle times or assignments are normalized away. Repeats and fresh processes must agree,
 and `compare.py` rejects different counts or hashes unless `--allow-different-trajectory` is given. Workload version `intralogistics-advanced-v2` prevents
 comparing these enriched hashes against earlier benchmark outputs.

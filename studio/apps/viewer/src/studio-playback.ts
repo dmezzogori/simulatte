@@ -1,4 +1,4 @@
-/** Reconciles authoritative execution state with the imperative SP3 viewer. */
+/** Reconciles authoritative execution state with the imperative viewer. */
 import {HttpSource, type LayoutBundle} from '@simulatte/trace';
 import {LiveSession} from './live-session';
 import type {Controller} from './controller';

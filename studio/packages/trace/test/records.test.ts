@@ -1,6 +1,6 @@
 /**
  * Record-level damage both readers report as TraceCorrupted (the Python side is in
- * `tests/core/test_trace_reader.py`): NaN times (ruling R35).
+ * `tests/core/test_trace_reader.py`): NaN times.
  */
 
 import { describe, expect, it } from "vitest";

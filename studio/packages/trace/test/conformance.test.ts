@@ -294,7 +294,7 @@ describe("damage and limits", () => {
 describe("applyDeltas", () => {
   const state = () => ({ e: Object.assign(Object.create(null), { $kind: "k", list: [1, 2], map: { a: 1 } }) });
 
-  it("creates an absent field with set (ruling R12)", () => {
+  it("creates an absent field with set", () => {
     const s = state();
     applyDeltas(s, [["set", "e", "fresh", -0]]);
     expect(Object.is((s.e as Record<string, unknown>)["fresh"], -0)).toBe(true);

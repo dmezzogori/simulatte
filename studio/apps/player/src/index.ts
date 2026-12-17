@@ -29,7 +29,7 @@ const header = make("header"),
   error = make("div"),
   diagnostics = make("div");
 detail.id = "detail";
-// the map's legend (D1), a column right of the map that narrows it and covers nothing of it; hidden until the button
+// the map's legend, a column right of the map that narrows it and covers nothing of it; hidden until the button
 // shows it, not remembered
 stage.id = "stage";
 legend.id = "legend";
@@ -126,7 +126,7 @@ async function start() {
   const update = () => {
     const frame = playback.frame;
     if (!frame) return;
-    // the readable lines of the selection (spec section 5.7) above its raw state view
+    // the readable lines of the selection above its raw state view
     const lines =
       !showLicenses && !showMetadata && selected !== null && scene.map
         ? describe(scene.map, frame.state, selected)

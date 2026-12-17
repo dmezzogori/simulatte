@@ -1,7 +1,6 @@
 """The plant warehouse model: configuration, sizing, geometry, network, the builder, the demand intake, the demand
 profiles and their automatic construction, the built-in demand generator and its report, the reference policies of
-every slot with their registry and ``plant_controller``, the reference configurations of §16, and the KPIs
-(specs/2026-12-02-plant-warehouse-model.md).
+every slot with their registry and ``plant_controller``, the reference configurations and the KPIs.
 
 Nothing outside this package imports it: ``import simulatte`` and ``import simulatte.intralogistics`` leave it unloaded.
 """
@@ -50,7 +49,6 @@ from simulatte.intralogistics.plant.control import (
     MISSIONS_AB_TRIGGERS,
     MISSIONS_C_TRIGGERS,
     PERMITTED,
-    PLANT_RULE_IDS,
     PLANT_RULES,
     REST_TRIGGERS,
     AreaAssignment,
@@ -178,7 +176,6 @@ __all__ = [
     "MISSIONS_C_TRIGGERS",
     "PERMITTED",
     "PLANT_RULES",
-    "PLANT_RULE_IDS",
     "REFERENCE_POLICIES",
     "REST_TRIGGERS",
     "SLOT_NAMES",

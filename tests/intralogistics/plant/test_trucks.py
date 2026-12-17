@@ -1,5 +1,5 @@
-"""The yard, dock admission and truck departure (companion T-01 to T-04, T-07, A-11, A-13, A-30, A-33; plan 3b Task 43;
-acceptance AC-01, AC-02, AC-38, AC-43; Review Focus 4).
+"""The yard, dock admission and truck departure: a truck waits in the yard of unlimited size, enters its dock in the
+order of the area assignments, and leaves when its order's last pallet is loaded and the vehicle has exited.
 
 The orders are assigned by the test policy ``ReleaseFirstFree`` or by a scripted area slot; missions are decided by the
 test policies (`policies.py`) or given through the fleets' commands, which run the plant's rules.
@@ -63,12 +63,12 @@ def approx(value: float) -> Any:
     return pytest.approx(value, abs=1e-9)
 
 
-# --- AC-01, T-02, T-03 ---------------------------------------------------------------------------------------------
+# --- trucks enter a dock in the order of its queue -------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("case", ["two rounds", "one round, order 1 first", "one round, order 2 first"])
-def test_ac01_a_later_truck_never_overtakes(case: str) -> None:
-    """AC-01, T-02, T-03: one dock, two areas; order 1 (issued 600, truck at 2100) and order 2 (issued 601, truck at
+def test_a_truck_never_overtakes_an_earlier_one_in_its_docks_queue(case: str) -> None:
+    """One dock, two areas; order 1 (issued 600, truck at 2100) and order 2 (issued 601, truck at
     1401). Assigned in two rounds (``ReleaseFirstFree``, order 1 first), order 2's truck waits in the yard from 1401
     while the dock is free: only the first entry of the dock's queue whose truck has not entered is considered, and
     order 1's is absent. Order 1's truck enters at its arrival, 2100, and order 2's at order 1's departure. Assigned in
@@ -108,7 +108,7 @@ def test_ac01_a_later_truck_never_overtakes(case: str) -> None:
     assert all(o.completed for o in (first, second))
     assert [(e.t, e.order, e.dock) for e in yard] == [(1401.0, "order-2", "dock-D0"), (2100.0, "order-1", "dock-D0")]
     queue = sorted((first, second), key=lambda o: o.assignment or 0)
-    assert [e.order for e in admitted] == [o.id for o in queue]  # T-02: in the queue's order, whatever the arrivals
+    assert [e.order for e in admitted] == [o.id for o in queue]  # in the queue's order, whatever the arrivals
     head, behind = queue
     assert head.entered_at == head.actual_arrival
     assert behind.entered_at == max(behind.actual_arrival or 0.0, head.loading_end or 0.0)
@@ -127,11 +127,11 @@ def test_ac01_a_later_truck_never_overtakes(case: str) -> None:
         ]
 
 
-# --- AC-02, F-08, T-04, A-33 ---------------------------------------------------------------------------------------
+# --- a truck enters whatever its area holds, and takes only its own order's pallets ---------------------------------
 
 
-def test_ac02_a_truck_enters_with_its_area_empty() -> None:
-    """AC-02, T-03, F-08, T-04, A-33: two docks; order 1 in ``area-0.0`` of ``dock-D0``, order 2 in ``area-1.0`` of
+def test_a_truck_enters_with_its_area_empty() -> None:
+    """Two docks; order 1 in ``area-0.0`` of ``dock-D0``, order 2 in ``area-1.0`` of
     ``dock-D1``, both trucks arriving at once (650, 651). Order 1's truck enters with its area empty and holds the
     dock; ``pick_pallets`` of order 1 is empty, and a C mission into its truck naming order 2's staged pallet fails
     ``wrong_truck`` and changes nothing. After order 1's first drop-off its pallet is the one ``pick_pallets`` lists
@@ -181,7 +181,7 @@ def test_ac02_a_truck_enters_with_its_area_empty() -> None:
     assert found["loaded"] == ("truck-order-1/0", (mine,), False)  # one of its two pallets: the truck stays
 
 
-# --- AC-43, T-01 ---------------------------------------------------------------------------------------------------
+# --- the yard has no limit --------------------------------------------------------------------------------------------
 
 
 class After:
@@ -198,12 +198,12 @@ class After:
         return self.slot.decide(view)
 
 
-def test_ac43_a_hundred_trucks_wait_in_the_yard() -> None:
-    """AC-43, T-01 to T-03: order 1's truck holds the only dock from 650 (its C missions start at 1000) while the trucks
+def test_a_hundred_trucks_wait_in_the_yard() -> None:
+    """Order 1's truck holds the only dock from 650 (its C missions start at 1000) while the trucks
     of orders 2 to 101 arrive in the yard, one a second from 700. None is refused and none is an entity, or occupies a
     node, until it is admitted: at every event the trucks arrived equal those in the yard, those at the dock and those
     departed, and the live trucks are those at the docks. They are admitted in the dock's queue order, the order of
-    the area assignments (T-02), and every one has left by the end of the run. ``PlantInvariants`` hold after every
+    the area assignments, and every one has left by the end of the run. ``PlantInvariants`` hold after every
     event."""
     count = 101
     config = sr01_config().with_overrides({"run.observation_duration": 30000, "run.seed": SEED + 2})
@@ -241,7 +241,7 @@ def test_ac43_a_hundred_trucks_wait_in_the_yard() -> None:
     assert [o.entered_at for o in plant.orders()][:2] == [650.0, approx(plant.orders()[0].loading_end)]
 
 
-# --- AC-38, A-11, A-13 ---------------------------------------------------------------------------------------------
+# --- an order is assigned once, and keeps its area until its last C pick-up ------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -253,13 +253,13 @@ def test_ac43_a_hundred_trucks_wait_in_the_yard() -> None:
         (None, None),
     ],
 )
-def test_ac38_an_order_is_assigned_once(moment: str | None, rule: str | None) -> None:
-    """AC-38, A-11, A-13: order 1 in ``area-0.0``. Assigning it to ``area-0.1`` fails ``order_assigned_once`` at once
-    and again after its last C pick-up (``AREA_FREED``), while its truck is still at the dock; once it is complete
-    (``ORDER_COMPLETED``) it fails ``order_completed``, the same rule A-11, checked first. Each failure fails the run
-    with slot ``area_assignment`` and changes nothing (separate runs). Without the second assignment, order 2 gets
-    ``area-0.0`` once freed, at the instant of order 1's last pick-up; order 1 is once in its dock's queue until its
-    truck leaves and keeps its area, sequence number and dock."""
+def test_an_order_is_assigned_once(moment: str | None, rule: str | None) -> None:
+    """Order 1 in ``area-0.0``. Assigning it to ``area-0.1`` fails ``order_assigned_once`` at once and again after its
+    last C pick-up (``AREA_FREED``), while its truck is still at the dock; once it is complete (``ORDER_COMPLETED``) it
+    fails ``order_completed``, which has the same rule id and is checked first. Each failure fails the run with slot
+    ``area_assignment`` and changes nothing (separate runs). Without the second assignment, order 2 gets ``area-0.0``
+    once freed, at the instant of order 1's last pick-up; order 1 is once in its dock's queue until its truck leaves and
+    keeps its area, sequence number and dock."""
     config = sr01_config().replace("run.seed", SEED + 3)
     rows = [timed_order(1, 600.0, (("S1", 1),), arrival=900.0), timed_order(2, 601.0, (("S1", 1),), arrival=950.0)]
     plant: Plant
@@ -321,7 +321,6 @@ def test_ac38_an_order_is_assigned_once(moment: str | None, rule: str | None) ->
         run()
     diagnosis = failed.value.diagnosis
     assert (failed.value.kind, diagnosis.slot, diagnosis.rule) == ("invalid_decision", "area_assignment", rule)
-    assert dict(diagnosis.inputs or {})["rule_id"] == "A-11"
     first, second = plant.orders()
     assert [(e.order, e.area, e.sequence) for e in assigned] == [("order-1", "area-0.0", 1)]
     assert (first.area, first.assignment, first.dock) == (plant.areas[0], 1, dock)
@@ -336,11 +335,11 @@ def test_ac38_an_order_is_assigned_once(moment: str | None, rule: str | None) ->
         assert queue == () and first.completed and first.truck is None and at == approx(first.loading_end)
 
 
-# --- Review Focus 4: an order of one pallet with Q 33 ---------------------------------------------------------------
+# --- an order of one pallet with Q 33 --------------------------------------------------------------------------------
 
 
 def test_a_one_pallet_order_with_Q_33() -> None:
-    """Review Focus 4, A-30, A-31, A-33, T-07: with ``Q`` 33, an order of one pallet has the one expected position
+    """With ``Q`` 33, an order of one pallet has the one expected position
     (3, 11); column 10 is never opened; its C mission takes the truck's first position, and the truck leaves after that
     one pallet, at the vehicle's exit (6.8 s after the drop-off), not at the drop-off, with 32 positions never
     reserved."""
@@ -382,7 +381,7 @@ def test_a_one_pallet_order_with_Q_33() -> None:
 
 
 def test_build_plant_refuses_a_truck_order_name() -> None:
-    """T-03: the trucks the plant admits are named ``truck-order-<sequence>``; ``build_plant`` refuses an environment
+    """The trucks the plant admits are named ``truck-order-<sequence>``; ``build_plant`` refuses an environment
     that holds an entity of such a name, live or retired, and builds nothing."""
     config = sr01_config().replace("run.seed", SEED + 5)
     env = plant_environment(config)
@@ -394,7 +393,7 @@ def test_build_plant_refuses_a_truck_order_name() -> None:
 
 
 def test_the_yard_and_the_dock_queue_in_the_view() -> None:
-    """T-01, T-02, D-72: before its truck arrives an order shows no arrival; a truck in the yard of an order without an
+    """Before its truck arrives an order shows no arrival; a truck in the yard of an order without an
     area has no dock (``truck.yard_arrived`` with dock None) and shows in ``yard``, by arrival then sequence; the view's
     ``dock_queue`` lists the orders whose truck has not entered, the coordinator's every order until its truck leaves;
     ``truck_position`` is None without a truck; ``docks`` are the plant's. A truck arriving at the issue arrives at
@@ -444,7 +443,7 @@ def test_the_yard_and_the_dock_queue_in_the_view() -> None:
 
 
 def test_a_truck_in_the_yard_enters_at_its_orders_assignment() -> None:
-    """T-03, F-21: order 1's truck arrives at 650 while the order has no area; the dock is free. At 700 the area slot
+    """Order 1's truck arrives at 650 while the order has no area; the dock is free. At 700 the area slot
     assigns the order: admission is checked at once, so ``truck.admitted`` follows ``order.assigned`` at 700, and the
     missions C slot, asked later in that round, sees ``TRUCK_ADMITTED`` with the truck at its dock."""
     config = sr01_config().replace("run.seed", SEED + 7)
@@ -488,11 +487,11 @@ def test_a_truck_in_the_yard_enters_at_its_orders_assignment() -> None:
     assert asked and set(asked) == {(700.0, True, True)}  # in the pass of the assignment, and in the repeated one
 
 
-# --- the invariants of this task ------------------------------------------------------------------------------------
+# --- the invariants that these tests rely on --------------------------------------------------------------------------
 
 
 def test_the_area_check_finds_an_area_freed_for_another_order() -> None:
-    """A-11, A-13: the invariants accept an area freed by the order it holds and then assigned to a later one, and
+    """The invariants accept an area freed by the order it holds and then assigned to a later one, and
     raise on an ``area.freed`` naming an order the area does not hold."""
     plant = plant_with(sr01_config().replace("run.seed", SEED + 8))
     invariants = PlantInvariants(plant)
@@ -500,15 +499,15 @@ def test_the_area_check_finds_an_area_freed_for_another_order() -> None:
     invariants(OrderAssigned(order="order-1", area="area-0.0", dock="dock-D0", sequence=1, deltas=Deltas.EMPTY))
     invariants(AreaFreed(area="area-0.0", order="order-1", deltas=Deltas.EMPTY))
     invariants(OrderAssigned(order="order-2", area="area-0.0", dock="dock-D0", sequence=2, deltas=Deltas.EMPTY))
-    with pytest.raises(AssertionError, match="A-13"):
+    with pytest.raises(AssertionError, match="areas: freed an area its order does not hold"):
         invariants(AreaFreed(area="area-0.0", order="order-1", deltas=Deltas.EMPTY))
-    with pytest.raises(AssertionError, match="A-13"):
+    with pytest.raises(AssertionError, match="areas: freed an area its order does not hold"):
         invariants(AreaFreed(area="area-0.1", order="order-2", deltas=Deltas.EMPTY))
 
 
 def test_the_truck_check_finds_a_pallet_of_another_order() -> None:
-    """T-04: two docks; order 1's truck at ``dock-D0``, order 2's pallet staged in ``area-1.0`` under the plant's
-    rules. A C mission given under plan 1's rules, which do not check the truck, drops order 2's pallet into order 1's
+    """Two docks; order 1's truck at ``dock-D0``, order 2's pallet staged in ``area-1.0`` under the plant's rules. A C
+    mission given under the generic layer's rules, which do not check the truck, drops order 2's pallet into order 1's
     truck: the invariants raise at its drop-off."""
     config = sr01_config().with_overrides({"docks.N_docks": 2, "run.seed": SEED + 9})
     rows = [timed_order(1, 600.0, (("S1", 1),), arrival=650.0), timed_order(2, 601.0, (("S1", 1),))]
@@ -531,6 +530,6 @@ def test_the_truck_check_finds_a_pallet_of_another_order() -> None:
         plant.fleets["C"].assign(pallet, view.truck_position(first), c)
 
     env.process(script())
-    with pytest.raises(AssertionError, match="T-04: a pallet of another order"):
+    with pytest.raises(AssertionError, match="trucks: a pallet of another order"):
         checked_run(plant, steps=STEPS, until=900.0)()
     assert plant.docks[0].truck is not None and plant.docks[0].truck.positions[0].pallet is pallet

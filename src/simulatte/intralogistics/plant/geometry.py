@@ -1,18 +1,18 @@
-"""The plant's geometry, computed exactly from its configuration (companion §1.3, §3.1 to §3.3, S-11, S-22).
+"""The plant's geometry, computed exactly from its configuration.
 
 ``plant_geometry(config)`` places the production lines, the warehouse with its aisles, slots and cross aisles, the
 staging areas with their rows, columns and access nodes, the docks and the three interface backbones. Every value is
-read through ``exact`` and computed on ``Fraction``s (S-02): no float takes part, so a coordinate is the exact value of
-the companion's formula and its float, where one is needed, is ``float`` of that fraction.
+read through ``exact`` and computed on ``Fraction``s: no float takes part, so a coordinate is the exact value of
+its formula and its float, where one is needed, is ``float`` of that fraction.
 
-One procedure serves both orientations (G-20, G-25): the warehouse is described along the span direction (x in a
+One procedure serves both orientations: the warehouse is described along the span direction (x in a
 longitudinal warehouse, y in a transverse one), where spans, blocks and cross aisles follow each other, and across it,
 where the service aisles stand one per module; the orientation only says which of the two is x. The same procedure
 serves any number of cross aisles, docks and areas per dock, and centres the shorter of the warehouse and the dock
-groups in the layout's height, whichever it is (G-24, G-27).
+groups in the layout's height, whichever it is.
 
-``WarehouseDimensions`` and ``docks_height`` hold the formulas the sizer shares with the geometry (G-20 to G-23, S-11,
-S-22); the sizer imports them from here.
+``WarehouseDimensions`` and ``docks_height`` hold the formulas the sizer shares with the geometry;
+the sizer imports them from here.
 """
 
 from __future__ import annotations
@@ -32,16 +32,16 @@ from simulatte.intralogistics.plant.exact import exact
 from simulatte.intralogistics.plant.validation import ConfigError, validate
 
 Point2 = tuple[Fraction, Fraction]
-"""A point ``(x, y)`` of the layout, in metres (G-01)."""
+"""A point ``(x, y)`` of the layout, in metres."""
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Formulas shared with the sizer (G-20 to G-23, S-11, S-22)
+# Formulas shared with the sizer
 
 
 @dataclass(frozen=True)
 class WarehouseDimensions:
-    """The rack and aisle dimensions of a validated configuration, read exactly (G-20 to G-23, S-20, S-22)."""
+    """The rack and aisle dimensions of a validated configuration, read exactly."""
 
     layout: Literal["longitudinal", "transverse"]
     R: int
@@ -81,7 +81,7 @@ class WarehouseDimensions:
 
     @classmethod
     def from_config(cls, config: PlantConfig) -> WarehouseDimensions:
-        """Read the warehouse of ``config`` with its defaults filled; the configuration must validate (§2.5).
+        """Read the warehouse of ``config`` with its defaults filled; the configuration must validate.
         ``pallet_depth`` is the horizontal side that is not ``pallet_front``."""
         w = config.with_defaults().warehouse
         side_1, side_2, front = exact(w.pallet_side_1), exact(w.pallet_side_2), exact(w.pallet_front)  # ty: ignore[invalid-argument-type]
@@ -105,7 +105,8 @@ class WarehouseDimensions:
 
     @property
     def span_width(self) -> Fraction:
-        """G-20: ``b = R x pallet_front + (R - 1) x inter_pallet_clearance + 2 x side_clearance + s``."""
+        """The width of a rack span: ``b = R x pallet_front + (R - 1) x inter_pallet_clearance + 2 x side_clearance +
+        s``."""
         return (
             self.R * self.pallet_front
             + (self.R - 1) * self.inter_pallet_clearance
@@ -115,30 +116,31 @@ class WarehouseDimensions:
 
     @property
     def module_depth(self) -> Fraction:
-        """G-20: ``c = 2 x (pallet_depth + rear_clearance) + aisle_clear_width``."""
+        """The depth of a module, two racks and their aisle: ``c = 2 x (pallet_depth + rear_clearance) +
+        aisle_clear_width``."""
         return 2 * (self.pallet_depth + self.rear_clearance) + self.aisle_clear_width
 
     @property
     def l_x(self) -> Fraction:
-        """G-20: the module step along x, ``b`` longitudinal and ``c`` transverse."""
+        """The module step along x, ``b`` longitudinal and ``c`` transverse."""
         return self.span_width if self.layout == "longitudinal" else self.module_depth
 
     @property
     def l_y(self) -> Fraction:
-        """G-20: the module step along y, ``c`` longitudinal and ``b`` transverse."""
+        """The module step along y, ``c`` longitudinal and ``b`` transverse."""
         return self.module_depth if self.layout == "longitudinal" else self.span_width
 
     @property
     def unit_module_capacity(self) -> int:
-        """S-20: ``2 x R x n_levels``."""
+        """The rack slots of one module: ``2 x R x n_levels``."""
         return 2 * self.R * self.n_levels
 
     def span_count(self, N_x: int, N_y: int) -> int:
-        """G-21: the number of modules along the span direction, ``N_x`` longitudinal and ``N_y`` transverse."""
+        """The number of modules along the span direction, ``N_x`` longitudinal and ``N_y`` transverse."""
         return N_x if self.layout == "longitudinal" else N_y
 
     def footprint(self, N_x: int, N_y: int) -> tuple[Fraction, Fraction]:
-        """G-23: ``(X_warehouse, Y_warehouse)``; a transverse warehouse adds its two end aisles."""
+        """The warehouse's footprint ``(X_warehouse, Y_warehouse)``; a transverse warehouse adds its two end aisles."""
         n, s, l_cross = self.n_cross_aisles, self.upright_thickness, self.l_cross_aisles
         if self.layout == "longitudinal":
             return N_x * self.l_x + n * l_cross + (n + 1) * s, N_y * self.l_y
@@ -146,26 +148,28 @@ class WarehouseDimensions:
 
     @property
     def level_step(self) -> Fraction:
-        """S-22: ``pallet_height + top_clearance + beam_height``."""
+        """The height of one rack level: ``pallet_height + top_clearance + beam_height``."""
         return self.pallet_height + self.top_clearance + self.beam_height
 
     def level_heights(self) -> tuple[Fraction, ...]:
-        """S-22: ``level_height(j) = j x level_step`` for ``j = 0 ... n_levels - 1``."""
+        """The height of each level: ``level_height(j) = j x level_step`` for ``j = 0 ... n_levels - 1``."""
         return tuple(j * self.level_step for j in range(self.n_levels))
 
     @property
     def mean_height(self) -> Fraction:
-        """S-22: ``h = level_step x (n_levels - 1) / 2``."""
+        """The mean height of a slot: ``h = level_step x (n_levels - 1) / 2``."""
         return self.level_step * (self.n_levels - 1) / 2
 
 
 def docks_height(N_docks: int, p: int, g_s: Fraction, g_d: Fraction) -> Fraction:
-    """S-11: ``Y_docks = N_docks x (p x staging_width + (p - 1) x g_s) + (N_docks - 1) x g_d``."""
+    """The height of the docks with their staging areas: ``Y_docks = N_docks x (p x staging_width + (p - 1) x g_s) +
+    (N_docks - 1) x g_d``."""
     return N_docks * (p * exact(STAGING_WIDTH) + (p - 1) * g_s) + (N_docks - 1) * g_d
 
 
 def block_sizes(N: int, n: int) -> tuple[int, ...]:
-    """G-21: the modules of each of the ``n + 1`` blocks, in the order G-21 counts them (from the left in a
+    """The modules of each of the ``n + 1`` blocks that ``n`` cross aisles cut ``N`` modules into, counted from the left
+    in a
     longitudinal warehouse, from the top in a transverse one): ``N // (n + 1)`` each and one more for the first
     ``N mod (n + 1)``. ``(10, 2)`` gives ``(4, 3, 3)`` and ``(5, 1)`` gives ``(3, 2)``."""
     each, extra = divmod(N, n + 1)
@@ -188,18 +192,18 @@ class Box:
 
 @dataclass(frozen=True)
 class AisleGeometry:
-    """A service aisle (G-25, G-33). ``index`` counts the aisles from 0, from the bottom in a longitudinal warehouse
+    """A service aisle. ``index`` counts the aisles from 0, from the bottom in a longitudinal warehouse
     and from the left in a transverse one. ``axis`` is the aisle's y (longitudinal) or x (transverse).
 
     ``verticals`` holds, in increasing order, the coordinate along the aisle (x longitudinal, y transverse) of each
-    vertical: one per slot place ``q`` of each span, serving both sides and every level (K-03). ``spans`` holds one
+    vertical: one per slot place ``q`` of each span, serving both sides and every level. ``spans`` holds one
     ``(module, block)`` per span in the same order: ``module`` counts the modules along the aisle from 0, and
-    ``block`` is the index of the span's block in ``PlantGeometry.blocks`` (G-21's order, so that in a transverse
+    ``block`` is the index of the span's block in ``PlantGeometry.blocks`` (so that in a transverse
     warehouse, whose blocks are counted from the top, the spans of increasing y run from block ``n`` down to block 0).
     The verticals of span ``i`` are ``verticals[i * R:(i + 1) * R]``.
 
     ``ends`` are the aisle's two ends in increasing order: the warehouse accesses at its left and right edges for a
-    longitudinal aisle, its crossings with the centres of the lower and upper end aisles for a transverse one (G-33).
+    longitudinal aisle, its crossings with the centres of the lower and upper end aisles for a transverse one.
     """
 
     index: int
@@ -211,10 +215,10 @@ class AisleGeometry:
 
 @dataclass(frozen=True)
 class AreaGeometry:
-    """A staging area (G-11, G-27): area ``index`` (0 to ``p - 1``, from the bottom) of the dock group ``dock``
+    """A staging area: area ``index`` (0 to ``p - 1``, from the bottom) of the dock group ``dock``
     (from 0, from the bottom). ``box`` is its footprint; ``rows`` the y of rows 1, 2, 3 (from the bottom);
     ``columns`` the x of columns 1 to 11 (from the warehouse side); ``access`` the x of its left and right access
-    nodes, the two ends of every row (G-34)."""
+    nodes, the two ends of every row."""
 
     dock: int
     index: int
@@ -226,19 +230,20 @@ class AreaGeometry:
 
 @dataclass(frozen=True)
 class PlantGeometry:
-    """The plant's geometry in exact fractions (G-01 to G-31, S-11, S-22).
+    """The plant's geometry in exact fractions.
 
-    Pallets and staging (G-10, G-11): ``pallet_longitudinal_side`` (the longer horizontal side, along x in a staging
-    area), ``pallet_transverse_side`` (the shorter), ``pallet_depth`` (the side that is not ``pallet_front``, G-20)
-    and the grid margins ``margin_x`` and ``margin_y``. Warehouse (G-20 to G-25): the module steps ``l_x`` and
-    ``l_y``, the modules of each block ``blocks`` in G-21's order, the footprint ``X_warehouse`` x ``Y_warehouse`` and
-    its ``warehouse`` box, the ``capacity`` (S-20), the ``level_heights`` (S-22), the service ``aisles`` (by index),
+    Pallets and staging: ``pallet_longitudinal_side`` (the longer horizontal side, along x in a staging
+    area), ``pallet_transverse_side`` (the shorter), ``pallet_depth`` (the side that is not ``pallet_front``)
+    and the grid margins ``margin_x`` and ``margin_y``. Warehouse: the module steps ``l_x`` and
+    ``l_y``, the modules of each block ``blocks`` (from the left in a longitudinal warehouse, from the top in a
+    transverse one), the footprint ``X_warehouse`` x ``Y_warehouse`` and
+    its ``warehouse`` box, the ``capacity``, the ``level_heights``, the service ``aisles`` (by index),
     the centres of the internal ``cross_aisles`` along the span direction in increasing order, and the centres of
-    the lower and upper ``end_aisles`` (a transverse warehouse only; empty otherwise). Placement (S-11, G-24, G-27):
+    the lower and upper ``end_aisles`` (a transverse warehouse only; empty otherwise). Placement:
     ``Y_docks``, ``Y_layout`` and the offsets of the warehouse and of the dock groups. ``lines`` are the production
-    lines' nodes, line ``i`` at index ``i - 1`` (G-26); ``areas`` the staging areas by dock, then by area; ``docks``
-    the dock nodes by dock (G-27); ``x_A``, ``x_B`` and ``x_C`` the interface backbones (G-31); ``area_start`` the x
-    at which every staging area starts (G-27).
+    lines' nodes, line ``i`` at index ``i - 1``; ``areas`` the staging areas by dock, then by area; ``docks``
+    the dock nodes by dock; ``x_A``, ``x_B`` and ``x_C`` the interface backbones; ``area_start`` the x
+    at which every staging area starts.
     """
 
     pallet_longitudinal_side: Fraction
@@ -271,7 +276,7 @@ class PlantGeometry:
 
 
 def _num(config: PlantConfig, path: str) -> Fraction:
-    """The exact value at ``path`` of a validated configuration with its defaults filled (S-02)."""
+    """The exact value at ``path`` of a validated configuration with its defaults filled."""
     return exact(config.get(path))
 
 
@@ -282,7 +287,7 @@ def _count(config: PlantConfig, path: str) -> int:
 
 @dataclass(frozen=True)
 class _Racks:
-    """The warehouse along its span direction (G-21, G-22, G-25): the verticals, the spans and the centres of the
+    """The warehouse along its span direction: the verticals, the spans and the centres of the
     cross and end aisles, as coordinates along that direction."""
 
     verticals: tuple[Fraction, ...]
@@ -294,12 +299,12 @@ class _Racks:
 def _racks(w: WarehouseDimensions, blocks: tuple[int, ...], start: Fraction, end: Fraction) -> _Racks:
     """Walk the warehouse from ``start`` to ``end`` along the span direction.
 
-    G-23: a transverse warehouse opens and closes with an end aisle of width ``l_cross_aisles``; a longitudinal one
-    has none. G-21: the blocks follow each other with an internal cross aisle between two consecutive ones, in the
-    order G-21 counts them (from the left) in a longitudinal warehouse and in the reverse order (G-21 counts from
-    the top) in a transverse one. G-22: every span is ``span_width`` long and starts with its own upright, and every
-    block ends with one more upright of thickness ``s``. G-25: a span starting at ``x_s`` has slot ``q = 1 ... R`` at
-    ``x_s + s + side_clearance + (q - 1) x (pallet_front + inter_pallet_clearance) + pallet_front / 2``. G-33: a
+    A transverse warehouse opens and closes with an end aisle of width ``l_cross_aisles``; a longitudinal one
+    has none. The blocks follow each other with an internal cross aisle between two consecutive ones, in the order of
+    ``blocks`` (from the left) in a longitudinal warehouse and in the reverse order (``blocks`` counts from the top)
+    in a transverse one. Every span is ``span_width`` long and starts with its own upright, and every block ends with
+    one more upright of thickness ``s``. A span starting at ``x_s`` has slot ``q = 1 ... R`` at
+    ``x_s + s + side_clearance + (q - 1) x (pallet_front + inter_pallet_clearance) + pallet_front / 2``. A
     longitudinal aisle ends at the warehouse's edges and a transverse one at the centres of its end aisles.
     """
     longitudinal = w.layout == "longitudinal"
@@ -324,34 +329,44 @@ def _racks(w: WarehouseDimensions, blocks: tuple[int, ...], start: Fraction, end
 
 
 def plant_geometry(config: PlantConfig) -> PlantGeometry:
-    """The geometry of a complete configuration, every value exact (S-02).
+    """Compute the geometry of a complete configuration, every value exact.
 
-    ``config`` must validate with every count given (X-04, X-12); otherwise ``ConfigError`` lists the error problems
-    of ``validate(config)``. Defaults are read where a value is absent (X-10). The rules, in the order they are
-    applied:
+    Defaults are read where a value is absent. The rules, in the order they are applied:
 
-    - G-10, G-11: the longer horizontal pallet side is longitudinal in a staging area, the shorter transverse;
+    - Pallets on the staging grid: the longer horizontal pallet side is longitudinal in a staging area, the shorter
+      transverse;
       ``margin_x = (L_staging - 11 x pallet_longitudinal_side) / 2`` and
       ``margin_y = (staging_width - 3 x pallet_transverse_side) / 2``.
-    - G-20, G-23: ``l_x``, ``l_y`` and the footprint, through ``WarehouseDimensions``; S-20 the capacity
-      ``N_x x N_y x 2 x R x n_levels``; S-22 the level heights.
-    - S-11, G-24, G-27: ``Y_docks``, ``Y_layout = max(Y_warehouse, Y_docks)``,
+    - Warehouse: ``l_x``, ``l_y`` and the footprint, through ``WarehouseDimensions``; the capacity
+      ``N_x x N_y x 2 x R x n_levels``; the level heights.
+    - Placement: ``Y_docks``, ``Y_layout = max(Y_warehouse, Y_docks)``,
       ``y_offset_warehouse = (Y_layout - Y_warehouse) / 2`` and ``y_offset_docks = (Y_layout - Y_docks) / 2``; the
-      warehouse spans x from ``d_1`` to ``d_1 + X_warehouse`` (G-01: the origin is the bottom-left corner of what
+      warehouse spans x from ``d_1`` to ``d_1 + X_warehouse`` (the origin is the bottom-left corner of what
       the lines, the warehouse, the areas and the docks enclose).
-    - G-21, G-22, G-25, G-33: the blocks, the spans and their verticals, the cross and end aisles (``_racks``); the
+    - Racks: the blocks, the spans and their verticals, the cross and end aisles (``_racks``); the
       aisle of module ``j`` across the span direction has its axis at
       ``offset + j x module_depth + pallet_depth + rear_clearance + aisle_clear_width / 2``, ``offset`` being
       ``y_offset_warehouse`` (longitudinal) or ``d_1`` (transverse).
-    - G-26: line ``i`` at ``(0, y_offset_warehouse + i x Y_warehouse / (N_lines + 1))``.
-    - G-27, G-11: dock group ``g`` starts at ``y_offset_docks + g x (p x staging_width + (p - 1) x g_s + g_d)``; its
+    - Lines: line ``i`` at ``(0, y_offset_warehouse + i x Y_warehouse / (N_lines + 1))``.
+    - Docks and staging areas: dock group ``g`` starts at ``y_offset_docks + g x (p x staging_width + (p - 1) x g_s +
+      g_d)``; its
       area ``a`` has its base ``a x (staging_width + g_s)`` above; every area spans x from
       ``area_start = d_1 + X_warehouse + d_2`` to ``area_start + L_staging``, with row ``r`` at
       ``base + margin_y + (r - 1/2) x pallet_transverse_side`` and column ``c`` at
       ``area_start + margin_x + (c - 1/2) x pallet_longitudinal_side``; the dock of group ``g`` is at
       ``(area_start + L_staging + d_3, the centre of its group)``.
-    - G-31: ``x_A = d_1 / 2``, ``x_B = d_1 + X_warehouse + d_2 / 2``,
+    - Backbones: ``x_A = d_1 / 2``, ``x_B = d_1 + X_warehouse + d_2 / 2``,
       ``x_C = d_1 + X_warehouse + d_2 + L_staging + d_3 / 2``.
+
+    Args:
+        config: A configuration with every count given.
+
+    Returns:
+        The geometry: the pallet and staging grid, the warehouse with its aisles, the lines, the staging areas, the
+        docks and the backbones, in metres from the bottom-left corner.
+
+    Raises:
+        ConfigError: ``validate(config)`` finds an error. It lists every one.
     """
     errors = [p for p in validate(config) if p.severity == "error"]
     if errors:
@@ -366,13 +381,13 @@ def plant_geometry(config: PlantConfig) -> PlantGeometry:
     d_1, d_2, d_3 = _num(c, "network.d_1"), _num(c, "network.d_2"), _num(c, "network.d_3")
     L, width = exact(L_STAGING), exact(STAGING_WIDTH)
 
-    # G-10, G-11: the pallet on the staging grid.
+    # The pallet on the staging grid.
     side_1, side_2 = _num(c, "warehouse.pallet_side_1"), _num(c, "warehouse.pallet_side_2")
     long_side, short_side = max(side_1, side_2), min(side_1, side_2)
     margin_x = (L - STAGING_COLUMNS * long_side) / 2
     margin_y = (width - STAGING_ROWS * short_side) / 2
 
-    # G-23, S-11, G-24: footprints and placement.
+    # Footprints and placement.
     X_warehouse, Y_warehouse = w.footprint(N_x, N_y)
     Y_docks = docks_height(N_docks, p, g_s, g_d)
     Y_layout = max(Y_warehouse, Y_docks)
@@ -380,7 +395,7 @@ def plant_geometry(config: PlantConfig) -> PlantGeometry:
     y_offset_docks = (Y_layout - Y_docks) / 2
     warehouse = Box(d_1, y_offset_warehouse, d_1 + X_warehouse, y_offset_warehouse + Y_warehouse)
 
-    # G-21, G-22, G-25, G-33: along the span direction, then one aisle per module across it.
+    # Along the span direction, then one aisle per module across it.
     blocks = block_sizes(w.span_count(N_x, N_y), w.n_cross_aisles)
     along, across = (
         ((warehouse.x0, warehouse.x1), warehouse.y0) if longitudinal else ((warehouse.y0, warehouse.y1), warehouse.x0)
@@ -397,10 +412,10 @@ def plant_geometry(config: PlantConfig) -> PlantGeometry:
         ends = (point(racks.ends[0], axis), point(racks.ends[1], axis))
         aisles.append(AisleGeometry(j, axis, racks.verticals, racks.spans, ends))
 
-    # G-26: the production lines.
+    # The production lines.
     lines = tuple((Fraction(0), y_offset_warehouse + i * Y_warehouse / (N_lines + 1)) for i in range(1, N_lines + 1))
 
-    # G-27, G-11: dock groups, their areas and docks.
+    # Dock groups, their areas and docks.
     area_start = d_1 + X_warehouse + d_2
     group_height = p * width + (p - 1) * g_s
     columns = tuple(

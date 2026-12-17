@@ -1,6 +1,7 @@
-"""The demand intake of the plant (companion D-01 to D-03, D-10, D-11, D-70, D-72, R-03, R-07; plan 3a Task 38) and
-the gate of Task 38: SR-01 builds and runs to its horizon with slots that decide nothing, issuing its five orders, with
-the plant's invariants and their lane checks after every event."""
+"""The demand intake of the plant: what a generator receives, when an order is issued, and the checks that make a
+demand error. Also the small reference plant (``sr01_config()``) built and run to its horizon with slots that decide
+nothing, issuing its five orders, with the plant's invariants and their lane checks after every event, and the
+invariants' own checks fed violations."""
 
 from __future__ import annotations
 
@@ -43,14 +44,14 @@ from tests.intralogistics.plant.support import (
 )
 
 STEPS = 10_000
-"""The cap of SimPy steps of an SR-01 run whose slots decide nothing: it takes about 30."""
+"""The cap of SimPy steps of a run of the small reference plant whose slots decide nothing: it takes about 30."""
 
 SR01 = sr01_config()
 COMPOSITION = (("S1", 4), ("S2", 2))
 
 
 class Spy(IdleSlot):
-    """A charging slot (the one slot the round of Task 38 asks) that listens to ``ORDER_ISSUED`` and records, at each
+    """A charging slot that listens to ``ORDER_ISSUED`` and records, at each
     round, the time and the subjects raised with it."""
 
     listens = frozenset({PlantTrigger.ORDER_ISSUED})
@@ -79,12 +80,12 @@ def failures(plant: Plant) -> list[RunFailed]:
     return found
 
 
-# --- the gate ------------------------------------------------------------------------------------------------------
+# --- the reference plant with idle slots ---------------------------------------------------------------------------
 
 
-def test_gate_sr01_runs_to_its_horizon_with_idle_slots() -> None:
-    """SR-01 with ``idle_controller()``: five orders issued at 600 ... 3000 s, none at 3600 s, the generator asked six
-    times, and the plant's invariants with their lane checks after every event, to the horizon."""
+def test_sr01_runs_to_its_horizon_with_idle_slots() -> None:
+    """The small reference plant with ``idle_controller()``: five orders issued at 600 ... 3000 s, none at 3600 s, the
+    generator asked six times, and the plant's invariants with their lane checks after every event, to the horizon."""
     demand = fixed_demand(orders_of(SR01, *SR01_ROWS))
     spy = Spy()
     plant = plant_of(demand, charging=spy)
@@ -102,13 +103,13 @@ def test_gate_sr01_runs_to_its_horizon_with_idle_slots() -> None:
     assert [event.appointment for event in events] == [1800.0, 2400.0, 3000.0, 3600.0, 4200.0]
     assert [event.deadline for event in events] == [2400.0, 3000.0, 3600.0, 4200.0, 4800.0]
     assert {event.composition for event in events} == {COMPOSITION}
-    assert "deviation" not in OrderIssued.payload_fields  # D-72
+    assert "deviation" not in OrderIssued.payload_fields  # a realisation is not shown before its event
     assert [generator.asks for generator in demand.generators] == [6]  # the sixth order, at 3600 s, is dropped
 
     orders = plant.orders()
     assert [order.id for order in orders] == [f"order-{n}" for n in range(1, 6)]
     assert [order.release for order in orders] == [600.0, 1200.0, 1800.0, 2400.0, 3000.0]  # appointment - k
-    # T-01 (Task 43): a truck arrives at its order's actual arrival when it is before the horizon
+    # a truck arrives at its order's actual arrival when it is before the horizon
     assert [order.actual_arrival for order in orders] == [1800.0, 2400.0, 3000.0, None, None]
     assert all(not hasattr(order, "deviation") for order in orders)
     assert {tuple((sku.id, q) for sku, q in order.composition) for order in orders} == {COMPOSITION}
@@ -122,7 +123,8 @@ def test_gate_sr01_runs_to_its_horizon_with_idle_slots() -> None:
 
 
 def test_the_context_a_generator_receives() -> None:
-    """D-03: the SKU list, Q, the demand parameters and k, and the generator's own streams; nothing of the state."""
+    """A generator's context: the SKU list, Q, the demand parameters and k, and the generator's own streams; nothing of
+    the state."""
     demand = fixed_demand([])
     plant = plant_of(demand)
     assert demand.contexts == []  # the factory is called at activation
@@ -147,7 +149,7 @@ def test_the_order_record() -> None:
 
 
 def test_an_order_at_or_after_the_horizon_is_dropped_unchecked() -> None:
-    """D-70: an order whose issue is at or after the end of the run is not issued, not checked, and ends the intake."""
+    """An order whose issue is at or after the end of the run is not issued, not checked, and ends the intake."""
     for issue in (3600.0, 5000.0):
         bad = Order(sequence=7, issue=issue, composition=(("S9", 0),), appointment=0.0, deviation=0.0, deadline=0.0)
         demand = fixed_demand([bad, *orders_of(SR01, (600.0, COMPOSITION))])
@@ -174,17 +176,17 @@ def test_an_order_is_issued_at_its_exact_time(issues: tuple[float, float]) -> No
     assert [event.t for event in events] == list(issues)
 
 
-# --- demand errors (D-02, R-07) -----------------------------------------------------------------------------------
+# --- demand errors ------------------------------------------------------------------------------------------------
 
 
 def first(**changes: Any) -> list[Order]:
-    """SR-01's first two orders, the first changed by `changes`."""
+    """The small reference plant's first two orders, the first changed by `changes`."""
     orders = orders_of(SR01, *SR01_ROWS[:2])
     return [dataclasses.replace(orders[0], **changes), orders[1]]
 
 
 def second(**changes: Any) -> list[Order]:
-    """SR-01's first two orders, the second changed by `changes`."""
+    """The small reference plant's first two orders, the second changed by `changes`."""
     orders = orders_of(SR01, *SR01_ROWS[:2])
     return [orders[0], dataclasses.replace(orders[1], **changes)]
 
@@ -220,12 +222,12 @@ def test_a_demand_violation_raises_a_demand_error(case: str) -> None:
     assert error.constraint.startswith(constraint), error.constraint
     assert "script" in str(error) and f"order {order.sequence}" in str(error) and constraint in str(error)
     assert plant.env.now == when
-    assert failed == [] and plant.env.failure is None  # R-07: not a RunFailure
+    assert failed == [] and plant.env.failure is None  # a demand error is not a RunFailure
     assert [issued.sequence for issued in plant.orders()] == list(range(1, index))
 
 
 def test_a_declared_quantity_is_checked_at_the_issue() -> None:
-    """D-02: a generator that declares its orders' size is held to it; without the declaration the order stands."""
+    """A generator that declares its orders' size is held to it; without the declaration the order stands."""
     orders = orders_of(SR01, (600.0, (("S1", 3), ("S2", 2))))
     plant = plant_of(fixed_demand(orders, quantity=6))
     run = checked_run(plant, steps=STEPS)
@@ -257,7 +259,10 @@ class Odd(Exception):
 
 @pytest.mark.parametrize(
     "error",
-    [ConfigError([Problem("demand.composition", "missing", "a composition", "D-60", "error")]), Odd("one", "two")],
+    [
+        ConfigError([Problem("demand.composition", "missing", "a composition", "custom_composer", "error")]),
+        Odd("one", "two"),
+    ],
     ids=["ConfigError", "odd"],
 )
 def test_what_a_factory_raises_comes_out_unchanged(error: Exception) -> None:
@@ -288,8 +293,8 @@ def test_a_demand_error_survives_simpy_copying_it() -> None:
 
 
 def drawn_issues(sequences: int = 1000, horizon: float = 3600.0) -> list[float]:
-    """The issue times of `sequences` seeded one-hour runs of a Poisson process of mean interarrival 600 s (the
-    guide's), summed in floats as a generator does."""
+    """The issue times of `sequences` seeded one-hour runs of a Poisson process of mean interarrival 600 s, summed in
+    floats as a generator does."""
     issues = []
     for seed in range(sequences):
         rng = random.Random(seed)
@@ -300,10 +305,10 @@ def drawn_issues(sequences: int = 1000, horizon: float = 3600.0) -> list[float]:
     return issues
 
 
-def test_the_intake_accepts_every_appointment_d11_computes_with_the_lead_equal_to_k() -> None:
-    """D-02 (W79): SR-01's lead time is its constant 1200 s and its ``k`` is 1200 s, so ``appointment = issue + L`` is
-    ``issue + k`` in floats, and the intake accepts it for every drawn issue; ``appointment - issue >= k`` in floats
-    refused it for about a tenth of them."""
+def test_the_intake_accepts_every_appointment_computed_with_the_lead_equal_to_k() -> None:
+    """The small reference plant's lead time is its constant 1200 s and its ``k`` is 1200 s, so ``appointment = issue
+    + L`` is ``issue + k`` in floats, and the intake, which tests ``appointment >= issue + k``, accepts it for every
+    drawn issue; the difference ``appointment - issue >= k`` in floats would refuse about a tenth of them."""
     k, skus = 1200.0, ("S1", "S2")
     issues = drawn_issues()
     short = [issue for issue in issues if (issue + k) - issue < k]
@@ -315,7 +320,7 @@ def test_the_intake_accepts_every_appointment_d11_computes_with_the_lead_equal_t
 
 
 def test_the_intake_accepts_a_deviation_equal_to_minus_the_lead() -> None:
-    """D-02 (W79), D-11, D-12: with a deviation of minus the lead (``L_min + deviation_min = 0``) the actual arrival is
+    """With a deviation of minus the lead (``L_min + deviation_min = 0``) the actual arrival is
     the issue; ``fl(fl(issue + L) - L)`` falls below the issue for some issue times, and the intake accepts it."""
     lead, skus = 1200.0, ("S1", "S2")
     below = [issue for issue in drawn_issues() if (issue + lead) - lead < issue]
@@ -327,8 +332,8 @@ def test_the_intake_accepts_a_deviation_equal_to_minus_the_lead() -> None:
         assert check_order(order, previous=None, skus=skus, k=lead, Q=6) is None, order
 
 
-def test_the_boundary_of_d02() -> None:
-    """D-02: an appointment at exactly ``issue + k`` is accepted, the float below it is refused with both sides
+def test_the_boundary_of_the_check_of_an_order_s_times() -> None:
+    """An appointment at exactly ``issue + k`` is accepted, the float below it is refused with both sides
     printed; likewise an actual arrival at ``issue`` and the float below ``issue - deviation``."""
     skus, k, issue = ("S1", "S2"), 1200.0, 848.0320216211587
     exact_ = issue + k
@@ -382,7 +387,7 @@ def test_a_factory_whose_check_raises_builds_nothing() -> None:
 
     def refuse(config: Any) -> None:
         seen.append(config)
-        raise ConfigError([Problem("demand.composition", "missing", "a composition", "D-60", "error")])
+        raise ConfigError([Problem("demand.composition", "missing", "a composition", "custom_composer", "error")])
 
     demand = fixed_demand([])
     demand.check = refuse  # type: ignore[attr-defined]
@@ -410,11 +415,11 @@ def test_a_demand_error_out_of_a_debug_environment() -> None:
 
 
 def test_the_plant_invariants_hold_through_lane_traffic() -> None:
-    """SR-01 with its slots idle but for ``NearestParking``, and missions given through the fleets: B-1 drops a pallet
-    at row 1, column 11 of ``area-0.0`` and parks; C-1 then loads it into a truck while A-1 drops another at column 10.
-    C-1 waits for the row on ``C:0``, the node before its junction, while B-1 leaves the row; the truck departs with
-    its pallet. The invariants and their lane checks hold after every event, and ``LaneCounts`` counts that wait as
-    the one wait for a row."""
+    """The small reference plant with its slots idle but for ``NearestParking``, and missions given through the fleets:
+    B-1 drops a pallet at row 1, column 11 of ``area-0.0`` and parks; C-1 then loads it into a truck while A-1 drops
+    another at column 10. C-1 waits for the row on ``C:0``, the node before its junction, while B-1 leaves the row; the
+    truck departs with its pallet. The invariants and their lane checks hold after every event, and ``LaneCounts``
+    counts that wait as the one wait for a row."""
     from simulatte.intralogistics.dock import Truck
     from simulatte.intralogistics.pallet import create_pallet
     from simulatte.intralogistics.policies import NearestParking
@@ -460,7 +465,7 @@ def test_the_plant_invariants_hold_through_lane_traffic() -> None:
     run()
     assert done and env.now == 600.0 and env.failure is None
     assert ("C-1", "C:0", ("lane:SA0.0:1", "C:0~C:1", "C:1"), ("B-1",)) in waits
-    # the counts of the lane test of Task 47 find that wait for a row, B-1 holding its zone
+    # ``LaneCounts`` finds that wait for a row, B-1 holding its zone
     assert (counts.waits, counts.row_waits) == (len(waits), 1)
     assert [(agv.id, agv.current_node.id) for agv in (a, b, c)] == [("A-1", "PA"), ("B-1", "PB"), ("C-1", "PC")]
     assert invariants.departed == {"S1": 1} and invariants.created == {"S1": 2}
@@ -469,8 +474,8 @@ def test_the_plant_invariants_hold_through_lane_traffic() -> None:
 
 
 def invariants_of(**pallets: Any) -> tuple[Plant, PlantInvariants]:
-    """SR-01, activated, with the invariants attached; `pallets` maps a staging position (row, column) of
-    ``area-0.0`` to a SKU id to create there before activation."""
+    """The small reference plant, activated, with the invariants attached; `pallets` maps a staging position (row,
+    column) of ``area-0.0`` to a SKU id to create there before activation."""
     from simulatte.intralogistics.pallet import create_pallet
 
     plant = plant_of(fixed_demand([]))
@@ -512,7 +517,7 @@ def test_the_lane_checks_find_what_they_look_for() -> None:
 
     _, invariants = invariants_of()
     move(invariants, "B-1", ("B:2", "B:1"))
-    wait(invariants, "B-1", "SA0.0:1.in", ("B:1~SA0.0:1.in", "SA0.0:1.in"))  # W70: for the connector alone
+    wait(invariants, "B-1", "SA0.0:1.in", ("B:1~SA0.0:1.in", "SA0.0:1.in"))  # for the connector alone: allowed
     with pytest.raises(AssertionError, match="on its access node or junction"):
         wait(invariants, "B-1", "SA0.0:1.in", ("lane:SA0.0:1", "B:1~SA0.0:1.in"))
     _, invariants = invariants_of()
@@ -538,7 +543,7 @@ def test_conservation_finds_a_pallet_that_left_the_plant() -> None:
     pallet = create_pallet(plant.stands[0].position, plant.coordinator.skus["S2"])
     PlantInvariants(plant)
     plant.env.activate()
-    with pytest.raises(AssertionError, match="C-07"):
+    with pytest.raises(AssertionError, match="conservation"):
         remove_pallet(pallet)
 
 

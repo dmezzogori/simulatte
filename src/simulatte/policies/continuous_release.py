@@ -49,13 +49,22 @@ class ContinuousRelease:
     - ``on_arrival_release``: Wired via ``psp.on_arrival()``. When a job enters
       the PSP, immediately releases it if its first server is idle and norms permit.
 
-    Construction is *active* (like ``Slar``): the instance sets
-    ``CorrectedWIPStrategy`` on the shopfloor, a completion-triggered release,
-    and ``on_arrival_release`` on PSP arrival.
+    Constructing it sets ``CorrectedWIPStrategy`` on the shop floor and wires both triggers in.
 
     Example:
         ```python
-        cr = ContinuousRelease(shopfloor=shopfloor, psp=psp, wl_norm=5.0)
+        from simulatte import Environment
+        from simulatte.policies.continuous_release import ContinuousRelease
+        from simulatte.psp import PreShopPool
+        from simulatte.scenario import Scenario
+
+        env = Environment(seed=1)
+        scenario = Scenario()
+        shop_floor, servers = scenario.build_floor(env)
+        psp = PreShopPool(env=env, shopfloor=shop_floor)
+        router = scenario.build_router(env, shop_floor, servers, psp=psp)
+        cr = ContinuousRelease(shopfloor=shop_floor, psp=psp, wl_norm=5.0)
+        env.run(until=1000)
         ```
     """
 
@@ -111,6 +120,7 @@ class ContinuousRelease:
         """On PSP arrival, release to idle first server if norms permit.
 
         Guards:
+
         - If job not in psp: return (idempotence, another callback may have released it).
         - If first server is not idle: return.
         - If norms would be violated: return.

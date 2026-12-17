@@ -1,4 +1,4 @@
-"""Trace reader (spec §11.1, §11.3): seeking, damage, limits, manifest and verification."""
+"""Trace reader: seeking, damage, limits, manifest and verification."""
 
 from __future__ import annotations
 
@@ -885,8 +885,8 @@ def _cell_trace(tmp_path: Path, name: str, values: tuple[Any, ...], deltas: Delt
 def test_replay_compares_values_by_canonical_encoding(
     tmp_path: Path, name: str, values: tuple[Any, ...], op: Any, expected: tuple[Any, ...]
 ) -> None:
-    """Ruling R31: NaN round-trips (check() passed snapshots through ==, and removing NaN failed after decoding),
-    and bool/int, int/float and signed zeros stay distinct when replay looks up a value (Codex probe_replay)."""
+    """NaN round-trips (``==`` cannot compare snapshots that hold it, nor find it to remove it after decoding),
+    and bool/int, int/float and signed zeros stay distinct when replay looks up a value."""
     from simulatte._wire import canonical_pack
 
     trace = _cell_trace(tmp_path, name, values, Deltas.EMPTY if op is None else Deltas((op,)))
@@ -971,8 +971,8 @@ _HOSTILE_INITIAL = {
 @pytest.mark.parametrize("name", sorted(_HOSTILE_INITIAL))
 def test_hostile_records_are_corruption(tmp_path: Path, name: str) -> None:
     """Checksummed but malformed INITIAL records raise TraceCorrupted at open, never another exception, as in the
-    TypeScript reader (``studio/packages/trace/test/hostile.test.ts``). Codex probe_hostile: a list state opened and
-    then raised AttributeError on seek; an infinite seq raised OverflowError."""
+    TypeScript reader (``studio/packages/trace/test/hostile.test.ts``): not an AttributeError on seek for a list
+    state, nor an OverflowError for an infinite seq."""
     with pytest.raises(TraceCorrupted):
         Trace.open(_hostile_trace(tmp_path, name, _HOSTILE_INITIAL[name]))
 
@@ -1008,7 +1008,7 @@ def _records_trace(
     footer_changes: Any = None,
     kpis: tuple[Any, ...] = (),
 ) -> Path:
-    """A complete hand-made trace with one chunk holding `event` (Codex probe_records), for record-level damage."""
+    """A complete hand-made trace with one chunk holding `event` for record-level damage."""
     header: Any = {
         "features": {"required": ["wire-v1", "deltas-v1", "chunks-zlib"]},
         "level": "full",
@@ -1070,9 +1070,9 @@ _NAN_TIMES: dict[str, dict[str, Any]] = {
 
 @pytest.mark.parametrize("where", sorted(_NAN_TIMES))
 def test_nan_cursor_times_are_corruption(tmp_path: Path, where: str) -> None:
-    """Ruling R35: a NaN time in a cursor, an index entry, an event or a KPI sample is corruption in both readers
-    (``studio/packages/trace/test/records.test.ts``). Codex probe_nan_cursor: a NaN footer time hid a recorded event,
-    and CPython and PyPy disagreed on NaN event times."""
+    """A NaN time in a cursor, an index entry, an event or a KPI sample is corruption in both readers
+    (``studio/packages/trace/test/records.test.ts``): a NaN footer time would hide a recorded event, and CPython
+    and PyPy order NaN event times differently."""
     with pytest.raises(TraceCorrupted):
         _read_everything(_records_trace(tmp_path, where, **_NAN_TIMES[where]))
 
@@ -1107,8 +1107,8 @@ _MALFORMED_RECORDS: dict[str, dict[str, Any]] = {
 
 @pytest.mark.parametrize("name", sorted(_MALFORMED_RECORDS))
 def test_malformed_records_are_corruption_in_both_readers(tmp_path: Path, name: str) -> None:
-    """Codex probe_records: the Python reader applied ``remove`` to a string field ("ab" -> "b") and ``create`` with
-    an empty array as state, which the TypeScript reader rejects (``studio/packages/trace/test/records.test.ts``)."""
+    """``remove`` on a string field (which would turn "ab" into "b") and ``create`` with an empty array as state are
+    corruption, as in the TypeScript reader (``studio/packages/trace/test/records.test.ts``)."""
     with pytest.raises(TraceCorrupted):
         _read_everything(_records_trace(tmp_path, name, **_MALFORMED_RECORDS[name]))
 

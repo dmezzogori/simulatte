@@ -1,4 +1,4 @@
-"""Verification of a full-level replay against the original result (design 6, D31, D100).
+"""Verification of a full-level replay against the original result.
 
 A replay re-executes a committed request at ``full`` level. It is ``verified`` only
 when its trace verifies and it reproduces the original's semantic digest, every KPI

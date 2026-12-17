@@ -1,12 +1,12 @@
-"""Demand profiles, their composer, their summaries and the mono-SKU calibration (companion D-20 to D-23, D-30 to
-D-33 and D-50 to D-54; plan 4's P4-D1 and P4-D6).
+"""Demand profiles, their composer, their summaries and the mono-SKU calibration.
 
-A :class:`Profile` is a saved :class:`ProfileSpec` read in floats (D-20). :class:`ProfileComposer` draws an order's
-composition from the stream it is given, with the methods of ``random.Random`` that D-22 names and no other (P4-D1).
-:func:`expected_summary` and :func:`observed_summary` give the summaries of D-30 and D-31 with the notices of D-32;
-:func:`exact_shares` gives the sizer the pallet shares of D-30 in exact fractions (D-33). :func:`calibrate` computes
-the record of D-54: the bases of D-51 and the common scale ``sigma`` found by bisection on ``log sigma`` (D-52, P4-D6).
-Every sum of floats here is ``math.fsum`` (W53).
+A :class:`Profile` is a saved :class:`ProfileSpec` read in floats. :class:`ProfileComposer` draws an order's
+composition from the stream it is given, with the methods ``random``, ``gammavariate`` and ``binomialvariate`` of
+``random.Random`` and no other. :func:`expected_summary` and :func:`observed_summary` give the expected and the
+observed summaries of a demand, with a notice for each SKU without demand; :func:`exact_shares` gives the sizer the
+expected pallet shares in exact fractions. :func:`calibrate` computes the record of the mono-SKU calibration: the
+base concentration of each profile and the common scale ``sigma`` found by bisection on ``log sigma``.
+Every sum of floats here is ``math.fsum``.
 """
 
 from __future__ import annotations
@@ -47,12 +47,12 @@ _TARGET_PATH = "demand.composition.mono_sku_percentage"
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Profiles (D-20)
+# Profiles
 
 
 @dataclass(frozen=True)
 class Profile:
-    """A profile in floats (D-20): its index ``z`` from 1, its id, its ordered support, the normalised weights ``p``
+    """A profile in floats: its index ``z`` from 1, its id, its ordered support, the normalised weights ``p``
     of its SKUs, its probability ``w`` and its concentration ``alpha``."""
 
     index: int
@@ -64,7 +64,7 @@ class Profile:
 
     @classmethod
     def from_spec(cls, spec: ProfileSpec, index: int) -> Profile:
-        """Read ``spec`` as profile ``index`` (D-20): ``p_zi = weight / fsum(weights)`` in floats, ``w`` its
+        """Read ``spec`` as profile ``index``: ``p_zi = weight / fsum(weights)`` in floats, ``w`` its
         probability and ``alpha`` its concentration, which must be given (``ValueError`` otherwise)."""
         if spec.alpha is None:
             raise ValueError(f"Profile.from_spec: the profile {spec.id!r} has no concentration alpha")
@@ -78,11 +78,11 @@ def _profile(spec: ProfileSpec, index: int, alpha: float) -> Profile:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# The composer (D-21, D-22)
+# The composer
 
 
 class ProfileComposer:
-    """Draws the composition of an order from the profiles (D-21, D-22).
+    """Draws the composition of an order from the profiles.
 
     Per order, in this order: ``u = rng.random()``; z is the first profile with ``u < c_z``, where the prefix sums
     ``c_z = fsum(w_1 ... w_z)`` are computed once here, else the last profile with ``w_z > 0``. A profile of one SKU
@@ -92,7 +92,7 @@ class ProfileComposer:
     kept in logarithms so that small concentrations do not underflow. Then, with ``n = Q`` and ``m = 1.0``, each SKU
     but the last, while ``n > 0``, gets ``x_i = rng.binomialvariate(n, min(1, max(0, theta_i / m)))`` (probability 0
     when ``m`` is not positive), ``n -= x_i`` and ``m -= theta_i``; the last SKU gets ``n``. Zero quantities are
-    removed without reordering (D-21). A SKU whose ``a_i`` is 0.0 (a weight that underflows in floats, so that
+    removed without reordering. A SKU whose ``a_i`` is 0.0 (a weight that underflows in floats, so that
     ``p_zi`` is 0 as in :func:`expected_summary`) is drawn as the others and gets ``theta_i = 0``."""
 
     def __init__(self, profiles: Sequence[Profile], Q: int) -> None:
@@ -139,13 +139,13 @@ class ProfileComposer:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Summaries (D-30 to D-33)
+# Summaries
 
 
 @dataclass(frozen=True)
 class SkuSummary:
-    """One SKU's line of a summary (D-31): its pallet share, its presence (the probability, or the observed frequency,
-    that an order holds it), its mean quantity when present (None when undefined, D-32) and, for an observed summary,
+    """One SKU's line of a summary: its pallet share, its presence (the probability, or the observed frequency,
+    that an order holds it), its mean quantity when present (None when undefined) and, for an observed summary,
     the number of orders that hold it (None for expected values)."""
 
     sku: str
@@ -158,9 +158,9 @@ class SkuSummary:
 
 @dataclass(frozen=True)
 class Summary:
-    """An expected or observed summary (D-31): one line per SKU in master order, the share of mono-SKU orders, the
+    """An expected or observed summary: one line per SKU in master order, the share of mono-SKU orders, the
     share of each class present (A, B and C in that order), the number of orders summarised (None for expected
-    values) and the notices of D-32."""
+    values) and the notices, one for each SKU without expected or observed demand."""
 
     skus: tuple[SkuSummary, ...]
     mono_share: float
@@ -170,7 +170,8 @@ class Summary:
 
 
 def _ratio(x: float, alpha: float, Q: int) -> float:
-    """``(x)_[Q] / (alpha)_[Q]`` of D-30: the product of ``(x + j) / (alpha + j)`` for ``j = 0 ... Q - 1`` in
+    """``(x)_[Q] / (alpha)_[Q]``, a ratio of rising factorials: the product of ``(x + j) / (alpha + j)`` for ``j = 0 ...
+    Q - 1`` in
     increasing ``j``."""
     r = 1.0
     for j in range(Q):
@@ -179,7 +180,8 @@ def _ratio(x: float, alpha: float, Q: int) -> float:
 
 
 def _presence(profile: Profile, p: float, Q: int) -> float:
-    """``P(presence s | z)`` of D-30; ``p_zs = 0`` gives 0 and ``p_zs = 1`` gives 1 exactly, without the product."""
+    """``P(presence s | z) = 1 - (alpha_z (1 - p_zs))_[Q] / (alpha_z)_[Q]``; ``p_zs = 0`` gives 0 and ``p_zs = 1`` gives
+    1 exactly, without the product."""
     if p == 0.0:
         return 0.0
     if p == 1.0:
@@ -188,14 +190,15 @@ def _presence(profile: Profile, p: float, Q: int) -> float:
 
 
 def _degenerate(profiles: Sequence[Profile], Q: int) -> bool:
-    """D-53: with ``Q = 1`` or every active profile of one SKU, every order is mono-SKU."""
+    """Whether every order is mono-SKU: ``Q = 1``, or every active profile has one SKU."""
     return Q == 1 or all(len(profile.skus) == 1 for profile in profiles if profile.w > 0)
 
 
 def mono_probability(profiles: Sequence[Profile], Q: int) -> float:
-    """``P(mono)`` of D-30: ``fsum`` over z of ``w_z * P(mono | z)``, with ``P(mono | z)`` the ``fsum`` over its SKUs
-    of ``(alpha_z p_zs)_[Q] / (alpha_z)_[Q]``. With ``Q = 1`` or every active profile of one SKU it is 1.0 exactly
-    (D-53), even when the probabilities sum to 1 only within X-06's tolerance."""
+    """The expected share of mono-SKU orders, ``P(mono)``: ``fsum`` over z of ``w_z * P(mono | z)``, with ``P(mono |
+    z)`` the ``fsum`` over its SKUs
+    of ``(alpha_z p_zs)_[Q] / (alpha_z)_[Q]``. With ``Q = 1`` or every active profile of one SKU it is 1.0 exactly,
+    even when the probabilities sum to 1 only within the tolerance of 1e-12."""
     if _degenerate(profiles, Q):
         return 1.0
     return math.fsum(profile.w * _mono_given(profile, Q) for profile in profiles)
@@ -214,7 +217,7 @@ def _class_of(record: SkuRecord, classes: Mapping[str, str] | None) -> str | Non
 
 
 def _class_shares(lines: Sequence[SkuSummary]) -> dict[str, float]:
-    """A class's share is the ``fsum`` of its SKUs' shares (D-30); A, B and C first, in that order, then any other
+    """A class's share is the ``fsum`` of its SKUs' shares; A, B and C first, in that order, then any other
     class in the order of first appearance."""
     present: list[str] = []
     for line in lines:
@@ -227,11 +230,11 @@ def _class_shares(lines: Sequence[SkuSummary]) -> dict[str, float]:
 def expected_summary(
     profiles: Sequence[Profile], Q: int, skus: Sequence[SkuRecord], classes: Mapping[str, str] | None = None
 ) -> Summary:
-    """The expected summary of the profile composer (D-30, D-31): per SKU of ``skus``, in master order, its pallet
+    """The expected summary of the profile composer: per SKU of ``skus``, in master order, its pallet
     share ``fsum(w_z p_zs)``, its presence ``fsum(w_z P(presence s | z))`` and its mean quantity when present
     ``Q x share / presence``; the mono-SKU share of :func:`mono_probability` and the class shares. A SKU's class is
     ``classes[id]`` when given, else the record's. A SKU in no active profile keeps its line, with share and presence
-    0, mean None and a D-32 notice; a profile SKU outside ``skus`` raises ``ValueError``."""
+    0, mean None and a notice; a profile SKU outside ``skus`` raises ``ValueError``."""
     known = {record.id for record in skus}
     shares: dict[str, list[float]] = {record.id: [] for record in skus}
     presences: dict[str, list[float]] = {record.id: [] for record in skus}
@@ -260,7 +263,7 @@ def expected_summary(
                     repr(record.id),
                     f"the SKU {record.id!r} is in no active profile: its expected share and presence are 0 and its "
                     "mean quantity when present is undefined; it stays in the master data and its class",
-                    "D-32",
+                    "absent_sku",
                     "notice",
                 )
             )
@@ -270,10 +273,10 @@ def expected_summary(
 def observed_summary(
     orders: Iterable[Order], skus: Sequence[SkuRecord], classes: Mapping[str, str] | None = None
 ) -> Summary:
-    """The observed summary of ``orders`` (D-31, D-32): per SKU of ``skus``, in master order, its share of the
+    """The observed summary of ``orders``: per SKU of ``skus``, in master order, its share of the
     pallets, the frequency of the orders that hold it, its mean quantity in those orders (None when none does) and
     their count; the share of mono-SKU orders (orders whose pallets are all of one SKU) and the class shares. A SKU
-    that no order holds gets a D-32 notice. With no orders every share and frequency is 0. An order naming a SKU
+    that no order holds gets a notice. With no orders every share and frequency is 0. An order naming a SKU
     outside ``skus`` raises ``ValueError``."""
     pallets = {record.id: 0 for record in skus}
     counts = {record.id: 0 for record in skus}
@@ -313,7 +316,7 @@ def observed_summary(
                     repr(record.id),
                     f"the SKU {record.id!r} is in none of the {n_orders} orders summarised: its observed count and "
                     "frequency are 0 and its observed mean quantity when present is undefined",
-                    "D-32",
+                    "absent_sku",
                     "notice",
                 )
             )
@@ -329,7 +332,8 @@ def _exact_total(values: Iterable[Fraction]) -> Fraction:
 
 
 def exact_shares(specs: Sequence[ProfileSpec]) -> dict[str, Fraction]:
-    """The pallet shares of D-30 in exact fractions, from the decimal text of the saved profiles (D-33): each
+    """The expected pallet share of each SKU, ``sum over z of w_z x p_zs``, in exact fractions, from the decimal text of
+    the saved profiles: each
     profile's weights and the probabilities are normalised as ``Fraction``s and ``w_z x p_zs`` summed exactly, so the
     shares sum to 1 exactly. Keys in the order of first appearance in the profiles."""
     probabilities = [exact(spec.probability) for spec in specs]
@@ -346,7 +350,7 @@ def exact_shares(specs: Sequence[ProfileSpec]) -> dict[str, Fraction]:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Calibration (D-50 to D-54)
+# Calibration
 
 
 def bases(
@@ -356,7 +360,8 @@ def bases(
     base_alpha_min: float,
     base_alpha_max: float,
 ) -> tuple[float, ...]:
-    """The bases of D-51, in profile order: the profiles are ranked by popularity ``sum_i p_zi x shares[i]``,
+    """The base concentration of each profile, in profile order: the profiles are ranked by popularity ``sum_i p_zi x
+    shares[i]``,
     descending, ties by index; rank r gets ``base_alpha_min x (base_alpha_max / base_alpha_min)^((r - 1) / (Z - 1))``,
     and a single profile ``base_alpha_min``. No random factor.
 
@@ -395,7 +400,7 @@ _SEARCH = (
     "max_iterations_alpha",
     "mono_tolerance",
 )
-"""The parameters a simplified-mode calibration depends on besides the profiles, ``Q`` and its target (D-48)."""
+"""The parameters a simplified-mode calibration depends on besides the profiles, ``Q`` and its target."""
 
 
 def fingerprint(specs: Sequence[ProfileSpec], Q: int, settings: Profiles | None = None) -> str:
@@ -404,7 +409,7 @@ def fingerprint(specs: Sequence[ProfileSpec], Q: int, settings: Profiles | None 
     covers the parameters of the bases and of the search (``base_alpha_min``, ``base_alpha_max``,
     ``scale_alpha_min``, ``scale_alpha_max``, ``max_iterations_alpha``, ``mono_tolerance``), each as the exact
     decimal text of its value or, when absent, of its default; in advanced mode, or without `settings`, none. A
-    calibration is stale when the fingerprint of the current profiles and parameters differs from its record's (D-48);
+    calibration is stale when the fingerprint of the current profiles and parameters differs from its record's;
     the concentrations and the target are not part of it (the target is checked apart)."""
     payload: dict[str, Any] = {
         "Q": Q,
@@ -424,7 +429,7 @@ def fingerprint(specs: Sequence[ProfileSpec], Q: int, settings: Profiles | None 
 
 
 def _dec(x: float) -> Decimal:
-    """A computed float as the decimal text of its ``repr`` (S-02)."""
+    """A computed float as the decimal text of its ``repr``."""
     return Decimal(repr(x))
 
 
@@ -437,7 +442,7 @@ def _show_decimal(d: Decimal) -> str:
 
 
 def _setting(settings: Profiles, name: str) -> Any:
-    """A technical parameter of ``settings``, or the companion's default (§2.2) when it is None."""
+    """A technical parameter of ``settings``, or its default when it is None."""
     value = getattr(settings, name)
     if value is None:
         return dict(_DEFAULTS)[f"demand.composition.{name}"]
@@ -446,7 +451,7 @@ def _setting(settings: Profiles, name: str) -> Any:
 
 def calibrated_specs(specs: Sequence[ProfileSpec], record: CalibrationRecord) -> tuple[ProfileSpec, ...]:
     """``specs`` with the concentrations of ``record``: in simplified mode ``alpha_z = sigma x b_z`` as the decimal
-    text of the float product's ``repr`` (S-02), or ``alpha_z = b_z`` where no scale was calibrated (D-53); in advanced
+    text of the float product's ``repr``, or ``alpha_z = b_z`` where no scale was calibrated; in advanced
     mode the given concentrations, unchanged."""
     if record.mode == "advanced":
         return tuple(specs)
@@ -461,22 +466,23 @@ def calibrated_specs(specs: Sequence[ProfileSpec], record: CalibrationRecord) ->
 
 
 def calibrate(specs: Sequence[ProfileSpec], Q: int, settings: Profiles) -> CalibrationRecord:
-    """The mono-SKU calibration of D-50 to D-54, as its record.
+    """Calibrate the concentrations of the profiles to a share of mono-SKU orders, and return the record.
 
-    Advanced mode (D-50): every profile has its ``alpha``; the record holds the expected mono-SKU share and no search
-    (no target, bases, scale or error). Simplified mode: the target is ``mono_sku_percentage / 100``; the bases of
-    D-51 rank the profiles by their exact popularity, from the exact pallet shares of D-33. With ``Q = 1`` or every
-    active profile of one SKU, ``P(mono)`` is 1 exactly and only a percentage of 100 is admitted (D-53, P4-D6), with
-    ``alpha_z = b_z`` and no scale. Otherwise (D-52, P4-D6) ``P(mono)`` at ``scale_alpha_min`` and
+    Advanced mode: every profile has its ``alpha``; the record holds the expected mono-SKU share and no search
+    (no target, bases, scale or error). Simplified mode: the target is ``mono_sku_percentage / 100``; the bases
+    rank the profiles by their exact popularity, from the exact pallet shares of :func:`exact_shares`. With ``Q = 1`` or
+    every
+    active profile of one SKU, ``P(mono)`` is 1 exactly and only a percentage of 100 is admitted, with
+    ``alpha_z = b_z`` and no scale. Otherwise ``P(mono)`` at ``scale_alpha_min`` and
     ``scale_alpha_max`` is computed first, and an end within ``mono_tolerance`` of the target is accepted, the lower
     end first; the target is unreachable when the lower end's value is below it or the upper end's above it; else the
     bisection on ``log sigma`` (midpoint ``exp((log lo + log hi) / 2)``; a value above the target moves the lower
     bound up) runs for at most ``max_iterations_alpha`` steps and accepts the first ``sigma`` within
     ``mono_tolerance``.
 
-    An unreachable target or a search that does not converge raises ``ConfigError`` with one problem (rule D-52, D-53
-    or D-54) naming the target, the theoretical interval, the values at the ends of the search interval and the
-    reason (D-54); nothing is changed. Where no search runs, the record's interval is the configured one, its ends the
+    An unreachable target or a search that does not converge raises ``ConfigError`` with one problem naming the target,
+    the theoretical interval, the values at the ends of the search interval and the
+    reason; nothing is changed. Where no search runs, the record's interval is the configured one, its ends the
     values at the two ends where they were computed, else the expected share twice, and its iterations empty."""
     mode = settings.concentration_mode
     if mode not in ("simplified", "advanced"):
@@ -534,7 +540,7 @@ def calibrate(specs: Sequence[ProfileSpec], Q: int, settings: Profiles) -> Calib
                         shown,
                         f"the target {target_text} is not reachable: {reason}, so P(mono) is 1 exactly and its "
                         "theoretical interval is [1, 1]; only a mono_sku_percentage of 100 is admitted",
-                        "D-53",
+                        "mono_target_degenerate",
                         "error",
                     )
                 ]
@@ -569,7 +575,7 @@ def calibrate(specs: Sequence[ProfileSpec], Q: int, settings: Profiles) -> Calib
                     _TARGET_PATH,
                     shown,
                     f"the target is not reachable in the search interval: {context}; the target lies {where}",
-                    "D-52",
+                    "mono_target_unreachable",
                     "error",
                 )
             ]
@@ -593,7 +599,7 @@ def calibrate(specs: Sequence[ProfileSpec], Q: int, settings: Profiles) -> Calib
                 shown,
                 f"the search did not converge: {context}; after {len(steps)} steps (max_iterations_alpha) no sigma "
                 f"gives P(mono) within mono_tolerance {_show(tolerance)} of the target; the steps: {listed}",
-                "D-54",
+                "mono_search_failed",
                 "error",
             )
         ]

@@ -1,11 +1,12 @@
-"""AC-55: SR-01's order 1 against the chronology derived by hand (Task 39, P3-D11, before any plant code; 45 of its
-171 events moved by 6.3 s with W72, a shift observed in a run first and derived after, see the fixture's ``source``;
-`fixtures/sr01_order1_chronology.json`, the acceptance record's "SR-01 order 1 chronology"): its 171 events at the
-derived instants and in the derived order within each instant, its missions, its counts and its KPIs.
+"""The first order of the small reference plant (``sr01_config()``) against a chronology derived by hand from the
+plant's rules and lengths, not from a run (`fixtures/sr01_order1_chronology.json`; its ``source`` says how each part
+was derived): its 171 events at the derived instants and in the derived order within each instant, its missions, its
+counts and its KPIs.
 
 The fixture numbers pallets and A and B missions from 1; the generic ids count from 0 (``pallet-0``, ``mission-0``):
-the comparison maps them and leaves the fixture as derived. The test policies run with W77's aisle rule off, since the
-hand derivation has no such rule (design W77). Times are compared to an absolute 1e-9 s, fixed here.
+the comparison maps them and leaves the fixture as derived. The test policies run with their rule of one active
+mission per rack aisle off, since the hand derivation has no such rule. Times are compared to an absolute 1e-9 s,
+fixed here.
 """
 
 from __future__ import annotations
@@ -84,7 +85,7 @@ def observed(found: Recorded, labels: dict[str, str]) -> list[tuple[str, str, fl
         moves[(pallet, agv, mission.destination.id)] = ("mission.placed", label)
     waits = iter(found.waits)  # one entry per wait event, in the same order
     started = 0
-    # W100's order.staged and order.loaded are not in the derivation and are left out like every event not named
+    # order.staged and order.loaded are not in the derivation and are left out like every event not named
     # below; each follows the pallet.moved of its drop-off at its instant, so the fixture's sequence is unchanged.
     for e in found.events:
         t = float(e.t)
@@ -150,7 +151,8 @@ def in_fixture_order(ran: list[Key], unordered: list[list[Key]]) -> list[Key]:
 def labelled(found: Recorded, chronology: dict[str, Any], *, by_vertical: bool = False) -> dict[str, str]:
     """The run's missions of order 1 by their fixture labels, found by type and fixture pallet; each carries the
     derived vehicle, positions, nodes and (A, B) generic id. With `by_vertical`, a rack position is compared by
-    (rack, vertical, level) and not by id (P4-D15: the side of a vertical is drawn and changes no time)."""
+    (rack, vertical, level) and not by id (``RandomNearestSlot`` draws the side of a vertical, which changes no
+    time)."""
     racks = {position.id: rack for rack in found.plant.racks for position in rack.positions}
 
     def place(position_id: str) -> object:
@@ -190,16 +192,16 @@ class Compared:
 
 
 def compare(fixture: Path, found: Recorded, *, by_vertical: bool = False) -> Compared:
-    """Compare the run `found` to 3600 with the chronology of SR-01's order 1 in `fixture` (AC-55):
+    """Compare the run `found` to 3600 with the chronology of the small reference plant's order 1 in `fixture`:
 
     - the missions carry the derived vehicles, pallets, positions (by (rack, vertical, level) for a rack position with
-      `by_vertical`, P4-D15), nodes and (A, B) ids;
+      `by_vertical`), nodes and (A, B) ids;
     - every derived event happens once, at the derived instant within 1e-9 s (fixed here, not read from the fixture);
       no other event of order 1 under these labels happens; the events' instants agree with the missions' records;
     - the events of one instant come in the fixture's order: the ``assumed_order`` groups first, each apart, so that a
-      difference there is named as one (F-21, W50 for the others), then the run's whole sequence of the derived events
+      difference there is named as one, then the run's whole sequence of the derived events
       equals the fixture's, each ``unordered`` pair in either order;
-    - the counts agree (T-01 to T-07, A-13, A-33): missions by type, traffic waits, lane waits, operational and stuck
+    - the counts agree: missions by type, traffic waits, lane waits, operational and stuck
       waits during order 1's missions, the yard wait, the truck's pallets."""
     chronology = json.loads(fixture.read_text(encoding="utf-8"))
     events = chronology["events"]
@@ -270,11 +272,12 @@ def compare(fixture: Path, found: Recorded, *, by_vertical: bool = False) -> Com
 
 
 def expected_kpis(chronology: dict[str, Any]) -> dict[str, float]:
-    """Order 1's KPIs (M-02, M-04, M-09) from the chronology: lateness ``max(0, loading_end - 2400)``, yard wait
+    """Order 1's KPIs from the chronology: lateness ``max(0, loading_end - 2400)``, yard wait
     ``entry - arrival``, dock stay ``departure - entry`` and its C missions' mean time from confirmation to
     conclusion."""
     at = {(event["event"], event["subject"]): event["time"] for event in chronology["events"]}
-    loading_end, deadline = at[("order.completed", "order-1")], 2400.0  # §16.1: order 1's deadline
+    deadline = 2400.0  # order 1's: issue 600 + lead 1200 + allowance 600
+    loading_end = at[("order.completed", "order-1")]
     arrival, entry = at[("truck.arrived", "truck-order-1")], at[("truck.admitted", "truck-order-1")]
     c_labels = [label for label, derived in chronology["missions"].items() if derived["type"] == "C"]
     c_times = [at[("mission.concluded", label)] - at[("mission.confirmed", label)] for label in c_labels]
@@ -348,10 +351,10 @@ def assert_window_kpis(short: Recorded, expected: dict[str, float]) -> None:
     }
 
 
-def test_ac55_sr01_order_1_matches_its_chronology() -> None:
-    """AC-55 (§16.1, §17; design §10): SR-01's order 1 under the test policies, with W77's aisle rule off, the fixed
-    demand of §16.1 and the plant's KPIs attached, run to 3600 with ``PlantInvariants``, against the chronology derived
-    by hand (P3-D11), by :func:`compare`.
+def test_sr01_order_1_matches_its_hand_derived_chronology() -> None:
+    """The small reference plant's order 1 under the test policies, with their aisle rule off, the plant's fixed demand
+    and the plant's KPIs attached, run to 3600 with ``PlantInvariants``, against the chronology derived by hand, by
+    :func:`compare`.
 
     - Every one of its 171 events (the order, production, area and truck events; each A, B and C mission's
       confirmation, start, arrival at its origin, pallet on board, arrival at its destination, pallet placed, leaving
@@ -362,10 +365,9 @@ def test_ac55_sr01_order_1_matches_its_chronology() -> None:
       the ``unordered`` pair (648.5: ``pallet-3`` created, B1 at its origin) in either order. The ``assumed_order``
       groups, ordered by the derivation on the assumption that the plant does that work in the holders'
       ``picked_up`` and ``dropped_off`` hooks, are checked first, each apart, so that a difference there is named as
-      one (F-21, W50 for the others).
-    - The missions carry the derived vehicles, pallets, positions and (A, B) ids, and the counts agree (T-01 to T-07,
-      A-13, A-33).
-    - KPIs (M-02, M-04, M-09): order 1's lateness ``max(0, loading_end - 2400)``, yard wait ``entry - 1800``, dock stay
+      one.
+    - The missions carry the derived vehicles, pallets, positions and (A, B) ids, and the counts agree.
+    - KPIs: order 1's lateness ``max(0, loading_end - 2400)``, yard wait ``entry - 1800``, dock stay
       ``departure - entry`` and its six C missions' mean time, computed from the run's events, equal the chronology's;
       both orders of ``O_W`` complete in the run to 3600. A second run of the same set-up to 2400.5 s, in which
       ``O_W`` is order 1 alone, gives ``orders_due`` 1, ``orders_due_completed`` 1, ``lateness_mean``,
@@ -378,7 +380,7 @@ def test_ac55_sr01_order_1_matches_its_chronology() -> None:
     assert found.steps < STEPS and found.invariants.checked == len(found.events)
 
     compared = compare(FIXTURE, found)
-    # open point 5: the C missions' ids are not derived; the independent review's (from 1) are these, from 0
+    # the C missions' ids are not derived by hand; counted from 0 they are these
     assert [m for m, label in compared.labels.items() if label.startswith("C")] == [
         f"mission-{n}" for n in (24, 27, 30, 32, 34, 35)
     ]

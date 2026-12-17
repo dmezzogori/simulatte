@@ -1,12 +1,12 @@
-"""Lanes: the rows of a staging area, each a zone of capacity 1 with hold-back over its nodes (design §5.6, W16, W37).
+"""Lanes: the rows of a staging area, each a zone of capacity 1 with hold-back over its nodes.
 
 A row of a staging area is a chain: its start access node, its position nodes by column, its end access node. Each
 access node joins the aisle of its side at a junction, a node outside the area. The network declares, for each row, a
-zone of capacity 1 with hold-back whose node members are exactly the row's nodes, the access nodes included (W37):
+zone of capacity 1 with hold-back whose node members are exactly the row's nodes, the access nodes included:
 the zone admits one vehicle, and hold-back puts it in the claim of the leg onto the junction, so a vehicle waiting for
 the row stands before the junction and the row's way out stays free. :func:`resolve_lanes` checks that declaration.
 
-Routers know nothing of rows (D3). A route of the fleet layer that starts or ends inside a row is composed by
+Routers know nothing of rows. A route of the fleet layer that starts or ends inside a row is composed by
 :func:`lane_route` from the router's route outside the rows and the row's own path: a fixed head out of the row the
 vehicle stands in, a fixed tail into the row of the position it goes to; no route crosses a row otherwise.
 """
@@ -78,7 +78,7 @@ class Lane:
 def live_lanes(env: Environment) -> dict[Node, Lane]:
     """The lane of each node of a lane (access nodes and positions) of a live holder of `env` (``Holder.lanes``); the
     fleet's executor reads it for its lane nodes and the reservation controller for the nodes it derives no corridor
-    over (ruling R1)."""
+    over."""
     found: dict[Node, Lane] = {}
     for entity in env.entities.live():
         if isinstance(entity, Holder):
@@ -190,7 +190,7 @@ def _zone(where: str, nodes: tuple[Node, ...], zones: Sequence[Zone]) -> Zone:
             for member in zone.members
         )
 
-    rule = "a lane zone has capacity 1, hold_back and the row's positions and both access nodes as its nodes (W37)"
+    rule = "a lane zone has capacity 1, hold_back and the row's positions and both access nodes as its nodes"
     covering = [zone for zone in zones if touches(zone)]
     if not covering:
         raise LayoutError(f"{where}: no zone covers the row's nodes {_ids(nodes)}; {rule}")
@@ -217,7 +217,7 @@ def _zone(where: str, nodes: tuple[Node, ...], zones: Sequence[Zone]) -> Zone:
     return zone
 
 
-# Routes into and out of rows (design §5.6, D3)
+# Routes into and out of rows (routers know nothing of rows: the fleet layer composes them)
 
 
 def lane_route(
@@ -230,7 +230,7 @@ def lane_route(
     tail: tuple[Node, ...] = (),
 ) -> Route | None:
     """The route of `request` composed with the rows' paths, or None: every router call of the fleet layer goes
-    through this function (D3).
+    through this function.
 
     `lane_nodes` are the nodes of every lane. `head`, when given, is the in-row path from ``request.origin`` to an
     access node, which the route must start with (the vehicle leaves its row by the side it entered); `tail`, when

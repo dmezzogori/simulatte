@@ -1,4 +1,4 @@
-"""Shop-floor flow events, job retirement and builder prefixes (spec §5.1, §5.2, §6.4)."""
+"""Shop-floor flow events, job retirement and builder prefixes."""
 
 from __future__ import annotations
 
@@ -126,7 +126,7 @@ def test_one_operation_phase_sequence() -> None:
         5.0,
     )
     assert completed.t == 5
-    assert completed.deltas.ops == ()  # the server credits worked_time itself (ruling R29)
+    assert completed.deltas.ops == ()  # the server credits worked_time itself
     credited = by_type["server.work_credited"]
     assert isinstance(credited, ServerWorkCredited)
     assert (credited.server, credited.job, credited.processing_time, credited.t) == (server.id, job.id, 5.0, 5)
@@ -184,8 +184,8 @@ def _counted_time_run(observe: bool, tmp_path: Path) -> tuple[list[str], float, 
 
 
 def test_operation_events_read_float_subclasses_without_user_code(tmp_path: Path) -> None:
-    """Payloads, deltas and entity snapshots convert user-provided times through the built-in conversions only
-    (spec §6.1, §13): observing changes neither the calls the model makes nor the recorded values."""
+    """Payloads, deltas and entity snapshots convert user-provided times through the built-in conversions only:
+    observing changes neither the calls the model makes nor the recorded values."""
     plain_calls, plain_end, _ = _counted_time_run(observe=False, tmp_path=tmp_path)
     observed_calls, observed_end, seen = _counted_time_run(observe=True, tmp_path=tmp_path)
 
@@ -202,7 +202,7 @@ def test_operation_events_read_float_subclasses_without_user_code(tmp_path: Path
 
 
 def _due_arithmetic_run(observe: bool) -> tuple[int, float, list[Event]]:
-    """Codex probe_numeric_matrix: a due date whose ``__rsub__`` draws from the model's RNG stream."""
+    """A due date whose ``__rsub__`` draws from the model's RNG stream."""
     env = Environment(seed=42)
     rng = env.rng("model")
     calls: list[float] = []
@@ -224,7 +224,7 @@ def _due_arithmetic_run(observe: bool) -> tuple[int, float, list[Event]]:
 
 
 def test_job_finished_does_not_add_model_arithmetic_when_observed() -> None:
-    """Ruling R34: values derived only for an event are computed from converted wire floats, never through the
+    """Values derived only for an event are computed from converted wire floats, never through the
     model's properties (job.lateness would call the due date's ``__rsub__`` only when someone listens)."""
     plain_calls, plain_next, _ = _due_arithmetic_run(observe=False)
     observed_calls, observed_next, seen = _due_arithmetic_run(observe=True)
@@ -236,7 +236,7 @@ def test_job_finished_does_not_add_model_arithmetic_when_observed() -> None:
 
 
 def test_stdlib_number_times_are_recorded() -> None:
-    """Ruling R32: Fraction times convert with float(); they used to be recorded as NaN. (A Decimal time cannot run
+    """Fraction times convert with float() and are recorded as numbers, not NaN. (A Decimal time cannot run
     a shop: the server adds it to a float; wire_float covers Decimal in test_wire.)"""
     from fractions import Fraction
 
@@ -284,7 +284,7 @@ def test_two_operations_update_op_index_and_location() -> None:
 
 
 def test_location_follows_the_job_through_queues_and_servers() -> None:
-    """Ruling R8: a job waiting at its first or a later server reads queue:<server>, not null or the previous server."""
+    """A job waiting at its first or a later server reads queue:<server>, not null or the previous server."""
     env = Environment(debug=True)
     sf = ShopFloor(env=env)
     s1 = Server(env=env, capacity=1, shopfloor=sf, name="cut")

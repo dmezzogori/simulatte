@@ -1,4 +1,4 @@
-"""Giving up, bounded give-ups and a run that ends (spec §8.2, §8.4, §17; design §5.7, W28).
+"""Giving up, bounded give-ups and a run that ends.
 
 Give-ups are provoked by :class:`Quitter`, a ``ReservationController`` that offers every claim of a travel to the hooks'
 ``give_up`` and ends the travel with ``GaveUp`` when the fleet's executor accepts, so that the decision under test is
@@ -124,14 +124,14 @@ def states(m: MissionWorld, mission: Mission) -> list[tuple[float, str, str]]:
 
 
 def lane_world(agvs: dict[str, str], *goals: str, **kw: Any) -> MissionWorld:
-    """``quit_world`` on ``lane`` with a source on S, a sink on D and ``StayInPlace``, the 0.18.0 world's bays and its
-    clearing."""
+    """``quit_world`` on ``lane`` with a source on S, a sink on D and ``StayInPlace``, which moves a vehicle off a
+    bay."""
     options: dict[str, Any] = {"sources": {"WH-S": "S"}, "sinks": {"WH-D": "D"}, "rest": StayInPlace()}
     options.update(kw)
     return quit_world(lane, agvs, *goals, **options)
 
 
-# --- giving up before pickup (spec §8.2, T24; W28) ------------------------------------------------------------------
+# --- giving up before pickup ----------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("limit", [None, 0, 1])
@@ -147,7 +147,7 @@ def test_a_mission_gives_up_at_most_max_give_ups_times(limit: int | None) -> Non
     assert mission.give_ups == bound
     assert order.concluded  # after the last refusal the AGV waits for its claim and goes on
     # each give-up returns the mission to the head of A's queue, A standing out the delay of 1.0 where it stopped; the
-    # mission starts again when the delay ends, so each new attempt is one delay later (spec §8.2, W28)
+    # mission starts again when the delay ends, so each new attempt is one delay later
     returned = [time for time, state, reason in states(m, mission) if reason == "gave_up"]
     assert returned == [float(tick) for tick in range(bound)]
     assert [float(e.t) for e in m.events(MissionStarted, agv="A")] == [float(tick) for tick in range(bound + 1)]
@@ -226,11 +226,10 @@ def test_a_clearing_travel_that_gives_up_ends_idle_in_place() -> None:
 
 
 def test_a_charging_travel_after_the_mission_gives_up_to_the_bound_keeping_its_place() -> None:
-    """A charge's travel may give up, as 0.18.0 let a charging travel after a mission give up (D2 of the investigation
-    of the deadlock share; until then the hook refused). A, on D after the delivery, gives up at its first claim three
-    times, each time standing out the delay of 1.0 in ``CHARGING_WAIT`` on D with its place at FAR kept (one
-    reservation), and the rest slot leaves it there; the give-ups count on the charge, so the fourth is refused
-    (``max_give_ups`` 3). A charges once at FAR and is then moved off the charger."""
+    """A charge's travel may give up. A, on D after the delivery, gives up at its first claim three times, each time
+    standing out the delay of 1.0 in ``CHARGING_WAIT`` on D with its place at FAR kept (one reservation), and the rest
+    slot leaves it there; the give-ups count on the charge, so the fourth is refused (``max_give_ups`` 3). A charges
+    once at FAR and is then moved off the charger."""
     m = lane_world(
         {"A": "S"},
         "FAR",
@@ -266,7 +265,7 @@ class QuittingX(StandardTrafficPolicy):
 
 def test_a_make_way_move_that_gives_up_at_once_is_not_repeated_at_the_same_instant() -> None:
     """W waits for X, which makes way towards N3 but is blocked by Y at N2 and gives up on the spot. X idles where it
-    started and still blocks W: without the guard of spec §7.10 the idle notification would ask it again, endlessly."""
+    started and still blocks W: without a guard the idle notification would ask it again, endlessly."""
     policy = QuittingX(None)
     w = world(lambda env: line(env, 4), {"W": "N0", "X": "N1", "Y": "N2"}, make_way=True, policy=policy)
     nodes = w.nodes
@@ -280,7 +279,7 @@ def test_a_make_way_move_that_gives_up_at_once_is_not_repeated_at_the_same_insta
     assert [e.agv for e in w.of(TrafficWaitStuck)] == ["W"]  # the wait of W is reported, once
 
 
-# --- termination (spec §8.4, T23) ---------------------------------------------------------------------------------
+# --- termination --------------------------------------------------------------------------------------------------
 
 
 def swap() -> MissionWorld:
@@ -310,8 +309,8 @@ def test_two_agvs_swapping_on_a_line_fail_the_run_with_one_unresolved_deadlock()
 
 
 def test_a_deadlock_failure_leaves_a_waiting_request_open() -> None:
-    """Review M4: that a pending order does not keep the run alive is true by construction once an unresolved deadlock
-    fails the run; the failure leaves the third request, which no vehicle could take, open (design §5.7)."""
+    """A pending request does not keep the run alive: an unresolved deadlock fails the run, and the failure leaves the
+    third request, which no vehicle could take, open."""
     m = swap()
     third = m.order("W1", "W0-IN")  # both AGVs are busy
     with pytest.raises(RunFailure) as caught:  # the deadlock ends the run
@@ -323,7 +322,7 @@ def test_a_deadlock_failure_leaves_a_waiting_request_open() -> None:
 
 
 def test_a_loaded_agv_stuck_behind_an_idle_one_that_cannot_move_leaves_one_stuck_wait_and_the_run_returns() -> None:
-    """spec §17: ``N0 - N1 - N2`` with a bay at each end, capacity 1: B idles on N1 with no node to move to."""
+    """``N0 - N1 - N2`` with a bay at each end, capacity 1: B idles on N1 with no node to move to."""
     m = mission_world(
         lambda env: line(env, 3), {"A": "N0", "B": "N1"}, sources={"W0": "N0"}, sinks={"W2": "N2"}, rest=StayInPlace()
     )
@@ -347,9 +346,9 @@ def diamond(env: Environment) -> Declared:
 
 @pytest.mark.parametrize("corridors", [False, True], ids=["plain", "corridors"])
 def test_a_travel_between_standing_blockers_is_rerouted_at_most_max_resolutions_times(corridors: bool) -> None:
-    """spec §7.9: AGVs serving for ever on b1 and b2; with a detour bound that admits the other chain, the loaded AGV
-    is rerouted between the two chains at its reviews until its resolutions reach the bound, then waits, and the run
-    returns. A serving blocker does not make the wait stuck."""
+    """AGVs serving for ever on b1 and b2; with a detour bound that admits the other chain, the loaded AGV is rerouted
+    between the two chains at its reviews until its resolutions reach the bound, then waits, and the run returns. A
+    serving blocker does not make the wait stuck."""
     m = mission_world(
         diamond,
         {"X": "s", "S1": "b1", "S2": "b2"},
@@ -383,8 +382,8 @@ class Asking(NearestIdle):
 
 
 def test_no_retry_timer_while_a_serviceable_request_waits_and_dispatch_resumes_when_an_agv_is_idle() -> None:
-    """The pending retry loop is removed (design §5.8): the dispatch slot is asked only at an instant with a raised
-    trigger (§5.5), no timer is raised while the second request waits, and it is served when A becomes idle."""
+    """No timer retries a pending request: the dispatch slot is asked only at an instant with a raised trigger, no timer
+    is raised while the second request waits, and it is served when A becomes idle."""
     m = lane_world({"A": "S"})
     dispatch = Asking()
     m.coordinator.controller = Controller(dispatch=dispatch, rest=StayInPlace())
@@ -399,7 +398,7 @@ def test_no_retry_timer_while_a_serviceable_request_waits_and_dispatch_resumes_w
     assert one.concluded_at in idle_times(m, "A")  # served at the instant A became idle
 
 
-# --- the AGV that gave up makes way before the mission starts again (W61) -----------------------------------------
+# --- the AGV that gave up makes way before the mission starts again -----------------------------------------------
 
 
 def head_on(env: Environment) -> Declared:
@@ -414,7 +413,7 @@ def head_on(env: Environment) -> Declared:
 def test_a_deadlock_give_up_frees_the_way_before_the_order_is_offered_again() -> None:
     """A carries a load from N3 to N0 and B, unloaded, goes to N3 for the same pickup: head on, with no resolution left
     but giving up. B gives up once, at the first give-up instant, makes way to SIDE while it stands out its retry
-    delay (W61), and A delivers; B's mission starts again later."""
+    delay, and A delivers; B's mission starts again later."""
     m = mission_world(
         head_on,
         {"A": "N3", "B": "N0"},

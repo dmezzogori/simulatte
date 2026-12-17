@@ -63,7 +63,7 @@ export interface MapLabelInput {
 /** A text the map draws, centred on `x` in metres, above (`anchorY` 1) or below (0) `y`, `width` by `height` pixels. */
 export interface MapText {
   key: string;
-  /** A facility's name or count, a node's id, or the count of the plant's yard (W100). */
+  /** A facility's name or count, a node's id, or the count of the plant's yard. */
   kind: "name" | "count" | "node" | "yard";
   content: string;
   x: number;
@@ -73,7 +73,7 @@ export interface MapText {
   width: number;
   height: number;
   /**
-   * The text marks a late order (W100), drawn in the amber of waits (`textColour`): the count of a dock or staging area
+   * The text marks a late order, drawn in the amber of waits (`textColour`): the count of a dock or staging area
    * whose order is past its deadline (`FacilityItem.late`), or the yard's text when a truck in it serves a
    * late order.
    */
@@ -261,7 +261,7 @@ const NAME = "\u0000name",
  * input's scale, so that where the camera looks changes nothing. Priority: the selected node's id (always shown); the
  * name, then the count, of the selected facility, or of the dock or line that owns a selected truck or stand (the name
  * always shown); the names, then the counts, of the other facilities, in model order, which is natural id order; the
- * count of the plant's yard (W100), beyond the docks (`yardCandidates`); the ids of the other nodes, in model order.
+ * count of the plant's yard, beyond the docks (`yardCandidates`); the ids of the other nodes, in model order.
  * Names, counts and the yard avoid placed labels and the boxes of the facilities other than their own
  * (`facilityObstacles`); a node's id avoids placed labels only, since it is drawn inside what holds the node. Vehicle
  * labels are placed after these, on every frame, by `vehicleLabels`.
@@ -334,7 +334,7 @@ function layoutMap(input: MapLabelInput): { texts: MapText[]; field: LabelField 
         );
     });
   }
-  // the plant's yard (W100), after the facilities' texts: beyond the docks, hidden when no place is free
+  // the plant's yard, after the facilities' texts: beyond the docks, hidden when no place is free
   const shipping = map.shipping;
   const lead = input.detail === "true" ? YARD_MARK_PX.width + YARD_MARK_PX.gap : 0;
   if (shipping) {

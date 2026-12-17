@@ -1,7 +1,7 @@
-"""The registry of the plant's reference policies, ``policy(...)`` and ``plant_controller(...)`` (companion §15, F-20,
-F-24; design W7; plan 4's P4-D13, P4-D14; Task 56), and an experiment that chooses a policy by name.
+"""The registry of the plant's reference policies, ``policy(...)`` and ``plant_controller(...)``, and an experiment
+that chooses a policy by name.
 
-The experiment's project is made as plan 3's ``plant_project`` makes its own (``test_failures.py``):
+The experiment's project is made as ``plant_project`` makes its own (``test_failures.py``):
 ``plant_named_model.py`` and ``named.py`` copied side by side, a ``pyproject.toml`` whose bundle includes both, and
 ``plant.json``, a declared input of the model.
 """
@@ -77,14 +77,14 @@ REGISTRY = {
         "CongestionAwareRouter": CongestionAwareRouter,
     },
 }
-"""The registry of Task 56, by slot (P4-D13: names are class names; W75: no ``StayInPlace``)."""
+"""The registry, by slot: names are class names, and ``StayInPlace`` is not among the rest policies (a ``Stay`` on a
+service node is invalid under congestion, and every plant mission ends on one)."""
 
 
 def test_every_name_of_the_registry_resolves_to_its_class() -> None:
-    """P4-D13: the registry holds, by slot in ``SLOT_NAMES`` order, each policy's class under its class name, one name
+    """The registry holds, by slot in ``SLOT_NAMES`` order, each policy's class under its class name, one name
     per class; ``policy(slot, name)`` builds an instance of it with no parameters, ``EnergyAware`` an instance of a
-    subclass whose reserve ``build_plant`` sets (W97). The registry is read-only, and ``StayInPlace`` is not in it
-    (W75)."""
+    subclass whose reserve ``build_plant`` sets. The registry is read-only, and ``StayInPlace`` is not in it."""
     assert {slot: dict(names) for slot, names in REFERENCE_POLICIES.items()} == REGISTRY
     assert list(REFERENCE_POLICIES) == list(REGISTRY)
     for slot, names in REGISTRY.items():
@@ -106,13 +106,14 @@ def test_policy_takes_parameters() -> None:
     assert policy("routing", "ShortestDistanceRouter", algorithm="astar").algorithm == "astar"
 
 
-def test_w97_energy_aware_by_name_takes_the_plants_reserve() -> None:
-    """W97: ``EnergyAware`` by its name takes the reserve ``build_plant`` derives from the plant, the energy of
-    ``4 * (D + 2 * W) + truck_bed_length`` metres over ``E_max``. In SR-02 D, the longest shortest route outside the
-    rows, is 30.5 m (station A to station B; the C side is joined to them only through the rows), W 15.3 m (2.5 m from a
-    row's junction to its access node and 12.8 m from there to the farthest position), and E_max 1 kWh at 0.0001 kWh a
-    metre: 0.0001 * (4 * (30.5 + 30.6) + 13.6) = 0.0258. Asked before, or given to a second plant, it raises; with a
-    reserve given, ``policy`` builds the class itself, which keeps it; with an inactive battery the reserve is 0."""
+def test_energy_aware_by_name_takes_the_plants_reserve() -> None:
+    """``EnergyAware`` by its name takes the reserve ``build_plant`` derives from the plant, the energy of ``4 * (D + 2
+    * W) + truck_bed_length`` metres over ``E_max``. In the small plant with batteries (``sr02_config()``) D, the
+    longest shortest route outside the rows, is 30.5 m (station A to station B; the C side is joined to them only
+    through the rows), W 15.3 m (2.5 m from a row's junction to its access node and 12.8 m from there to the farthest
+    position), and E_max 1 kWh at 0.0001 kWh a metre: 0.0001 * (4 * (30.5 + 30.6) + 13.6) = 0.0258. Asked before, or
+    given to a second plant, it raises; with a reserve given, ``policy`` builds the class itself, which keeps it; with
+    an inactive battery the reserve is 0."""
     named = policy("charging", "EnergyAware", until=0.9)
     assert isinstance(named, EnergyAware) and named.until == 0.9
     with pytest.raises(RuntimeError, match="asked before build_plant set its reserve"):
@@ -146,10 +147,10 @@ def test_w97_energy_aware_by_name_takes_the_plants_reserve() -> None:
     assert inactive.charging.reserve == 0.0  # type: ignore[union-attr]
 
 
-def test_w97_a_battery_too_small_for_the_reserve_is_refused() -> None:
-    """W97: a reserve not below ``until`` cannot keep its bound (a vehicle charged to ``until`` would need another
-    charge), so ``build_plant`` refuses EnergyAware by its name, before it builds anything: SR-02 with 0.025 kWh needs
-    0.0258 / 0.025 = 1.032 of the capacity."""
+def test_a_battery_too_small_for_the_reserve_is_refused() -> None:
+    """A reserve not below ``until`` cannot keep its bound (a vehicle charged to ``until`` would need another charge),
+    so ``build_plant`` refuses EnergyAware by its name, before it builds anything: the small plant with batteries with
+    0.025 kWh needs 0.0258 / 0.025 = 1.032 of the capacity."""
     config = sr02_config().with_overrides({"energy.E_max": Decimal("0.025")})
     env = plant_environment(config)
     with pytest.raises(ValueError, match=r"needs a reserve of 1\.032 of E_max .* not below its until=1\.0"):
@@ -163,7 +164,8 @@ def test_w97_a_battery_too_small_for_the_reserve_is_refused() -> None:
 
 
 def _build(e_max: str, charging: Any = "EnergyAware", *, error: bool = False) -> Any:
-    """SR-02 with ``E_max`` `e_max` built with `charging`; with `error`, a ``BatteryWarning`` raises."""
+    """The small plant with batteries with ``E_max`` `e_max` built with `charging`; with `error`, a ``BatteryWarning``
+    raises."""
     config = sr02_config().with_overrides({"energy.E_max": Decimal(e_max)})
     env = plant_environment(config)
     with warnings.catch_warnings():
@@ -183,8 +185,8 @@ def _refusal(e_max: str, charging: Any = "EnergyAware") -> str:
     return str(refused.value)
 
 
-def test_w97_the_refusal_gives_the_bound_and_the_least_battery_that_passes() -> None:
-    """W109: the refusal gives ``E_max``, the metres of the bound, ``4 x (D + 2 x W) + bed`` with its terms (SR-02: D
+def test_the_refusal_gives_the_bound_and_the_least_battery_that_passes() -> None:
+    """The refusal gives ``E_max``, the metres of the bound, ``4 x (D + 2 x W) + bed`` with its terms (here D
     30.5 m, W 15.3 m, the bed 13.6 m, 258 m in all, 0.0258 kWh at 0.0001 kWh a metre) and the least ``E_max`` with four
     significant digits that passes; with ``until`` 1 the battery is what to change. It adds that a battery that only
     passes is not a size to run at, with the size below which the build warns."""
@@ -199,12 +201,12 @@ def test_w97_the_refusal_gives_the_bound_and_the_least_battery_that_passes() -> 
 
 
 @pytest.mark.parametrize(("e_max", "until"), [("0.0127", None), ("0.0007", None), ("0.03", 0.05), ("1", 0.02)])
-def test_w97_every_size_the_refusal_suggests_builds_as_it_says(e_max: str, until: float | None) -> None:
-    """W109: each suggested value is the least of four significant digits that the build's own test accepts, tested
+def test_every_size_the_refusal_suggests_builds_as_it_says(e_max: str, until: float | None) -> None:
+    """Each suggested value is the least of four significant digits that the build's own test accepts, tested
     as the decimal a user writes: the ``E_max`` that passes builds and the one below it on that grid is refused; the
-    ``until`` that passes builds; the ``E_max`` and ``until`` named as sizes to run at build without a warning. A float
-    round trip of the bound once suggested 0.0258 kWh from 0.0127 and ``until`` 0.86 from SR-02 at 0.03 kWh with
-    ``until`` 0.05, both refused."""
+    ``until`` that passes builds; the ``E_max`` and ``until`` named as sizes to run at build without a warning. The
+    suggestions are computed in decimals: rounded through floats, a suggested value can fall just below the bound and
+    be refused (0.0258 kWh suggested from 0.0127, ``until`` 0.86 at 0.03 kWh with ``until`` 0.05)."""
     charging = "EnergyAware" if until is None else policy("charging", "EnergyAware", until=until)
     message = _refusal(e_max, charging)
     current = until if until is not None else 1.0
@@ -229,10 +231,10 @@ def test_w97_every_size_the_refusal_suggests_builds_as_it_says(e_max: str, until
             _build(e_max, named(float(quiet.group(1))), error=True)
 
 
-def test_w97_the_refusal_names_until_when_it_is_the_small_term() -> None:
-    """W109: SR-02 with its 1 kWh needs a reserve of 0.0258, which ``until`` 0.02 does not exceed: the refusal says to
-    raise ``until`` above the reserve, and to 0.0516 to build without a warning, does not blame the battery, and gives
-    the ``E_max`` that this ``until`` would need."""
+def test_the_refusal_names_until_when_it_is_the_small_term() -> None:
+    """The small plant with batteries with its 1 kWh needs a reserve of 0.0258, which ``until`` 0.02 does not exceed:
+    the refusal says to raise ``until`` above the reserve, and to 0.0516 to build without a warning, does not blame the
+    battery, and gives the ``E_max`` that this ``until`` would need."""
     message = _refusal("1", policy("charging", "EnergyAware", until=0.02))
     assert "needs a reserve of 0.0258 of E_max" in message and "not below its until=0.02" in message
     assert "until=0.02 is the small term: raise until to 0.02581 or more (at most 1)" in message
@@ -242,11 +244,11 @@ def test_w97_the_refusal_names_until_when_it_is_the_small_term() -> None:
     assert "build_plant warns (BatteryWarning)" in message and "too small to run at" not in message
 
 
-def test_i4_a_derived_reserve_above_half_of_until_warns_that_the_battery_is_too_small() -> None:
-    """W105, I4: a derived reserve above half of ``until`` warns (``BatteryWarning``) that the battery is too small to
-    run at, before the build: SR-02 with 0.05 kWh needs 0.516 of it, and 0.0516 kWh, the least ``E_max`` that the
-    warning names, keeps the reserve at exactly half of ``until`` and builds without it. 0.06 kWh (0.43) does not warn,
-    nor does a reserve of your own. With the warning made an error, nothing is built."""
+def test_a_derived_reserve_above_half_of_until_warns_that_the_battery_is_too_small() -> None:
+    """A derived reserve above half of ``until`` warns (``BatteryWarning``) that the battery is too small to run at,
+    before the build: the small plant with batteries with 0.05 kWh needs 0.516 of it, and 0.0516 kWh, the least
+    ``E_max`` that the warning names, keeps the reserve at exactly half of ``until`` and builds without it. 0.06 kWh
+    (0.43) does not warn, nor does a reserve of your own. With the warning made an error, nothing is built."""
     config = sr02_config().with_overrides({"energy.E_max": Decimal("0.05")})
     named = named_controller(config, charging="EnergyAware")
     with pytest.warns(BatteryWarning) as caught:
@@ -278,9 +280,9 @@ def test_i4_a_derived_reserve_above_half_of_until_warns_that_the_battery_is_too_
     assert Coordinator.of(env) is None and not env.entities.is_named("fleet-A")
 
 
-def test_i4_a_small_until_is_named_in_the_warning() -> None:
-    """W105, I4: with SR-02's 1 kWh (reserve 0.0258) and ``until`` 0.05 the warning says to raise ``until`` to
-    0.0516, which builds without it, not that the battery is too small."""
+def test_a_small_until_is_named_in_the_warning() -> None:
+    """With the 1 kWh of the small plant with batteries (reserve 0.0258) and ``until`` 0.05 the warning says to raise
+    ``until`` to 0.0516, which builds without it, not that the battery is too small."""
     with pytest.warns(BatteryWarning, match=r"until=0\.05 is the small term: raise until to 0\.0516 or more") as caught:
         build_plant(
             plant_environment(sr02_config()),
@@ -306,8 +308,8 @@ def test_an_unknown_name_lists_the_slots_names() -> None:
 
 
 def test_plant_controller_fills_nothing_it_is_not_given() -> None:
-    """W7: ``plant_controller()`` fills no slot, and ``build_plant`` refuses it listing every required slot of SR-01
-    (charging is required only with an active battery, which SR-02 has)."""
+    """No slot has a default: ``plant_controller()`` fills no slot, and ``build_plant`` refuses it listing every
+    required slot of the small reference plant (charging is required only with an active battery)."""
     controller = plant_controller()
     assert isinstance(controller, PlantController) and controller.uses_helpers
     names = ("area_assignment", "storage", "retrieval", "missions_ab", "missions_c", "rest", "charging", "traffic")
@@ -320,9 +322,9 @@ def test_plant_controller_fills_nothing_it_is_not_given() -> None:
 
 
 def test_sr01_by_name() -> None:
-    """``plant_controller(**SR01_POLICIES)`` builds SR-01 (§16.1) with the named policies, each slot an instance of its
-    registry class, the charging slot empty; ``build_plant`` attaches the streams ``policy.storage`` and
-    ``policy.retrieval`` to the drawing policies (R-02), and the run completes the first order."""
+    """``plant_controller(**SR01_POLICIES)`` builds the small reference plant with the named policies, each slot an
+    instance of its registry class, the charging slot empty; ``build_plant`` attaches the streams ``policy.storage`` and
+    ``policy.retrieval`` to the drawing policies, and the run completes the first order."""
     assert dict(SR01_POLICIES) == {
         "area_assignment": "AssignAtRelease",
         "storage": "RandomNearestSlot",
@@ -357,8 +359,8 @@ class Counting(random.Random):
 
 
 def test_build_plant_attaches_the_policy_streams() -> None:
-    """R-02: ``build_plant`` gives ``policy.storage`` to ``RandomNearestSlot`` and ``policy.retrieval`` to
-    ``RandomPallet``, each the environment's stream of that name, once (a second ``attach`` raises, P4-D14)."""
+    """``build_plant`` gives ``policy.storage`` to ``RandomNearestSlot`` and ``policy.retrieval`` to
+    ``RandomPallet``, each the environment's stream of that name, once (a second ``attach`` raises)."""
     config = sr01_config()
     controller = plant_controller(**(SR01_POLICIES | {"retrieval": "RandomPallet"}))
     env = plant_environment(config)
@@ -370,8 +372,9 @@ def test_build_plant_attaches_the_policy_streams() -> None:
 
 
 def test_named_controller() -> None:
-    """``named_controller(config, **slots)``: the reference set's names (SR-01's with ``AssignAtRetrievalStart``, W96),
-    ``ThresholdThenFull`` as charging when the battery is active, and a slot given replacing the reference set's."""
+    """``named_controller(config, **slots)``: the reference set's names (``SR01_POLICIES`` with
+    ``AssignAtRetrievalStart``), ``ThresholdThenFull`` as charging when the battery is active, and a slot given
+    replacing the reference set's."""
     sr01 = named_controller(sr01_config())
     assert sr01.charging is None and isinstance(sr01.missions_ab, OldestRequestNearestVehicle)
     assert isinstance(sr01.area_assignment, AssignAtRetrievalStart)
@@ -430,8 +433,8 @@ HORIZON = 3600.0
 
 def named_project(root: Path) -> Path:
     """A project at `root` for the model of ``plant_named_model.py``: the model and ``named.py`` copied beside each
-    other, a ``pyproject.toml`` whose bundle includes both, and ``plant.json``, SR-01 with interarrival
-    exponential(600), a warm-up of :data:`WARM_UP` and an observation to :data:`HORIZON`."""
+    other, a ``pyproject.toml`` whose bundle includes both, and ``plant.json``, the small reference plant with
+    interarrival exponential(600), a warm-up of :data:`WARM_UP` and an observation to :data:`HORIZON`."""
     root.mkdir()
     here = Path(__file__).parent
     for name in ("plant_named_model.py", "named.py"):
@@ -451,7 +454,7 @@ def named_project(root: Path) -> Path:
 @pytest.mark.timeout(240)
 def test_an_experiment_by_policy_name(tmp_path: Path) -> None:
     """Two configurations of the retrieval policy by name, ``FifoPallet`` and ``NearestPallet``, two replications each,
-    run locally: equal replication indices draw the same demand in both (AC-14's outcome: the demand streams are the
+    run locally: equal replication indices draw the same demand in both (the demand streams are the
     environment's, whatever the policies), read from each replication's ``demand-trace.jsonl``; and a paired
     comparison against ``FifoPallet`` is reported."""
     from simulatte.execution.slots import SlotConfig
@@ -488,7 +491,7 @@ def test_an_experiment_by_policy_name(tmp_path: Path) -> None:
         assert sorted(traces) == [(0, 0), (0, 1), (1, 0), (1, 1)]
         assert traces[(0, 0)] == traces[(1, 0)] and traces[(0, 1)] == traces[(1, 1)]
         assert traces[(0, 0)] != traces[(0, 1)]
-        # W91: the results name each replication's demand trace by the trace's own hash.
+        # the results name each replication's demand trace by the trace's own hash.
         listed = report.to_dict()["replications"]
         assert {(item["configuration"], item["index"]): item["artifacts"][TRACE_FILE] for item in listed} == traces
         paired = report.paired("FifoPallet/base", 0.95)

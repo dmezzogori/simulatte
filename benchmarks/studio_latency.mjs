@@ -20,7 +20,7 @@ try {
       for (;;) {
         const newline = pending.indexOf('\n'); if (newline < 0) break;
         const line = pending.slice(0, newline); pending = pending.slice(newline + 1);
-        if (line.startsWith('SP4_COMMIT:')) commits.push(JSON.parse(line.slice(11)));
+        if (line.startsWith('STUDIO_COMMIT:')) commits.push(JSON.parse(line.slice(14)));
         const found = line.match(/http:\/\/127\.0\.0\.1:\d+\/bootstrap\?token=[\w-]+/);
         if (found) {clearTimeout(timer); resolve(found[0]);}
       }

@@ -1,6 +1,6 @@
-"""Missions carried out by a fleet's executor (design §5.3, W25, W28, W41, W42): the mission process and its times, the
-give-up of an unloaded travel and its retry delay, the bound on give-ups, queues, vehicles without a battery, the
-reasons of ``agv.routed``, and the kind ``fleet`` shared with the old coordinator."""
+"""Missions carried out by a fleet's executor: the mission process and its times, the give-up of an unloaded travel and
+its retry delay, the bound on give-ups, queues, vehicles without a battery, the reasons of ``agv.routed``, and the state
+of the kind ``fleet``."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ from tests.intralogistics.pallet_support import SKU_A, PalletInvariants, builder
 from tests.intralogistics.traffic_support import FullReplay
 
 DELIVERY = 20.976315789473684
-"""The 0.18.0 delivery time of the builder's first order: 4.5 of travel to ``WH_A_OUT``, 1.0 pick and 1.0 load, the
+"""The delivery time of the builder's first transfer: 4.5 of travel to ``WH_A_OUT``, 1.0 pick and 1.0 load, the
 loaded run of 20 m at the level 95 the first leg left, 1.0 put and 1.0 unload."""
 
 
@@ -185,7 +185,7 @@ def test_a_revocation_during_the_delay_makes_the_vehicle_idle_at_once() -> None:
 
 @pytest.mark.parametrize(("retry_after", "ready"), [(2.5, 5.5), (10.0, 10.0)], ids=["move-outlasts", "delay-outlasts"])
 def test_a_vehicle_in_its_delay_is_sent_out_of_the_way_not_to_rest(retry_after: float, ready: float) -> None:
-    """W61: during the retry delay of its give-up (from 0.0), ``vehicle-0`` on ``N2`` may be sent out of the way, not to
+    """During the retry delay of its give-up (from 0.0), ``vehicle-0`` on ``N2`` may be sent out of the way, not to
     rest (``vehicle_busy``). The move to ``N3`` takes 4.5 (from 1.0 to 5.5) and the delay keeps running: a delay that
     ends during the move leaves the vehicle ready where the move ends, at 5.5, where its mission starts (no
     coordinator); a delay that outlasts the move puts it back in ``TRAFFIC_WAIT`` until 10.0."""
@@ -219,7 +219,7 @@ def test_a_vehicle_in_its_delay_is_sent_out_of_the_way_not_to_rest(retry_after: 
 
 @pytest.mark.parametrize(("revoke_at", "idle_at"), [(3.0, 5.5), (7.0, 7.0)], ids=["during-move", "after-move"])
 def test_a_revocation_during_a_make_way_move_in_the_delay(revoke_at: float, idle_at: float) -> None:
-    """W61: the mission of a vehicle sent out of the way during its delay (10.0) is revoked on the move (the vehicle is
+    """The mission of a vehicle sent out of the way during its delay (10.0) is revoked on the move (the vehicle is
     ``IDLE`` where the move ends, at 5.5) or in the delay left after it (``IDLE`` at once); nothing starts."""
     w, mission = give_up_world(10.0)
     agv = w.agvs["vehicle-0"]
@@ -233,10 +233,10 @@ def test_a_revocation_during_a_make_way_move_in_the_delay(revoke_at: float, idle
 
 
 def test_a_charge_decided_during_a_make_way_move_in_the_delay_ends_the_delay() -> None:
-    """W61 and W48: ``vehicle-0`` (50 of 100), sent out of the way to ``N3`` during the delay of its give-up (until
-    10.0), is told to charge at ``CS`` on the way (2.0). The delay ends at the decision, the move stops at ``N3`` (7.5)
-    and the charge travel starts there, in the state the vehicle is in, with no wait again; the delay's own end, at
-    10.0, changes nothing. The mission, still at the head of the queue, starts when the charge ends and is concluded."""
+    """``vehicle-0`` (50 of 100), sent out of the way to ``N3`` during the delay of its give-up (until 10.0), is told to
+    charge at ``CS`` on the way (2.0). The delay ends at the decision, the move stops at ``N3`` (7.5) and the charge
+    travel starts there, in the state the vehicle is in, with no wait again; the delay's own end, at 10.0, changes
+    nothing. The mission, still at the head of the queue, starts when the charge ends and is concluded."""
     w = line_world(
         vehicles={"vehicle-0": "N2", "vehicle-1": "N1"},
         agv_type=builder_type(length=0.0),
@@ -334,8 +334,8 @@ class GivesUpByScript(FreeFlowController):
 
 
 def test_the_give_ups_of_moves_count_per_vehicle_until_a_move_or_a_mission_completes() -> None:
-    """W63: a wait of a rest or make-way move sees the vehicle's give-ups of moves since its last move or mission that
-    completed; a mission's travel sees the mission's own give-ups (W28), whatever the moves gave up.
+    """A wait of a rest or make-way move sees the vehicle's give-ups of moves since its last move or mission that
+    completed; a mission's travel sees the mission's own give-ups, whatever the moves gave up.
 
     ``vehicle-0`` on ``N1``: two rest moves and a make-way move to ``X`` give up at their first claim (0, 1, 2 seen);
     the fourth move arrives at 7.5 (3 seen), which resets the count; a move back to ``N1`` gives up (0 seen); the
@@ -449,7 +449,7 @@ def test_a_travel_with_a_pallet_on_board_may_not_give_up() -> None:
     w.env.run()
     assert answers == [(2.0, False, True), (10.0, True, False)]
     assert mission.state is MissionState.CONCLUDED
-    w.fleet.charge(agv, w.stations["CS"])  # a charge's travel may give up (D2), unloaded
+    w.fleet.charge(agv, w.stations["CS"])  # a charge's travel may give up, unloaded
     w.at(w.env.now + 1.0, ask)
     w.env.run()
     assert answers[-1][1:] == (False, True)
@@ -472,9 +472,8 @@ def test_a_drain_that_fails_the_run_during_a_mission_names_the_mission() -> None
 
 
 def test_a_fleet_has_its_own_state_the_three_traffic_counters() -> None:
-    """The state of the kind ``fleet`` is the three traffic counters of its vehicles and no ``pending``, which 0.18.0's
-    coordinator, the other class of the kind until plan 1c, Task 18, recorded; a wait of the fleet's vehicle counts in
-    the live state, the snapshot and the replay of the deltas."""
+    """The state of the kind ``fleet`` is the three traffic counters of its vehicles and no ``pending``; a wait of the
+    fleet's vehicle counts in the live state, the snapshot and the replay of the deltas."""
     env = Environment(debug=True)
     replay = FullReplay(env)
     nodes = {name: Node(name, 5.0 * i, 0.0) for i, name in enumerate(("W", "N1", "N2", "N3", "E"))}
@@ -661,10 +660,10 @@ def test_the_delay_of_a_moves_give_up_is_not_kept_for_a_later_mission() -> None:
 
 
 def test_a_charge_travel_gives_up_keeping_its_place_and_an_unasked_give_up_raises() -> None:
-    """Without a coordinator (D2 of the investigation of the deadlock share): a charge's travel whose hook accepted
-    gives up, keeps its reserved place and stands out the delay of 2.5 in ``CHARGING_WAIT`` where it stopped (its
-    traffic controller is told that it is idle); at 2.5 the travel starts again, and the controller ends it with
-    ``GaveUp`` without asking the hook, which raises, as for a mission's travel."""
+    """Without a coordinator, a charge's travel whose hook accepted gives up, keeps its reserved place and stands out
+    the delay of 2.5 in ``CHARGING_WAIT`` where it stopped (its traffic controller is told that it is idle); at 2.5 the
+    travel starts again, and the controller ends it with ``GaveUp`` without asking the hook, which raises, as for a
+    mission's travel."""
     w = line_world(levels={"vehicle-0": 60.0}, stations={"CS": ("N3", 1)}, controller=lambda env, g: AsksOnceThenNot())
     agv, station = w.agvs["vehicle-0"], w.stations["CS"]
     w.fleet.charge(agv, station)
@@ -756,9 +755,9 @@ def test_a_mission_given_from_inside_the_move_it_interrupts_stops_it_at_the_next
 
 
 def test_the_start_node_read_at_each_arrival_of_a_move_is_the_node_arrived_at() -> None:
-    """Review of task B, I-1: ``agv.move_ended`` is emitted before the travel's index moves on. Read from a subscriber
-    of each ``agv.move_ended`` of a rest move from ``N1`` to ``F`` (nodes passed at speed and the goal), ``start_node``
-    is the node of the event, not the node just left; with a pick-up outside any row it is the same."""
+    """``agv.move_ended`` is emitted before the travel's index moves on. Read from a subscriber of each
+    ``agv.move_ended`` of a rest move from ``N1`` to ``F`` (nodes passed at speed and the goal), ``start_node`` is the
+    node of the event, not the node just left; with a pick-up outside any row it is the same."""
     w = line_world(sides=[("F", 25.0, 0.0, "WH_B_IN")])
     agv = w.agvs["vehicle-0"]
     read: list[tuple[str, str, str]] = []

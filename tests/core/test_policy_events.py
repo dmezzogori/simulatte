@@ -1,4 +1,4 @@
-"""Release-policy decision events and the job location they leave behind (spec §5.2, §6.1, §6.4)."""
+"""Release-policy decision events and the job location they leave behind."""
 
 from __future__ import annotations
 

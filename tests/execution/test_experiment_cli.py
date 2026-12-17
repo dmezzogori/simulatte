@@ -1,4 +1,5 @@
-"""Headless `simulatte experiment` and `store prune` commands: one JSON envelope, SP4 exit codes, core install."""
+"""Headless `simulatte experiment` and `store prune` commands: one JSON envelope, the exit codes of the other
+commands, core install."""
 
 import hashlib
 import json
@@ -196,7 +197,7 @@ TWO_FAILURES = (
 
 
 def test_the_results_text_shows_the_kind_and_instant_of_each_failure_and_the_count_by_kind(tmp_path, capsys):
-    """I5 and W91: the replications without a result and the errors name the configuration by its label and keep the
+    """The replications without a result and the errors name the configuration by its label and keep the
     exception's type; the paired table counts the missing indices and those removed by a failure; a line says that
     the pointwise rows are over different replications; and each artifact's sha256 is listed by replication index."""
     from simulatte.execution.slots import SlotConfig

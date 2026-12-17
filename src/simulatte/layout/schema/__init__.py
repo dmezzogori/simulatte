@@ -196,7 +196,7 @@ def _list(value: Any) -> tuple[Any, ...] | list[Any]:
 
 
 def traffic_fields(value: Mapping[str, Any]) -> list[tuple[str, ...]]:
-    """The paths of the schema 1.1 fields (spec §12) that a layout patch uses, in a fixed order.
+    """The paths of the schema 1.1 fields that a layout patch uses, in a fixed order.
 
     ``passing`` on lanes, explicit arcs, connectors, the lattice network and edge overrides; ``length`` on explicit
     arcs; ``network.block_length`` and ``network.zones``. An ``$unset`` marker counts as use, since it names the

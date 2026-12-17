@@ -1,5 +1,5 @@
-"""The plant's builder and its preflight (companion F-01 to F-05, F-20, E-01, E-02, R-01, R-03, G-35, G-37; design §6.1;
-plan 3a Task 38, Review Focus 5)."""
+"""The plant's builder and its preflight: what ``build_plant`` refuses before it builds anything, and the components,
+fleets, vehicle types, batteries and placements it builds for the reference plants."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ SR01_REQUIRED = (
     "traffic",
     "routing",
 )
-"""F-20 for SR-01: every slot but charging, since its battery is inactive (E-01)."""
+"""The slots the small reference plant requires: every slot but charging, since its battery is inactive."""
 
 
 def build(config: Any = None, env: Environment | None = None, **slots: Any) -> Plant:
@@ -80,7 +80,7 @@ def live_ids(env: Environment) -> list[str]:
     return sorted(entity.id for entity in env.entities.live())
 
 
-# --- the preflight (F-20, Review Focus 5) --------------------------------------------------------------------------
+# --- the preflight: a plant with a required slot empty is refused, with nothing built ------------------------------
 
 
 @pytest.mark.parametrize("slot", SR01_REQUIRED)
@@ -153,7 +153,7 @@ def test_the_controller_must_be_a_plant_controller() -> None:
 
 
 class NoListens:
-    """The review's probe of finding I8: a decision slot without ``listens``."""
+    """A decision slot without ``listens``."""
 
     def decide(self, view: Any) -> None:
         return None
@@ -189,10 +189,10 @@ class NoChoose:
     ],
 )
 def test_a_slot_object_that_is_not_a_slot_builds_nothing(slot: str, value: object, expected: str) -> None:
-    """Finding I8 (F-20): an object without the slot's interface (``listens`` and ``decide`` for a decision slot,
+    """An object without the slot's interface (``listens`` and ``decide`` for a decision slot,
     ``choose`` for a helper, a traffic policy's or a router's methods), or a class given for an instance, is refused
-    by ``preflight`` and so by ``build_plant`` with a ``TypeError`` naming the slot, before anything is built; before,
-    the run failed later with an ``AttributeError`` that named no slot."""
+    by ``preflight`` and so by ``build_plant`` with a ``TypeError`` naming the slot, before anything is built; left to
+    the run, it would fail later with an ``AttributeError`` that names no slot."""
     config = sr01_config()
     with pytest.raises(TypeError, match=re.escape(expected)):
         preflight(config, idle_controller(**{slot: value}))
@@ -281,7 +281,7 @@ def sr01_network_graph() -> Any:
         ("rack-W0", False),
         ("PA", True),  # a node: its binding is an entity
         ("lane:SA0.0:1", True),  # a zone of the reservation controller
-        ("aisle:W0", True),  # an aisle zone (W72)
+        ("aisle:W0", True),  # an aisle zone
         ("B:1~B:2", True),  # a segment of the reservation controller
     ],
 )
@@ -297,10 +297,10 @@ def test_a_name_clash_builds_nothing(name: str, congestion: bool) -> None:
     assert live_ids(env) == before and declarations(env) == declared and Coordinator.of(env) is None
 
 
-@pytest.mark.parametrize("config", [sr01_config(), sr03a_config()], ids=["SR-01", "SR-03A"])
+@pytest.mark.parametrize("config", [sr01_config(), sr03a_config()], ids=["sr01", "sr03a"])
 def test_the_names_refused_cover_every_entity_the_plant_makes(config: Any) -> None:
     """Every id the clash check refuses is an entity once the plant is activated, and every entity of the activated
-    plant is one of them; no corridor is among them (W72: the plant's controller derives none)."""
+    plant is one of them; no corridor is among them (the plant's controller derives none)."""
     from simulatte.intralogistics.plant.builder import _Builder
 
     env = plant_environment(config)
@@ -314,12 +314,12 @@ def test_the_names_refused_cover_every_entity_the_plant_makes(config: Any) -> No
 
 @pytest.mark.parametrize("seed", range(9950000, 9950040))
 def test_no_corridor_is_derived_over_the_rows_or_the_aisles(seed: int) -> None:
-    """W72 (companion G-38, W67 extended): the builder passes the nodes of the aisle zones to the reservation
-    controller's ``no_corridor``, so no corridor is derived over a row's nodes (W67) or an aisle zone's nodes (W72).
+    """The builder passes the nodes of the rows and of the aisle zones to the reservation controller's ``no_corridor``,
+    so no corridor is derived over a row's nodes or an aisle zone's nodes (a row and an aisle are zones already).
     On the plant's network (two-lane backbones, end aisles two-lane) every corridor that derivation with only the rows
-    left out would give lies over an aisle zone, so with the aisle zones left out too none is left. Checked on SR-01,
-    SR-03A and SR-04 and on 40 of `test_network`'s random plants (both orientations, 0 to 2 cross aisles), and on the
-    built SR-01 and SR-03A."""
+    left out would give lies over an aisle zone, so with the aisle zones left out too none is left. Checked on
+    ``sr01_config()``, ``sr03a_config()`` and ``sr04_config()`` and on 40 of `test_network`'s random plants (both
+    orientations, 0 to 2 cross aisles), and on the built small and transverse reference plants."""
     from simulatte.intralogistics.network import TrafficNetwork
     from simulatte.intralogistics.plant import plant_geometry, plant_network
     from tests.intralogistics.plant.support import sr04_config
@@ -380,7 +380,7 @@ def test_plant_environment() -> None:
     assert env.warmup == 10.0 and env.seed == 20261129
 
 
-# --- SR-01 -------------------------------------------------------------------------------------------------------
+# --- the reference plants, built ---------------------------------------------------------------------------------
 
 
 def test_sr01_builds() -> None:
@@ -461,7 +461,7 @@ def test_sr01_vehicle_types() -> None:
         profile = kind.speed_profile
         assert profile.limits(load_weight=1.0).v_max == 1.0  # loaded
         assert profile.limits(load_weight=0.0).v_max == 1.0  # unloaded
-        assert profile.limits(load_weight=1.0, battery_level=0.1).v_max == 1.0  # not slowed by its battery (W52)
+        assert profile.limits(load_weight=1.0, battery_level=0.1).v_max == 1.0  # not slowed by its battery
         limits = profile.limits()
         assert (limits.accel, limits.decel) == (0.5, 0.5)
         assert (kind.load_time, kind.unload_time) == (4.0, 4.0)
@@ -474,7 +474,7 @@ def test_sr01_vehicle_types() -> None:
 
 
 def test_sr01_compatibility_by_holder_kind() -> None:
-    """F-04: vehicles of A and B serve stands, racks and staging areas; vehicles of C staging areas and trucks."""
+    """Vehicles of A and B serve stands, racks and staging areas; vehicles of C staging areas and trucks."""
     plant = build()
     env = plant.env
     env.activate()
@@ -506,7 +506,7 @@ def test_sr01_compatibility_by_holder_kind() -> None:
 
 
 def test_sr01_stations_and_parking_by_fleet() -> None:
-    """G-35: the parking area of each interface admits its fleet; stations A and B admit A and B, station C admits C."""
+    """The parking area of each interface admits its fleet; stations A and B admit A and B, station C admits C."""
     plant = build()
     names = {
         key: ([a.id for a in fleet.parking_areas], [s.id for s in fleet.charging_stations])
@@ -520,8 +520,8 @@ def test_sr01_stations_and_parking_by_fleet() -> None:
 
 
 def test_sr01_placements() -> None:
-    """The racks and the staging areas are placed at their G-25 and G-11 boxes; the outline the layout computes from
-    each component's constants is the same box; the dock is placed by its outline."""
+    """The racks and the staging areas are placed at the boxes the plant's geometry gives them; the outline the layout
+    computes from each component's constants is the same box; the dock is placed by its outline."""
     plant = build()
     rack = plant.racks[0]
     assert (rack.bay_width, rack.depth, rack.aisle_width, rack.heading) == (1.2, 1.3, 3.0, 0.0)
@@ -563,8 +563,8 @@ def test_congestion_false_selects_free_flow() -> None:
 
 
 def test_sr02_battery() -> None:
-    """E-02, R-01: SR-02's vehicles start with initial_charge x E_max, drain consumption_by_meter per metre and charge
-    at charging_rate."""
+    """The vehicles of the small plant with batteries (``sr02_config()``) start with initial_charge x E_max, drain
+    consumption_by_meter per metre and charge at charging_rate."""
     plant = build(sr02_config())
     for fleet in plant.fleets.values():
         kind = fleet.vehicles[0].agv_type
@@ -578,7 +578,8 @@ def test_sr02_battery() -> None:
 
 
 def test_sr03a_builds() -> None:
-    """F-02, F-05, G-35: one shared fleet AB, its first N_A vehicles at PA and the others at PB."""
+    """Shared management of A and B (the transverse plant): one shared fleet AB, its first N_A vehicles at PA and the
+    others at PB."""
     plant = build(sr03a_config())
     assert list(plant.fleets) == ["AB", "C"]
     shared = plant.fleets["AB"]
@@ -625,7 +626,7 @@ def test_a_rack_of_one_vertical_builds_and_prepares() -> None:
 
 
 def test_every_component_is_built_before_activation() -> None:
-    """A stand, rack, staging area or dock built after activation raises (plan 2): the builder builds none after."""
+    """A stand, rack, staging area or dock built after activation raises: the builder builds none after."""
     plant = build()
     plant.env.activate()
     with pytest.raises(RuntimeError, match="before activation"):

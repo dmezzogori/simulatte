@@ -37,7 +37,8 @@ def received(self, descriptor, offset, payload):
 def emitted(self, kind, key, body):
     if kind == "trace_available" and key is not None:
         print(
-            "SP4_COMMIT:" + json.dumps({"epoch_ms": commits[key.attempt_id], "cursor": body["last_cursor"]}), flush=True
+            "STUDIO_COMMIT:" + json.dumps({"epoch_ms": commits[key.attempt_id], "cursor": body["last_cursor"]}),
+            flush=True,
         )
     return emit(self, kind, key, body)
 

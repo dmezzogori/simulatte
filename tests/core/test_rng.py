@@ -44,7 +44,7 @@ def _floor(env: Environment, n: int) -> tuple[ShopFloor, list[Server]]:
 
 def test_derive_seed_pinned() -> None:
     assert RNG_DERIVATION == "simulatte-rng-v1"
-    # Computed once from the formula in the spec (§8.1) and pinned: a change here breaks every recorded run.
+    # Computed once from the derivation's formula and pinned: a change here breaks every recorded run.
     assert derive_seed(42, "router-1/interarrival") == 5344421528549109773708903139933152256
     assert derive_seed(0, "") == 194009465555999244889336481416486230531
     env = Environment(seed=42)

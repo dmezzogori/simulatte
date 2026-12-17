@@ -6,8 +6,8 @@ import { describe as describeEntity } from "../src/map/describe";
 import { overview } from "../src/map/overview";
 import { loadFrame } from "./fixtures";
 
-// The eight vehicle states of W19 and the states of a mission, on a hand-built frame: one vehicle per row of the
-// table of plan 1c, Task 17, on the corridor's layout, with its buffers as the holders of the missions.
+// The eight vehicle states and the states of a mission, on a hand-built frame: one vehicle per row of the
+// table below, on the corridor's layout, with its buffers as the holders of the missions.
 
 type Fields = Record<string, unknown>;
 interface Row {
@@ -50,7 +50,7 @@ const ROWS: Row[] = [
   { id: "V-12", state: "OPERATIONAL_WAIT", mission: "confirmed", shown: "resting", doing: "waiting for service", loaded: false, goal: "West" },
   { id: "V-13", state: "CHARGING_WAIT", shown: "resting", doing: "waiting to charge", loaded: false, goal: null },
   { id: "V-14", state: "TRAFFIC_WAIT", mission: "concluded", shown: "resting", doing: "stopped", loaded: false, goal: null },
-  // the names of 0.18.0 recordings keep their rows; a 0.18.0 load makes a vehicle loaded
+  // the names of older recordings keep their rows; an older recording's `load` makes a vehicle loaded
   { id: "V-15", state: "WAITING_LOAD", load: { crate: 1 }, shown: "working", doing: "loading", loaded: true, goal: null },
   { id: "V-16", state: "TRAVELING_EMPTY", shown: "resting", doing: "stopped", loaded: false, goal: null },
   { id: "V-17", state: "REBOOTING", shown: "unknown", doing: "rebooting", loaded: false, goal: null },
@@ -85,7 +85,7 @@ const frame = frameOf();
 const map: MapModel = new Projector(frame.state).project(frame).map!;
 const vehicle = (id: string): VehicleItem => map.vehicles.find((v) => v.id === id)!;
 
-describe("the vehicle table (W19)", () => {
+describe("the vehicle table", () => {
   it.each(ROWS)("$id in $state shows $shown, doing $doing", (row) => {
     expect(vehicle(row.id)).toMatchObject({ shown: row.shown, doing: row.doing, loaded: row.loaded, goal: row.goal });
   });

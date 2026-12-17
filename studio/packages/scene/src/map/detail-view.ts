@@ -1,6 +1,6 @@
 import type { DetailLine } from "./describe";
 
-// The DOM of the click detail (spec section 5.7). It uses `createElement` and `textContent` only: a label from a
+// The DOM of the click detail. It uses `createElement` and `textContent` only: a label from a
 // trace never reaches the page as markup. Nothing here depends on React, so the viewer and the offline player
 // share it.
 

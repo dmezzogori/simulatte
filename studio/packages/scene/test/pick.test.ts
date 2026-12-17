@@ -128,7 +128,7 @@ describe("nodes at true-size level", () => {
   });
 });
 
-describe("what a map draws and picks (M24)", () => {
+describe("what a map draws and picks", () => {
   const glyph = (kind: string): Glyph => ({ ...projectionOf("corridor-wait").glyphs[0]!, id: `a ${kind}`, kind });
   it("leaves out orders, warehouses, fleets and the coordinator unless a renderer is registered for their kind", () => {
     expect(onMap(glyph("order"))).toBe(false);
@@ -176,7 +176,7 @@ describe("what a map draws and picks (M24)", () => {
   });
 });
 
-describe("a buffer drawn as a small footprint (design §7)", () => {
+describe("a buffer drawn as a small footprint", () => {
   const map = mapOf(projectionOf("sprites"));
   const nodes = new Map(map.nodes.map((n) => [n.id, n]));
   const store = map.facilities.find((f) => f.id === "Store")!;

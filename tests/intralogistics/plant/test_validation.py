@@ -1,5 +1,7 @@
-"""Validation of the plant configuration: every problem is listed and none is corrected (companion X-02 to X-13,
-X-20 to X-23, D-12, G-10, G-35, F-02, S-33)."""
+"""Validation of the plant configuration: every problem is listed and none is corrected.
+
+Each problem carries a rule name (``missing_value``, ``pallet_format``, ...) in ``Problem.rule`` and at the end of its
+printed line, which these tests compare as values."""
 
 from __future__ import annotations
 
@@ -63,17 +65,18 @@ def automatic_profiles(**changes: Any) -> Profiles:
     return Profiles(**fields)
 
 
-# --- the reference scenarios and the two readings of a count --------------------------------------------------------
+# --- the reference configurations and the two readings of a count ---------------------------------------------------
 
 
 @pytest.mark.parametrize("make", [sr01_config, sr02_config, sr03a_config, sr03b_config, sr04_config])
-def test_the_reference_scenarios_validate(make: Any) -> None:
-    """§16: every reference configuration is valid as it stands."""
+def test_the_reference_configurations_validate(make: Any) -> None:
+    """Every reference configuration is valid as it stands."""
     assert validate(make()) == ()
 
 
 def test_the_defaults_alone_do_not_make_a_valid_configuration() -> None:
-    """X-04: an empty configuration lists what has no default, each once; X-13: no mode is checked."""
+    """An empty configuration lists what has no default, each once; the parameters of a mode are not checked while no
+    mode is selected."""
     base = sr01_config()
     empty = PlantConfig(
         demand=type(base.demand)(),
@@ -86,7 +89,7 @@ def test_the_defaults_alone_do_not_make_a_valid_configuration() -> None:
         run=type(base.run)(),
     )
     problems = validate(empty)
-    assert {p.rule for p in problems} == {"X-04"}
+    assert {p.rule for p in problems} == {"missing_value"}
     assert set(paths(problems)) == {
         "docks.N_docks",
         "fleets.N_A",
@@ -111,7 +114,7 @@ def test_the_defaults_alone_do_not_make_a_valid_configuration() -> None:
 
 
 def test_complete_false_accepts_absent_counts_and_k_and_complete_true_lists_each() -> None:
-    """X-04, S-30: the sizer's input leaves the counts and k out; a given count is checked either way."""
+    """The sizer's input leaves the counts and k out; a given count is checked either way."""
     base = sr01_sizing_base()
     assert validate(base, complete=False) == ()
     listed = validate(base)
@@ -124,7 +127,7 @@ def test_complete_false_accepts_absent_counts_and_k_and_complete_true_lists_each
         "warehouse.N_x",
         "warehouse.N_y",
     ]
-    assert {p.rule for p in listed} == {"X-04"}
+    assert {p.rule for p in listed} == {"missing_value"}
     no_k = base.replace("production.k", None)
     assert "production.k" in paths(validate(no_k))
     assert "production.k" not in paths(validate(no_k, complete=False))
@@ -133,38 +136,38 @@ def test_complete_false_accepts_absent_counts_and_k_and_complete_true_lists_each
 
 
 def test_a_count_that_is_not_an_int_is_not_an_integer() -> None:
-    """X-02: a bool, an integral decimal or float, a fraction or text is never accepted as a count."""
+    """A bool, an integral decimal or float, a fraction or text is never accepted as a count."""
     for bad in (True, Decimal("3.0"), 3.0, Fraction(3), "3"):
         problem = single(sr01_config().replace("production.N_lines", bad))
-        assert (problem.path, problem.rule) == ("production.N_lines", "X-02")
+        assert (problem.path, problem.rule) == ("production.N_lines", "wrong_type")
         assert "integer" in problem.constraint
     problem = single(sr01_config().replace("warehouse.n_levels", True))
-    assert (problem.path, problem.value, problem.rule) == ("warehouse.n_levels", "True", "X-02")
+    assert (problem.path, problem.value, problem.rule) == ("warehouse.n_levels", "True", "wrong_type")
     problem = single(sr01_config().replace("production.N_lines", Decimal("3.0")))
     assert problem.value == "3.0"
 
 
 def test_a_real_that_is_not_a_finite_number_is_reported() -> None:
-    """X-02: every number is finite and a boolean is not a number."""
+    """Every number is finite and a boolean is not a number."""
     for bad in (True, Decimal("NaN"), Decimal("Infinity"), [1]):
         problem = single(sr01_config().replace("production.pallet_production_time", bad))
-        assert (problem.path, problem.rule) == ("production.pallet_production_time", "X-02")
-    assert single(sr01_config().replace("run.seed", True)).rule == "X-02"
-    assert single(sr01_config().replace("run.seed", None)).rule == "X-04"
+        assert (problem.path, problem.rule) == ("production.pallet_production_time", "wrong_type")
+    assert single(sr01_config().replace("run.seed", True)).rule == "wrong_type"
+    assert single(sr01_config().replace("run.seed", None)).rule == "missing_value"
     assert validate(sr01_config().replace("run.seed", 0)) == ()
     assert validate(sr01_config().replace("run.seed", 2**63 - 1)) == ()
 
 
 def test_a_seed_the_environment_refuses_is_reported() -> None:
-    """X-12 (final review): ``run.seed`` must be in ``[0, 2**63)``, the range ``Environment(seed=)`` accepts; before,
-    ``plant_environment`` raised the environment's bare ``ValueError`` for it."""
+    """``run.seed`` must be in ``[0, 2**63)``, the range ``Environment(seed=)`` accepts: validation lists it, so that
+    ``plant_environment`` does not raise the environment's bare ``ValueError`` for it."""
     for bad in (-5, 2**63):
         problem = single(sr01_config().replace("run.seed", bad))
-        assert (problem.path, problem.value, problem.rule) == ("run.seed", str(bad), "X-12")
+        assert (problem.path, problem.value, problem.rule) == ("run.seed", str(bad), "invalid_value")
         assert "at least 0" in problem.constraint and str(2**63 - 1) in problem.constraint
 
 
-# --- ranges and choices of §2.2 to §2.9 -----------------------------------------------------------------------------
+# --- ranges and choices of each parameter ---------------------------------------------------------------------------
 
 BAD_VALUES: list[tuple[str, Any]] = [
     ("demand.sku_count", 0),
@@ -244,11 +247,11 @@ BAD_VALUES: list[tuple[str, Any]] = [
 
 @pytest.mark.parametrize(("path", "value"), BAD_VALUES)
 def test_one_fault_is_one_problem_at_its_parameter(path: str, value: Any) -> None:
-    """X-11, X-12: a value out of its range is listed once, with the path, the value and the constraint."""
+    """A value out of its range is listed once, with the path, the value and the constraint."""
     problem = single(sr01_config().replace(path, value))
     assert problem.path == path
     assert problem.severity == "error"
-    assert problem.rule in ("X-02", "X-12", "G-31")
+    assert problem.rule in ("wrong_type", "invalid_value", "backbone_spacing")
     assert path in problem.constraint
     assert problem.value not in ("", "missing")
 
@@ -263,12 +266,12 @@ def test_one_fault_is_one_problem_at_its_parameter(path: str, value: Any) -> Non
     ],
 )
 def test_an_active_battery_checks_its_parameters(path: str, value: Any) -> None:
-    """§2.8: with the battery active each parameter has its range."""
+    """With the battery active each parameter has its range."""
     assert single(sr02_config().replace(path, value)).path == path
 
 
 def test_a_parameter_of_a_mode_that_is_not_selected_is_not_checked() -> None:
-    """X-13, Review Focus 2: an inactive battery needs and checks none of its parameters."""
+    """An inactive battery needs and checks none of its parameters."""
     config = sr01_config()
     assert validate(config) == ()
     for path, value in [("energy.E_max", -5), ("energy.charging_rate", 0), ("energy.initial_charge", 7)]:
@@ -277,27 +280,27 @@ def test_a_parameter_of_a_mode_that_is_not_selected_is_not_checked() -> None:
 
 
 def test_battery_active_without_its_parameters_lists_each() -> None:
-    """§2.8, X-04: E_max, consumption_by_meter and charging_rate are required when active, and only then."""
+    """E_max, consumption_by_meter and charging_rate are required when active, and only then."""
     base = sr01_config().replace("energy.battery", "active")
     assert paths(validate(base)) == ["energy.E_max", "energy.charging_rate", "energy.consumption_by_meter"]
     one = sr02_config().replace("energy.E_max", None)
     problem = single(one)
-    assert (problem.path, problem.rule, problem.value) == ("energy.E_max", "X-04", "missing")
+    assert (problem.path, problem.rule, problem.value) == ("energy.E_max", "missing_value", "missing")
 
 
 def test_congestion_is_a_boolean_and_other_fields_follow_defaults() -> None:
-    """X-02: ``congestion`` must be a bool; false selects free flow and is valid."""
+    """``congestion`` must be a bool; false selects free flow and is valid."""
     problem = single(sr01_config().replace("network.congestion", 1))
-    assert (problem.path, problem.rule) == ("network.congestion", "X-02")
+    assert (problem.path, problem.rule) == ("network.congestion", "wrong_type")
     assert validate(sr01_config().replace("network.congestion", False)) == ()
 
 
 def test_vehicle_length_and_min_gap_default_to_zero_and_are_not_required() -> None:
-    """§2.7 (amended 2026-12-06): point vehicles when absent; every other vehicle parameter is required."""
+    """Point vehicles when absent; every other vehicle parameter is required."""
     config = sr01_config().with_overrides({"fleets.A.vehicle_length": None, "fleets.C.min_gap": None})
     assert validate(config) == ()
     problem = single(sr01_config().replace("fleets.B.t_pickup_base", None))
-    assert (problem.path, problem.rule) == ("fleets.B.t_pickup_base", "X-04")
+    assert (problem.path, problem.rule) == ("fleets.B.t_pickup_base", "missing_value")
     # Fleet C does not lift: its lift speeds are neither required nor checked.
     assert validate(sr01_config().replace("fleets.C.v_lift_loaded", -1)) == ()
 
@@ -305,11 +308,11 @@ def test_vehicle_length_and_min_gap_default_to_zero_and_are_not_required() -> No
 # --- distributions --------------------------------------------------------------------------------------------------
 
 
-def test_ac25_lead_and_deviation_bounds() -> None:
-    """AC-25, D-12, S-33, X-23: ``L_min >= k >= 0`` and ``L_min + deviation_min >= 0``."""
+def test_the_lead_time_is_at_least_k_and_no_truck_arrives_before_its_issue() -> None:
+    """``L_min >= k >= 0`` and ``L_min + deviation_min >= 0``."""
     base = sr01_config().with_overrides({"demand.order_lead_time": Dist.constant(10), "production.k": 11})
     problem = single(base)
-    assert (problem.rule, problem.path, problem.value) == ("D-12", "demand.order_lead_time", "constant(10)")
+    assert (problem.rule, problem.path, problem.value) == ("lead_time_bounds", "demand.order_lead_time", "constant(10)")
     for part in ("order_lead_time", "k = 11", "L_min = 10", "L_min >= k"):
         assert part in problem.constraint
 
@@ -321,7 +324,7 @@ def test_ac25_lead_and_deviation_bounds() -> None:
         }
     )
     problem = single(base)
-    assert problem.rule == "D-12"
+    assert problem.rule == "lead_time_bounds"
     for part in (
         "order_lead_time constant(10)",
         "arrival_deviation uniform(-11, 0)",
@@ -339,7 +342,7 @@ def test_ac25_lead_and_deviation_bounds() -> None:
 
 
 def test_the_lead_time_bound_without_k_is_zero() -> None:
-    """D-12: with ``k`` not given (``complete=False``) the lower bound of the lead time must still be at least 0."""
+    """With ``k`` not given (``complete=False``) the lower bound of the lead time must still be at least 0."""
     base = sr01_sizing_base().with_overrides(
         {
             "production.k": None,
@@ -348,30 +351,34 @@ def test_the_lead_time_bound_without_k_is_zero() -> None:
         }
     )
     problem = single(base, complete=False)
-    assert problem.rule == "D-12"
+    assert problem.rule == "lead_time_bounds"
     assert "k is not given" in problem.constraint
     assert validate(base.replace("demand.order_lead_time", Dist.uniform(0, 10)), complete=False) == ()
 
 
-def test_d12_is_not_repeated_over_a_distribution_that_is_already_rejected() -> None:
+def test_the_lead_bound_is_not_repeated_over_a_distribution_that_is_already_rejected() -> None:
     """A fault listed once: a malformed lead time is the only problem, not also a violated bound."""
     config = sr01_config().with_overrides({"demand.order_lead_time": Dist.uniform(5, 5), "production.k": 11})
     assert paths(validate(config)) == ["demand.order_lead_time"]
-    assert validate(config)[0].rule == "X-21"
+    assert validate(config)[0].rule == "distribution_parameters"
 
 
-def test_ac46_distribution_forms() -> None:
-    """AC-46, X-21, X-22: equal bounds name ``constant``; a form not allowed; a lower bound that is not positive."""
+def test_distribution_forms_that_are_refused() -> None:
+    """Equal bounds name ``constant``; a form not allowed; a lower bound that is not positive."""
     config = sr01_config()
     for dist, value in [(Dist.uniform(5, 5), "uniform(5, 5)"), (Dist.triangular(5, 5, 5), "triangular(5, 5, 5)")]:
         problem = single(config.replace("demand.order_lead_time", dist).replace("production.k", 0))
-        assert (problem.rule, problem.path, problem.value) == ("X-21", "demand.order_lead_time", value)
+        assert (problem.rule, problem.path, problem.value) == (
+            "distribution_parameters",
+            "demand.order_lead_time",
+            value,
+        )
         assert "write constant(5)" in problem.constraint
     problem = single(config.replace("demand.order_lead_time", Dist.exponential(100)).replace("production.k", 0))
-    assert (problem.rule, problem.value) == ("X-22", "exponential(100)")
+    assert (problem.rule, problem.value) == ("distribution_not_allowed", "exponential(100)")
     assert "not allowed" in problem.constraint
     problem = single(config.replace("demand.order_interarrival_time", Dist.uniform(0, 10)))
-    assert (problem.rule, problem.path) == ("X-22", "demand.order_interarrival_time")
+    assert (problem.rule, problem.path) == ("distribution_not_allowed", "demand.order_interarrival_time")
     assert "lower bound" in problem.constraint
     assert "positive" in problem.constraint
 
@@ -384,17 +391,17 @@ def test_ac46_distribution_forms() -> None:
 
 
 def test_distribution_rules_per_form() -> None:
-    """X-21: the parameters of each form, one problem per violated constraint."""
+    """The parameters of each form, one problem per violated constraint."""
     key = "demand.order_interarrival_time"
-    assert single(sr01_config().replace(key, Dist.exponential(0))).rule == "X-21"
+    assert single(sr01_config().replace(key, Dist.exponential(0))).rule == "distribution_parameters"
     assert paths(validate(sr01_config().replace(key, Dist.gamma(0, -1)))) == [key, key]
     problem = single(sr01_config().replace(key, Dist.constant(0)))
-    assert (problem.rule, "lower bound" in problem.constraint) == ("X-22", True)
+    assert (problem.rule, "lower bound" in problem.constraint) == ("distribution_not_allowed", True)
     problem = single(sr01_config().replace(key, Dist.uniform(10, 5)))
-    assert problem.rule == "X-21"
+    assert problem.rule == "distribution_parameters"
     assert "constant" not in problem.constraint
     problem = single(sr01_config().replace(key, Dist.triangular(0, 5, 10)))
-    assert problem.rule == "X-22"  # triangular is not an interarrival form
+    assert problem.rule == "distribution_not_allowed"  # triangular is not an interarrival form
     lead = "demand.order_lead_time"
     base = sr01_config().replace("production.k", 0)
     faults = validate(base.replace(lead, Dist.triangular(25, 22, 20)))
@@ -408,7 +415,7 @@ def test_distribution_rules_per_form() -> None:
 
 
 def test_a_malformed_distribution_is_reported_before_it_is_read() -> None:
-    """X-20: a form unknown, a parameter missing, extra or not finite; ``Dist.mean`` and ``lower`` are never called."""
+    """A form unknown, a parameter missing, extra or not finite; ``Dist.mean`` and ``lower`` are never called."""
     key = "demand.order_lead_time"
     base = sr01_config().replace("production.k", 0)
     for bad in (
@@ -420,13 +427,13 @@ def test_a_malformed_distribution_is_reported_before_it_is_read() -> None:
         Dist("constant", [1]),  # type: ignore[arg-type]
     ):
         problem = single(base.replace(key, bad))
-        assert (problem.path, problem.rule) == (key, "X-20")
+        assert (problem.path, problem.rule) == (key, "distribution_form")
     assert single(base.replace(key, 5)).value == "5"
     assert single(base.replace(key, Dist("weibull", {"shape": 1}))).value == "weibull()"
     assert single(base.replace(key, Dist("uniform", {"min": 1}))).value == "uniform(1)"
 
 
-# --- G-10, pallet_front, cross aisles -------------------------------------------------------------------------------
+# --- the pallet format, pallet_front, cross aisles -------------------------------------------------------------------
 
 
 def with_pallet(side_1: Any, side_2: Any, **extra: Any) -> PlantConfig:
@@ -440,17 +447,17 @@ def with_pallet(side_1: Any, side_2: Any, **extra: Any) -> PlantConfig:
     )
 
 
-def test_g10_pallet_format_against_the_staging_grid() -> None:
-    """G-10, AC-44: the whole 3 x 11 grid fits whatever ``Q``; the format is neither rotated nor reduced."""
+def test_the_pallet_format_must_fit_the_staging_grid() -> None:
+    """The whole 3 x 11 grid fits whatever ``Q``; the format is neither rotated nor reduced."""
     for q in (33, 1):
         problem = single(with_pallet("0.9", "1.2", **{"demand.Q": q}))
-        assert (problem.rule, problem.path, problem.value) == ("G-10", "warehouse.pallet_side_1", "0.9")
+        assert (problem.rule, problem.path, problem.value) == ("pallet_format", "warehouse.pallet_side_1", "0.9")
         for part in ("3 x pallet_transverse_side", "2.7", "min(staging_width, truck_bed_width) = 2.4"):
             assert part in problem.constraint
         assert validate(with_pallet("0.7", "1.0", **{"demand.Q": q})) == ()
         assert validate(with_pallet("0.8", "1.2", **{"demand.Q": q})) == ()
     problem = single(with_pallet("1.3", "0.8"))
-    assert (problem.path, problem.rule) == ("warehouse.pallet_side_1", "G-10")
+    assert (problem.path, problem.rule) == ("warehouse.pallet_side_1", "pallet_format")
     assert "11 x pallet_longitudinal_side" in problem.constraint
     assert "14.3" in problem.constraint
     both = validate(with_pallet("1.3", "0.9"))
@@ -464,19 +471,19 @@ def test_g10_pallet_format_against_the_staging_grid() -> None:
 
 
 def test_pallet_front_must_be_one_of_the_two_sides() -> None:
-    """§2.5: ``pallet_front`` equals ``pallet_side_1`` or ``pallet_side_2``, compared exactly."""
+    """``pallet_front`` equals ``pallet_side_1`` or ``pallet_side_2``, compared exactly."""
     problem = single(sr01_config().replace("warehouse.pallet_front", "0.9"))
-    assert (problem.path, problem.rule, problem.value) == ("warehouse.pallet_front", "X-12", "0.9")
+    assert (problem.path, problem.rule, problem.value) == ("warehouse.pallet_front", "invalid_value", "0.9")
     assert "pallet_side_1" in problem.constraint and "pallet_side_2" in problem.constraint
     assert validate(sr01_config().replace("warehouse.pallet_front", "1.20")) == ()
     assert validate(sr01_config().replace("warehouse.pallet_front", 1.2)) == ()
 
 
 def test_cross_aisles_need_more_modules_in_the_span_direction() -> None:
-    """X-12: ``N_x > n_cross_aisles`` (longitudinal), ``N_y > n_cross_aisles`` (transverse)."""
+    """``N_x > n_cross_aisles`` (longitudinal), ``N_y > n_cross_aisles`` (transverse)."""
     longitudinal = sr01_config().replace("warehouse.n_cross_aisles", 2)
     problem = single(longitudinal)
-    assert (problem.path, problem.rule) == ("warehouse.N_x", "X-12")
+    assert (problem.path, problem.rule) == ("warehouse.N_x", "invalid_value")
     assert "n_cross_aisles (2)" in problem.constraint
     assert validate(longitudinal.replace("warehouse.N_x", 3)) == ()
     assert paths(validate(longitudinal.replace("warehouse.N_x", 2))) == ["warehouse.N_x"]  # equal is not enough
@@ -488,11 +495,11 @@ def test_cross_aisles_need_more_modules_in_the_span_direction() -> None:
     assert paths(validate(longitudinal.replace("warehouse.warehouse_layout", None))) == ["warehouse.warehouse_layout"]
 
 
-# --- F-02 and G-35 --------------------------------------------------------------------------------------------------
+# --- shared fleets, parking capacity, cross-aisle capacity -----------------------------------------------------------
 
 
-def test_f02_shared_management_needs_equal_vehicle_parameters() -> None:
-    """F-02: under ``shared`` every vehicle parameter of A equals B's; under ``separate`` they may differ."""
+def test_shared_management_needs_equal_vehicle_parameters() -> None:
+    """Under ``shared`` every vehicle parameter of A equals B's; under ``separate`` they may differ."""
     shared = sr01_config().replace("fleets.management_AB", "shared")
     assert validate(shared) == ()
     for value in ("1.5", 1):
@@ -501,7 +508,7 @@ def test_f02_shared_management_needs_equal_vehicle_parameters() -> None:
             assert validate(config) == ()
             continue
         problem = single(config)
-        assert (problem.rule, problem.path) == ("F-02", "fleets.A.v_loaded")
+        assert (problem.rule, problem.path) == ("shared_fleet_vehicles", "fleets.A.v_loaded")
         assert problem.value == "A=1.5, B=1"
         assert "fleets.B.v_loaded (1)" in problem.constraint
     assert validate(sr01_config().replace("fleets.A.v_loaded", "1.5")) == ()
@@ -509,15 +516,15 @@ def test_f02_shared_management_needs_equal_vehicle_parameters() -> None:
     assert paths(validate(two)) == ["fleets.A.v_lift_loaded", "fleets.A.vehicle_length"]
     # The pair is compared whatever the range: A at 0 is out of range and not equal to B.
     broken = shared.with_overrides({"fleets.A.v_loaded": 0})
-    assert [p.rule for p in validate(broken)] == ["X-12", "F-02"]
-    assert validate(shared.replace("fleets.A.v_loaded", None), complete=False)[0].rule == "X-04"
+    assert [p.rule for p in validate(broken)] == ["invalid_value", "shared_fleet_vehicles"]
+    assert validate(shared.replace("fleets.A.v_loaded", None), complete=False)[0].rule == "missing_value"
 
 
-def test_g35_parking_holds_the_vehicles_placed_there() -> None:
-    """G-35, F-05: ``parking_capacity[f] >= N_f`` for A, B and C, in both modes of management."""
+def test_parking_holds_the_vehicles_placed_there() -> None:
+    """``parking_capacity[f] >= N_f`` for A, B and C, in both modes of management."""
     config = sr03a_config().replace("network.parking_capacity.A", 1)
     problem = single(config)
-    assert (problem.rule, problem.path, problem.value) == ("G-35", "network.parking_capacity.A", "1")
+    assert (problem.rule, problem.path, problem.value) == ("parking_capacity", "network.parking_capacity.A", "1")
     assert "N_A (2)" in problem.constraint
     assert single(config.replace("fleets.management_AB", "separate")).path == "network.parking_capacity.A"
     assert single(sr03a_config().replace("network.parking_capacity.C", 1)).path == "network.parking_capacity.C"
@@ -525,8 +532,8 @@ def test_g35_parking_holds_the_vehicles_placed_there() -> None:
     assert validate(sr03a_config().replace("network.parking_capacity.A", 5)) == ()
 
 
-def test_g35_with_a_default_or_an_absent_count() -> None:
-    """G-35: the capacity defaults to ``N_f`` once the count is known; nothing is compared while a side is absent."""
+def test_parking_capacity_with_a_default_or_an_absent_count() -> None:
+    """The capacity defaults to ``N_f`` once the count is known; nothing is compared while a side is absent."""
     config = sr03a_config().replace("network.parking_capacity.A", None)
     assert validate(config) == ()
     assert config.with_defaults().get("network.parking_capacity.A") == 2
@@ -535,16 +542,16 @@ def test_g35_with_a_default_or_an_absent_count() -> None:
     assert "network.parking_capacity.A" not in paths(validate(sizing))
     capacity_only = sizing.replace("network.parking_capacity.A", 1)
     assert validate(capacity_only, complete=False) == ()
-    assert single(capacity_only.replace("fleets.N_A", 3), complete=False).rule == "G-35"
+    assert single(capacity_only.replace("fleets.N_A", 3), complete=False).rule == "parking_capacity"
 
 
-def test_g36_a_cross_aisle_of_one_place_in_a_transverse_warehouse_under_congestion_is_a_warning() -> None:
-    """G-36, W72: with ``cross_aisle_capacity`` 1 under congestion the end aisles hold one vehicle and the SR-03A
-    deadlock reopens under ``WaitOnly``; the configuration is not refused, so the problem is a warning."""
+def test_a_cross_aisle_of_one_place_in_a_transverse_warehouse_under_congestion_is_a_warning() -> None:
+    """With ``cross_aisle_capacity`` 1 under congestion the end aisles hold one vehicle, and vehicles held out of a rack
+    aisle can deadlock on them under ``WaitOnly``; the configuration is not refused, so the problem is a warning."""
     config = sr03a_config().replace("network.cross_aisle_capacity", 1)
     problem = single(config)
     assert (problem.rule, problem.path, problem.value, problem.severity) == (
-        "G-36",
+        "end_aisle_deadlock",
         "network.cross_aisle_capacity",
         "1",
         "warning",
@@ -561,7 +568,7 @@ def test_g36_a_cross_aisle_of_one_place_in_a_transverse_warehouse_under_congesti
 
 
 def test_the_sku_records() -> None:
-    """§2.2: unique non-empty ids, a class A, B or C, a positive production time."""
+    """Unique non-empty ids, a class A, B or C, a positive production time."""
     config = sr01_config()
     skus = (SkuRecord("S1"), SkuRecord("S2", sku_class="B", pallet_production_time="7.5"))
     assert validate(config.replace("demand.skus", skus)) == ()
@@ -577,19 +584,18 @@ def test_the_sku_records() -> None:
 
 
 def test_an_empty_sku_list_is_reported() -> None:
-    """X-12 (final review): ``skus = []`` is a problem; with it every order would name an unknown SKU."""
+    """``skus = []`` is a problem; with it every order would name an unknown SKU."""
     for config in (sr01_config(), sr01_config().replace("demand.sku_count", None)):
         problems = validate(config.replace("demand.skus", ()))
-        assert [(p.path, p.value, p.rule) for p in problems] == [("demand.skus", "[]", "X-12")]
+        assert [(p.path, p.value, p.rule) for p in problems] == [("demand.skus", "[]", "invalid_value")]
     assert single(sr01_config().replace("demand.skus", None).replace("demand.sku_count", 0)).path == "demand.sku_count"
 
 
 def test_sku_count_must_match_the_sku_list() -> None:
-    """X-12 with §2.2's rows of ``skus`` and ``sku_count`` (final review): when both are given, ``sku_count`` is the
-    number of SKU records."""
+    """When ``skus`` and ``sku_count`` are both given, ``sku_count`` is the number of SKU records."""
     config = sr01_config()
     problem = single(config.replace("demand.sku_count", 3))
-    assert (problem.path, problem.value, problem.rule) == ("demand.sku_count", "3", "X-12")
+    assert (problem.path, problem.value, problem.rule) == ("demand.sku_count", "3", "invalid_value")
     assert "skus (2)" in problem.constraint
     problem = single(config.replace("demand.skus", (SkuRecord("S1"),)))
     assert (problem.path, problem.value) == ("demand.sku_count", "2")
@@ -597,7 +603,7 @@ def test_sku_count_must_match_the_sku_list() -> None:
 
 
 def test_the_default_skus_are_numbered_from_one() -> None:
-    """§2.2: with no list the ids are 1 to ``sku_count``; ``sku_count`` is a positive count."""
+    """With no list the ids are 1 to ``sku_count``; ``sku_count`` is a positive count."""
     config = sr01_config().replace("demand.skus", None).replace("demand.sku_count", 3)
     assert validate(config) == ()
     problem = single(config.replace("demand.sku_count", 0))
@@ -605,9 +611,9 @@ def test_the_default_skus_are_numbered_from_one() -> None:
 
 
 def test_a_custom_composer_and_an_unknown_composition() -> None:
-    """§2.2, D-50, P3-D6: a custom composer needs its identity, version and a record; other types are rejected."""
+    """A custom composer needs its identity, version and a record; other types are rejected."""
     config = sr01_config()
-    assert validate(config.replace("demand.composition", None)) == ()  # P3-D6: optional
+    assert validate(config.replace("demand.composition", None)) == ()  # the composition is optional
     assert validate(config.replace("demand.composition", CustomComposer("c", "1", {}))) == ()
     broken = CustomComposer("", 3, [1])  # type: ignore[arg-type]
     assert paths(validate(config.replace("demand.composition", broken))) == [
@@ -620,7 +626,7 @@ def test_a_custom_composer_and_an_unknown_composition() -> None:
 
 
 def test_manual_profiles() -> None:
-    """D-20, X-06: distinct known SKUs, positive weights, probabilities in [0, 1] that sum to 1, alpha when advanced."""
+    """Distinct known SKUs, positive weights, probabilities in [0, 1] that sum to 1, alpha when advanced."""
     config = sr01_config()
     assert validate(config.replace("demand.composition", manual_profiles())) == ()
     # Not selected: simplified does not read alpha, and nothing of automatic is required.
@@ -640,7 +646,7 @@ def test_manual_profiles() -> None:
     assert paths(validate(dup_skus.replace("demand.composition", manual_profiles()))) == ["demand.skus.1.id"]
     assert faults(profile_count=0) == ["demand.composition.profile_count"]
     assert faults(profile_mode=None) == ["demand.composition.profile_mode"]
-    # G1, W98: the mode defaults to simplified, but not over the alphas these profiles give (X-04 as amended by W98);
+    # The mode defaults to simplified, but not over the alphas these profiles give, which it would calibrate away;
     # without them the default applies, and a value that is neither mode is refused.
     assert faults(concentration_mode=None) == ["demand.composition.concentration_mode"]
     bare = tuple(dataclasses.replace(spec, alpha=None) for spec in manual_profiles().profiles or ())
@@ -669,14 +675,18 @@ def test_manual_profiles() -> None:
             "demand.composition", manual_profiles(profiles=(one, ProfileSpec("p2", ("S2",), (1,), "0.4", alpha=1)))
         )
     )
-    assert (problem[0].rule, problem[0].path, problem[0].value) == ("X-06", "demand.composition.profiles", "1, 0.4")
+    assert (problem[0].rule, problem[0].path, problem[0].value) == (
+        "shares_sum",
+        "demand.composition.profiles",
+        "1, 0.4",
+    )
     close = (
         one.__class__("p1", ("S1",), (1,), "0.5000000000001", alpha=1),
         ProfileSpec("p2", ("S2",), (1,), "0.5", alpha=1),
     )
     assert faults(profiles=close) == []
     edge = (
-        ProfileSpec("p1", ("S1",), (1,), "0.500000000001", alpha=1),  # the sum is exactly 1 + 10^-12 (X-06)
+        ProfileSpec("p1", ("S1",), (1,), "0.500000000001", alpha=1),  # the sum is exactly 1 + 10^-12, the tolerance
         ProfileSpec("p2", ("S2",), (1,), "0.5", alpha=1),
     )
     assert faults(profiles=edge) == []
@@ -688,7 +698,7 @@ def test_manual_profiles() -> None:
 
 
 def test_automatic_profiles() -> None:
-    """§2.2: shares of A, B, C, the SKU limits, the seed and the construction parameters; simplified concentration."""
+    """Shares of A, B, C, the SKU limits, the seed and the construction parameters; simplified concentration."""
     config = sr01_config()
     assert validate(config.replace("demand.composition", automatic_profiles())) == ()
 
@@ -703,7 +713,7 @@ def test_automatic_profiles() -> None:
         "demand.composition.pallet_shares.A",
         "demand.composition.pallet_shares.C",
     ]
-    # X-11: a missing class does not hide an out-of-range share beside it.
+    # Every problem is listed: a missing class does not hide an out-of-range share beside it.
     assert faults(pallet_shares={"A": 1.5, "B": 0.5}) == [
         "demand.composition.pallet_shares",
         "demand.composition.pallet_shares.A",
@@ -715,7 +725,7 @@ def test_automatic_profiles() -> None:
     problem = validate(
         config.replace("demand.composition", automatic_profiles(code_shares={"A": "0.2", "B": "0.3", "C": "0.4"}))
     )[0]
-    assert (problem.rule, problem.value) == ("X-06", "A=0.2, B=0.3, C=0.4")
+    assert (problem.rule, problem.value) == ("shares_sum", "A=0.2, B=0.3, C=0.4")
     assert faults(profile_seed=None) == ["demand.composition.profile_seed"]
     assert faults(profiles_per_sku_min=None, profiles_per_sku_max=None) == [
         "demand.composition.profiles_per_sku_max",
@@ -727,11 +737,11 @@ def test_automatic_profiles() -> None:
     assert faults(class_share_ratio="0.5") == ["demand.composition.class_share_ratio"]
     assert faults(max_profile_attempts=0) == ["demand.composition.max_profile_attempts"]
     assert faults(share_split_concentration=0) == ["demand.composition.share_split_concentration"]
-    assert faults(profile_mode=None, code_shares=None) == ["demand.composition.profile_mode"]  # X-13: no mode, no reads
+    assert faults(profile_mode=None, code_shares=None) == ["demand.composition.profile_mode"]  # no mode, no reads
 
 
 def test_simplified_concentration_parameters_are_read_only_in_that_mode() -> None:
-    """D-50, X-13: the mono-SKU percentage and the search parameters belong to the simplified mode."""
+    """The mono-SKU percentage and the search parameters belong to the simplified mode."""
     config = sr01_config()
 
     def faults(**changes: Any) -> list[str]:
@@ -751,11 +761,11 @@ def test_simplified_concentration_parameters_are_read_only_in_that_mode() -> Non
     assert faults(**advanced) == []
 
 
-# --- the problem record, ordering and Review Focus 2 ----------------------------------------------------------------
+# --- the problem record and its ordering ------------------------------------------------------------------------------
 
 
 def test_every_problem_is_listed() -> None:
-    """X-11, Review Focus 2: ten faults across sections give ten problems, none corrected; the object is unchanged."""
+    """Ten faults across sections give ten problems, none corrected; the object is unchanged."""
     config = sr02_config().with_overrides(
         {
             "demand.Q": 34,
@@ -776,7 +786,7 @@ def test_every_problem_is_listed() -> None:
     assert paths(problems) == sorted(paths(problems))
     for problem in problems:
         assert problem.path and problem.value and problem.constraint and problem.rule
-        assert problem.path in problem.constraint or problem.rule in ("X-21",)
+        assert problem.path in problem.constraint or problem.rule in ("distribution_parameters",)
         assert problem.severity == "error"
     assert config == snapshot
     assert config.to_json() == snapshot.to_json()
@@ -785,7 +795,7 @@ def test_every_problem_is_listed() -> None:
 
 
 def test_every_problem_path_is_readable_by_get() -> None:
-    """Final review: a problem's path is a path of the configuration, so ``config.get(problem.path)`` reads it (a SKU's
+    """A problem's path is a path of the configuration, so ``config.get(problem.path)`` reads it (a SKU's
     class is ``sku_class``, not the JSON name ``class``; a missing table of shares is named by its own path)."""
     skus = (SkuRecord("S1", sku_class="D"), SkuRecord(""), SkuRecord("S3", pallet_production_time=0), "S4")  # type: ignore[arg-type]
     faults = {
@@ -849,7 +859,7 @@ def test_problems_are_sorted_by_severity_then_path() -> None:
 
 
 def test_validate_does_not_modify_the_configuration_or_fill_defaults_in_it() -> None:
-    """X-11: nothing is rounded, filled or corrected in the object given; a value given equal to its default stays."""
+    """Nothing is rounded, filled or corrected in the object given; a value given equal to its default stays."""
     config = sr01_config().replace("production.N_lines", Decimal("3.0"))
     before = copy.deepcopy(config)
     validate(config)
@@ -874,9 +884,9 @@ def test_config_error_lists_the_problems_one_per_line() -> None:
     lines = str(error).splitlines()
     assert len(lines) == 2
     assert lines[0].startswith("error: demand.Q = 0: ")
-    assert lines[0].endswith("[X-12]")
+    assert lines[0].endswith("[invalid_value]")
     assert lines[1].startswith("error: run.seed = missing: ")
-    assert lines[1].endswith("[X-04]")
+    assert lines[1].endswith("[missing_value]")
     assert str(ConfigError([])) == ""
 
 
@@ -884,7 +894,7 @@ def test_config_error_lists_the_problems_one_per_line() -> None:
 
 
 def test_a_profile_sku_that_is_not_text_is_listed() -> None:
-    """X-11, D-20: SKU ids of a profile that are numbers or lists are a problem; the other checks still run."""
+    """SKU ids of a profile that are numbers or lists are a problem; the other checks still run."""
     config = sr01_config()
 
     def faults(spec: ProfileSpec) -> list[Problem]:
@@ -893,7 +903,7 @@ def test_a_profile_sku_that_is_not_text_is_listed() -> None:
     for skus in ((1, 2), ("S1", 2), (["S1"], "S2")):
         problems = faults(ProfileSpec("p", skus, (1,) * len(skus), "1", alpha=1))  # type: ignore[arg-type]
         assert [p.path for p in problems] == ["demand.composition.profiles.0.skus"]
-        assert problems[0].rule == "D-20"
+        assert problems[0].rule == "profile_record"
         assert "text" in problems[0].constraint
     # The text ids are still compared: a duplicate and an unknown one are listed beside the non-text one.
     problems = faults(ProfileSpec("p", ("S1", "S1", "S9", 3), (1, 1, 1, 1), "1", alpha=1))  # type: ignore[arg-type]
@@ -903,33 +913,33 @@ def test_a_profile_sku_that_is_not_text_is_listed() -> None:
 
 
 def test_a_list_valued_field_that_is_not_a_list_is_listed() -> None:
-    """X-11: ``skus`` and ``profiles`` that are not lists are listed, and nothing else is skipped."""
+    """``skus`` and ``profiles`` that are not lists are listed, and nothing else is skipped."""
     config = sr01_config().replace("demand.skus", 5)
     problem = single(config)
-    assert (problem.path, problem.value, problem.rule) == ("demand.skus", "5", "X-12")
+    assert (problem.path, problem.value, problem.rule) == ("demand.skus", "5", "invalid_value")
     both = validate(config.replace("production.N_lines", 0))
     assert paths(both) == ["demand.skus", "production.N_lines"]
     problem = single(sr01_config().replace("demand.composition", manual_profiles(profiles=5)))
-    assert (problem.path, problem.value, problem.rule) == ("demand.composition.profiles", "5", "D-20")
+    assert (problem.path, problem.value, problem.rule) == ("demand.composition.profiles", "5", "profile_record")
 
 
 def test_a_value_kept_per_fleet_that_is_not_a_mapping_is_listed() -> None:
-    """X-11: ``parking_capacity``, ``fleet_utilization`` and ``fleet_availability`` that are not mappings."""
+    """``parking_capacity``, ``fleet_utilization`` and ``fleet_availability`` that are not mappings."""
     for path, value in [
         ("network.parking_capacity", [1, 1, 1]),
         ("fleets.fleet_utilization", None),
         ("fleets.fleet_availability", 1),
     ]:
         problem = single(sr01_config().replace(path, value))
-        assert (problem.path, problem.rule) == (path, "X-12")
+        assert (problem.path, problem.rule) == (path, "invalid_value")
         assert "A, B and C" in problem.constraint
     several = sr01_config().with_overrides({"network.parking_capacity": [1], "fleets.N_A": 0})
     assert paths(validate(several)) == ["fleets.N_A", "network.parking_capacity"]
 
 
 def test_a_distribution_form_that_is_not_text_is_listed() -> None:
-    """X-20: a form that is a list is an unknown form, not an unhashable type."""
+    """A form that is a list is an unknown form, not an unhashable type."""
     problem = single(sr01_config().replace("demand.order_lead_time", Dist(["constant"], {"value": 1})))  # type: ignore[arg-type]
-    assert (problem.path, problem.rule) == ("demand.order_lead_time", "X-20")
+    assert (problem.path, problem.rule) == ("demand.order_lead_time", "distribution_form")
     assert "unknown form" in problem.constraint
     assert problem.value == "['constant']()"

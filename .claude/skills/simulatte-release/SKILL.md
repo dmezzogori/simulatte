@@ -7,106 +7,108 @@ model: sonnet
 effort: max
 ---
 
-# Release Workflow
+# Release workflow
 
-Guides the full release process for simulatte. The workflow is split into two phases: pre-flight checks catch problems before any version numbers are touched, and the release phase makes all the changes atomically.
+A release is prepared on a release branch, squash-merged by pull request, tagged, published to PyPI by the tag,
+and made a GitHub release so that Zenodo mints its DOI. Do every step, in this order, and report each result. The
+"Releasing" section of `CLAUDE.md` states the same steps; if the two differ, stop and ask the maintainer.
 
-## Pre-flight Checks
+## Pre-flight checks
 
-Run these in order. Stop immediately if any check fails — the point is to catch problems before modifying version numbers, since a half-bumped release is painful to unwind.
+Run these on the release branch, in order, and stop at the first failure: a half-bumped release is painful to
+unwind.
 
-1. **Clean working tree on main**: `git status` must show a clean tree on the `main` branch. A dirty tree means uncommitted work that could accidentally get swept into the release commit.
-2. **Tests**: `uv run pytest`
-3. **Linting**: `uv run ruff check src tests`
-4. **Type checking**: `uv run ty check src`
-5. **No internal planning docs in the published tree**: `docs/superpowers/` must NOT exist. The superpowers brainstorming/writing-plans/review skills write specs, plans, and reviews under `docs/superpowers/`, and zensical has no way to exclude a subdirectory — it builds and publishes every `.md` under `docs/` as orphan pages, which leak onto simulatte.dev and into its search index. Run `test ! -d docs/superpowers && echo OK`. If the folder exists, remove it (`git rm -r docs/superpowers`) and commit before proceeding — the artifacts stay recoverable from git history.
-6. **Docs build**: `uv run zensical build` — a broken docs build means the release would ship with stale documentation on simulatte.dev.
+1. **Clean working tree**: `git status` shows nothing to commit, on the release branch and not on `main`.
+2. **Tests**: `uv run --all-extras pytest`
+3. **Lint and format**: `uv run --all-extras ruff check src tests` and `uv run --all-extras ruff format --check`
+4. **Types**: `uv run --all-extras ty check src`
+5. **No development files in what will be merged**: `specs/` and `plans/` are removed in a commit before the merge,
+   and nothing under `docs/` is a design note, a plan or a review (`docs/superpowers/` must not exist: Zensical
+   publishes every `.md` under `docs/`). `test ! -d docs/superpowers && echo OK`.
+6. **Docs**: `uv run --all-extras zensical build`, then `uv run --all-extras python scripts/check_docs_links.py`.
 
-If any step fails, report the failure clearly and stop. Do not proceed to the release phase.
+## Release
 
-## Release Phase
+### Step 1: The version
 
-### Step 1: Determine version bump
-
-Ask the user: **Is this a patch, minor, or major release?**
+Ask the maintainer whether this is a patch, minor or major release, unless he has said.
 
 | Type | Example | When |
 |------|---------|------|
-| patch | 0.2.0 → 0.2.1 | Bug fixes only, no new features, no breaking changes |
-| minor | 0.2.0 → 0.3.0 | New features, backward compatible |
-| major | 0.2.0 → 1.0.0 | Breaking changes to the public API |
+| patch | 0.2.0 → 0.2.1 | bug fixes only |
+| minor | 0.2.0 → 0.3.0 | new features |
+| major | 0.2.0 → 1.0.0 | by the maintainer's decision |
 
-Read the current version from `pyproject.toml` and compute the next version.
+Read the current version from `pyproject.toml` and compute the next one.
 
-### Step 2: Generate CHANGELOG entries
+### Step 2: The changelog
 
-Collect commit messages since the last `v*` tag:
+Collect the commits since the last `v*` tag:
 
 ```bash
 git log $(git describe --tags --abbrev=0)..HEAD --oneline --no-merges
 ```
 
-Draft a CHANGELOG section from these commits:
+Draft the section and show it to the maintainer, who decides the wording. Its heading carries the day of the tag,
+so set the date last:
 
 ```markdown
 ## X.Y.Z — YYYY-MM-DD
 
-- Entry derived from commit message
-- Another entry
+- An entry that says what changed for a user
 ```
 
-Present the draft to the user and wait for them to review and edit it. The auto-generated entries are a starting point — the user decides the final wording.
+Prepend the approved section to `CHANGELOG.md`. If a user must change code, add it to the upgrading note
+(`docs/development/upgrading.md`).
 
-### Step 3: Update version references
+### Step 3: The version references
 
-The version appears in multiple files. All must be updated together to avoid the drift we've seen before.
+All change together, in commits of their own on the release branch.
 
-| File | Field | Example |
-|------|-------|---------|
-| `pyproject.toml` | `version` | `"X.Y.Z"` |
-| `CITATION.cff` | `version` | `"X.Y.Z"` |
-| `CITATION.cff` | `date-released` | `"YYYY-MM-DD"` (today) |
-| `README.md` | bibtex `note` | `Python package version X.Y.Z` |
+| File | Field |
+|------|-------|
+| `pyproject.toml` | `version`; then `uv lock`, and check with `uv lock --check` |
+| `CITATION.cff` | `version` and `date-released` (the day of the tag). It carries the concept DOI only |
+| `README.md` and `docs/index.md` | the version in the citation blocks, which a test compares with `CITATION.cff` |
 
-After updating `pyproject.toml`, run `uv lock` to sync the lockfile, then verify with `uv lock --check`.
-
-### Step 4: Update CHANGELOG.md
-
-Prepend the approved section to `CHANGELOG.md`.
-
-If the file doesn't exist yet, create it:
-
-```markdown
-# Changelog
-
-All notable changes to Simulatte are documented here.
-
-## X.Y.Z — YYYY-MM-DD
-
-- ...
-```
-
-### Step 5: Review and commit
-
-Show the full diff (`git diff`) to the user. This is their chance to catch anything off before it's committed. Wait for explicit confirmation.
-
-Commit all changes together:
+### Step 4: The publish job, by hand
 
 ```bash
-git add -A
-git commit -m "chore: release vX.Y.Z"
+gh workflow run publish.yml --ref <release-branch>
+gh run watch
 ```
 
-### Step 6: Tag and push
+A manual run publishes nothing. Its `build-and-test` job is not a lane of `ci.yml`, and this is the only way to see
+it fail before the tag. Check that it ends well inside its limit of 140 minutes.
 
-Create an annotated git tag:
+### Step 5: Merge
+
+Show the maintainer the diff of the release commits and wait for his confirmation. With every check green on the
+release pull request, it is squash-merged; its title and body become the commit on `main`. The push to `main`
+deploys the site (`docs.yml`): check that run.
+
+### Step 6: Tag
+
+**Ask for confirmation before pushing the tag**: it starts the publication to PyPI, which cannot be undone.
 
 ```bash
-git tag -a vX.Y.Z -m "Release vX.Y.Z"
+git tag -a vX.Y.Z -m "Release vX.Y.Z" <merge-commit>
+git push origin vX.Y.Z
 ```
 
-**Ask for final confirmation before pushing.** Pushing the tag triggers the PyPI publish workflow — this is the point of no return.
+Wait for `publish.yml` and check the version on PyPI.
 
-```bash
-git push origin main --follow-tags
-```
+### Step 7: GitHub release
+
+`gh release create vX.Y.Z` as a full release, not a draft and not a pre-release, with notes in the form of the
+earlier releases: a sentence, then Highlights from the changelog. This step is not optional: the `release` event
+makes Zenodo archive the tag and mint the version DOI.
+
+### Step 8: After
+
+- Check the new version under the concept record and report its DOI:
+  `https://zenodo.org/api/records?q=conceptrecid:21027366&all_versions=true&sort=mostrecent`
+- Re-lock `examples/uv_project` against the published version in a small pull request.
+
+Do not print the repository's webhook configuration: the Zenodo hook's URL contains its access token. To check
+that the hook exists, select the `name`, `active` and `events` fields only.

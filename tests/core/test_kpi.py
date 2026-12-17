@@ -1,4 +1,4 @@
-"""KPI declarations, scoped collectors, observation windows and their recording (spec §12, global C1.8)."""
+"""KPI declarations, scoped collectors, observation windows and their recording."""
 
 from __future__ import annotations
 
@@ -119,7 +119,7 @@ class Samples:
 
 
 def test_time_weighted_clipping() -> None:
-    # Value 2 on [0, 5), 4 on [5, 10); the window [3, 10) holds 2 * 2 + 4 * 5 = 24 over 7 time units (S24).
+    # Value 2 on [0, 5), 4 on [5, 10); the window [3, 10) holds 2 * 2 + 4 * 5 = 24 over 7 time units.
     tw = TimeWeighted(3.0)
     tw.update(0.0, 2.0)
     tw.update(5.0, 4.0)
@@ -443,7 +443,7 @@ def test_observe_aggregations_and_errors() -> None:
 
 
 def test_kpi_sample_value_is_read_without_user_code() -> None:
-    """Fix wave 3: kpi.sample converts its value like every emitting site (wire_float), never through a subclass's
+    """kpi.sample converts its value like every emitting site (wire_float), never through a subclass's
     own ``__float__``."""
     from simulatte.events import KpiSample
 

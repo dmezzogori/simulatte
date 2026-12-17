@@ -36,7 +36,7 @@ class ProjectState:
     input_hash: str
     layout_hash: str | None
     config_hash: str
-    # Experiment files and layout variants (D104): not execution state, so not compared;
+    # Experiment files and layout variants: not execution state, so not compared;
     # None when only captured bytes are known.
     experiments_hash: str | None = field(default=None, compare=False)
 

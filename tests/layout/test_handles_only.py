@@ -1,4 +1,4 @@
-"""Components take only handles of their environment's layout (spec §5.3 to §5.6 of the layout-only design, L1, L2).
+"""Components take only handles of their environment's layout.
 
 A concrete `LayoutGraph` or `Node` raises with a message that names the fix; physical fields are read after the layout
 is prepared; components constructed after preparation resolve their handles at once; one network per environment.
@@ -135,7 +135,7 @@ def _system(env: Environment, layout: Layout) -> dict[str, tuple[Any, str]]:
 def test_reading_before_preparation_names_the_fix() -> None:
     env = Environment()
     getters = _system(env, _declared(env))
-    assert len(getters) == 6  # the physical getters of spec §2, a buffer having one node where a warehouse had two
+    assert len(getters) == 6  # the physical getters, a buffer having one node
     for name, (component, field) in getters.items():
         with pytest.raises(LayoutNotReady) as raised:
             getattr(component, field)
@@ -158,7 +158,7 @@ def test_a_component_repr_reads_no_physical_field_before_preparation() -> None:
     after = {name: repr(component) for name, component in components.items()}
     assert after["ParkingArea"] == "ParkingArea(name='pa', node='A', capacity=1)"
     assert after["Buffer"] == "Buffer(name='origin', node='A', capacity=1)"
-    # a buffer shows its node as a parking area does (0.18.0's warehouse showed no node); the others show none
+    # a buffer shows its node as a parking area does; the others show none
     assert {name for name in before if before[name] != after[name]} == {"ParkingArea", "Buffer"}
 
 
@@ -215,7 +215,7 @@ def test_late_components_resolve_at_once() -> None:
 
 @pytest.mark.parametrize("finalize", ["activate", "run", "prepare"])
 def test_the_network_is_declared_before_the_layout_is_finalized(finalize: str) -> None:
-    """Ruling T4-a: a network, or a first fleet on it, after activation raises, naming the cause and the fix."""
+    """A network, or a first fleet on it, after activation raises, naming the cause and the fix."""
     env = Environment()
     {"activate": env.activate, "run": env.run, "prepare": env.layout.prepare}[finalize]()
     cause = "the layout is finalized when it is prepared, at env.activate() or the first env.run()"
@@ -237,7 +237,7 @@ def test_the_network_is_declared_before_the_layout_is_finalized(finalize: str) -
 
 
 def test_one_network_per_environment() -> None:
-    """Spec §5.2: before preparation the last declaration wins; after it a declaration raises."""
+    """Before preparation the last declaration wins; after it a declaration raises."""
     env = Environment()
     x, y = Node("X", 0, 0), Node("Y", 5, 0)
     env.layout.set_network(Explicit(LayoutGraph([x, y], [Arc(x, y)])))
@@ -263,7 +263,7 @@ def test_two_fleets_of_one_environment_share_a_free_flow_controller_and_another_
 
 
 def test_the_controller_takes_no_capacities_or_zones() -> None:
-    """Node capacities and zones are declared on the network (L13); the controller has no such arguments."""
+    """Node capacities and zones are declared on the network; the controller has no such arguments."""
     env = Environment()
     layout = _declared(env)
     for argument in ("capacities", "zones"):

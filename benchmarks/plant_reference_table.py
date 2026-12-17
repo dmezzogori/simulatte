@@ -1,45 +1,48 @@
-"""The reference table of the named policies: SR-01 to SR-04 with the reference policies on fixed seeds, as Markdown
-(companion §16; design W93, with W91 and W92; the plant guide's "Reference table").
+"""The measured results of the reference plants with the named policies on fixed seeds, as Markdown tables.
+
+The script reproduces the table of measured results of the plant's reference page: run it to check an installation
+against that table, or to see what a change of a policy does to every reference plant at once.
 
 Run from the repository root; the table goes to standard output and the progress to standard error:
   uv run --all-extras python benchmarks/plant_reference_table.py
   uv run --all-extras python benchmarks/plant_reference_table.py --out table.md --json runs.jsonl
-  uv run --all-extras python benchmarks/plant_reference_table.py --sr04-observation 2592000 --jobs 3
-  uv run --all-extras python benchmarks/plant_reference_table.py --scenarios SR-01 SR-02 --seeds 20261129
+  uv run --all-extras python benchmarks/plant_reference_table.py --load-observation 2592000 --jobs 3
+  uv run --all-extras python benchmarks/plant_reference_table.py --scenarios sr01 sr02 --seeds 20261129
   uv run --all-extras python benchmarks/plant_reference_table.py --area-assignments AssignAtRelease
 
-What runs. Each scenario on each seed (``--seeds``, by default AC-54's three, 20261129 to 20261131) under each area
-assignment policy (``--area-assignments``, both by default: ``AssignAtRelease``, which SR-01 lists (§16.1), and
-``AssignAtRetrievalStart``, the reference set's (W96)), with the named policies of SR-01
-(``tests/intralogistics/plant/named.py``'s ``named_controller(config, area_assignment=...)``: W77, W86, W88 and F-34,
-and ``ThresholdThenFull`` where the battery is active), under ``WaitOnly``, the reference traffic policy of SR-01 to
-SR-04 (W85), and ``builtin_demand(composer=FixedComposer())``. ``PlantInvariants`` are off. The two policies run on the
-same configuration and seed, so a pair of rows differs by the area assignment alone.
+What runs. Each scenario (``--scenarios``) on each seed (``--seeds``, by default 20261129 to 20261131) under each area
+assignment policy (``--area-assignments``, both by default: ``AssignAtRelease`` and the reference set's
+``AssignAtRetrievalStart``; ``AssignAtRetrievalStart:F`` runs that ``margin_factor``), with the named policies
+(``named_controller(config, area_assignment=...)`` of ``tests/intralogistics/plant/named.py``: the reference set, and
+``ThresholdThenFull`` where the battery is active), under ``WaitOnly`` and
+``builtin_demand(composer=FixedComposer())``. ``PlantInvariants`` are off. The two policies run on the same
+configuration and seed, so a pair of rows differs by the area assignment alone.
 
-- SR-01 (§16.1) and SR-02 (§16.2, SR-01 with the battery active), 3,600 s from a warm-up of 0, with the interarrival
-  time of 600 s of the companion: five orders issued, the same on every seed.
-- SR-03A-D (§16.3, AC-53's set-up: SR-03A, interarrival constant 300 s, so that eleven orders are issued), 3,600 s.
-  SR-03B is not run by the companion and is not here.
-- SR-04 (§16.4), its warm-up of 604,800 s and an observation window of ``--sr04-observation`` seconds, 604,800 s (seven
-  days) by default, so that the script takes a few minutes: the companion's window is 2,592,000 s
-  (``--sr04-observation 2592000``, 351 to 379 s a run on a workstation). The demand is drawn (exponential
-  interarrival with a mean of 3,600 s, uniform lead time), so its orders depend on the seed and, across platforms, on
-  the maths library (W91).
+- ``sr01``, the small reference plant (``sr01_config()``), and ``sr02``, the small plant with batteries
+  (``sr02_config()``): 3,600 s from a warm-up of 0, with their interarrival time of 600 s. Five orders are issued,
+  the same on every seed.
+- ``sr03a-constant``, the transverse plant (``sr03a_config()``) with a constant interarrival of 300 s, so that
+  eleven orders are issued: 3,600 s. The transverse plant with nine docks, ``sr03b_config()``, is not run.
+- ``sr04``, the load plant (``sr04_config()``): its warm-up of 604,800 s and an observation window of
+  ``--load-observation`` seconds, 604,800 s (seven days) by default, so that the script takes a few minutes. The
+  configuration's own window is 2,592,000 s (``--load-observation 2592000``, about six minutes a run on a
+  workstation). The demand is drawn (exponential interarrival with a mean of 3,600 s, uniform lead time), so its
+  orders depend on the seed and, across platforms, on the maths library.
 
 The table is a pure function of the runs: no wall time, load or commit is in it (those go to standard error), so that
 two runs of the script on one machine print the same bytes, which ``--out`` writes to a file. It has three parts: the
 runs (the horizon, the window, the outcome, the demand trace's ``sha256``, the platform and the interpreter of the
-worker), the orders, the missions, the rack stock (W103) and the production line's wait for a pick-up (W92), and the
-fleets and the traffic.
-Each part has a column for the area assignment policy, and its rows are in the order scenario, seed, area assignment.
+worker); the orders, the missions, the rack stock and the production lines' wait for a pick-up; and the fleets and
+the traffic. Each part has a column for the area assignment policy, and its rows are in the order scenario, seed, area
+assignment. ``--json`` writes one record per run.
 
 Processes. Each run is one fresh worker process (the ``spawn`` start method, ``benchmarks/bounded_runs.py``), at most
 ``--jobs`` at once (3 by default, 3 at most), with a wall-clock limit per run (``--limit``) that the parent enforces by
-terminating the process, so the script runs on Windows as on POSIX, and a cap of SimPy steps (``STEPS``) a run. A run
+terminating the process, so the script runs on Windows as on POSIX, and a cap of SimPy steps (``--steps``) a run. A run
 stopped by the limit is listed as ``cut`` with no figures (what it had computed is lost with its process); one past the
 cap is listed as ``step_cap`` with its figures to there. Either is counted as no result. The exit status is 1 when a
-run did not complete (a failure, a standstill by the guide's filter at 600 s (W82 as amended), a cut run, a raised
-exception) and 0 otherwise.
+run did not complete (a failure, a standstill, a cut run, a raised exception) and 0 otherwise. A run stood still when
+:func:`stood_still` says so of its KPIs, with a limit of 600 s.
 """
 
 from __future__ import annotations
@@ -83,26 +86,27 @@ MAX_JOBS = 3
 """At most three worker processes."""
 
 SEEDS = (20261129, 20261130, 20261131)
-"""AC-54's three replications (§16.4)."""
+"""The default seeds."""
 
 AREA_ASSIGNMENTS = ("AssignAtRelease", "AssignAtRetrievalStart")
-"""The area assignment policies of the table, in its order: SR-01's (§16.1) and the reference set's (W96)."""
+"""The area assignment policies of the table, in its order; the second is the reference set's."""
 
-SR04_OBSERVATION = 604800.0
-"""The default observation window of SR-04, seven days (the companion's is 2,592,000 s)."""
+LOAD_OBSERVATION = 604800.0
+"""The default observation window of the load plant, seven days (the configuration's own is 2,592,000 s)."""
 
 LIMIT = 900.0
 """The default wall-clock limit of a run, in seconds."""
 
 STEPS = 30_000_000
-"""The step cap of a run: about four times the steps SR-04 takes to its ``t_1`` (7.2 million, under ``WaitOnly``)."""
+"""The step cap of a run: about four times the steps the load plant takes to its ``t_1`` (7.2 million, under
+``WaitOnly``)."""
 
 COMMAND = "uv run --all-extras python benchmarks/plant_reference_table.py"
-"""The command that regenerates the table of the guide, with the defaults."""
+"""The command that regenerates the table, with the defaults."""
 
 
 def stood_still(kpis: Mapping[str, float], limit: float = 600.0) -> bool:
-    """The guide's filter of a standstill (W82 as amended): a stuck wait reported and a wait open at the end, or a wait
+    """Whether a run stood still: a stuck wait reported and a wait open at the end, or a wait
     open for `limit` s, or no mission concluded for `limit` s while work was pending (an order of the window not
     completed, an issued order past its deadline or a truck in the yard; alone, a long time since the last mission marks
     a lull of the demand)."""
@@ -131,19 +135,18 @@ def _sr04(observation: float) -> PlantConfig:
 
 @dataclass(frozen=True)
 class Scenario:
-    """A reference scenario: its name in the table, the companion's section, and its configuration (a function of the
-    SR-04 observation window, which only SR-04 reads)."""
+    """A reference scenario: its name in the table and its configuration (a function of the load plant's observation
+    window, which only the load plant reads)."""
 
     name: str
-    section: str
     build: Callable[[float], PlantConfig]
 
 
 SCENARIOS: tuple[Scenario, ...] = (
-    Scenario("SR-01", "16.1", _sr01),
-    Scenario("SR-02", "16.2", lambda observation: sr02_config()),
-    Scenario("SR-03A-D", "16.3", _sr03a),
-    Scenario("SR-04", "16.4", _sr04),
+    Scenario("sr01", _sr01),
+    Scenario("sr02", lambda observation: sr02_config()),
+    Scenario("sr03a-constant", _sr03a),
+    Scenario("sr04", _sr04),
 )
 """The scenarios of the table, in its order."""
 
@@ -152,13 +155,13 @@ NAMES = tuple(scenario.name for scenario in SCENARIOS)
 
 @dataclass(frozen=True)
 class RunSpec:
-    """One run, as sent to a worker: the scenario's name, the seed, the area assignment policy, SR-04's observation
-    window, the limits and the log level."""
+    """One run, as sent to a worker: the scenario's name, the seed, the area assignment policy, the load plant's
+    observation window, the limits and the log level."""
 
     scenario: str
     seed: int
     area_assignment: str = AREA_ASSIGNMENTS[0]
-    observation: float = SR04_OBSERVATION
+    observation: float = LOAD_OBSERVATION
     limit: float = LIMIT
     step_cap: int = STEPS
     log_level: str = "ERROR"
@@ -172,7 +175,7 @@ def config_of(spec: RunSpec) -> PlantConfig:
 
 def platform_name() -> str:
     """The operating system and the architecture, with the C library on Linux (the maths library is what can make a
-    drawn demand differ between platforms, W91)."""
+    drawn demand differ between platforms)."""
     name = f"{platform.system()} {platform.machine()}"
     if sys.platform.startswith("linux"):
         library, version = platform.libc_ver()
@@ -306,12 +309,12 @@ def _sum(kpis: Mapping[str, float], suffix: str) -> float | None:
 
 
 def _line_wait(row: Mapping[str, Any]) -> str:
-    """The mean over the lines of their share of the window waiting for a pick-up (``pickup_wait_share``, W92)."""
+    """The mean over the lines of their share of the window waiting for a pick-up (``pickup_wait_share``)."""
     return _cell(row["kpis"].get("coordinator/pickup_wait_share"), 3)
 
 
 def _rack(kpis: Mapping[str, float]) -> str:
-    """The pallets in the racks over the window, time-weighted mean and maximum (W103)."""
+    """The pallets in the racks over the window, time-weighted mean and maximum."""
     mean, peak = kpis.get("coordinator/rack_occupancy_mean"), kpis.get("coordinator/rack_occupancy_max")
     return f"{_cell(mean, 1)} / {_count(peak)}"
 
@@ -325,7 +328,7 @@ def _energy(kpis: Mapping[str, float]) -> str:
 
 def policy_key(text: str) -> tuple[int, bool, Decimal]:
     """The order of an area assignment in the table: by :data:`AREA_ASSIGNMENTS`, a name before the same name with a
-    factor (``AssignAtRetrievalStart:F``, W103), the factors in increasing order."""
+    factor (``AssignAtRetrievalStart:F``), the factors in increasing order."""
     name, colon, factor = text.partition(":")
     return AREA_ASSIGNMENTS.index(name), bool(colon), Decimal(factor) if colon else Decimal(0)
 
@@ -485,10 +488,17 @@ def _positive(text: str) -> float:
 
 def parser() -> argparse.ArgumentParser:
     found = argparse.ArgumentParser(
-        description="The reference table of the named policies (SR-01 to SR-04), as Markdown.",
+        description="The measured results of the reference plants with the named policies on fixed seeds, as Markdown.",
         epilog="See the module's docstring for what runs and what the table holds.",
     )
-    found.add_argument("--scenarios", nargs="+", choices=NAMES, default=list(NAMES), help="the scenarios to run")
+    found.add_argument(
+        "--scenarios",
+        nargs="+",
+        choices=NAMES,
+        default=list(NAMES),
+        help="the scenarios to run: the small reference plant (sr01), the small plant with batteries (sr02), the "
+        "transverse plant with an order every 300 s (sr03a-constant), the load plant (sr04); default all",
+    )
     found.add_argument("--seeds", nargs="+", type=int, default=list(SEEDS), help="the seeds of every scenario")
     found.add_argument(
         "--area-assignments",
@@ -496,28 +506,29 @@ def parser() -> argparse.ArgumentParser:
         type=area_assignment_text,
         default=list(AREA_ASSIGNMENTS),
         help="the area assignment policies to run, each on every scenario and seed (default both): a name, or "
-        "AssignAtRetrievalStart:F for its margin_factor F (W103)",
+        "AssignAtRetrievalStart:F for its margin_factor F",
     )
     found.add_argument(
-        "--sr04-observation",
+        "--load-observation",
         type=_positive,
-        default=SR04_OBSERVATION,
-        help=f"SR-04's observation window in seconds (default {SR04_OBSERVATION:.0f}; the companion's is 2592000)",
+        default=LOAD_OBSERVATION,
+        help=f"the load plant's observation window in seconds (default {LOAD_OBSERVATION:.0f}; the configuration's own "
+        "is 2592000)",
     )
     found.add_argument("--jobs", type=_jobs, default=MAX_JOBS, help=f"worker processes, 1 to {MAX_JOBS} (default 3)")
     found.add_argument("--limit", type=_positive, default=LIMIT, help="wall-clock seconds a run may take (default 900)")
     found.add_argument("--steps", type=int, default=STEPS, help="SimPy steps a run may take")
-    found.add_argument("--log-level", default="ERROR")
+    found.add_argument("--log-level", default="ERROR", help="the environments' log level (default ERROR)")
     found.add_argument("--out", type=Path, help="write the table to this file (replaced) as well as to standard output")
     found.add_argument("--json", type=Path, help="write the runs' records, one JSON line each (replaced)")
     return found
 
 
 def specs_of(args: argparse.Namespace) -> list[RunSpec]:
-    """The runs the arguments ask for, the longest first (SR-04), so that the pool ends together."""
+    """The runs the arguments ask for, the longest first (the load plant), so that the pool ends together."""
     names = [name for name in reversed(NAMES) if name in args.scenarios]
     return [
-        RunSpec(name, seed, policy, args.sr04_observation, args.limit, args.steps, args.log_level)
+        RunSpec(name, seed, policy, args.load_observation, args.limit, args.steps, args.log_level)
         for name in names
         for seed in args.seeds
         for policy in args.area_assignments

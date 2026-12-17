@@ -1,17 +1,20 @@
-"""Smoke tests of the plant's benchmarks (plan 4, Tasks 56 to 58): each runs a small part of its measurement and
+"""Smoke tests of the plant's benchmarks: each runs a small part of its measurement and
 reports it. The measurements themselves are not tests.
 
-``benchmarks/plant_policy_safety.py`` (Task 56): two worlds of the legality benchmark, run in this process.
-``benchmarks/plant_deadlock_survey.py`` (Task 57): one seed of each part of the SR-03A survey, each in a fresh worker
+``benchmarks/plant_policy_safety.py``: two worlds of the legality benchmark, run in this process.
+``benchmarks/plant_deadlock_survey.py``: one seed of each part of the transverse plant's survey, each in a fresh worker
 process, and its summary; the families' rows checked against the test support's.
-``benchmarks/plant_load.py`` (Task 58): SR-04 on seed 20261129 to 200,000 s, with and without a trace, each in a fresh
-worker process with ``PlantInvariants``, and its report.
-``benchmarks/plant_reference_table.py`` (Task 10 of the final fix round, W93): SR-01 and SR-02 on one seed in fresh
-worker processes, and the table's format from rows made by hand.
-``benchmarks/bounded_runs.py`` (W106): the parent's bound of a run, with the standard library's functions as targets,
-and a run of each of the reference table and the realistic-seeds benchmark that the limit cuts.
-``benchmarks/plant_realistic_seeds.py`` (W104): one seed of the example in a fresh worker process with both variants,
-and the variants' wrappers and the lines' states in this process on SR-01.
+``benchmarks/plant_load.py``: the load plant (``sr04_config()``) on seed 20261129 to 200,000 s, with and without a
+trace, each in a fresh worker process with ``PlantInvariants``, and its report.
+``benchmarks/plant_reference_table.py``: the two small plants on one seed in fresh worker processes, and the table's
+format from rows made by hand.
+``benchmarks/bounded_runs.py``: the parent's bound of a run, with the standard library's functions as targets, and a
+run of each of the reference table and the realistic-seeds benchmark that the limit cuts.
+``benchmarks/plant_realistic_seeds.py``: one seed of the example in a fresh worker process with both variants, and the
+variants' wrappers and the lines' states in this process on the small reference plant.
+
+The scripts name the reference plants ``sr01`` to ``sr04`` in their options and their output, so those names stand
+here as values.
 """
 
 from __future__ import annotations
@@ -102,9 +105,10 @@ def test_plant_policy_safety_reports_an_illegal_world(capsys: pytest.CaptureFixt
 @pytest.mark.skipif(sys.platform == "win32", reason="the wall-clock limit uses SIGALRM (POSIX only)")
 @pytest.mark.timeout(60)  # measured: 3.8 s with its two fresh worker processes
 def test_plant_deadlock_survey_runs_two_seeds(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """The survey's constant part on seed 20261129 (AC-53's set-up) and its random part on 9960400 (``DrawnDemand``),
-    each in a fresh worker process: both reach 3600 with no failure, and each JSON line holds the outcome, the KPIs the
-    record needs, the two standstill rules and the lines' wait for a pick-up; the summary reads them back."""
+    """The survey's constant part on seed 20261129 (the transverse plant with an order every 300 s) and its random part
+    on 9960400 (``DrawnDemand``), each in a fresh worker process: both reach 3600 with no failure, and each JSON line
+    holds the outcome, the KPIs the record needs, the two standstill rules and the lines' wait for a pick-up; the
+    summary reads them back."""
     out, traces = tmp_path / "survey.jsonl", tmp_path / "traces"
     argv = ["--seeds", "20261129", "--random", "9960400", "--jobs", "2", "--limit", "200", "--out", str(out)]
     assert plant_deadlock_survey.main([*argv, "--trace", "20261129", "--trace-dir", str(traces)]) == 0
@@ -147,7 +151,7 @@ def test_plant_deadlock_survey_runs_two_seeds(tmp_path: Path, capsys: pytest.Cap
         "family sr03a-d (part constant, traffic wait-only, policy named, area assignment AssignAtRetrievalStart, "
         "invariants True; commit " in summary
     )
-    assert summary.count("failure rate 0/1 (0.0 %); W71's first residual 0, other 0") == 2
+    assert summary.count("failure rate 0/1 (0.0 %); residual deadlocks 0, other 0") == 2
     assert "REPEATED" not in summary and f"traces: {rows[0]['trace']}" in summary
     # --out appends: a second file read with the first repeats every row, which the summary flags
     assert plant_deadlock_survey.main(["--summary", str(out), str(out)]) == 0
@@ -194,17 +198,18 @@ def test_plant_deadlock_survey_reports_failures_and_defects(capsys: pytest.Captu
     ]
     assert plant_deadlock_survey.summarize(rows) == 1
     out = capsys.readouterr().out
-    # rows without an area assignment were written before W96 and ran AssignAtRelease
+    # a row without an area assignment is read as a run under AssignAtRelease
     assert "REPEATED 2 rows of ('f', None, 'seed=3', 3, 'wait-only', 'named', 'AssignAtRelease')" in out
     assert "failures by kind and shape: deadlock/residual 1, stalled 1" in out
-    assert "failure rate 2/5 (40.0 %); W71's first residual 1, other 1" in out
-    assert "seed=1 (seed 1) deadlock residual at 3512.100" in out and "stood still (W82, limit 600 s): 1" in out
+    assert "failure rate 2/5 (40.0 %); residual deadlocks 1, other 1" in out
+    assert "seed=1 (seed 1) deadlock residual at 3512.100" in out and "stood still (limit 600 s): 1" in out
     assert "cut, past the step cap or raised: seed=3" in out and "DEFECT seed=4" in out
 
 
 def test_the_survey_families_rows() -> None:
-    """The rows of the investigation's families as Task 57's table defines them: spacing 600 gives SR-01's rows and
-    spacing 300 SR-03A's; the probe draws whole seconds below 3600 with six pallets an order; SR-04's rows are drawn
+    """The rows of the survey's families: spacing 600 gives the small reference plant's rows and spacing 300 those of
+    the transverse plant with an order every 300 s; the probe draws whole seconds below 3600 with six pallets an order;
+    the load plant's rows are drawn
     below 3,196,800 s with a deadline 7200 s after the appointment, at most 345,600 s after the issue; and the table's
     run counts."""
     assert plant_deadlock_survey.spacing_rows(600, 7)[:6] == SR01_ROWS
@@ -218,8 +223,8 @@ def test_the_survey_families_rows() -> None:
     assert all(order.deadline == order.appointment + 7200 for order in orders)
     assert all(172800 <= order.appointment - order.issue <= 345600 for order in orders)
     counts = {name: len(family.runs) for name, family in plant_deadlock_survey.FAMILIES.items()}
-    investigation = ("sr01-fixed", "sr01_nb2-fixed", "sr01_nb2-random", "sr01_shared-fixed", "sr01_shared-random")
-    assert all(counts[name] == 50 for name in (*investigation, "sr03a-fixed", "sr03a-seed", "sr03a-random", "sr04"))
+    small = ("sr01-fixed", "sr01_nb2-fixed", "sr01_nb2-random", "sr01_shared-fixed", "sr01_shared-random")
+    assert all(counts[name] == 50 for name in (*small, "sr03a-fixed", "sr03a-seed", "sr03a-random", "sr04"))
     assert {name: counts[name] for name in ("sr04c-drawn", "sr04y-drawn", "sr04-shared", "sr04x-drawn", "swap")} == {
         "sr04c-drawn": 30,
         "sr04y-drawn": 20,
@@ -227,15 +232,15 @@ def test_the_survey_families_rows() -> None:
         "sr04x-drawn": 30,
         "swap": 3,
     }
-    assert len(plant_deadlock_survey.FAMILIES) == 23  # the survey's constant part, the nine, the eleven, battery, swap
+    assert len(plant_deadlock_survey.FAMILIES) == 23  # the survey's constant part and its 22 families
 
 
 def test_a_deadlock_across_two_fleets_is_counted_once() -> None:
     """``TrafficKPIs`` counts a ``traffic.deadlock`` in every fleet with a vehicle in it, so its per-fleet counts summed
     count a deadlock across fleets A and B twice; the survey's ``DeadlockCount`` counts each event once, resolved when
-    it has a victim and unresolved when its action is ``unresolved``, and only from the window's start. SR-01's plant
-    with no orders, its collectors attached, and three deadlocks emitted by script: one resolved across A-1 and B-1 at
-    10, one unresolved within B at 20, one resolved before the window (which starts at 5) at 2."""
+    it has a victim and unresolved when its action is ``unresolved``, and only from the window's start. The small
+    reference plant with no orders, its collectors attached, and three deadlocks emitted by script: one resolved across
+    A-1 and B-1 at 10, one unresolved within B at 20, one resolved before the window (which starts at 5) at 2."""
     config = sr01_config().replace("run.warm_up", 5)
     plant = plant_with(config)
     env = plant.env
@@ -267,9 +272,9 @@ def test_a_deadlock_across_two_fleets_is_counted_once() -> None:
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the caller's timer is ITIMER_REAL, which exists on POSIX only")
 def test_the_swap_runs_in_this_process_and_keeps_the_callers_timer(capsys: pytest.CaptureFixture[str]) -> None:
-    """``--in-process`` runs W84's swap case here under ``StandardTrafficPolicy``: each of the three delays reaches its
-    horizon with one deadlock resolved; the swap attaches no collector, so its waits print ``-`` and not 0. The caller's
-    ``ITIMER_REAL`` is running again afterwards, less the time the runs took."""
+    """``--in-process`` runs the parking and station swap (``test_swap.py``) here under ``StandardTrafficPolicy``: each
+    of the three delays reaches its horizon with one deadlock resolved; the swap attaches no collector, so its waits
+    print ``-`` and not 0. The caller's ``ITIMER_REAL`` is running again afterwards, less the time the runs took."""
     fired: list[int] = []
     previous = signal.signal(signal.SIGALRM, lambda signum, frame: fired.append(signum))
     signal.setitimer(signal.ITIMER_REAL, 1000.0)
@@ -290,7 +295,7 @@ def test_the_swap_runs_in_this_process_and_keeps_the_callers_timer(capsys: pytes
 
 
 def _load_row(tmp_path: Path, capsys: pytest.CaptureFixture[str], *flags: str) -> dict[str, Any]:
-    """SR-04 on seed 20261129 to 200,000 s (the stage-6 amendment: the first order is released at 187,356 s), in a
+    """The load plant on seed 20261129 to 200,000 s (its first order is released at 187,356 s), in a
     fresh worker process with ``PlantInvariants`` after every event: the run's one JSON line, after checking what both
     smoke tests check."""
     out = tmp_path / "load.jsonl"
@@ -302,7 +307,7 @@ def _load_row(tmp_path: Path, capsys: pytest.CaptureFixture[str], *flags: str) -
     assert (row["seed"], row["outcome"], row["end"], row["invariants"]) == (20261129, "completed", 200000.0, True)
     assert row["horizon"] == 200000.0 and row["window"] == 200000.0 and row["traffic"] == "wait-only"
     assert row["standstill"] == {"stuck_and_open": False, "open_or_idle": False}
-    # the measurements of §16.4
+    # what the benchmark measures of a run
     assert row["wall"] > 0 and row["steps"] > 0 and row["events_emitted"] > 0 and row["max_rss_bytes"] > 0
     assert row["step_cap"] == plant_load.STEPS and row["steps"] < row["step_cap"]
     assert row["invariants_checked"] > 0  # PlantInvariants looked at every domain event
@@ -316,7 +321,7 @@ def _load_row(tmp_path: Path, capsys: pytest.CaptureFixture[str], *flags: str) -
         assert final[name] >= 0, name
     assert final["ready_pallets_waiting"] >= 0 and final["rack_slots"] == 960
     assert 0 <= final["rack_occupied"] <= final["rack_slots"]
-    staging = row["staging"]  # W96: the orders' staging against their appointments
+    staging = row["staging"]  # the orders' staging against their appointments
     assert staging["orders_staged"] >= 0 and 0 <= staging["staged_after_appointment"] <= staging["orders_staged"]
     assert staging["staged_after_appointment_max"] >= 0.0 and staging["past_appointment_not_staged"] >= 0
     kpis = row["kpis"]
@@ -340,7 +345,7 @@ def _load_row(tmp_path: Path, capsys: pytest.CaptureFixture[str], *flags: str) -
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the wall-clock limit uses SIGALRM (POSIX only)")
 @pytest.mark.timeout(120)  # measured: 22.5 s with its fresh worker process and PlantInvariants
-def test_plant_load_runs_sr04_without_a_trace(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_plant_load_runs_the_load_plant_without_a_trace(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """``--seeds 20261129 --horizon 200000``: a well-formed report with pallets created and missions concluded, and no
     events trace written."""
     row = _load_row(tmp_path, capsys)
@@ -350,7 +355,7 @@ def test_plant_load_runs_sr04_without_a_trace(tmp_path: Path, capsys: pytest.Cap
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the wall-clock limit uses SIGALRM (POSIX only)")
 @pytest.mark.timeout(120)  # measured: 24.3 s with its fresh worker process and PlantInvariants
-def test_plant_load_runs_sr04_with_a_trace(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_plant_load_runs_the_load_plant_with_a_trace(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """The same with ``--trace``: the events trace's bytes are reported, and the trace kept with ``--keep`` opens and
     holds the run's fingerprint; ``--summary`` reads the line back."""
     keep = tmp_path / "kept"
@@ -371,8 +376,8 @@ def test_plant_load_runs_sr04_with_a_trace(tmp_path: Path, capsys: pytest.Captur
 @pytest.mark.skipif(sys.platform == "win32", reason="the wall-clock limit uses SIGALRM (POSIX only)")
 @pytest.mark.timeout(60)  # measured: 3.3 s with its fresh worker process
 def test_plant_load_records_a_cut_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """``--limit 3`` cuts SR-04 on its way to ``t_1``: the row says ``cut`` with the steps the run took (not the
-    cap) and the instant it reached, and both the batch's report and ``--summary`` print it."""
+    """``--limit 3`` cuts the load plant on its way to the end of its observation: the row says ``cut`` with the steps
+    the run took (not the cap) and the instant it reached, and both the batch's report and ``--summary`` print it."""
     out = tmp_path / "cut.jsonl"
     assert plant_load.main(["--seeds", "20261129", "--limit", "3", "--out", str(out)]) == 0
     (row,) = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
@@ -451,14 +456,15 @@ def test_plant_load_reports_failures_and_profiles(capsys: pytest.CaptureFixture[
 
 @pytest.mark.timeout(60)  # measured: 4 s with its four fresh worker processes
 def test_plant_reference_table_runs_two_scenarios(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """SR-01 and SR-02 on seed 20261129 under both area assignment policies, each run in a fresh worker process: the
-    table goes to standard output and to ``--out`` equal, in three parts, with the area assignment, the demand trace's
-    hash, the platform and the interpreter of the worker, and ``--json`` holds one record per run."""
+    """The two small plants (``sr01`` and ``sr02`` to the script) on seed 20261129 under both area assignment
+    policies, each run in a fresh worker process: the table goes to standard output and to ``--out`` equal, in three
+    parts, with the area assignment, the demand trace's hash, the platform and the interpreter of the worker, and
+    ``--json`` holds one record per run."""
     out, runs = tmp_path / "table.md", tmp_path / "runs.jsonl"
     argv = [
         "--scenarios",
-        "SR-01",
-        "SR-02",
+        "sr01",
+        "sr02",
         "--seeds",
         "20261129",
         "--jobs",
@@ -475,42 +481,59 @@ def test_plant_reference_table_runs_two_scenarios(tmp_path: Path, capsys: pytest
         assert heading in captured.out
     rows = [json.loads(line) for line in runs.read_text(encoding="utf-8").splitlines()]
     assert [(row["scenario"], row["area_assignment"], row["outcome"], row["end"]) for row in rows] == [
-        ("SR-01", "AssignAtRelease", "completed", 3600.0),
-        ("SR-01", "AssignAtRetrievalStart", "completed", 3600.0),
-        ("SR-02", "AssignAtRelease", "completed", 3600.0),
-        ("SR-02", "AssignAtRetrievalStart", "completed", 3600.0),
+        ("sr01", "AssignAtRelease", "completed", 3600.0),
+        ("sr01", "AssignAtRetrievalStart", "completed", 3600.0),
+        ("sr02", "AssignAtRelease", "completed", 3600.0),
+        ("sr02", "AssignAtRetrievalStart", "completed", 3600.0),
     ]
     for row in rows:
         assert row["demand_trace"] in captured.out and row["demand_trace"].startswith("sha256:")
         assert row["interpreter"] in captured.out and row["platform"] in captured.out
         assert "coordinator/pickup_wait_share" in row["kpis"]
         assert row["area_assignment"] in captured.out
-    # SR-01 has no battery and no energy; SR-02 charges its three vehicles
+    # the first plant has no battery and no energy; the second charges its three vehicles
     sr01, sr02 = (
         line
         for line in captured.out.splitlines()
         if line.startswith(
-            ("| SR-01 | 20261129 | AssignAtRetrievalStart | A ", "| SR-02 | 20261129 | AssignAtRelease | A ")
+            ("| sr01 | 20261129 | AssignAtRetrievalStart | A ", "| sr02 | 20261129 | AssignAtRelease | A ")
         )
     )
     assert sr01.endswith("| 0 / 0 | - |") and not sr02.endswith("| - |")
-    # W93: the rows of the two KPI tables (no platform column; fixed demand) are the guide's reference table's, for both
-    # area assignment policies (W96)
-    guide = (
+    # The figures of the two KPI tables (no platform column; fixed demand) are those of the reference plants' page, for
+    # both area assignment policies. The page shows them in one narrower table, without the seed, with each plant
+    # under its plain name, and says in a sentence that no run has a late order, a stuck wait or a deadlock. It names
+    # the demand of each plant by the hash the script prints.
+    page = (
         Path(plant_reference_table.__file__)
         .resolve()
         .parents[1]
-        .joinpath("docs/guides/plant.md")
+        .joinpath("docs/plant/reference/reference-plants.md")
         .read_text(encoding="utf-8")
     )
-    kpi_rows = [line for line in captured.out.split("**Orders, missions")[1].splitlines() if line.startswith("| SR-0")]
-    assert len(kpi_rows) == 8 and all(row in guide for row in kpi_rows)
-    assert [row.split("|")[3].strip() for row in kpi_rows] == ["AssignAtRelease", "AssignAtRetrievalStart"] * 4
+    kpi_rows = [
+        [cell.strip() for cell in line.strip("|").split("|")]
+        for line in captured.out.split("**Orders, missions")[1].splitlines()
+        if line.startswith("| sr0")
+    ]
+    orders, fleets = kpi_rows[:4], kpi_rows[4:]
+    assert len(kpi_rows) == 8 and all(len(row) == 12 for row in orders) and all(len(row) == 8 for row in fleets)
+    names = {"sr01": "small", "sr02": "with batteries"}
+    shown = []
+    for order_row, fleet_row in zip(orders, fleets, strict=True):
+        plant, seed, area, due, completed, late, _, _, missions, _, stock, _ = order_row
+        assert fleet_row[:3] == [plant, seed, area] and late == "0.000"
+        waits, stuck, deadlocks = fleet_row[4:7]
+        assert (stuck, deadlocks) == ("0", "0 / 0")
+        shown.append(f"| {names[plant]} | {area} | {due} / {completed} | {missions} | {stock} | {waits} |")
+    assert all(row in page for row in shown) and "No run has a late order, a stuck wait or a deadlock" in page
+    assert all(f"`{row['demand_trace']}`" in page for row in rows)
+    assert [row[2] for row in kpi_rows] == ["AssignAtRelease", "AssignAtRetrievalStart"] * 4
 
 
 def test_plant_reference_table_formats_rows_and_flags_runs() -> None:
     """The table is a pure function of the rows: it orders them by scenario and seed, writes ``-`` for a KPI that is
-    absent, gives the rack stock's mean and maximum (W103), sums the traffic counts over the fleets and lists a run
+    absent, gives the rack stock's mean and maximum, sums the traffic counts over the fleets and lists a run
     that did not complete; the guide's filter of a standstill reads the idle rule only while work is pending."""
     kpis = {
         "coordinator/observed_duration": 3600.0,
@@ -542,11 +565,11 @@ def test_plant_reference_table_formats_rows_and_flags_runs() -> None:
         }
 
     rows = [
-        completed("SR-04", 2, first, 1),
-        completed("SR-01", 9, second, 0),
-        completed("SR-01", 9, first, 0),
+        completed("sr04", 2, first, 1),
+        completed("sr01", 9, second, 0),
+        completed("sr01", 9, first, 0),
         {
-            "scenario": "SR-01",
+            "scenario": "sr01",
             "seed": 1,
             "area_assignment": first,
             "outcome": "raised",
@@ -556,21 +579,21 @@ def test_plant_reference_table_formats_rows_and_flags_runs() -> None:
         },
     ]
     text = plant_reference_table.table(rows)
-    lines = [line for line in text.splitlines() if line.startswith("| SR-")]
+    lines = [line for line in text.splitlines() if line.startswith("| sr0")]
     assert [line.split("|")[1:4] for line in lines[:4]] == [
-        [" SR-01 ", " 1 ", f" {first} "],
-        [" SR-01 ", " 9 ", f" {first} "],
-        [" SR-01 ", " 9 ", f" {second} "],
-        [" SR-04 ", " 2 ", f" {first} "],
+        [" sr01 ", " 1 ", f" {first} "],
+        [" sr01 ", " 9 ", f" {first} "],
+        [" sr01 ", " 9 ", f" {second} "],
+        [" sr04 ", " 2 ", f" {first} "],
     ]
-    assert f"| SR-01 | 9 | {second} | 3600 | 3600 | completed | `sha256:ab` | P | I |" in text
-    assert f"| SR-01 | 1 | {first} | - | - | raised | - | P | I |" in text
-    assert f"| SR-01 | 9 | {first} | 2 | 2 | - | - | - | 26.0 / - / - | - | 1.6 / 6 | 0.259 |" in text
+    assert f"| sr01 | 9 | {second} | 3600 | 3600 | completed | `sha256:ab` | P | I |" in text
+    assert f"| sr01 | 1 | {first} | - | - | raised | - | P | I |" in text
+    assert f"| sr01 | 9 | {first} | 2 | 2 | - | - | - | 26.0 / - / - | - | 1.6 / 6 | 0.259 |" in text
     assert (
-        f"| SR-01 | 9 | {second} | A 0.250 / B 0.500 | 7 | 0 | 0 / 0 | - |" in text
-        and f"| SR-04 | 2 | {first} | A 0.250 / B 0.500 | 7 | 0 | 1 / 0 | - |" in text
+        f"| sr01 | 9 | {second} | A 0.250 / B 0.500 | 7 | 0 | 0 / 0 | - |" in text
+        and f"| sr04 | 2 | {first} | A 0.250 / B 0.500 | 7 | 0 | 1 / 0 | - |" in text
     )
-    assert plant_reference_table.problems(rows) == [f"SR-01 seed 1 {first}: raised: ValueError: no"]
+    assert plant_reference_table.problems(rows) == [f"sr01 seed 1 {first}: raised: ValueError: no"]
     lull = {"coordinator/time_since_last_mission": 700.0}
     assert not plant_reference_table.stood_still(lull)
     assert plant_reference_table.stood_still(lull | {"coordinator/orders_incomplete": 1.0})
@@ -583,29 +606,30 @@ def test_plant_reference_table_lists_a_run_the_limit_cuts(tmp_path: Path, capsys
     """A limit shorter than the run: the parent stops the worker, the run is listed as ``cut`` with no figures, and the
     exit status is 1."""
     runs = tmp_path / "runs.jsonl"
-    argv = ["--scenarios", "SR-02", "--seeds", "1", "--area-assignments", "AssignAtRelease", "--jobs", "1"]
+    argv = ["--scenarios", "sr02", "--seeds", "1", "--area-assignments", "AssignAtRelease", "--jobs", "1"]
     assert plant_reference_table.main([*argv, "--limit", "0.01", "--json", str(runs)]) == 1
     captured = capsys.readouterr()
-    assert "SR-02 seed 1 AssignAtRelease: cut at 0 s" in captured.err
-    assert "NOT COMPLETED SR-02 seed 1 AssignAtRelease: cut" in captured.err and "exit status 1" in captured.err
-    assert "| SR-02 | 1 | AssignAtRelease | - | - | cut | - |" in captured.out
+    assert "sr02 seed 1 AssignAtRelease: cut at 0 s" in captured.err
+    assert "NOT COMPLETED sr02 seed 1 AssignAtRelease: cut" in captured.err and "exit status 1" in captured.err
+    assert "| sr02 | 1 | AssignAtRelease | - | - | cut | - |" in captured.out
     (row,) = (json.loads(line) for line in runs.read_text(encoding="utf-8").splitlines())
     assert row["outcome"] == "cut" and "kpis" not in row and row["limit"] == 0.01
 
 
 def test_plant_reference_table_arguments(capsys: pytest.CaptureFixture[str]) -> None:
-    """At most three worker processes; the runs come longest first (SR-04), one per scenario, seed and policy."""
+    """At most three worker processes; the runs come longest first (the load plant's), one per scenario, seed and
+    policy."""
     with pytest.raises(SystemExit):
         plant_reference_table.parser().parse_args(["--jobs", "4"])
     capsys.readouterr()
     args = plant_reference_table.parser().parse_args(["--seeds", "1", "2"])
     specs = plant_reference_table.specs_of(args)
     assert [(spec.scenario, spec.seed, spec.area_assignment) for spec in specs][:3] == [
-        ("SR-04", 1, "AssignAtRelease"),
-        ("SR-04", 1, "AssignAtRetrievalStart"),
-        ("SR-04", 2, "AssignAtRelease"),
+        ("sr04", 1, "AssignAtRelease"),
+        ("sr04", 1, "AssignAtRetrievalStart"),
+        ("sr04", 2, "AssignAtRelease"),
     ]
-    assert len(specs) == 16 and args.jobs == 3 and args.sr04_observation == plant_reference_table.SR04_OBSERVATION
+    assert len(specs) == 16 and args.jobs == 3 and args.load_observation == plant_reference_table.LOAD_OBSERVATION
 
 
 @pytest.mark.timeout(300)  # measured: 25.7 s with its fresh worker process
@@ -636,8 +660,8 @@ def test_plant_realistic_seeds_runs_the_example_on_one_seed(tmp_path: Path, caps
 
 
 def test_plant_realistic_seeds_variants_replace_one_argument_each_and_observe_the_lines() -> None:
-    """In this process, on SR-01 with the reference set (``AssignAtRetrievalStart`` with a margin): the wrapped
-    ``plant_controller`` puts ``AssignAtRelease`` in the area assignment slot and nothing else, the wrapped
+    """In this process, on the small reference plant with the reference set (``AssignAtRetrievalStart`` with a margin):
+    the wrapped ``plant_controller`` puts ``AssignAtRelease`` in the area assignment slot and nothing else, the wrapped
     ``build_plant`` gives the plant the interarrival asked and observes its line, whose idle share and production and
     pick-up wait add up to its time in the window; the undo restores the package's functions."""
     import simulatte.intralogistics.plant as package
@@ -911,7 +935,7 @@ def test_load_averages_are_those_of_the_machine_or_empty() -> None:
 
 
 def test_the_area_assignment_options_take_a_factor(capsys: pytest.CaptureFixture[str]) -> None:
-    """W103: the benchmarks' area assignment options take a registry name or ``AssignAtRetrievalStart:F``, the policy
+    """The benchmarks' area assignment options take a registry name or ``AssignAtRetrievalStart:F``, the policy
     with ``margin_factor`` F; the text is kept for the worker, which builds the policy. Another text, a factor for
     another policy or a factor the policy refuses is an argument error. The reference table orders a name before the
     same name with a factor, and the factors in increasing order; the realistic plant's variant puts the policy in its

@@ -266,10 +266,9 @@ def test_uniform_mean() -> None:
 
 def test_uniform_variance_distinguishes_constant_impostor() -> None:
     d = Uniform(low=10.0, high=18.0)
-    # Var = (high-low)^2/12 = 64/12 = 5.333. The named Gap-A mutant — Uniform
-    # returning the constant midpoint 14 — has the RIGHT mean but variance 0.
-    # Correct empirical var lands at ~5.341 (rel err 0.14%); the impostor's 0 is
-    # a 100% miss. rel=0.03 passes correct decisively and rejects the impostor.
+    # Var = (high-low)^2/12 = 64/12 = 5.333. A mutant — Uniform returning the constant midpoint 14 — has the RIGHT mean
+    # but variance 0. Correct empirical var lands at ~5.341 (rel err 0.14%); the impostor's 0 is a 100% miss. rel=0.03
+    # passes correct decisively and rejects the impostor.
     assert _empirical_variance(d) == pytest.approx((18.0 - 10.0) ** 2 / 12.0, rel=0.03)
 
 

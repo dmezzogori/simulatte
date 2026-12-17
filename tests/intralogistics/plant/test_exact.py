@@ -1,4 +1,5 @@
-"""Exact reading and rounding of decimals (companion S-02, X-02, acceptance AC-51)."""
+"""Exact reading and rounding of decimals: the sizer and the geometry compute in fractions, so that a value one unit
+in the last place from an integer rounds as its text says."""
 
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ import pytest
 from simulatte.intralogistics.plant.exact import ceil, decimal_text, exact, floor, sqrt_ceil, sqrt_floor
 
 
-def test_ac51_exact_reading_and_rounding() -> None:
+def test_exact_reading_and_rounding_next_to_an_integer() -> None:
     below, at, above = exact("483.99999999999999"), exact("484"), exact("484.00000000000001")
     assert [ceil(x) for x in (below, at, above)] == [484, 484, 485]
     assert [floor(x) for x in (below, at, above)] == [483, 484, 484]

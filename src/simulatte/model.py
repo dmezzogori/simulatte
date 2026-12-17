@@ -26,7 +26,15 @@ def _number(value: Any) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class Range:
-    """Inclusive numeric bounds."""
+    """Inclusive bounds of a numeric parameter, for ``Annotated``.
+
+    Args:
+        min: The least value, or None.
+        max: The greatest value, or None.
+
+    Raises:
+        ValueError: A bound is not a finite number, or `min` exceeds `max`.
+    """
 
     min: float | None = None
     max: float | None = None
@@ -40,7 +48,15 @@ class Range:
 
 @dataclass(frozen=True, slots=True)
 class Length:
-    """Inclusive string length bounds, measured in Unicode code points."""
+    """Inclusive bounds on the length of a text parameter, in Unicode code points, for ``Annotated``.
+
+    Args:
+        min: The least length.
+        max: The greatest length, or None.
+
+    Raises:
+        ValueError: A bound is invalid.
+    """
 
     min: int = 0
     max: int | None = None
@@ -54,6 +70,15 @@ class Length:
 
 @dataclass(frozen=True, slots=True)
 class Description:
+    """The description of a parameter, shown beside its input, for ``Annotated``.
+
+    Args:
+        text: The description, at most 64 KiB.
+
+    Raises:
+        ValueError: `text` is not text or is too long.
+    """
+
     text: str
 
     def __post_init__(self):
@@ -63,6 +88,8 @@ class Description:
 
 @dataclass(frozen=True, slots=True)
 class ParameterField:
+    """One parameter of a model: its name, type, default, choices and bounds."""
+
     name: str
     type: str
     required: bool
@@ -138,6 +165,8 @@ class ParameterField:
 
 @dataclass(frozen=True, slots=True)
 class ParameterSchema:
+    """The parameters of a model, as the command line and Studio read them."""
+
     fields: tuple[ParameterField, ...]
 
     def __post_init__(self):
@@ -241,6 +270,10 @@ def _schema(params: type) -> ParameterSchema:
 
 @dataclass(frozen=True, slots=True)
 class ModelSpec:
+    """What ``@model`` records about a build function: its parameter class and schema, horizon, warm-up, time unit,
+    input files, stopping condition, name and description.
+    """
+
     params: type
     horizon: float | None
     warmup: float
@@ -261,7 +294,26 @@ def model(
     inputs: Iterable[str] = (),
     stop: Any = None,
 ) -> Callable[[F], F]:
-    """Describe a build function without wrapping it or changing ordinary calls."""
+    """Declare a build function as a model that ``simulatte run`` and Studio can run.
+
+    The decorator records the declaration on the function and returns it unchanged, so calling the function yourself
+    works as before. Give exactly one of `horizon` and `stop`.
+
+    Args:
+        params: A frozen dataclass; each field is one parameter of the model. Wrap a field's type in ``Annotated`` with
+            :class:`Range`, :class:`Length` or :class:`Description` to constrain or describe it.
+        horizon: The time at which a run ends.
+        warmup: The start of the KPI observation window, with `horizon`.
+        time_unit: The name of the unit of simulated time, for example ``"minute"``.
+        inputs: The data files the model reads, as paths relative to the project.
+        stop: A ``Horizon`` or a ``FinitePopulation``, in place of `horizon`.
+
+    Returns:
+        The decorator.
+
+    Raises:
+        ValueError: Both or neither of `horizon` and `stop` are given, or an argument is invalid.
+    """
     if (horizon is None) == (stop is None):
         raise ValueError("Specify exactly one of horizon or stop")
     if not _number(warmup) or warmup < 0:
@@ -316,6 +368,17 @@ def model(
 
 
 def get_model_spec(build: Callable[..., Any]) -> ModelSpec:
+    """The declaration that ``@model`` recorded on a build function.
+
+    Args:
+        build: A function decorated with :func:`model`.
+
+    Returns:
+        Its declaration.
+
+    Raises:
+        ValueError: The function is not a decorated model.
+    """
     spec = getattr(build, "__simulatte_model__", None)
     if not isinstance(spec, ModelSpec):
         raise ValueError("Function is not a decorated Simulatte model")

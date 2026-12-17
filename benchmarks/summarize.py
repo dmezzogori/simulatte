@@ -45,7 +45,7 @@ def row(result: dict[str, Any]) -> str:
 
 
 def provenance_table(results: list[dict[str, Any]]) -> str:
-    """One row per distinct version, interpreter, commit, logging level and hardware (C1.9 provenance)."""
+    """One row per distinct version, interpreter, commit, logging level and hardware."""
     rows = []
     for result in results:
         python = result["python"]

@@ -3,16 +3,16 @@ import { validateLayoutDefinition, validateLayoutPatch } from "./layout-schema";
 import type { Wire } from "./wire";
 
 export type LayoutBundle = Readonly<Record<string, Wire>> & { readonly schema_version: string };
-/** The bundle versions: 1.1 adds `passing` and the zones to the network records, 1.2 is a bundle with a target of a kind of 0.19.0 (same records as 1.1). */
+/** The bundle versions: 1.1 adds `passing` and the zones to the network records, 1.2 is a bundle with a target of a component kind, `KINDS_1_2` (same records as 1.1). */
 const VERSIONS: readonly string[] = ["1.0", "1.1", "1.2"];
 /** The versions of a layout file, and so of the file layer and the code patches a bundle saves: a file is never 1.2. */
 const FILE_VERSIONS: readonly string[] = ["1.0", "1.1"];
 /** True for the layout schema versions this reader validates and the viewer draws from the recorded bundle. */
 export const isKnownLayoutVersion = (version: unknown): boolean => typeof version === "string" && VERSIONS.includes(version);
 const isFileVersion = (version: unknown): boolean => typeof version === "string" && FILE_VERSIONS.includes(version);
-/** The names of the automatic placement: `layered-v3` exactly when a target is of a kind of 0.19.0, else `layered-v2` exactly when a target carries `size` or `node_ids` (studio map spec §6.5). */
+/** The names of the automatic placement: `layered-v3` exactly when a target is of a component kind (`KINDS_1_2`), else `layered-v2` exactly when a target carries `size` or `node_ids`. */
 const AUTO_ALGORITHMS: readonly string[] = ["layered-v1", "layered-v2", "layered-v3"];
-/** The kinds of 0.19.0 (the same table as `simulatte.layout.kinds.KINDS_1_2`): each needs `node_ids`, and a bundle with one is schema 1.2. */
+/** The component kinds (the same table as `simulatte.layout.kinds.KINDS_1_2`): each needs `node_ids`, and a bundle with one is schema 1.2. */
 const KINDS_1_2: readonly string[] = ["stand", "rack", "staging_area", "dock", "production_line"];
 /** The kinds placed by their own outline (`PLACEMENTS` of `simulatte.layout.kinds`): their target carries one, and needs one. */
 const OUTLINED_KINDS: readonly string[] = ["rack", "staging_area", "dock"];
@@ -58,7 +58,7 @@ export function layoutOf(value: unknown): LayoutBundle {
   }
   const named = Object.values(map(data["targets"])).map((value) => target(value, true));
   if (algorithmOf(named) !== algorithms["auto"]) throw new TypeError("layout algorithm disagrees with its targets");
-  if ((version === "1.2") !== named.some((item) => item.component)) throw new TypeError("layout schema 1.2 is exactly a bundle with a target of a kind of 0.19.0");
+  if ((version === "1.2") !== named.some((item) => item.component)) throw new TypeError("layout schema 1.2 is exactly a bundle with a target of kind stand, rack, staging_area, dock or production_line");
   const closure = map(data["dependencies"]);
   if (closure["sealed"] !== true) throw new TypeError("layout dependency closure must be sealed");
   map(closure["bindings"]);
@@ -97,9 +97,9 @@ function strings(value: Wire | undefined): void { array(value).forEach(string); 
 function point(value: Wire | undefined): void { validateLayoutDefinition(value, "point"); }
 function address(value: Wire | undefined): void { validateLayoutDefinition(value, "address"); }
 function patch(value: Wire | undefined): void { validateLayoutPatch(value); }
-/** What a target says of the bundle: `versioned` carries an input of `layered-v2` (`size` or `node_ids`), `component` is of a kind of 0.19.0. */
+/** What a target says of the bundle: `versioned` carries an input of `layered-v2` (`size` or `node_ids`), `component` is of a kind of `KINDS_1_2`. */
 interface TargetInfo { readonly versioned: boolean; readonly component: boolean }
-/** `layered-v3` when one of the targets is of a kind of 0.19.0, else `layered-v2` when one carries one of its inputs. */
+/** `layered-v3` when one of the targets is of a kind of `KINDS_1_2`, else `layered-v2` when one carries one of its inputs. */
 function algorithmOf(targets: readonly TargetInfo[]): string {
   return AUTO_ALGORITHMS[targets.some((item) => item.component) ? 2 : targets.some((item) => item.versioned) ? 1 : 0]!;
 }
@@ -133,7 +133,7 @@ function target(value: Wire | undefined, named: boolean): TargetInfo {
     ids.forEach((id) => validateLayoutDefinition(id, "id"));
   }
   const kind = t["kind"] as string, component = KINDS_1_2.includes(kind);
-  if (component && t["node_ids"] === undefined) throw new TypeError("a target of a kind of 0.19.0 requires node_ids");
+  if (component && t["node_ids"] === undefined) throw new TypeError("a target of kind stand, rack, staging_area, dock or production_line requires node_ids");
   if (t["outline"] !== undefined) {
     if (!OUTLINED_KINDS.includes(kind)) throw new TypeError("outline requires a rack, staging_area or dock target");
     const outline = array(t["outline"]);

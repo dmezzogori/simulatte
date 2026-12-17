@@ -76,58 +76,61 @@ def build_simple_system(
 ) -> SimpleSystem:
     """Create a complete intralogistics system with sensible defaults.
 
-    Builds a 5-node linear graph::
+    Builds a 5-node line with arcs in both directions::
 
         WH_A_OUT(0,0) -- N1(5,0) -- N2(10,0) -- N3(15,0) -- WH_B_IN(20,0)
 
-    with bidirectional arcs, a source buffer ``WH-A`` of `products` at the left end (`source_capacity` positions, a
-    pick time of 1.0), a sink buffer ``WH-B`` at the right end (`sink_capacity` positions, by default
-    ``max(2, n_agvs)``; a put time of 1.0), a charging station at ``N2`` and a parking area at ``N1``, and *n_agvs*
-    AGVs starting parked at ``N1`` (``parking_area.arrive`` is called for each before activation). The default
-    products are ``SKU("A", 1.0, 0.1)`` and ``SKU("B", 2.0, 0.2)``. The vehicle type has a load and an unload time of
-    1.0 and ``battery_capacity=agv_battery_capacity``.
+    with a source buffer ``WH-A`` at the left end, a sink buffer ``WH-B`` at the right end, a charging station
+    ``CS-CENTER`` at ``N2``, a parking area ``PA-N1`` at ``N1`` and a fleet ``fleet`` whose vehicles start parked at
+    ``N1``. Both buffers have a pick or put time of 1.0, and the vehicle type a load and an unload time of 1.0.
 
-    Entities are named ``f"{prefix}{default}"``: nodes as above, buffers ``WH-A`` and ``WH-B``, charging station
-    ``CS-CENTER``, parking area ``PA-N1`` and fleet ``fleet``. AGVs are named ``f"{prefix}agv-{i}"`` when a prefix is
-    given and ``vehicle-<i>`` without one. A prefix keeps several systems apart in one environment: they share the
-    environment's one coordinator and each has its own fleet.
+    **Coordinator.** When the environment has a coordinator, the system's fleet joins it. Otherwise the builder
+    creates the coordinator ``coordinator`` with `controller`.
 
-    ``layout`` defaults to ``env.layout``. All components receive handles of it and the result's ``graph`` is
-    ``layout.graph()``, a ``GraphRef``. Physical getters become available after ``layout.prepare()`` or environment
-    activation.
+    **Network.** If no network is declared on the layout, the builder declares the five-node line. Otherwise `nodes`
+    is required and the builder never replaces the network. To compose independent lines in one environment, declare
+    one network that holds them all, and give each system a `prefix` and its own `nodes`.
 
-    If no network is declared, the builder declares the five-node line.
-    Otherwise ``nodes`` is required: its exact role keys are ``WH_A_OUT``, ``N1``,
-    ``N2``, ``N3``, ``WH_B_IN`` (unprefixed), with node/port refs from this layout.
-    Declare a union network and pass distinct mappings to compose independent lines;
-    the builder never replaces an existing network. Partial file network patches
-    may override the builder defaults.
+    **The default battery.** The default speed profile slows a vehicle in proportion to its battery level, so an
+    undersized battery shows as a slow vehicle before it fails the run. With the default capacity of 100.0 (one unit
+    of energy per metre) the worst case between two charging decisions costs 50 units: a mission started from
+    ``WH_B_IN`` and then the way to the charger. The default charging threshold of 0.6 covers it;
+    ``ThresholdThenFull()`` with its own default of 0.2 fails the run with ``battery_depleted``.
 
-    ``traffic_controller`` and ``router`` go to the fleet (defaults: free flow, shortest distance);
-    ``agv_length`` is the ``length`` of the AGV type, which ``ReservationController`` requires; ``agv_width`` is its
-    ``width`` (by default half the length; the two give the vehicle's footprint on the layout).
+    Physical getters such as ``agv.current_node`` are available after ``layout.prepare()`` or activation.
 
-    **Coordinator.** When the environment has a coordinator, the system's fleet joins it, and a `controller` argument
-    raises ``ValueError``: the coordinator's controller decides for every fleet. Otherwise the builder creates the
-    coordinator ``coordinator`` with `controller`, by default
-    ``Controller(charging=ThresholdThenFull(threshold=0.6), dispatch=NearestIdle(), rest=StayInPlace())``. A
-    `controller` without a rest slot keeps a charged vehicle on ``CS-CENTER``: it holds its station's place until a
-    mission queued for it starts.
+    The buffers are placed with ``obstacle=False``. A buffer that is an obstacle needs a port connector: a plain node
+    inside its footprint is not exempt from the clearance check.
 
-    **The default battery.** The vehicle's default speed profile slows it in proportion to its battery level, so the
-    times of a run depend on the battery capacity, and an undersized battery shows as a slow vehicle before it shows
-    as a failure. The default capacity is 100.0 (one unit of energy per metre) and the default charging slot
-    threshold 0.6. The worst case between two charging decisions is a mission started just above the threshold from
-    ``WH_B_IN`` (20 m unloaded, 20 m loaded: 40 units) and then 10 m to the charger at ``N2``: 50 units. A threshold
-    of 0.5 is exactly enough and 0.6 leaves 10 units for a step aside, whereas ``ThresholdThenFull()`` (0.2) fails the
-    run with ``battery_depleted`` after four deliveries. With the defaults the levels at the decisions of the
-    first three transfers are 100 and 75.
-
-    The buffers are placed with ``obstacle=False``. Plain bay nodes have no owner
-    clearance exemption: use a port connector for an obstructing buffer.
+    Args:
+        env: The environment.
+        n_agvs: The number of vehicles.
+        agv_max_speed: The top speed of the vehicles, in metres per unit of time.
+        agv_acceleration: Their acceleration.
+        agv_battery_capacity: Their battery capacity; None switches the battery off.
+        products: The SKUs of the source. Defaults to ``SKU("A", 1.0, 0.1)`` and ``SKU("B", 2.0, 0.2)``.
+        source_capacity: The number of positions of the source buffer.
+        sink_capacity: The number of positions of the sink buffer; ``max(2, n_agvs)`` by default.
+        prefix: Prepended to every entity name, to keep several systems apart in one environment. Vehicles are named
+            ``<prefix>agv-<i>`` with a prefix and ``vehicle-<i>`` without one.
+        layout: The layout to build on; ``env.layout`` by default.
+        nodes: The handles of the five nodes, keyed ``WH_A_OUT``, ``N1``, ``N2``, ``N3`` and ``WH_B_IN``. Required when
+            the layout already has a network.
+        traffic_controller: The fleet's traffic controller; free flow by default.
+        router: The fleet's router; shortest distance by default.
+        agv_length: The ``length`` of the vehicle type, which ``ReservationController`` requires.
+        agv_width: The ``width`` of the vehicle type; half the length by default.
+        controller: The slots of the coordinator the builder creates. Defaults to
+            ``Controller(charging=ThresholdThenFull(threshold=0.6), dispatch=NearestIdle(), rest=StayInPlace())``. A
+            controller without a rest slot keeps a charged vehicle on the charging station.
 
     Returns:
-        A :class:`SimpleSystem`; ``system.transfer()`` opens a transport request from the source to the sink.
+        A :class:`SimpleSystem` with the parts by name; ``system.transfer()`` opens a transport request from the source
+        to the sink.
+
+    Raises:
+        ValueError: The environment has a coordinator and a `controller` is given: the coordinator's controller decides
+            for every fleet.
     """
     layout = env.layout if layout is None else layout
     if layout.env is not env:

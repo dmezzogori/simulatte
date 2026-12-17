@@ -1,10 +1,9 @@
-"""The coordinator in whole-model runs, restated from 0.18.0's ``test_coordinator.py`` on the new layer (W30): transport
-requests opened, served, left open and cancelled, the triggers that bring a vehicle to them and the decision round
-that applies the dispatch, under free flow and under ``ReservationController``.
+"""The coordinator in whole-model runs: transport requests opened, served, left open and cancelled, the triggers that
+bring a vehicle to them and the decision round that applies the dispatch, under free flow and under
+``ReservationController``.
 
-The scenarios keep the networks, the starting nodes, the vehicle types and the times of the 0.18.0 tests (acceptance
-record, Task 14); the models are built by :func:`tests.intralogistics.test_fleet.model`. The decision round itself is
-tested on hand-built worlds in ``test_decision_round.py``; the fleet's missions, rest and charging in ``test_fleet.py``.
+The models are built by :func:`tests.intralogistics.test_fleet.model`. The decision round itself is tested on hand-built
+worlds in ``test_decision_round.py``; the fleet's missions, rest and charging in ``test_fleet.py``.
 """
 
 from __future__ import annotations
@@ -122,7 +121,7 @@ def test_an_open_request_is_cancelled() -> None:
 
 
 class _OwnKindCoordinator(Coordinator, kind="test_own_kind_coordinator"):
-    """A coordinator of a layer above with an entity kind of its own, as the plant's is (W109)."""
+    """A coordinator of a layer above with an entity kind of its own, as the plant's is."""
 
     state_schema: ClassVar[StateSchema] = StateSchema(
         {"requests": FieldSpec("str", collection="list"), "note": FieldSpec("str")}
@@ -137,7 +136,7 @@ class _OwnKindCoordinator(Coordinator, kind="test_own_kind_coordinator"):
 
 
 def test_a_coordinator_of_a_kind_of_its_own_opens_and_closes_requests_in_debug_mode() -> None:
-    """W109: the request events declare the touches of the kinds ``coordinator`` and ``plant_coordinator``; a subclass
+    """The request events declare the touches of the kinds ``coordinator`` and ``plant_coordinator``; a subclass
     of :class:`Coordinator` with a kind of its own takes its base kind's touches, so debug mode accepts its
     ``request.opened`` and ``request.closed`` (assigned and cancelled), and the replayed state equals the live one."""
     env = Environment(debug=True)
@@ -155,8 +154,8 @@ def test_a_coordinator_of_a_kind_of_its_own_opens_and_closes_requests_in_debug_m
 
 
 def test_a_closed_request_cannot_be_cancelled() -> None:
-    """0.18.0 ignored the cancellation of a completed order; a request closed by its mission is no open request of
-    the coordinator, and cancelling it raises ``ValueError``, changing nothing."""
+    """A request closed by its mission is no open request of the coordinator, and cancelling it raises ``ValueError``,
+    changing nothing."""
     env = Environment()
     m = model(env, line(*SIMPLE), vehicles={"AGV-1": "WH_A_OUT"})
     request = m.request()
@@ -183,9 +182,8 @@ def test_the_second_request_is_delivered_after_the_first() -> None:
 
 
 def test_a_request_without_a_route_stays_open() -> None:
-    """The source and the sink are not connected: 0.18.0 failed the order after its travel found no route. The
-    dispatch slot serves no request whose routes the fleet would refuse (stage 2 ruling 21), so the request stays
-    open, no mission is made and the vehicle stays idle; the run ends at 0."""
+    """The source and the sink are not connected. The dispatch slot serves no request whose routes the fleet would
+    refuse, so the request stays open, no mission is made and the vehicle stays idle; the run ends at 0."""
     env = Environment()
     a, b = Node(id="WH_A_OUT", x=0.0, y=0.0), Node(id="WH_B_IN", x=100.0, y=100.0)
     m = model(env, LayoutGraph([a, b], []), vehicles={"AGV-1": "WH_A_OUT"})
@@ -196,7 +194,7 @@ def test_a_request_without_a_route_stays_open() -> None:
 
 
 def test_a_router_without_routes_leaves_the_request_open() -> None:
-    """A router that never finds a route: 0.18.0 failed the order cleanly; the request stays open and nothing moves."""
+    """A router that never finds a route: the request stays open, nothing moves and nothing fails."""
 
     class NoRoute:
         def route(self, request: RouteRequest, view: TrafficView) -> None:
@@ -264,8 +262,8 @@ def test_two_vehicles_share_the_bays_of_a_diamond() -> None:
 
 def test_blocked_by_an_idle_vehicle_the_mission_waits_and_the_run_ends() -> None:
     """An idle vehicle on CHOKE, the only way, blocks the delivery, and no node takes it out of the way. Traffic fails
-    no mission (spec §8.4): the traveler waits at its node, is reviewed once 30 after the wait started and reported
-    stuck, and with nothing changing no timer is left, so ``env.run()`` returns.
+    no mission: the traveler waits at its node, is reviewed once 30 after the wait started and reported stuck, and with
+    nothing changing no timer is left, so ``env.run()`` returns.
 
     Graph: ``START -- CHOKE -- END``."""
     env = Environment()

@@ -1,103 +1,119 @@
-# FOCUS System-State Dispatching
+# Dispatching: FOCUS
 
-**FOCUS** (Kasper, Land, Teunter 2023) is *the* system-state dispatching rule in Simulatte. Where the stateless and parameterized rules look only at the candidate job (and at most its next queue), FOCUS is a self-established rule that blends five shop-wide impact mechanisms into a single priority. Its behaviour is steered by a five-element weight vector `(w1, w2, w3, w4, w5)`, where each weight is in `[0, 1]` and the five sum to 1. In Simulatte's tuple order the mechanisms are:
+This gallery runs FOCUS, the dispatching rule that reads the state of the whole shop, with three sets of weights
+against first come first served. After it you can build a shop with FOCUS and choose its weights.
 
-- **w1 — pi (SPT):** favour short operations at the server.
-- **w2 — omega (starvation response):** favour jobs whose next server has an empty queue, to relieve idle downstream servers.
-- **w3 — psi (slack timing):** favour due-date-urgent jobs (small or negative slack).
-- **w4 — gamma (pacing):** favour orders that have fallen behind their per-operation pace.
-- **w5 — beta (WIP balancing):** favour dispatches that improve shop-wide workload balance; dormant by default.
+You need the [Production control](../guides/production-planning.md) overview. The program runs in your browser:
+press **Run**.
 
-Because FOCUS reads shop-wide state, it cannot be a plain `(job, server) -> float` callable; it is wired into the shop by `build_focus_system`, which constructs its support classes for you. `FocusContext` (the snapshot of shop state) and `FocusPriorityRule` (the adapter that exposes FOCUS as a server priority policy) are *internals* of FOCUS, not separate dispatching rules. This page is the featured home for FOCUS.
+## The rule
 
-This gallery compares three FOCUS weight vectors against an FCFS baseline on one seeded shop.
+FOCUS scores each queued job by five mechanisms and serves the highest weighted sum first. The weights are a
+tuple of five numbers between 0 and 1 that sum to 1, in this order:
 
-See also: [Dispatching Rules API](../api/dispatching-rules.md)
+| Position | Mechanism | Favours |
+|---|---|---|
+| 1 | shortest processing time | short operations at the machine |
+| 2 | starvation response | jobs whose next machine has an empty queue |
+| 3 | slack timing | jobs with little or negative slack |
+| 4 | pacing | jobs behind the pace their due date asks of each operation |
+| 5 | WIP balancing | choices that even the load among the machines |
 
-## Comparison
+FOCUS needs the shop floor, so it is not a plain function of a job and a server.
+`build_focus_system(focus_weights=...)` builds a shop with it. [FOCUS](../production/reference.md#focus) in the
+reference says how to use the class directly.
+
+## The program
 
 ```python { .run }
-"""FOCUS system-state dispatching rule across weight configurations.
+"""FOCUS with three sets of weights, compared with first come first served on one seed.
 
-FOCUS (Kasper, Land, Teunter 2023) blends five shop-state mechanisms. Because
-it needs shop-wide state, it is wired by build_focus_system. This gallery
-compares a few weight vectors against an FCFS baseline on one seeded shop.
+FOCUS scores a queued job by five mechanisms and reads the state of the whole shop, so a builder of its own,
+build_focus_system, makes the shop. The shop has six machines, no pool and tight due dates.
 
-Run: uv run python examples/gallery_dispatching_focus.py
+Run: python gallery_dispatching_focus.py
 """
 
 from __future__ import annotations
 
+from simulatte import Environment
 from simulatte.builders import build_focus_system, build_immediate_release_system
+from simulatte.collectors import ShopFloorKPIs
 from simulatte.dispatching_rules import first_come_first_served
 from simulatte.distributions import Uniform
-from simulatte.environment import Environment
 from simulatte.scenario import Scenario
 
 SEED = 42
-HORIZON = 800.0
+WARMUP = 200.0
+UNTIL = 1200.0
+# A job is due 10 to 18 time units after it arrives.
+SHOP = Scenario(due_date_offset=Uniform(10.0, 18.0))
 
-# (label, focus_weights or None for the FCFS baseline)
-CONFIGS = [
-    ("FCFS baseline", None),
-    ("FOCUS beta-dormant", (0.25, 0.25, 0.25, 0.25, 0.0)),
-    ("FOCUS SPT-heavy", (0.6, 0.1, 0.1, 0.1, 0.1)),
-    ("FOCUS balanced", (0.2, 0.2, 0.2, 0.2, 0.2)),
-]
-
-
-def metrics(shop_floor) -> tuple[int, float, float, float]:
-    done = shop_floor.jobs_done
-    n = len(done)
-    avg_tis = shop_floor.average_time_in_system
-    tardiness = [max(0.0, j.lateness) for j in done]
-    mean_tard = sum(tardiness) / n if n else 0.0
-    pct_tardy = 100.0 * sum(1 for t in tardiness if t > 0) / n if n else 0.0
-    return n, avg_tis, mean_tard, pct_tardy
+# The weights of shortest processing time, starvation response, slack timing, pacing and WIP balancing.
+# None stands for the shop under first come first served.
+ROWS = {
+    "first come first served": None,
+    "FOCUS, default weights": (0.25, 0.25, 0.25, 0.25, 0.0),
+    "FOCUS, mostly SPT": (0.6, 0.1, 0.1, 0.1, 0.1),
+    "FOCUS, equal weights": (0.2, 0.2, 0.2, 0.2, 0.2),
+}
 
 
-def run_config(weights) -> tuple[int, float, float, float]:
+def run(weights) -> dict[str, float]:
+    """Run the shop under one set of weights and return its KPIs without the owner's prefix."""
     with Environment(seed=SEED) as env:
-        scenario = Scenario(due_date_offset=Uniform(10.0, 18.0))
+        env.configure_kpis(warmup=WARMUP)
         if weights is None:
-            _, _s, shop_floor, _, _ = build_immediate_release_system(
-                env=env, scenario=scenario, priority_policies=first_come_first_served
-            )
+            system = build_immediate_release_system(env=env, scenario=SHOP, priority_policies=first_come_first_served)
         else:
-            _, _s, shop_floor, _, _ = build_focus_system(env=env, scenario=scenario, focus_weights=weights)
-        env.run(until=HORIZON)
-        return metrics(shop_floor)
+            system = build_focus_system(env=env, scenario=SHOP, focus_weights=weights)
+        kpis = ShopFloorKPIs(system.shop_floor).attach(env)
+        env.run(until=UNTIL)
+        return {name.split("/")[1]: value for name, value in kpis.scalars().items()}
 
 
 def main() -> None:
-    print("FOCUS system-state dispatching (immediate release, seed=42)")
-    print(f"{'Config':<20}{'Done':>6}{'AvgTIS':>9}{'MeanTard':>10}{'%Tardy':>8}")
-    for label, weights in CONFIGS:
-        n, tis, mt, pt = run_config(weights)
-        print(f"{label:<20}{n:>6}{tis:>9.2f}{mt:>10.2f}{pt:>7.1f}%")
+    print(f"{'rule':<25}{'makespan':>9}{'tardy':>8}{'tardiness':>11}{'jobs on floor':>15}")
+    for name, weights in ROWS.items():
+        k = run(weights)
+        print(
+            f"{name:<25}{k['makespan']:>9.2f}{k['tardy_fraction']:>8.1%}{k['tardiness']:>11.2f}"
+            f"{k['jobs_in_system']:>15.2f}"
+        )
 
 
 if __name__ == "__main__":
     main()
 ```
 
-**Run it:**
+To run it on your machine, download the script into your project:
 
 ```bash
-uv run python examples/gallery_dispatching_focus.py
+curl -O https://raw.githubusercontent.com/dmezzogori/simulatte/main/examples/gallery_dispatching_focus.py
+python gallery_dispatching_focus.py
 ```
 
 ## Output
 
 ```text
-FOCUS system-state dispatching (immediate release, seed=42)
-Config                Done   AvgTIS  MeanTard  %Tardy
-FCFS baseline         1162    18.69      7.45   59.6%
-FOCUS beta-dormant    1164    12.28      1.64   33.9%
-FOCUS SPT-heavy       1164    10.69      2.09   21.5%
-FOCUS balanced        1164    13.58      2.88   41.4%
+rule                      makespan   tardy  tardiness  jobs on floor
+first come first served      17.79   57.4%       6.54          26.10
+FOCUS, default weights       12.43   33.2%       1.70          18.07
+FOCUS, mostly SPT            10.59   20.9%       2.13          15.39
+FOCUS, equal weights         12.99   37.7%       2.31          18.85
 ```
 
-## Interpretation
+## Reading the output
 
-The shop's due dates are set to **bind** here — the uniform offset is tightened to `(10.0, 18.0)`, the same range used across the dispatching galleries — so the due-date-blind FCFS baseline runs more than half its jobs late (59.6% tardy, mean tardiness 7.45). Every FOCUS configuration beats that baseline on **both** average time in system **and** tardiness, because FOCUS folds shop state into each priority decision rather than serving in arrival order. The weight vector shifts the balance between the five mechanisms: the **SPT-heavy** vector `(0.6, 0.1, 0.1, 0.1, 0.1)` puts most weight on the `pi` (SPT) term, so it clears short jobs fastest (lowest AvgTIS, 10.69, and fewest tardy, 21.5%). The **beta-dormant** vector `(0.25, 0.25, 0.25, 0.25, 0.0)` switches off the WIP-balancing `beta` mechanism (its default state) and spreads weight evenly across the SPT, starvation, slack-timing, and pacing terms, landing at 12.28 AvgTIS and 33.9% tardy. The **balanced** vector `(0.2, 0.2, 0.2, 0.2, 0.2)` activates all five mechanisms and is the weakest of the three FOCUS configs on both flow time (13.58) and tardiness (41.4%) — spreading weight onto the WIP-balancing `beta` term dilutes the SPT pull that the other two exploit — yet it still comfortably beats the FCFS baseline. Tuning these five weights lets you trade flow time against tardiness without changing the shop itself. The FCFS baseline row is identical to the FCFS row in the [stateless gallery](dispatching-stateless.md): both use the same seeded shop and the same binding due dates.
+The columns are KPIs of `ShopFloorKPIs`, measured after a warm-up of 200 time units. `makespan` is the mean
+time from a job's arrival to its completion, `tardy` the share of jobs completed after their due date, and
+`tardiness` the mean delay, counting zero for a job on time. `jobs on floor` is the mean number of jobs on the shop floor. The due dates are those of the other
+dispatching galleries, and the first row is the FCFS row of the [stateless gallery](dispatching-stateless.md).
+
+- **Every set of weights beats first come first served** on the makespan and on tardiness.
+- **`(0.6, 0.1, 0.1, 0.1, 0.1)`, mostly shortest processing time**, has the shortest makespan, 10.59, and the
+  fewest tardy jobs, 20.9 %.
+- **`(0.25, 0.25, 0.25, 0.25, 0.0)`, the default**, leaves WIP balancing off and has the lowest mean tardiness,
+  1.70.
+- **`(0.2, 0.2, 0.2, 0.2, 0.2)`, all five**, is the weakest of the three: the weight given to WIP balancing is
+  taken from the mechanisms that shorten the queues.

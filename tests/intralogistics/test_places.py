@@ -1,7 +1,7 @@
-"""Parking and charging places (design W47, W48, companion E-05 to E-07, F-14 to F-16): a place is reserved at the
-decision, taken on arrival and freed when the vehicle has left the node; a charge with no place available waits in the
-station's queue, first in first out; a mission or a charge interrupts a rest or make-way move where the vehicle can
-stop. A recording coordinator stands for the one of the coordinator layer where its triggers are checked."""
+"""Parking and charging places: a place is reserved at the decision, taken on arrival and freed when the vehicle has
+left the node; a charge with no place available waits in the station's queue, first in first out; a mission or a charge
+interrupts a rest or make-way move where the vehicle can stop. A recording coordinator stands for the one of the
+coordinator layer where its triggers are checked."""
 
 from __future__ import annotations
 
@@ -125,9 +125,9 @@ def test_a_place_is_reserved_occupied_and_released() -> None:
 
 
 def test_a_send_to_the_node_of_a_parking_area_is_a_send_to_the_area() -> None:
-    """Review M2, F-16: a move named by the node of a parking area of the fleet reserves a place of that area, refused
-    with ``parking_full`` when none is available; the vehicle takes the place on arrival, frees it when it leaves, and a
-    move interrupted on its way gives the reservation back."""
+    """A move named by the node of a parking area of the fleet reserves a place of that area, refused with
+    ``parking_full`` when none is available; the vehicle takes the place on arrival, frees it when it leaves, and a move
+    interrupted on its way gives the reservation back."""
     w = far_line(vehicles={"vehicle-0": "N1", "vehicle-1": "N2"})
     Recorder(w)
     v0, v1, area, p = w.agvs["vehicle-0"], w.agvs["vehicle-1"], w.areas["PA"], w.nodes["P"]
@@ -304,7 +304,7 @@ def test_a_charge_that_starts_where_a_move_came_to_rest_enters_no_state_the_vehi
     """The vehicle is in ``UNLOADED_TRAVEL`` on its move when the charge starts from where the move came to rest, and
     its travel to the station goes on in the same state: no ``agv.state_changed`` from ``UNLOADED_TRAVEL`` to
     ``UNLOADED_TRAVEL``. The charge is decided during the move, or it was queued and its place is freed during a
-    make-way move of the waiting vehicle (W61)."""
+    make-way move of the waiting vehicle."""
     if granted:
         w = far_line(vehicles={"vehicle-0": "N1", "vehicle-1": "C"}, levels={"vehicle-0": 50.0, "vehicle-1": 90.0})
         agv, station = w.agvs["vehicle-0"], w.stations["CS"]
@@ -348,9 +348,9 @@ def test_a_give_up_of_a_rest_move_releases_with_stopped() -> None:
 
 
 def test_a_move_that_ends_on_its_parking_target_takes_the_place_whatever_its_outcome() -> None:
-    """A move whose travel ends on the area's node keeps the place, as 0.18.0's rule had it, though the travel reports
-    no arrival (here a stand-in travel that puts the vehicle there and answers ``GAVE_UP``); a move that ends elsewhere
-    releases it (above)."""
+    """A move whose travel ends on the area's node keeps the place, though the travel reports no arrival (here a
+    stand-in travel that puts the vehicle there and answers ``GAVE_UP``); a move that ends elsewhere releases it
+    (above)."""
     from simulatte.intralogistics.travel import TravelOutcome
 
     w = far_line(controller=lambda env, graph: FreeFlowController())
@@ -491,9 +491,9 @@ def test_idle_power_drains_while_queued_to_charge() -> None:
 
 
 def test_a_charged_vehicle_starts_its_queued_mission_and_its_departure_serves_the_queue() -> None:
-    """Review Focus 6: a vehicle whose charge ended and that has not left the station is refused a new mission and
-    starts its queued one; its departure gives the place to the oldest request at the same instant, interrupting that
-    vehicle's rest move at the stop node the fleet predicted."""
+    """A vehicle whose charge ended and that has not left the station is refused a new mission and starts its queued
+    one; its departure gives the place to the oldest request at the same instant, interrupting that vehicle's rest move
+    at the stop node the fleet predicted."""
     w = far_line(vehicles={"vehicle-0": "WH_A_OUT", "vehicle-1": "N1"}, levels={"vehicle-0": 95.0, "vehicle-1": 90.0})
     a, b = w.agvs["vehicle-0"], w.agvs["vehicle-1"]
     station = w.stations["CS"]
@@ -536,10 +536,10 @@ def test_a_charged_vehicle_starts_its_queued_mission_and_its_departure_serves_th
     assert mission.concluded_at is not None and [e.agv for e in w.of(ChargingStarted)] == [a.id, b.id]
 
 
-def test_ac22_full_station_and_parking() -> None:
-    """Companion AC-22: a station and a parking area of one place each, both taken; a second vehicle's charge records
-    a request and waits in ``CHARGING_WAIT``, with no place beyond capacity; a third vehicle's move to the area is
-    refused; the charged vehicle keeps its place until it leaves, and then the request gets it."""
+def test_a_full_station_queues_a_charge_and_a_full_parking_area_refuses_a_move() -> None:
+    """A station and a parking area of one place each, both taken; a second vehicle's charge records a request and waits
+    in ``CHARGING_WAIT``, with no place beyond capacity; a third vehicle's move to the area is refused; the charged
+    vehicle keeps its place until it leaves, and then the request gets it."""
     w = far_line(
         vehicles={"charger": "N1", "waiter": "N2", "parker": "P", "mover": "X"},
         levels={"charger": 50.0, "waiter": 50.0},

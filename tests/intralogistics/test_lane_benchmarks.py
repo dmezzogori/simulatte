@@ -1,5 +1,5 @@
-"""`benchmarks/lane_safety.py` and `benchmarks/lane_throughput.py` (plan 2, Task 27): each runs briefly, exits 0 and
-prints every field it reports."""
+"""`benchmarks/lane_safety.py` and `benchmarks/lane_throughput.py`: each runs briefly, exits 0 and prints every field it
+reports."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def load(name: str) -> ModuleType:
 @pytest.mark.skipif(not hasattr(signal, "SIGALRM"), reason="the runner bounds a run with SIGALRM")
 def test_lane_safety_runs_briefly_and_prints_every_field(capsys: pytest.CaptureFixture[str]) -> None:
     """World 9940001 (two-way aisles: both runs end early with ``deadlock``) and 9940010 (crossing aisles: both reach
-    the horizon), with their features off (`--no-features`: the worlds of the stress before the fix round)."""
+    the horizon), with their features off (`--no-features`: the worlds without the four drawn features)."""
     lane_safety = load("lane_safety")
     before = signal.getsignal(signal.SIGALRM)
     assert lane_safety.main(["--worlds", "1", "--first", "9940001", "--jobs", "1", "--no-features"]) == 0
@@ -53,7 +53,7 @@ def test_lane_safety_runs_briefly_and_prints_every_field(capsys: pytest.CaptureF
         "  both policies crossing: runs 2; reports 0 / 0, 0 / 0; failed 0 / 0\n",
         "worlds that drew each feature: parking 0, pre-emption 0, kinematic 0, long vehicles 0; none 1, all 0 (of 1)\n",
         "wait_only: missions given to a vehicle on a rest or make-way move ",
-        "trips to another fleet's parking node (M5, counted, not checked) ",
+        "trips to another fleet's parking node (",
         "wait_only: moves that ended where they started ",
         "rest slot Wait answers ",
         "rows held without a mission over 60 s ",

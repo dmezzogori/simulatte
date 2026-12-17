@@ -30,12 +30,12 @@ _FINALIZED_NETWORK = (
     "the layout is finalized when it is prepared, at env.activate() or the first env.run(): declare the network on "
     "env.layout before activating; components with handles may still be added later"
 )
-"""Why a network cannot be declared, or first used, once the layout is finalized, and what to do (spec §5.5)."""
+"""Why a network cannot be declared, or first used, once the layout is finalized, and what to do."""
 
 _CANONICAL_NODE = (
     "take the node of the same id from fleet.graph, or env.layout.prepare().network.node(env.layout.node(id).address)"
 )
-"""Where the canonical node an AGV moves to comes from (spec §5.4)."""
+"""Where the canonical node an AGV moves to comes from."""
 
 _PRODUCTION_KINDS = frozenset({"server", "psp", "node", "shopfloor", "router", "job"})
 """The kinds of the production layer that are targets; the kinds of components are targets once registered."""
@@ -74,7 +74,7 @@ def _binds(obj: Entity, node: Node) -> bool:
 
 @dataclass(frozen=True)
 class _PreparedLayout:
-    """Internal Task 9 finalizer input; no provisional hashes or bundle format."""
+    """Internal input of the finalizer; no provisional hashes or bundle format."""
 
     values: ResolvedValues
     auto: AutoLayer
@@ -87,6 +87,31 @@ class _PreparedLayout:
 
 
 class Layout:
+    """The layout of an environment: where its entities stand, and its transport network.
+
+    Every environment has one layout, ``env.layout``, created on first read. Create it yourself with
+    ``Layout(env, file=..., limits=...)`` only to give it a layout file or limits, before the first read of
+    ``env.layout`` and before activation.
+
+    Use it in this order:
+
+    1. Before preparation, place entities (:meth:`place`, :meth:`flow`), set the grid and declare the network
+       (:meth:`set_grid`, :meth:`set_network`, :meth:`override`).
+    2. Build components with handles of the layout, not with nodes or graphs: :meth:`graph`, :meth:`node`,
+       :meth:`node_at` and :meth:`port` return them.
+    3. :meth:`prepare` generates the network, resolves the handles and places the entities; ``env.activate()`` or
+       the first ``env.run()`` does it when you have not. After it, the declarations cannot change, and the physical
+       fields of components (``agv.current_node``, ``fleet.graph``) hold the resolved nodes and graph.
+
+    Args:
+        env: The environment.
+        file: A layout file whose values win over the code's.
+        limits: The size limits of the file and the network.
+
+    Raises:
+        LayoutError: The environment already has a layout, or the file is invalid.
+    """
+
     def __init__(
         self, env: Environment, *, file: str | Path | None = None, limits: LayoutLimits = LayoutLimits()
     ) -> None:
@@ -133,6 +158,22 @@ class Layout:
     def from_dict(
         cls, env: Environment, file_layer: Mapping[str, Any], *, limits: LayoutLimits = LayoutLimits()
     ) -> Layout:
+        """Create the layout of ``env`` with a file layer given as a dict.
+
+        Call it where you would call ``Layout(env, file=...)``: before the first read of ``env.layout`` and before
+        activation.
+
+        Args:
+            env: The environment.
+            file_layer: The file layer, in the format of a layout file.
+            limits: The size limits of the file and the network.
+
+        Returns:
+            The environment's layout.
+
+        Raises:
+            LayoutError: The environment already has a layout, or the data is invalid or over the limits.
+        """
         layer = FileLayer(file_layer, max_nesting=limits.max_nesting)
         if len(layer.data.get("placements", {})) > limits.max_placements:
             raise LayoutError("max_placements exceeded")
@@ -182,6 +223,23 @@ class Layout:
         return entity.id
 
     def place(self, entity: Entity | str, *, kind: str | None = None, **placement_patch: Any) -> None:
+        """Set the placement of an entity in code.
+
+        A placement set this way wins over the automatic one, and a layout file wins over it. Call it before
+        preparation or inside a stage.
+
+        Args:
+            entity: An entity of this environment, or the id of one, with ``kind``.
+            kind: The kind of the entity; required with an id, and equal to the entity's kind otherwise.
+            **placement_patch: Any of ``position`` (a :class:`Point`), ``rotation`` (degrees, counter-clockwise),
+                ``footprint`` (a :class:`Footprint`), ``ports`` (name to :class:`Port`), ``obstacle`` (true to
+                make the network go around it) and ``visual`` (presentation values such as ``color`` and
+                ``label``).
+
+        Raises:
+            LayoutError: The layout is prepared, the entity is a layout handle or not live in this environment,
+                ``kind`` is missing or differs, or a property is unknown or invalid.
+        """
         self._coordinator._mutable()
         entity_id = self._entity_id(
             entity, "layout.place", "an entity of this environment, or the id of one with kind=..."
@@ -202,6 +260,16 @@ class Layout:
             self._coordinator.attach_target(entity_id, kind)
 
     def flow(self, entities: Sequence[Entity | str]) -> None:
+        """Tell the automatic placement that ``entities`` follow each other in this order.
+
+        It changes where they are drawn and nothing else. Call it before preparation or inside a stage.
+
+        Args:
+            entities: The entities of the flow, or their ids.
+
+        Raises:
+            LayoutError: The layout is prepared, or an entity is a layout handle or not live in this environment.
+        """
         self._coordinator._mutable()
         self._flows.append(
             tuple(
@@ -210,11 +278,30 @@ class Layout:
         )
 
     def set_grid(self, grid: Grid) -> None:
+        """Set the grid on which a :class:`Lattice` generates its nodes.
+
+        Args:
+            grid: The grid.
+
+        Raises:
+            LayoutError: ``grid`` is not a :class:`Grid`, or the layout is prepared.
+        """
         if not isinstance(grid, Grid):
             raise LayoutError("grid must be a Grid")
         self._coordinator.declare({"grid": _data(grid, self)})
 
     def set_network(self, spec: Lattice | Lanes | Explicit) -> None:
+        """Declare the transport network.
+
+        An environment has one network; a second declaration before preparation replaces the first.
+
+        Args:
+            spec: The declaration: :class:`Explicit`, :class:`Lattice` or :class:`Lanes`.
+
+        Raises:
+            LayoutError: ``spec`` is not one of those declarations (a ``LayoutGraph`` must be wrapped in
+                :class:`Explicit`), or the layout is prepared.
+        """
         if not isinstance(spec, (Lattice, Lanes, Explicit)):
             from simulatte.intralogistics.graph import LayoutGraph
 
@@ -229,6 +316,14 @@ class Layout:
         self._coordinator.declare({"network": {"type": type(spec).__name__.lower(), **_data(spec, self)}})
 
     def override(self, override: NetworkOverride) -> None:
+        """Change the properties of one element of the generated network.
+
+        Args:
+            override: The override.
+
+        Raises:
+            LayoutError: ``override`` is not a :class:`NetworkOverride`, or the layout is prepared.
+        """
         if not isinstance(override, NetworkOverride):
             raise LayoutError("override must be a NetworkOverride")
         # Lists replace across layers; aggregate only the code declarations here.
@@ -239,9 +334,28 @@ class Layout:
         self._coordinator.declare({"overrides": [*records, _data(override, self)]})
 
     def ref(self, *path: str) -> ValueRef:
+        """Return a handle that names a layout value, for a stage or a hook to read.
+
+        Args:
+            *path: The keys of the value, as in a layout file: ``ref("placements", "hall", "footprint", "width")``.
+
+        Returns:
+            The handle; read it with ``ctx.physical(ref)`` in a stage or with :meth:`physical` after preparation.
+        """
         return self._coordinator.ref(*path)
 
     def node(self, node_id: str) -> NodeRef:
+        """Return a handle of the node of an :class:`Explicit` network with this id.
+
+        Args:
+            node_id: The id of the node.
+
+        Returns:
+            The handle, which a component's node argument takes.
+
+        Raises:
+            LayoutError: ``node_id`` is a node rather than its id.
+        """
         if not isinstance(node_id, str):
             from simulatte.intralogistics.graph import Node
 
@@ -250,44 +364,159 @@ class Layout:
         return self.node_at(Address({"kind": "explicit", "id": node_id}))
 
     def node_at(self, address: Address) -> NodeRef:
+        """Return a handle of a generated node, such as a lattice cell or a lane vertex.
+
+        Args:
+            address: The node's address, for example ``Address({"kind": "lattice", "i": 2, "j": 0})``.
+
+        Returns:
+            The handle, which a component's node argument takes.
+
+        Raises:
+            LayoutError: The address is not the address of a node.
+        """
         return NodeRef(self, address)
 
     def port(self, entity: Entity | str, port_name: str) -> PortRef:
+        """Return a handle of a named port of a placed entity.
+
+        Args:
+            entity: The entity, or its id.
+            port_name: The name of the port, as declared in the entity's placement.
+
+        Returns:
+            The handle, which resolves to the port's node and which a component's node argument takes.
+
+        Raises:
+            LayoutError: The entity is a layout handle or not live in this environment.
+        """
         return PortRef(
             self, self._entity_id(entity, "layout.port", "an entity of this environment, or its id"), port_name
         )
 
     def graph(self) -> GraphRef:
+        """Return a handle of the network's graph, for ``Fleet(graph=)`` and ``ReservationController(graph=)``.
+
+        Returns:
+            The handle.
+        """
         return self._coordinator.graph()
 
     def require_path(self, a: NodeRef | PortRef, b: NodeRef | PortRef) -> None:
+        """Make preparation fail unless the network has a directed route from ``a`` to ``b``.
+
+        Args:
+            a: The start, a node or port handle of this layout.
+            b: The end, a node or port handle of this layout.
+
+        Raises:
+            LayoutError: The layout is prepared, or a handle is not of this layout. Preparation raises
+                ``LayoutError`` with the code ``unreachable-required-path`` when no route exists.
+        """
         self._coordinator._mutable()
         for ref in (a, b):
             self._accept_reference(ref, (NodeRef, PortRef))
         self._requirements.append((a, b))
 
     def stage(self, name: str, *, reads: Sequence[ValueRef | GraphRef], after: Sequence[str] = ()) -> Callable:
+        """Return a decorator that registers a stage: a function that builds part of the model from layout values.
+
+        The decorated function takes a context ``ctx`` and reads values with ``ctx.physical(ref)`` and the graph
+        with ``ctx.graph(ref)``, only those named in ``reads``. Stages run at preparation, in declaration order,
+        each after the stages named in ``after``.
+
+        Args:
+            name: The stage's name; unique and not ``declare``.
+            reads: The handles of the values and the graph that the stage reads.
+            after: The names of the stages that must run first.
+
+        Returns:
+            The decorator, which returns the function unchanged.
+
+        Raises:
+            LayoutError: Preparation has started, or a stage of this name exists.
+        """
         return self._coordinator.stage(name, reads=reads, after=after)
 
     def on_bind(self, name: str, callback: Callable, *, reads: Sequence[ValueRef | GraphRef] = ()) -> None:
+        """Register a hook that runs at preparation, after validation, when components are bound to the network.
+
+        The hook takes a context ``ctx`` with ``ctx.physical``, ``ctx.graph`` and ``ctx.node``, which read only what
+        ``reads`` names. A custom traffic controller registers its resources this way; see
+        :meth:`register_resource_owner`.
+
+        Args:
+            name: The hook's name; unique.
+            callback: The hook.
+            reads: The handles of the values and the graph that the hook reads.
+
+        Raises:
+            LayoutError: Preparation has started, or a hook of this name exists.
+        """
         self._coordinator.on_bind(name, callback, reads=reads)
 
     def load(self, path: str | Path) -> None:
+        """Replace the file layer with the layout file at ``path``.
+
+        Args:
+            path: The layout file.
+
+        Raises:
+            LayoutError: Preparation has started, or the file is invalid or over the limits.
+        """
         self._coordinator._mutable(registration=True)
         layer = load_layout(path, limits=self.limits)
         self._coordinator.file_layer = layer
         self._coordinator.values = self._coordinator._resolve()
 
     def save(self, path: str | Path) -> None:
+        """Write the file layer to ``path`` as its author wrote it, entries without a target included.
+
+        Args:
+            path: The file to write.
+        """
         save_layout(path, self._coordinator.file_layer)
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the file layer as a dict in the format of a layout file.
+
+        Returns:
+            The file layer.
+        """
         return self._coordinator.file_layer.to_dict()
 
     def physical(self, ref: ValueRef, *, default: Any = MISSING) -> Any:
+        """Read a physical layout value.
+
+        Inside a stage or a hook it reads as ``ctx.physical`` does. After preparation it reads only values that a
+        stage or a hook declared. The value is canonical: lengths are floats, rotations are modulo 360, and
+        mappings are read-only.
+
+        Args:
+            ref: The handle of the value, from :meth:`ref`.
+            default: The value to return when the value is not set; without it, a missing value raises.
+
+        Returns:
+            The value.
+
+        Raises:
+            LayoutNotReady: Called before preparation, outside a stage or a hook.
+            LayoutError: The handle is of another layout, or the value is missing or was not declared.
+        """
         return self._coordinator.physical(ref, default=default)
 
     def prepare(self) -> Any:
+        """Prepare the layout: run the stages, generate the network, resolve the handles and place the entities.
+
+        ``env.activate()`` and the first ``env.run()`` call it. Call it yourself to inspect the result before the
+        run; a second call returns the same result. It never advances simulated time.
+
+        Returns:
+            The :class:`ResolvedLayout`.
+
+        Raises:
+            LayoutError: The layout is invalid. A failed preparation is final: build a new environment.
+        """
         return self._coordinator.prepare()
 
     def _accept_reference(self, value: Any, classes: tuple[type, ...]) -> None:
@@ -306,7 +535,7 @@ class Layout:
 
     def _bound_nodes(self, refs: Sequence[NodeRef | PortRef]) -> tuple[str, ...] | None:
         """The ids of the nodes a facility is bound to, in binding order, each once: the ``node_ids`` of its target,
-        the input of its placement (studio map spec §6.3, §6.5)."""
+        the input of its placement."""
         return tuple(dict.fromkeys(self._resolve_node(ref).id for ref in refs))
 
     def _resolve_late_node(self, ref: NodeRef | PortRef) -> Node:
@@ -425,10 +654,22 @@ class Layout:
         self._resource_managers.append(manager)
 
     def register_resource_owner(self, manager: Any, *, owner: object, graph: GraphRef, binder: str) -> None:
-        """Register a custom manager and its named on_bind hook before prepare.
+        """Register a custom traffic controller as the owner of the network's resources.
 
-        The hook owns resource setup and declares every physical read. Managers sharing
-        resources must provide the same identity token; it is never serialized.
+        Called before preparation by a traffic controller that is not built in, which a
+        :class:`~simulatte.intralogistics.fleet.Fleet` then accepts. The controller sets up its resources in the
+        :meth:`on_bind` hook named ``binder``, which must be registered before preparation.
+
+        Args:
+            manager: The controller.
+            owner: The identity of the resources; controllers that share resources pass the same object. It is
+                never saved.
+            graph: The handle from :meth:`graph`.
+            binder: The name of the controller's :meth:`on_bind` hook.
+
+        Raises:
+            LayoutError: Preparation has started, ``graph`` is not of this layout, another owner is registered,
+                or ``manager`` is registered already.
         """
         self._coordinator._mutable(registration=True)
         self._accept_reference(graph, (GraphRef,))
@@ -440,12 +681,23 @@ class Layout:
         self._custom_managers.append((manager, owner, binder))
 
     def validate_fleet(self, members: Sequence[Any], controller: Any) -> None:
-        """Check a fleet's members and traffic controller: a controller that does not control occupancy needs no
-        registration; a built-in controller registered with this layout must be its resource owner; any other
-        controller must be registered with :meth:`register_resource_owner`. The layout's own record of registered
-        owners decides (spec §12); the class of the controller only tells a built-in `ReservationController` that
-        its constructor set another environment (the layout it registered with) from a controller that was never
-        registered, which is told to register. Called by every :class:`~simulatte.intralogistics.fleet.Fleet`."""
+        """Check that a fleet's vehicles and traffic controller can run on this layout.
+
+        Called by every :class:`~simulatte.intralogistics.fleet.Fleet` when it is built. A controller that controls
+        occupancy must be registered with this layout: a built-in one by its constructor, any other with
+        :meth:`register_resource_owner`.
+
+        Args:
+            members: The fleet's vehicles.
+            controller: The fleet's traffic controller.
+
+        Raises:
+            LayoutError: A vehicle is not live in this environment, or the controller is of another environment or
+                not registered.
+        """
+        # The layout's own record of registered owners decides. The class of the controller only tells a built-in
+        # ReservationController whose constructor set another environment (and registered with that layout) from a
+        # controller that was never registered, which is told to register.
         for member in members:
             if getattr(member, "env", None) is not self.env or not self.env.entities.is_live(member):
                 raise LayoutError("fleet member must be live in the same environment")
@@ -482,7 +734,7 @@ class Layout:
         required = []
         metadata = {}
         facilities: dict[str, list[NodeRef | PortRef]] = {}
-        components: dict[str, tuple[Any, Any, dict[str, list[NodeRef | PortRef]]]] = {}  # the kinds of 0.19.0
+        components: dict[str, tuple[Any, Any, dict[str, list[NodeRef | PortRef]]]] = {}  # of the warehouse kinds
         for entity in self.env.entities.live():
             if entity.id not in coordinator.values.targets:
                 continue
@@ -504,7 +756,7 @@ class Layout:
                 # network has checked the nodes
                 components[entity.id] = (entity, spec, by_field)
                 continue
-            # A vehicle's size comes from its type (studio map spec §6.1); the layout reads it without importing
+            # A vehicle's size comes from its type; the layout reads it without importing
             # the intralogistics package.
             size = getattr(getattr(entity, "agv_type", None), "size", None) if entity.kind == "agv" else None
             metadata[entity.id] = TargetMetadata(entity.kind, entity.id in self._placed, node_id=node_id, size=size)

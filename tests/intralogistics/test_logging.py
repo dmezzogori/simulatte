@@ -1,5 +1,5 @@
-"""Logs of the fleet layer (spec §7.2): transitions are domain events, not log messages; a clean run logs nothing,
-the decision round included, and a warning of the new layer, a wait reported stuck, is muted with its component."""
+"""Logs of the fleet layer: transitions are domain events, not log messages; a clean run logs nothing, the decision
+round included, and a warning of the layer, a wait reported stuck, is muted with its component."""
 
 from __future__ import annotations
 
@@ -41,8 +41,8 @@ def _run_blocked(env: Environment) -> None:
 
 
 def test_intralogistics_transitions_are_events() -> None:
-    """Fleet, vehicle, request, mission and pallet transitions are domain events, not debug logs (spec §7.2): even at
-    DEBUG, a run without errors records no log message, none from the decision round."""
+    """Fleet, vehicle, request, mission and pallet transitions are domain events, not debug logs: even at DEBUG, a run
+    without errors records no log message, none from the decision round."""
     env = Environment(log_level="DEBUG", log_history_size=5000)
     seen: list[DomainEvent] = []
     env.bus.subscribe(

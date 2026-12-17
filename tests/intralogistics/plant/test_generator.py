@@ -1,7 +1,7 @@
-"""The plant's built-in demand generator and its custom composers (companion D-01 to D-04, D-10 to D-13, D-48, D-49,
-D-60, D-70, R-02; plan 4's P4-D3 to P4-D5, Task 54).
+"""The plant's built-in demand generator and its custom composers: the times and compositions of the orders, the
+factory's check of what it can serve, automatic profiles saved and used again, and the streams each part draws from.
 
-No test pins a generated order across interpreters (W53): drawn orders are compared with orders drawn in this process
+No test pins a generated order across interpreters: drawn orders are compared with orders drawn in this process
 from the same seed; pinned times come from constant laws.
 """
 
@@ -109,8 +109,8 @@ def automatic(
     ratio: str | None = None,
     **laws: Dist,
 ) -> PlantConfig:
-    """SR-01's plant with automatic profiles over the 12 SKUs ``"1"`` ... ``"12"``, simplified mode at 45 % (its
-    default), ``class_share_ratio`` `ratio` (2 by default), and the demand laws `laws`."""
+    """The small reference plant with automatic profiles over the 12 SKUs ``"1"`` ... ``"12"``, simplified mode at 45 %
+    (its default), ``class_share_ratio`` `ratio` (2 by default), and the demand laws `laws`."""
     composition = Profiles(
         profile_count=profile_count,
         profile_mode="automatic",
@@ -127,9 +127,9 @@ def automatic(
     return SR01.with_overrides(values)
 
 
-def ac31_config() -> PlantConfig:
-    """AC-31's plant: code shares 0.2, 0.3, 0.5, pallet shares 0.5, 0.3, 0.2, four profiles, degrees 1 to 2,
-    ``profile_seed`` 9960710, ``Q`` 6, interarrival exponential(600)."""
+def automatic_profiles_config() -> PlantConfig:
+    """The plant with automatic profiles that most tests here prepare: code shares 0.2, 0.3, 0.5, pallet shares 0.5,
+    0.3, 0.2, four profiles, degrees 1 to 2, ``profile_seed`` 9960710, ``Q`` 6, interarrival exponential(600)."""
     return automatic(
         ("0.2", "0.3", "0.5"),
         ("0.5", "0.3", "0.2"),
@@ -149,13 +149,14 @@ def times(orders: Sequence[Order]) -> list[tuple[float, float, float]]:
     return [(order.issue, order.appointment, order.deviation) for order in orders]
 
 
-# --- the gate --------------------------------------------------------------------------------------------------------
+# --- the reference plant's demand from the built-in generator --------------------------------------------------------
 
 
-def test_ac42_sr01_demand_from_the_builtin_generator() -> None:
-    """AC-42: SR-01 built with ``builtin_demand(composer=FixedComposer())`` issues its five orders at 600 ... 3000 s,
-    with the dates of §16.1, 30 pallets (20 S1, 10 S2) and the orders due within the hour 1 and 2; and the sizer,
-    given the demand's shares, gives §16.1's values, ``k_reference`` 484 and ``k`` 1200."""
+def test_sr01_demand_from_the_builtin_generator() -> None:
+    """The small reference plant built with ``builtin_demand(composer=FixedComposer())`` issues its five orders at
+    600 ... 3000 s, with the dates of its fixed demand, 30 pallets (20 S1, 10 S2) and the orders due within the hour 1
+    and 2; and the sizer, given the demand's shares, gives the plant's worked sizing (``SR01_SIZING``),
+    ``k_reference`` 484 and ``k`` 1200."""
     plant = plant_of(SR01, FixedComposer())
     issued, failed = recorded(plant, OrderIssued), recorded(plant, RunFailed)
     steps = checked_run(plant, steps=STEPS)()
@@ -180,17 +181,17 @@ def test_ac42_sr01_demand_from_the_builtin_generator() -> None:
 
     base = sr01_sizing_base()
     shares = demand_shares(base, composer=FixedComposer())
-    assert shares is None  # FixedComposer declares no shares; SR-01's SKUs share one production time
+    assert shares is None  # FixedComposer declares no shares; the plant's SKUs share one production time
     report = size(DemandSummary.from_config(base, pallet_shares=shares), Targets.from_config(base), base)
     assert report.ok, report.errors
     assert dict(report.values) == {name: Fraction(value) for name, value in SR01_SIZING.items()}
     assert report.values["k_reference"] == 484 and report.values["k"] == 1200
 
 
-def test_ac35_arrivals_start_after_the_first_gap() -> None:
-    """AC-35, D-10: with a constant interarrival of 5 s the first order is issued at 5, none at 0; the warm-up of 12 s
-    does not restart the demand (15, not 17); with ``k`` 600 order 1 is released and its first batch assigned at
-    ``appointment - k`` = 605."""
+def test_arrivals_start_after_the_first_gap() -> None:
+    """The first order is issued one interarrival after 0: with a constant interarrival of 5 s the first order is issued
+    at 5, none at 0; the warm-up of 12 s does not restart the demand (15, not 17); with ``k`` 600 order 1 is released
+    and its first batch assigned at ``appointment - k`` = 605."""
     config = SR01.with_overrides(
         {"demand.order_interarrival_time": Dist.constant(5), "run.warm_up": 12, "production.k": 600}
     )
@@ -208,7 +209,7 @@ def test_ac35_arrivals_start_after_the_first_gap() -> None:
     assert first_batch.t == 605.0 and (first_batch.sku, first_batch.quantity) == ("S1", 4)
 
 
-# --- custom composers (D-60, P4-D4, P4-D5) ---------------------------------------------------------------------------
+# --- custom composers ------------------------------------------------------------------------------------------------
 
 
 @dataclass
@@ -223,28 +224,29 @@ class Returning:
         return self.output
 
 
-AC29_LAWS = {"order_interarrival_time": Dist.exponential(600), "order_lead_time": Dist.uniform(1200, 1800)}
-AC29_SEED = 9960610
+DRAWN_LAWS = {"order_interarrival_time": Dist.exponential(600), "order_lead_time": Dist.uniform(1200, 1800)}
+COMPOSER_SEED = 9960610
 
 INVALID = {
     "duplicates": ([("S1", 3), ("S1", 3)], (("S1", 3), ("S1", 3)), "SKUs are distinct"),
     "unknown": ([("S1", 4), ("S9", 2)], (("S1", 4), ("S9", 2)), "SKUs are known"),
     "total 5": ([("S1", 3), ("S2", 2)], (("S1", 3), ("S2", 2)), "q = Q"),
-    # Review Focus 2: the zero is removed without reordering, and the duplicate it leaves is the intake's to report
+    # the zero is removed without reordering, and the duplicate it leaves is the intake's to report
     "zero between duplicates": ([("S1", 2), ("S2", 0), ("S1", 4)], (("S1", 2), ("S1", 4)), "SKUs are distinct"),
-    # X-02: False is not the integer 0, so it is kept and reported as a quantity that is not a positive integer
+    # False is not the integer 0, so it is kept and reported as a quantity that is not a positive integer
     "False": ([("S1", 6), ("S2", False)], (("S1", 6), ("S2", False)), "quantities are positive integers"),
 }
 
 
 @pytest.mark.parametrize("case", list(INVALID))
-def test_ac29_custom_composer_outputs(case: str) -> None:
-    """AC-29, P4-D5: an output that breaks D-01 reaches the intake, which stops the run with a demand error naming
+def test_an_invalid_output_of_a_custom_composer_is_a_demand_error(case: str) -> None:
+    """An output that is not a valid composition (distinct known SKUs, positive integer quantities that sum to ``Q``)
+    reaches the intake, which stops the run with a demand error naming
     ``custom:<identity>@1``, order 1, the output and the constraint; no ``run.failed``."""
     output, composition, constraint = INVALID[case]
     identity = case.replace(" ", "-")
-    config = custom(SR01, identity, **AC29_LAWS)
-    plant = plant_of(config, Returning(identity, output), seed=AC29_SEED)
+    config = custom(SR01, identity, **DRAWN_LAWS)
+    plant = plant_of(config, Returning(identity, output), seed=COMPOSER_SEED)
     failed = recorded(plant, RunFailed)
     with pytest.raises(DemandError) as caught:
         checked_run(plant, steps=STEPS)()
@@ -256,12 +258,12 @@ def test_ac29_custom_composer_outputs(case: str) -> None:
     assert plant.orders() == ()
 
 
-def test_ac29_a_valid_output_keeps_its_order_and_the_times_of_another_composer() -> None:
-    """AC-29: a composer returning ``[(S2, 2), (S1, 4)]`` gives orders with S2 before S1, whose first batch is S2's;
+def test_a_valid_output_keeps_its_order_and_the_times_of_another_composer() -> None:
+    """A composer returning ``[(S2, 2), (S1, 4)]`` gives orders with S2 before S1, whose first batch is S2's;
     and the issue, appointment and deviation of every order equal those of the same seed with ``FixedComposer``
-    (D-04: replacing the composer changes no other draw)."""
-    reversed_config = custom(SR01, "reversed", **AC29_LAWS)
-    plant = plant_of(reversed_config, Returning("reversed", [("S2", 2), ("S1", 4)]), seed=AC29_SEED)
+    (replacing the composer changes no other draw: each part of an order has its own stream)."""
+    reversed_config = custom(SR01, "reversed", **DRAWN_LAWS)
+    plant = plant_of(reversed_config, Returning("reversed", [("S2", 2), ("S1", 4)]), seed=COMPOSER_SEED)
     batches = recorded(plant, BatchAssigned)
     checked_run(plant, steps=STEPS)()
     orders = traced(plant)
@@ -272,23 +274,23 @@ def test_ac29_a_valid_output_keeps_its_order_and_the_times_of_another_composer()
     assert first and set(first.values()) == {"S2"}
 
     fixed = plant_of(
-        SR01.with_overrides({f"demand.{k}": v for k, v in AC29_LAWS.items()}), FixedComposer(), seed=AC29_SEED
+        SR01.with_overrides({f"demand.{k}": v for k, v in DRAWN_LAWS.items()}), FixedComposer(), seed=COMPOSER_SEED
     )
     checked_run(fixed, steps=STEPS)()
     assert times(traced(fixed)) == times(orders)
     assert {order.composition for order in traced(fixed)} == {COMPOSITION}
 
-    # A composer that draws from demand.composition changes no time of the orders (D-04).
-    drawing = plant_of(custom(SR01, "split", **AC29_LAWS), Splitting(), seed=AC29_SEED)
+    # A composer that draws from demand.composition changes no time of the orders.
+    drawing = plant_of(custom(SR01, "split", **DRAWN_LAWS), Splitting(), seed=COMPOSER_SEED)
     checked_run(drawing, steps=STEPS)()
-    untouched = plant_of(custom(SR01, "split", **AC29_LAWS), Splitting(), seed=AC29_SEED).env
+    untouched = plant_of(custom(SR01, "split", **DRAWN_LAWS), Splitting(), seed=COMPOSER_SEED).env
     assert drawing.env.rng("demand.composition").getstate() != untouched.rng("demand.composition").getstate()
     assert times(traced(drawing)) == times(traced(fixed))
 
 
 @pytest.mark.parametrize("output", [42, "S1", None, b"S1"], ids=["int", "str", "None", "bytes"])
 def test_an_output_that_is_neither_pairs_nor_a_mapping_is_raised_by_the_generator(output: Any) -> None:
-    """P4-D5: the generator itself raises, when it draws the order (one interarrival before its issue)."""
+    """The generator itself raises, when it draws the order (one interarrival before its issue)."""
     plant = plant_of(custom(SR01, "odd"), Returning("odd", output))
     with pytest.raises(DemandError) as caught:
         checked_run(plant, steps=STEPS)()
@@ -299,7 +301,7 @@ def test_an_output_that_is_neither_pairs_nor_a_mapping_is_raised_by_the_generato
 
 
 def context_of(config: PlantConfig, seed: int = 9960620) -> DemandContext:
-    """The context the builder would give a generator of `config` on `seed` (D-03)."""
+    """The context the builder would give a generator of `config` on `seed`."""
     c = config.with_defaults()
     assert c.demand.skus is not None and c.demand.Q is not None
     return DemandContext(
@@ -312,8 +314,8 @@ def context_of(config: PlantConfig, seed: int = 9960620) -> DemandContext:
 
 
 def test_a_mapping_is_read_in_its_order_and_lists_become_tuples() -> None:
-    """D-60: a mapping is read in its order; every entry that is a list becomes a tuple; zeros (the integer 0) are
-    removed without reordering; the profile is None with a composer."""
+    """A composer's output: a mapping is read in its order; every entry that is a list becomes a tuple; zeros (the
+    integer 0) are removed without reordering; the profile is None with a composer."""
     config = custom(SR01, "mapping")
     generator = BuiltinDemand(composer=Returning("mapping", {"S2": 2, "S1": 0, "S3": 4}))(context_of(config))
     order = generator.next_order()
@@ -326,8 +328,8 @@ def test_a_mapping_is_read_in_its_order_and_lists_become_tuples() -> None:
     assert (generator.name, generator.quantity) == ("custom:fixed@1", 6)
 
 
-def test_the_times_of_d10_and_d11() -> None:
-    """D-10, D-11: ``issue_n = issue_(n-1) + delta_n`` from ``issue_0 = 0``; ``appointment = issue + L`` (the float
+def test_the_times_of_an_order() -> None:
+    """``issue_n = issue_(n-1) + delta_n`` from ``issue_0 = 0``; ``appointment = issue + L`` (the float
     sum), ``deadline = appointment + loading_time_allowance``; the deviation as drawn."""
     config = SR01.with_overrides(
         {
@@ -351,7 +353,7 @@ def test_the_times_of_d10_and_d11() -> None:
         assert order.deadline == appointment + 600.0
 
 
-# --- the factory's check (P4-D3, D-48, D-49, D-60, P3-D6) ------------------------------------------------------------
+# --- the factory's check ---------------------------------------------------------------------------------------------
 
 
 def problems_of(config: PlantConfig, composer: Any = None) -> list[tuple[str, str]]:
@@ -371,29 +373,29 @@ def test_check_accepts_what_it_can_serve() -> None:
     BuiltinDemand(composer=FixedComposer()).check(SR01)
     two = ProfileSpec("P1", ("S1", "S2"), (Decimal(1), Decimal(1)), Decimal(1), Decimal(2))
     BuiltinDemand().check(manual(two))
-    BuiltinDemand().check(prepare_demand(ac31_config()).config)
+    BuiltinDemand().check(prepare_demand(automatic_profiles_config()).config)
 
 
 def test_check_refuses_each_case() -> None:
     """Each refusal of the factory's ``check``, listed with its path and rule."""
     base = "demand.composition"
-    assert problems_of(SR01.replace(base, None)) == [(base, "P3-D6")]
-    assert problems_of(SR01) == [(base, "D-60")]  # a custom record and no composer
-    assert problems_of(SR01, Returning("other", None)) == [(f"{base}.identity", "D-60")]
-    assert problems_of(SR01, Returning("fixed", None, version="2")) == [(f"{base}.version", "D-60")]
+    assert problems_of(SR01.replace(base, None)) == [(base, "missing_composition")]
+    assert problems_of(SR01) == [(base, "custom_composer")]  # a custom record and no composer
+    assert problems_of(SR01, Returning("other", None)) == [(f"{base}.identity", "custom_composer")]
+    assert problems_of(SR01, Returning("fixed", None, version="2")) == [(f"{base}.version", "custom_composer")]
     assert problems_of(SR01, Returning("other", None, version="2")) == [
-        (f"{base}.identity", "D-60"),
-        (f"{base}.version", "D-60"),
+        (f"{base}.identity", "custom_composer"),
+        (f"{base}.version", "custom_composer"),
     ]
-    prepared = prepare_demand(ac31_config()).config
-    assert problems_of(prepared, FixedComposer()) == [(base, "D-60")]  # profiles and a composer
-    # automatic mode, unsaved (D-49)
-    assert problems_of(ac31_config()) == [(f"{base}.construction", "D-49")]
+    prepared = prepare_demand(automatic_profiles_config()).config
+    assert problems_of(prepared, FixedComposer()) == [(base, "custom_composer")]  # profiles and a composer
+    # automatic mode, unsaved: the profiles are constructed once and saved, not at each run
+    assert problems_of(automatic_profiles_config()) == [(f"{base}.construction", "stale_construction")]
     # simplified mode, no calibration and a profile without alpha
     no_alpha = ProfileSpec("P1", ("S1", "S2"), (Decimal(1), Decimal(1)), Decimal(1))
     assert problems_of(manual(no_alpha, mode="simplified")) == [
-        (f"{base}.calibration", "D-48"),
-        (f"{base}.profiles.0.alpha", "D-50"),
+        (f"{base}.calibration", "stale_calibration"),
+        (f"{base}.profiles.0.alpha", "missing_alpha"),
     ]
     # automatic and advanced mode: the saved profiles hold their alpha, and no calibration is needed
     BuiltinDemand().check(prepared.replace(f"{base}.concentration_mode", "advanced"))
@@ -401,41 +403,49 @@ def test_check_refuses_each_case() -> None:
     # stale (validate reports the weight)
     calibrated = prepare_demand(manual(no_alpha, mode="simplified")).config
     BuiltinDemand().check(calibrated)
-    assert problems_of(calibrated.replace(f"{base}.profiles.0.weights.1", True)) == [(f"{base}.calibration", "D-48")]
-    # simplified mode, a stale calibration (D-48)
+    assert problems_of(calibrated.replace(f"{base}.profiles.0.weights.1", True)) == [
+        (f"{base}.calibration", "stale_calibration")
+    ]
+    # simplified mode, a stale calibration
     weight = prepared.get(f"{base}.profiles.0.weights.0")
     stale = prepared.replace(f"{base}.profiles.0.weights.0", weight * 3)
-    assert problems_of(stale) == [(f"{base}.calibration", "D-48")]
-    # simplified mode, a target that is not the calibration's (D-48): the run would draw demand calibrated to 45 %
+    assert problems_of(stale) == [(f"{base}.calibration", "stale_calibration")]
+    # simplified mode, a target that is not the calibration's: the run would draw demand calibrated to 45 %
     assert problems_of(prepared.replace(f"{base}.mono_sku_percentage", Decimal(80))) == [
-        (f"{base}.calibration", "D-48")
+        (f"{base}.calibration", "stale_calibration")
     ]
     BuiltinDemand().check(prepared.replace(f"{base}.mono_sku_percentage", Decimal("45.0")))  # the same target
-    # simplified mode, concentrations that are not the calibration's (D-48, D-50)
+    # simplified mode, concentrations that are not the calibration's
     negative = prepared
     for i in range(4):
         negative = negative.replace(f"{base}.profiles.{i}.alpha", Decimal(-1))
-    assert problems_of(negative) == [(f"{base}.profiles.{i}.alpha", "D-48") for i in range(4)]
+    assert problems_of(negative) == [(f"{base}.profiles.{i}.alpha", "stale_calibration") for i in range(4)]
     # values that are not numbers, and a record whose bases are not one per profile, are stale too
-    assert problems_of(prepared.replace(f"{base}.mono_sku_percentage", True)) == [(f"{base}.calibration", "D-48")]
-    assert problems_of(prepared.replace(f"{base}.profiles.1.alpha", True)) == [(f"{base}.profiles.1.alpha", "D-48")]
+    assert problems_of(prepared.replace(f"{base}.mono_sku_percentage", True)) == [
+        (f"{base}.calibration", "stale_calibration")
+    ]
+    assert problems_of(prepared.replace(f"{base}.profiles.1.alpha", True)) == [
+        (f"{base}.profiles.1.alpha", "stale_calibration")
+    ]
     bases = prepared.get(f"{base}.calibration.bases")
     assert problems_of(prepared.replace(f"{base}.calibration.bases", bases[:-1])) == [
-        (f"{base}.profiles.{i}.alpha", "D-48") for i in range(4)
+        (f"{base}.profiles.{i}.alpha", "stale_calibration") for i in range(4)
     ]
-    # an absent alpha is reported once, as D-50's
-    assert problems_of(prepared.replace(f"{base}.profiles.3.alpha", None)) == [(f"{base}.profiles.3.alpha", "D-50")]
+    # an absent alpha is reported once, as a missing concentration
+    assert problems_of(prepared.replace(f"{base}.profiles.3.alpha", None)) == [
+        (f"{base}.profiles.3.alpha", "missing_alpha")
+    ]
     alpha = prepared.get(f"{base}.profiles.2.alpha")
     assert problems_of(prepared.replace(f"{base}.profiles.2.alpha", alpha * 2)) == [
-        (f"{base}.profiles.2.alpha", "D-48")
+        (f"{base}.profiles.2.alpha", "stale_calibration")
     ]
 
 
 def test_check_validates_the_saved_profiles_of_automatic_mode() -> None:
-    """``validate`` reads the saved profiles only in manual mode (X-13): in automatic mode ``check`` applies the checks
+    """``validate`` reads the saved profiles only in manual mode: in automatic mode ``check`` applies the checks
     of manual profiles to them, and lists every problem at once."""
     base = "demand.composition.profiles"
-    prepared = prepare_demand(ac31_config()).config
+    prepared = prepare_demand(automatic_profiles_config()).config
     profiles = prepared.demand.composition.profiles  # type: ignore[union-attr]
     assert profiles is not None
     broken = (
@@ -444,25 +454,28 @@ def test_check_validates_the_saved_profiles_of_automatic_mode() -> None:
         .replace(f"{base}.2.probability", Decimal("0.9"))
     )
     found = problems_of(broken)
-    assert (f"{base}.0.skus", "D-20") in found
-    assert (f"{base}.1.weights.0", "D-20") in found
-    assert (base, "X-06") in found
-    assert ("demand.composition.calibration", "D-48") in found  # every problem, the stale calibration with them
+    assert (f"{base}.0.skus", "profile_record") in found
+    assert (f"{base}.1.weights.0", "profile_record") in found
+    assert (base, "shares_sum") in found
+    assert (
+        "demand.composition.calibration",
+        "stale_calibration",
+    ) in found  # every problem, the stale calibration with them
     with pytest.raises(ConfigError) as caught:
         BuiltinDemand().check(broken)
     assert any("13" in problem.constraint for problem in caught.value.problems)
     with pytest.raises(ConfigError) as caught:
         prepare_demand(broken)  # the saved profiles are checked before they are used
     assert {(p.path, p.rule) for p in caught.value.problems} == set(found) - {
-        ("demand.composition.calibration", "D-48")
+        ("demand.composition.calibration", "stale_calibration")
     }
 
 
 def test_saved_profiles_without_their_record_are_refused_not_rebuilt(monkeypatch: pytest.MonkeyPatch) -> None:
-    """D-49: saved profiles without their construction record are refused by ``check`` and by ``prepare_demand``
+    """Saved profiles without their construction record are refused by ``check`` and by ``prepare_demand``
     alike; ``prepare_demand`` neither constructs again nor discards them."""
-    config = prepare_demand(ac31_config()).config.replace("demand.composition.construction", None)
-    assert problems_of(config) == [("demand.composition.construction", "D-49")]
+    config = prepare_demand(automatic_profiles_config()).config.replace("demand.composition.construction", None)
+    assert problems_of(config) == [("demand.composition.construction", "stale_construction")]
 
     def refuse(config: PlantConfig) -> Any:
         raise AssertionError("profiles constructed again")
@@ -470,7 +483,9 @@ def test_saved_profiles_without_their_record_are_refused_not_rebuilt(monkeypatch
     monkeypatch.setattr(generator_module, "construct_profiles", refuse)
     with pytest.raises(ConfigError) as caught:
         prepare_demand(config)
-    assert [(p.path, p.rule) for p in caught.value.problems] == [("demand.composition.construction", "D-49")]
+    assert [(p.path, p.rule) for p in caught.value.problems] == [
+        ("demand.composition.construction", "stale_construction")
+    ]
 
 
 @pytest.mark.parametrize(
@@ -485,21 +500,21 @@ def test_saved_profiles_without_their_record_are_refused_not_rebuilt(monkeypatch
     ],
 )
 def test_check_refuses_a_calibration_made_under_other_parameters(name: str, value: Any) -> None:
-    """D-48, amended after plan 4's acceptance review: an edit of a parameter of the bases or of the search makes the
+    """An edit of a parameter of the bases or of the search makes the
     calibration stale, since its fingerprint covers them; ``prepare_demand`` calibrates again under the edit."""
     base = "demand.composition"
-    edited = prepare_demand(ac31_config()).config.replace(f"{base}.{name}", value)
-    assert problems_of(edited) == [(f"{base}.calibration", "D-48")]
+    edited = prepare_demand(automatic_profiles_config()).config.replace(f"{base}.{name}", value)
+    assert problems_of(edited) == [(f"{base}.calibration", "stale_calibration")]
     BuiltinDemand().check(prepare_demand(edited).config)
 
 
 def test_the_reported_edit_of_base_alpha_min_changes_the_concentrations() -> None:
-    """The review's case: ``base_alpha_min`` 3 on AC-31's prepared plant was accepted with the old concentrations; it
-    is refused now, and preparing again gives other concentrations."""
+    """``base_alpha_min`` 3 on the prepared plant, which would run with concentrations computed under another value,
+    is refused, and preparing again gives other concentrations."""
     path = "demand.composition.base_alpha_min"
-    prepared = prepare_demand(ac31_config()).config
+    prepared = prepare_demand(automatic_profiles_config()).config
     edited = prepared.replace(path, Decimal(3))
-    assert problems_of(edited) == [("demand.composition.calibration", "D-48")]
+    assert problems_of(edited) == [("demand.composition.calibration", "stale_calibration")]
     again = prepare_demand(edited).config
     before, after = (c.demand.composition.profiles for c in (prepared, again))  # type: ignore[union-attr]
     assert before is not None and after is not None
@@ -507,7 +522,7 @@ def test_the_reported_edit_of_base_alpha_min_changes_the_concentrations() -> Non
 
 
 def stale_cases(prepared: PlantConfig) -> list[tuple[PlantConfig, str]]:
-    """AC-31's prepared configuration with one construction parameter edited, each with the path refused (D-49)."""
+    """The prepared configuration with one construction parameter edited, each with the path refused."""
     base = "demand.composition"
     record = prepared.demand.composition.construction  # type: ignore[union-attr]
     assert record is not None
@@ -530,7 +545,7 @@ def stale_cases(prepared: PlantConfig) -> list[tuple[PlantConfig, str]]:
             ),
             f"{base}.profiles_per_sku_min",
         ),
-        # a construction that took more attempts than the current limit admits (AC-31's took one, the least limit)
+        # a construction that took more attempts than the current limit admits (this one took one, the least limit)
         (prepared.replace(f"{base}.construction.attempts", 501), f"{base}.max_profile_attempts"),
         (prepared.replace("demand.sku_count", 13), "demand.skus"),
     ]
@@ -540,12 +555,12 @@ def stale_cases(prepared: PlantConfig) -> list[tuple[PlantConfig, str]]:
 
 
 def test_check_refuses_a_construction_made_under_other_parameters() -> None:
-    """D-49, amended after plan 4's acceptance review: the construction record is compared with the current
+    """The construction record is compared with the current
     parameters, and an edit of one the saved profiles were constructed under is refused by ``check``, naming it. Not
     recorded and so not checked: ``share_split_concentration``, and bounds per SKU that keep every degree."""
-    prepared = prepare_demand(ac31_config()).config
+    prepared = prepare_demand(automatic_profiles_config()).config
     for config, path in stale_cases(prepared):
-        assert problems_of(config) == [(path, "D-49")], path
+        assert problems_of(config) == [(path, "stale_construction")], path
     base = "demand.composition"
     BuiltinDemand().check(prepared.replace(f"{base}.share_split_concentration", Decimal(5)))
     BuiltinDemand().check(prepared.replace(f"{base}.profiles_per_sku_max", 4))
@@ -562,11 +577,11 @@ def test_check_refuses_a_construction_made_under_other_parameters() -> None:
 
 
 def test_prepare_demand_refuses_a_stale_construction(monkeypatch: pytest.MonkeyPatch) -> None:
-    """D-49: given a stale construction, ``prepare_demand`` raises the problem ``check`` gives, keeps nothing and
+    """Given a stale construction, ``prepare_demand`` raises the problem ``check`` gives, keeps nothing and
     constructs nothing; with the profiles, the construction and the calibration removed it constructs anew, and the
     deviations are measured against the new targets."""
     base = "demand.composition"
-    prepared = prepare_demand(ac31_config()).config
+    prepared = prepare_demand(automatic_profiles_config()).config
     real = generator_module.construct_profiles
 
     def refuse(config: PlantConfig) -> Any:
@@ -576,7 +591,7 @@ def test_prepare_demand_refuses_a_stale_construction(monkeypatch: pytest.MonkeyP
     for config, path in stale_cases(prepared):
         with pytest.raises(ConfigError) as caught:
             prepare_demand(config)
-        assert [(p.path, p.rule) for p in caught.value.problems] == [(path, "D-49")], path
+        assert [(p.path, p.rule) for p in caught.value.problems] == [(path, "stale_construction")], path
         assert "replace demand.composition.profiles" in caught.value.problems[0].constraint
     monkeypatch.setattr(generator_module, "construct_profiles", real)
     shares = {"A": Decimal("0.4"), "B": Decimal("0.4"), "C": Decimal("0.2")}
@@ -590,22 +605,23 @@ def test_prepare_demand_refuses_a_stale_construction(monkeypatch: pytest.MonkeyP
         assert deviations[f"class:{c}"].target == Fraction(share)
 
 
-def test_d47_a_tie_of_the_targets_stays_a_tie() -> None:
-    """D-47 counts ties: with ``class_share_ratio`` 1 and classes A and B of equal pallet shares and counts, every
-    target of A equals every target of B, and the construction notices it. The saved weights are the decimal text of
-    floats, so the exact shares of a construction may break the tie either way; within X-06's tolerance the report
-    keeps the notice. The seed whose rounding puts the minimum of A above the maximum of B is searched at run time
-    (W53); on an interpreter where no seed of 9960700 to 9960799 does, the test is skipped, since what it checks
-    depends on the draws (``test_d47_shares_within_x06_are_tied`` checks the same rule without draws)."""
+def test_a_tie_of_the_targets_stays_a_tie() -> None:
+    """The notice of overlapping classes counts ties: with ``class_share_ratio`` 1 and classes A and B of equal pallet
+    shares and counts, every target of A equals every target of B, and the construction notices it. The saved weights
+    are the decimal text of floats, so the exact shares of a construction may break the tie either way; within the
+    tolerance of 1e-12 the report keeps the notice. The seed whose rounding puts the minimum of A above the maximum of B
+    is searched at run time; on an interpreter where no seed of 9960700 to 9960799 does, the test is skipped, since what
+    it checks depends on the draws (``test_shares_within_the_tolerance_are_tied_for_the_notice`` checks the same rule
+    without draws)."""
     found = None
     for seed in range(9960700, 9960800):
         config = automatic(
             ("0.25", "0.25", "0.5"), ("0.3", "0.3", "0.4"), profile_count=4, lo=1, hi=2, seed=seed, ratio="1"
         )
         construction = construct_profiles(config)
-        assert [p.rule for p in construction.notices if p.rule == "D-47"] and "class A" in construction.notices[
-            0
-        ].constraint
+        assert [
+            p.rule for p in construction.notices if p.rule == "class_share_order"
+        ] and "class A" in construction.notices[0].constraint
         shares = exact_shares(construction.profiles)
         classes = construction.record.classes
         low_a = min(shares.get(sku, Fraction(0)) for sku, c in classes.items() if c == "A")
@@ -614,18 +630,18 @@ def test_d47_a_tie_of_the_targets_stays_a_tie() -> None:
             found = config
             break
     if found is None:
-        pytest.skip("no seed of 9960700 to 9960799 rounds the saved weights so that the tie breaks upwards here (W53)")
-    notices = [p for p in prepare_demand(found).report.notices if p.rule == "D-47"]
+        pytest.skip("no seed of 9960700 to 9960799 rounds the saved weights so that the tie breaks upwards here")
+    notices = [p for p in prepare_demand(found).report.notices if p.rule == "class_share_order"]
     assert any("class A" in p.constraint and "class B" in p.constraint for p in notices)
 
 
-def test_d47_the_ranking_keeps_master_order_in_a_tie() -> None:
-    """D-47, M1 of plan 4's acceptance review: with ``class_share_ratio`` 1 every SKU of a class has the same target,
+def test_the_ranking_keeps_master_order_in_a_tie() -> None:
+    """With ``class_share_ratio`` 1 every SKU of a class has the same target,
     and the floats of the expected summary order a class by their rounding. The ranking is by exact share with ties
-    within X-06 in master order, so it is AC-31's master order (classes A, B and C of decreasing target). A seed whose
-    float order differs is searched at run time (W53); ``test_demand_report.py`` checks the rule without draws."""
+    within 1e-12 in master order, so it is the plant's master order (classes A, B and C of decreasing target). A seed
+    whose float order differs is searched at run time; ``test_demand_report.py`` checks the rule without draws."""
     for seed in range(9960700, 9960800):
-        config = ac31_config().with_overrides(
+        config = automatic_profiles_config().with_overrides(
             {"demand.composition.class_share_ratio": Decimal(1), "demand.composition.profile_seed": seed}
         )
         report = prepare_demand(config).report
@@ -634,31 +650,31 @@ def test_d47_the_ranking_keeps_master_order_in_a_tie() -> None:
         if floats != list(order):
             break
     else:
-        pytest.skip("no seed of 9960700 to 9960799 orders a class by rounding here (W53)")
+        pytest.skip("no seed of 9960700 to 9960799 orders a class by rounding here")
     assert [sku for sku, _, _ in report.ranking] == [str(i) for i in range(1, 13)]
     assert [c for _, c, _ in report.ranking] == ["A"] * 2 + ["B"] * 4 + ["C"] * 6
 
 
 def test_prepare_demand_in_advanced_mode_needs_every_alpha() -> None:
-    """D-50: automatic profiles in advanced mode are constructed without concentrations; prepare_demand refuses them,
+    """Automatic profiles in advanced mode are constructed without concentrations; prepare_demand refuses them,
     listing each profile, rather than invent one."""
-    config = ac31_config().replace("demand.composition.concentration_mode", "advanced")
+    config = automatic_profiles_config().replace("demand.composition.concentration_mode", "advanced")
     with pytest.raises(ConfigError) as caught:
         prepare_demand(config)
     assert [(p.path, p.rule) for p in caught.value.problems] == [
-        (f"demand.composition.profiles.{z}.alpha", "D-50") for z in range(4)
+        (f"demand.composition.profiles.{z}.alpha", "missing_alpha") for z in range(4)
     ]
 
 
 def test_build_plant_calls_the_check_and_builds_nothing() -> None:
-    config = ac31_config()
+    config = automatic_profiles_config()
     env = plant_environment(config)
-    with pytest.raises(ConfigError, match=r"D-49"):
+    with pytest.raises(ConfigError, match=r"stale_construction"):
         build_plant(env, config, controller=idle_controller(), demand=builtin_demand())
     assert Coordinator.of(env) is None and env.entities.live() == ()
 
 
-# --- automatic profiles (AC-39, AC-31, D-48, D-49) ------------------------------------------------------------------
+# --- automatic profiles ----------------------------------------------------------------------------------------------
 
 
 def mixes(skus: Sequence[str]) -> bool:
@@ -667,15 +683,15 @@ def mixes(skus: Sequence[str]) -> bool:
     return any(len(sku) == 1 and sku != "1" for sku in skus) and any(len(sku) == 2 for sku in skus)
 
 
-def ac39_config() -> PlantConfig:
+def two_digit_ids_config() -> PlantConfig:
     return automatic(("0.25", "0.25", "0.5"), ("0.5", "0.3", "0.2"), profile_count=5, lo=2, hi=2, seed=9960701)
 
 
-def test_ac39_construction_is_reproducible(monkeypatch: pytest.MonkeyPatch) -> None:
-    """AC-39: two constructions of one configuration give equal records, supports and attempts; every support is in
+def test_a_construction_is_reproducible_and_keeps_master_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two constructions of one configuration give equal records, supports and attempts; every support is in
     master order (``"10"`` after ``"9"``), without duplicates; 200 orders keep the support order with zeros removed;
-    replications use the saved profiles and construct nothing (D-49)."""
-    first, second = construct_profiles(ac39_config()), construct_profiles(ac39_config())
+    replications use the saved profiles and construct nothing."""
+    first, second = construct_profiles(two_digit_ids_config()), construct_profiles(two_digit_ids_config())
     assert first.record == second.record and first.profiles == second.profiles
     assert first.record.attempts == second.record.attempts >= 1
     master = [str(i) for i in range(1, 13)]
@@ -684,10 +700,10 @@ def test_ac39_construction_is_reproducible(monkeypatch: pytest.MonkeyPatch) -> N
         assert positions == sorted(positions) and len(set(spec.skus)) == len(spec.skus)
     # The master order differs from the text order only in a support that holds a one-digit id above "1" and a
     # two-digit id ("9" before "10", where text puts "10" first). Whether seed 9960701 draws one depends on the
-    # interpreter (W53), so such a construction is searched at run time, and its supports are checked there.
+    # interpreter, so such a construction is searched at run time, and its supports are checked there.
     mixed = None
     for seed in range(9960700, 9960800):
-        construction = construct_profiles(ac39_config().replace("demand.composition.profile_seed", seed))
+        construction = construct_profiles(two_digit_ids_config().replace("demand.composition.profile_seed", seed))
         mixed = next((spec for spec in construction.profiles if mixes(spec.skus)), None)
         if mixed is not None:
             break
@@ -695,7 +711,7 @@ def test_ac39_construction_is_reproducible(monkeypatch: pytest.MonkeyPatch) -> N
     positions = [master.index(sku) for sku in mixed.skus]
     assert positions == sorted(positions) and list(mixed.skus) != sorted(mixed.skus)  # master, not text, order
 
-    prepared = prepare_demand(ac39_config())
+    prepared = prepare_demand(two_digit_ids_config())
     config = prepared.config
     composition = config.demand.composition
     assert isinstance(composition, Profiles) and composition.profiles is not None
@@ -752,11 +768,11 @@ def class_shares(specs: Sequence[ProfileSpec], classes: Mapping[str, str]) -> di
     return found
 
 
-def test_ac31_constructed_shares_replications_and_an_edit() -> None:
-    """AC-31: the class shares of the prepared profiles equal the pallet shares within X-06; three replications use
-    identical profiles; after one weight is edited the check refuses the stale calibration (D-48), ``prepare_demand``
+def test_constructed_shares_replications_and_an_edit() -> None:
+    """The class shares of the prepared profiles equal the pallet shares within 1e-12; three replications use
+    identical profiles; after one weight is edited the check refuses the stale calibration, ``prepare_demand``
     recalibrates and reports each SKU's and class's deviation from its target, and nothing is rebalanced."""
-    prepared = prepare_demand(ac31_config())
+    prepared = prepare_demand(automatic_profiles_config())
     config = prepared.config
     composition = config.demand.composition
     assert isinstance(composition, Profiles) and composition.profiles and composition.construction
@@ -792,7 +808,9 @@ def test_ac31_constructed_shares_replications_and_an_edit() -> None:
     edited = config.replace(path, old * 3)
     with pytest.raises(ConfigError) as caught:
         BuiltinDemand().check(edited)
-    assert [(p.path, p.rule) for p in caught.value.problems] == [("demand.composition.calibration", "D-48")]
+    assert [(p.path, p.rule) for p in caught.value.problems] == [
+        ("demand.composition.calibration", "stale_calibration")
+    ]
     again = prepare_demand(edited)
     after = again.config.demand.composition
     assert isinstance(after, Profiles) and after.profiles is not None and after.calibration is not None
@@ -822,14 +840,14 @@ def test_ac31_constructed_shares_replications_and_an_edit() -> None:
         assert d.deviation == sum((deviations[sku].deviation for sku in members), Fraction(0))
 
 
-def test_d48_a_lost_share_is_a_warning() -> None:
-    """D-48: an edit that makes the expected share of a SKU with a positive target zero is warned, not corrected."""
-    config = prepare_demand(ac31_config()).config
+def test_a_lost_share_is_a_warning() -> None:
+    """An edit that makes the expected share of a SKU with a positive target zero is warned, not corrected."""
+    config = prepare_demand(automatic_profiles_config()).config
     composition = config.demand.composition
     assert isinstance(composition, Profiles) and composition.profiles is not None
     held = {sku for spec in composition.profiles for sku in spec.skus}
     # Every profile gets probability 0 but the first of two SKUs or more (a lone singleton would make every order
-    # mono-SKU, which the target of 45 % refuses, D-53), so the SKUs outside it lose their share.
+    # mono-SKU, which the target of 45 % refuses), so the SKUs outside it lose their share.
     kept = next(z for z, spec in enumerate(composition.profiles) if len(spec.skus) > 1)
     first = composition.profiles[kept]
     edited = config
@@ -841,18 +859,18 @@ def test_d48_a_lost_share_is_a_warning() -> None:
     classes = config.demand.composition.construction.classes  # type: ignore[union-attr]
     lost_classes = {f"class:{c}" for c in "ABC" if all(sku in lost for sku, of in classes.items() if of == c)}
     assert {d.key for d in report.deviations if d.lost and d.key.startswith("class:")} == lost_classes
-    assert {(p.rule, p.severity) for p in report.warnings} == {("D-48", "warning")}
+    assert {(p.rule, p.severity) for p in report.warnings} == {("lost_share", "warning")}
     assert len(report.warnings) == len(lost)
     assert all(d.current == 0 for d in report.deviations if d.key in lost)
 
 
-# --- reproducibility and streams (D-03, D-04, R-02) ------------------------------------------------------------------
+# --- reproducibility and streams -------------------------------------------------------------------------------------
 
 
 def test_same_seed_same_orders() -> None:
-    """Two runs of one configuration and seed, in one process, issue equal orders (D-03); another seed draws other
+    """Two runs of one configuration and seed, in one process, issue equal orders; another seed draws other
     orders."""
-    config = prepare_demand(ac31_config()).config
+    config = prepare_demand(automatic_profiles_config()).config
     runs = []
     for seed in (9960630, 9960630, 9960631):
         plant = plant_of(config, seed=seed)
@@ -863,7 +881,7 @@ def test_same_seed_same_orders() -> None:
 
 
 def test_a_new_generator_per_call() -> None:
-    """D-03: a new generator for every call of the factory, which starts from issue 0."""
+    """A new generator for every call of the factory, which starts from issue 0."""
     factory = builtin_demand(composer=FixedComposer())
     first, second = factory(context_of(SR01)), factory(context_of(SR01))
     assert isinstance(first, BuiltinGenerator) and first is not second
@@ -900,10 +918,10 @@ SEEDS = {"interarrival": 9960640, "composition": 9960641, "lead_time": 9960642, 
 
 
 def test_components_draw_from_distinct_streams() -> None:
-    """D-04, R-02: per order the interarrival, the composition, the lead time and the deviation are drawn in that order,
+    """Per order the interarrival, the composition, the lead time and the deviation are drawn in that order,
     each from its own stream only: every value equals the one drawn from a plain stream of that seed."""
     config = prepare_demand(
-        ac31_config().with_overrides(
+        automatic_profiles_config().with_overrides(
             {"demand.order_lead_time": Dist.uniform(1200, 1800), "demand.arrival_deviation": Dist.uniform(-60, 60)}
         )
     ).config
@@ -947,7 +965,7 @@ class Splitting:
 
 
 def test_the_demand_streams_end_equal_under_two_controllers() -> None:
-    """R-02, D-03: in debug mode, the state of each of the four ``demand.*`` streams at the end of a run is the same
+    """In debug mode, the state of each of the four ``demand.*`` streams at the end of a run is the same
     under the controller whose slots decide nothing and under the test policies, and so are the orders."""
     config = custom(
         SR01,
@@ -969,22 +987,24 @@ def test_the_demand_streams_end_equal_under_two_controllers() -> None:
     assert concluded[0] == 0 < concluded[1]  # the test policies moved pallets, and the demand drew the same
 
 
-# --- W79 -------------------------------------------------------------------------------------------------------------
+# --- a lead time equal to k ------------------------------------------------------------------------------------------
 
-W79_SEEDS = range(9960720, 9960770)
+LEAD_SEEDS = range(9960720, 9960770)
 
 
 @pytest.mark.sampled_bundles(every=10)
 @pytest.mark.parametrize("deviation", [0, -1200], ids=["deviation 0", "deviation -1200"])
-def test_w79_a_lead_equal_to_k_never_breaks_d02(deviation: int) -> None:
-    """D-02 (W79): SR-01 with the lead constant 1200 s equal to ``k`` and exponential interarrivals: in 50 runs no
-    demand error, and every appointment is ``issue + 1200.0`` as the float sum; the same with the deviation -1200, so
-    that the actual arrival ``fl(issue + 1200) - 1200`` may fall below the issue (D-12's bound)."""
+def test_a_lead_equal_to_k_is_never_a_demand_error(deviation: int) -> None:
+    """The intake checks an order's times in the forms in which the generator computes them, ``appointment >= issue +
+    k`` and ``appointment >= issue - deviation``, so a float sum never refuses an order the laws allow: the small
+    reference plant with the lead constant 1200 s equal to ``k`` and exponential interarrivals has, in 50 runs, no
+    demand error, and every appointment is ``issue + 1200.0`` as the float sum; the same with the deviation -1200,
+    the least the lead allows, so that the actual arrival ``fl(issue + 1200) - 1200`` may fall below the issue."""
     config = SR01.with_overrides(
         {"demand.order_interarrival_time": Dist.exponential(600), "demand.arrival_deviation": Dist.constant(deviation)}
     )
     issued = 0
-    for seed in W79_SEEDS:
+    for seed in LEAD_SEEDS:
         plant = plant_of(config, FixedComposer(), seed=seed)
         checked_run(plant, steps=STEPS)()
         orders = traced(plant)
@@ -994,7 +1014,7 @@ def test_w79_a_lead_equal_to_k_never_breaks_d02(deviation: int) -> None:
     assert issued > 100
 
 
-# --- demand_shares (D-33, S-04) --------------------------------------------------------------------------------------
+# --- demand_shares ---------------------------------------------------------------------------------------------------
 
 
 @dataclass
@@ -1008,12 +1028,12 @@ class Declaring:
 
 
 def test_demand_shares() -> None:
-    """D-33: the exact shares of the saved profiles; a composer's declared shares normalised exactly; else None."""
-    prepared = prepare_demand(ac31_config()).config
+    """The exact shares of the saved profiles; a composer's declared shares normalised exactly; else None."""
+    prepared = prepare_demand(automatic_profiles_config()).config
     composition = prepared.demand.composition
     assert isinstance(composition, Profiles) and composition.profiles is not None
     assert demand_shares(prepared) == exact_shares(composition.profiles)
-    assert demand_shares(ac31_config()) is None  # automatic mode, nothing saved
+    assert demand_shares(automatic_profiles_config()) is None  # automatic mode, nothing saved
     declaring = custom(SR01, "declaring")
     assert demand_shares(declaring, composer=Declaring()) == {"S1": Fraction(2, 3), "S2": Fraction(1, 3)}
     assert demand_shares(declaring) is None
@@ -1030,6 +1050,6 @@ def test_the_generator_refuses_what_check_refuses() -> None:
     with pytest.raises(ValueError, match="composition"):
         BuiltinDemand()(context_of(SR01.replace("demand.composition", None)))
     with pytest.raises(ValueError, match="by profiles"):
-        BuiltinDemand(composer=FixedComposer())(context_of(prepare_demand(ac31_config()).config))
+        BuiltinDemand(composer=FixedComposer())(context_of(prepare_demand(automatic_profiles_config()).config))
     with pytest.raises(ValueError, match="not saved"):
-        BuiltinDemand()(context_of(ac31_config()))
+        BuiltinDemand()(context_of(automatic_profiles_config()))

@@ -183,7 +183,7 @@ def base_kinds(kind: str) -> tuple[str, ...]:
     class with no kind above it, and for an unknown kind).
 
     Debug mode accepts a field operation on an entity when the event type declares the field for its kind, or for one
-    of these and the entity's own schema has the field (W109): a subclass of
+    of these and the entity's own schema has the field: a subclass of
     :class:`~simulatte.intralogistics.coordinator.Coordinator` with a kind of its own takes the request events'
     touches of ``coordinator``. A kind declared again must have the same bases (``ValueError``), as it must have the
     same schema.
@@ -402,7 +402,7 @@ class EntityRegistry:
                 self._retiring = None
 
     def bind_node(self, node: Node) -> NodeBinding:
-        """The environment-local entity of the graph `node`, created and attached on first use (spec §5.2).
+        """The environment-local entity of the graph `node`, created and attached on first use.
 
         The layout binds every node of its network when it is prepared; binding the node again returns the existing
         binding. Raises `LayoutError` for a node that is not a canonical node of the layout's network.

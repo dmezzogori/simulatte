@@ -1,4 +1,4 @@
-"""The stock :class:`~simulatte.intralogistics.traffic.TrafficPolicy` implementations (spec §7.9, design §5.4)."""
+"""The stock :class:`~simulatte.intralogistics.traffic.TrafficPolicy` implementations."""
 
 from __future__ import annotations
 
@@ -22,26 +22,32 @@ def _avoid(blockers: Sequence[Blocker]) -> frozenset[Resource]:
 
 
 class StandardTrafficPolicy:
-    """Wait, then look for a detour; break deadlocks by moving the least important member.
+    """The default traffic policy: wait, then look for a detour; break a deadlock by moving the least important member.
 
-    ``on_blocked``: on the first call keep waiting; at a review, reroute around every blocked resource when the detour
-    costs at most `max_detour` times the remaining route. A reroute is offered only while the wait's resolutions are
-    below `max_resolutions`, so a travel between standing blockers is not rerouted back and forth without end. Every
-    sequence ends with ``KeepWaiting(reroute_after)``.
+    Pass it, or a subclass, as ``ReservationController(policy=...)``.
 
-    ``on_deadlock``: members by priority (lowest first), unloaded before loaded, latest wait first, then id. First
-    ``GiveUp(retry_after)`` for each unloaded member whose resolutions reached `max_resolutions` and whose give-ups
-    (``wait.give_ups``: its mission's; for a rest or make-way move the vehicle's give-ups of moves since one of its
-    moves arrived or one of its missions concluded, W63; for a charge's travel the charge's) are fewer than
-    `max_give_ups`, then ``Reroute`` around what
-    blocks it and then ``StepAside`` for each member below the bound on resolutions. A member at that bound that is
-    loaded, or whose give-ups reached `max_give_ups`, is left out; when no attempt is left, the deadlock stands and the
-    run fails with ``RunFailure(deadlock)``.
+    - ``on_blocked`` keeps waiting when a wait starts, and at each review first tries a reroute around what blocks
+      the vehicle.
+    - ``on_deadlock`` orders the members by priority (lowest first), without a pallet before with one, latest to
+      wait first, then id. It proposes ``GiveUp(retry_after)`` for each member without a pallet whose resolutions
+      reached `max_resolutions` and whose ``give_ups`` are below `max_give_ups`; then a reroute, and then a step
+      aside, for each member whose resolutions are below `max_resolutions`. A member that gets no proposal is left
+      in place; when no proposal succeeds, the run fails with ``RunFailure("deadlock")``.
+    - ``make_way_target`` answers None: the standard search chooses.
 
-    ``make_way_target`` returns None, which selects the standard search.
+    Args:
+        reroute_after: The time between reviews of a wait; None for no review.
+        max_detour: A reroute at a review may cost at most this many times the remaining route.
+        max_resolutions: How many times a travel may be rerouted or stepped aside.
+        max_give_ups: A give-up is proposed only while the wait's ``give_ups`` is below it; 0 proposes none.
+        retry_after: The delay of a give-up.
 
-    Raises `ValueError` for a `retry_after` that is not positive and finite.
+    Raises:
+        ValueError: `retry_after` is not positive and finite.
     """
+
+    # The bound on resolutions keeps a travel between standing blockers from being rerouted back and forth without
+    # end.
 
     def __init__(
         self,
@@ -60,12 +66,31 @@ class StandardTrafficPolicy:
         self.retry_after = retry_after
 
     def on_blocked(self, wait: TrafficWait, view: TrafficView) -> Sequence[Reaction]:
+        """Keep waiting; at a review, first try a reroute around the blockers.
+
+        Args:
+            wait: The open wait.
+            view: The traffic view.
+
+        Returns:
+            ``(KeepWaiting(reroute_after),)`` when the wait has just started or the travel's resolutions reached
+            `max_resolutions`; otherwise a :class:`Reroute` bounded by `max_detour`, then that ``KeepWaiting``.
+        """
         keep = KeepWaiting(self.reroute_after)
         if wait.resolutions >= self.max_resolutions or wait.reviews == 0:
             return (keep,)
         return (Reroute(_avoid(wait.blockers), self.max_detour), keep)
 
     def on_deadlock(self, waits: Sequence[TrafficWait], view: TrafficView) -> Sequence[tuple[AGV, Reaction]]:
+        """Propose give-ups, then reroutes, then steps aside, least important member first.
+
+        Args:
+            waits: The waits of the deadlocked vehicles.
+            view: The traffic view.
+
+        Returns:
+            The proposals in the order the class description gives; empty when no member may move.
+        """
         ordered = sorted(waits, key=lambda wait: (wait.priority, wait.loaded, -wait.since, wait.agv.id))
         bound = self.max_resolutions
         attempts: list[tuple[AGV, Reaction]] = [
@@ -79,22 +104,61 @@ class StandardTrafficPolicy:
         return attempts
 
     def make_way_target(self, blocker: AGV, wait: TrafficWait, view: TrafficView) -> Node | None:
+        """Let the standard search choose where an idle blocker moves.
+
+        Args:
+            blocker: The idle vehicle that blocks the wait.
+            wait: The wait it blocks.
+            view: The traffic view.
+
+        Returns:
+            None, which selects the node of the standard search.
+        """
         return None
 
 
 class WaitOnly:
     """The reference traffic policy: every blocked vehicle keeps waiting, without a review; no deadlock is broken and
-    no idle blocker is asked to make way (design §5.4, §5.7).
+    no idle blocker is asked to make way.
 
-    Under it a deadlock fails the run with ``RunFailure(deadlock)``, and a wait behind an idle vehicle that nothing
-    moves is reported stuck (``traffic.wait_stuck``) and goes on.
+    Pass it as ``ReservationController(policy=WaitOnly())``. Under it a deadlock fails the run with
+    ``RunFailure("deadlock")``, and a wait behind an idle vehicle that nothing moves is reported stuck
+    (``traffic.wait_stuck``) and goes on.
     """
 
     def on_blocked(self, wait: TrafficWait, view: TrafficView) -> Sequence[Reaction]:
+        """Keep waiting, without a review.
+
+        Args:
+            wait: The open wait.
+            view: The traffic view.
+
+        Returns:
+            ``(KeepWaiting(None),)``.
+        """
         return (KeepWaiting(None),)
 
     def on_deadlock(self, waits: Sequence[TrafficWait], view: TrafficView) -> Sequence[tuple[AGV, Reaction]]:
+        """Propose nothing, so that the deadlock fails the run.
+
+        Args:
+            waits: The waits of the deadlocked vehicles.
+            view: The traffic view.
+
+        Returns:
+            An empty tuple.
+        """
         return ()
 
     def make_way_target(self, blocker: AGV, wait: TrafficWait, view: TrafficView) -> StayIdle:
+        """Leave the idle blocker where it is.
+
+        Args:
+            blocker: The idle vehicle that blocks the wait.
+            wait: The wait it blocks.
+            view: The traffic view.
+
+        Returns:
+            ``StayIdle()``.
+        """
         return StayIdle()

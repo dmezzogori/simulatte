@@ -1,5 +1,5 @@
 """The entities of :class:`~simulatte.intralogistics.reservation.ReservationController`: one ``segment`` per segment
-and one ``zone`` per zone or corridor (spec §11.1)."""
+and one ``zone`` per zone or corridor."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ Container = Zone | Corridor
 
 
 class SegmentBinding(Entity, kind="segment"):
-    """The entity of a :class:`~simulatte.intralogistics.network.Segment` (spec §11.1).
+    """The entity of a :class:`~simulatte.intralogistics.network.Segment`.
 
     Its id is the segment id. ``source`` and ``target`` are the node ids in sorted order; ``forward`` lists the AGVs
     holding the segment from ``source`` to ``target`` and ``backward`` the others, both in grant order.

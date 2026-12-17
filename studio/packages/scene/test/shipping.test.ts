@@ -24,7 +24,7 @@ import { footprintBox } from "../src/draw/holders";
 import type { MapCamera } from "../src/draw/pick";
 import { loadFrame, loadFrozen } from "./fixtures";
 
-// The plant's yard and open orders (W100). `plant-yard` is SR-01's plant at 2480 s: orders 2 and 3 wait in the yard
+// The plant's yard and open orders. `plant-yard` is the small reference plant at 2480 s: orders 2 and 3 wait in the yard
 // since 1401 and 1500, order 1's truck is at dock-D0 with 4 of its 5 pallets, orders 1 and 2 are past their deadlines
 // (2400, 2401) and order 3 is not (3000), area-0.0 was freed by order 1 and holds order 3, area-0.1 holds order 2.
 
@@ -32,8 +32,8 @@ const mapOf = (frame: PreparedFrame): MapModel => new Projector(frame.initialSta
 const none = { filter: "", waitingOnly: false };
 const texts = (lines: readonly DetailLine[] | null): string[] => (lines ?? []).map((l) => l.text);
 
-/** The plant frame as a plant recorded before W100 records it: a `coordinator` with its open requests only. */
-function beforeW100(): PreparedFrame {
+/** The plant frame as an older version, which records no yard and no orders, records it: a `coordinator` with its open requests only. */
+function withoutShipping(): PreparedFrame {
   const frame = loadFrame("plant");
   const state = structuredClone(frame.state);
   state["coordinator"] = { $kind: "coordinator", label: "coordinator", requests: [] };
@@ -130,12 +130,12 @@ describe("the model's yard and orders", () => {
     expect(orderAtDock(map, "area-0.0")).toBeNull();
   });
 
-  it("is null for every recording made before W100, and for a model without a plant", () => {
-    expect(mapOf(beforeW100()).shipping).toBeNull();
+  it("is null for a recording without a yard and orders, and for a model without a plant", () => {
+    expect(mapOf(withoutShipping()).shipping).toBeNull();
     expect(mapOf(loadFrame("corridor-wait")).shipping).toBeNull();
     expect(mapOf(loadFrozen()).shipping).toBeNull();
     expect(mapOf(loadFrame("components")).shipping).toBeNull();
-    const map = mapOf(beforeW100());
+    const map = mapOf(withoutShipping());
     expect([orderAtDock(map, "dock-D0"), orderOfArea(map, "area-0.0"), ordersOfDock(map, "dock-D0")]).toEqual([null, null, []]);
   });
 
@@ -203,7 +203,7 @@ describe("the Overview's Yard and Orders", () => {
   });
 
   it("has no Yard and no Orders for a recording without them", () => {
-    expect(overview(mapOf(beforeW100()), none).shipping).toBeNull();
+    expect(overview(mapOf(withoutShipping()), none).shipping).toBeNull();
     expect(overview(mapOf(loadFrame("corridor-wait")), none).shipping).toBeNull();
     expect(overview(mapOf(loadFrozen()), none).shipping).toBeNull();
   });
@@ -214,7 +214,7 @@ describe("the order a truck at a dock serves", () => {
     const dock = (frame: PreparedFrame) => mapOf(frame).facilities.find((f) => f.id === "dock-D0")!;
     // order-1 has 4 of its 5 pallets loaded, as the Overview and the details say; the bed holds 4 of 33
     expect(dock(loadFrame("plant-yard")).count).toBe("order-1 · 4 / 5");
-    expect(dock(beforeW100()).count).toBe("truck-order-1 · 2 / 33");
+    expect(dock(withoutShipping()).count).toBe("truck-order-1 · 2 / 33");
     // without a recorded quantity, the loaded count alone
     const frame = loadFrame("plant-yard");
     const state = structuredClone(frame.state);
@@ -231,7 +231,7 @@ describe("the order a truck at a dock serves", () => {
     delete orders["order-1"];
     const count = mapOf({ ...frame, state }).facilities.find((f) => f.id === "dock-D0")!.count;
     expect(count).toBe(`${long.slice(0, 31)}… · 4 / 5`);
-    const old = beforeW100();
+    const old = withoutShipping();
     const truck = structuredClone(old.state);
     truck["truck-order-1"]!["label"] = "T".repeat(40);
     expect(mapOf({ ...old, state: truck }).facilities.find((f) => f.id === "dock-D0")!.count).toBe(`${"T".repeat(31)}… · 2 / 33`);
@@ -247,7 +247,7 @@ describe("the order a truck at a dock serves", () => {
     const state = structuredClone(frame.state);
     (state["coordinator"]!["orders"] as Record<string, unknown>) = {};
     expect(texts(describeEntity(mapOf({ ...frame, state }), state, "truck-order-1"))[1]).toBe("Order: none");
-    const old = beforeW100();
+    const old = withoutShipping();
     expect(texts(describeEntity(mapOf(old), old.state, "truck-order-1")).filter((t) => t.startsWith("Order"))).toEqual([]);
   });
 });
@@ -287,7 +287,7 @@ describe("the click detail of a dock and a staging area", () => {
     expect(texts(describeEntity(mapOf(empty), state, "dock-D0"))).toContain("Order at it: none");
     expect(texts(describeEntity(mapOf(empty), state, "dock-D0"))).toContain("Orders of its areas: none");
     expect(texts(describeEntity(mapOf(empty), state, "area-0.0"))).toContain("Order: none");
-    const old = beforeW100();
+    const old = withoutShipping();
     for (const id of ["dock-D0", "area-0.0", "area-0.1"])
       expect(texts(describeEntity(mapOf(old), old.state, id)).filter((t) => t.startsWith("Order"))).toEqual([]);
   });
@@ -400,10 +400,10 @@ describe("the yard on the map", () => {
         expect(left, `${name} ${width}`).toBeGreaterThan(0);
         expect(right, `${name} ${width}`).toBeLessThan(width);
       }
-    // the same plant recorded before W100 has no yard: its fit keeps the margin of 64 px and a larger scale
+    // the same plant recorded without a yard has none: its fit keeps the margin of 64 px and a larger scale
     const project = (f: PreparedFrame) => new Projector(f.initialState ?? f.state).project(f);
     expect(fitCamera(project(loadFrame("plant")), 1200, 500)!.scale).toBeLessThan(
-      fitCamera(project(beforeW100()), 1200, 500)!.scale,
+      fitCamera(project(withoutShipping()), 1200, 500)!.scale,
     );
   });
 
@@ -479,7 +479,7 @@ describe("the yard on the map", () => {
 
   it("writes a zero for an empty yard, and nothing for a recording without a yard", () => {
     expect(placed(loadFrame("plant")).texts.find((t) => t.key === YARD_KEY)!.content).toBe("yard · 0 trucks");
-    expect(placed(beforeW100()).texts.some((t) => t.kind === "yard")).toBe(false);
+    expect(placed(withoutShipping()).texts.some((t) => t.kind === "yard")).toBe(false);
     expect(placed(loadFrame("components")).texts.some((t) => t.kind === "yard")).toBe(false);
   });
 });
@@ -546,7 +546,7 @@ describe("a late order on the map", () => {
   });
 
   it("colours nothing for orders on time, a frame without orders, or a model without a plant", () => {
-    for (const frame of [loadFrame("plant"), beforeW100(), loadFrame("components"), loadFrame("warehouse-sprites")])
+    for (const frame of [loadFrame("plant"), withoutShipping(), loadFrame("components"), loadFrame("warehouse-sprites")])
       expect(textsAt(frame).filter((t) => textColour(t) === PALETTE.waitingText)).toEqual([]);
     expect(yardOf(textsAt(loadFrame("plant")))).toEqual(["yard · 0 trucks"]);
   });

@@ -218,7 +218,7 @@ def transport():
         kpis = FleetKPIs(system.fleet).attach(env)
         trajectory = []
         env.bus.subscribe(trajectory.append, (AgvMoveStarted, AgvMoveEnded, MissionStateChanged))
-        requests = [system.transfer() for _ in range(4)]  # the four orders of 0.18.0, one pallet each
+        requests = [system.transfer() for _ in range(4)]  # four transfers, one pallet each
         env.run(until=120)
         assert all(request.mission is not None and not request.mission.live for request in requests)
         # Event sequence numbers are envelopes, not transport trajectories.
@@ -236,15 +236,11 @@ def transport():
         return env.fingerprint(), kpis.scalars(), observed, env.entities.snapshot(), env.initial_state
 
 
-def test_prefixed_trajectories_and_kpis_reproduce_the_run_both_modes_agreed_on():
-    """The fingerprint and KPIs pinned at the last commit with explicit mode (e4afae4), where the same prefixed system
-    built with concrete objects gave the same fingerprint, KPIs, trajectory and states; and the run is deterministic.
-    The fingerprint is pinned again for the vehicle's ``wait`` and ``route`` (studio map spec §6.2), then for the
-    capacities and the traffic counters (§6.4, §6.6), then for the eight vehicle states (design W19: the same events
-    with the new state names), then for the system on buffers, its four transfers and the KPIs of the fleet layer
-    (design §5.8, §6.6), then without the vehicle's ``load`` and ``order`` and the fleet's ``pending`` (Task 18), then
-    without the charging station's ``swap_pool`` and the ``mode`` of the charging events (W65), each time the only
-    change to the run's projection."""
+def test_prefixed_trajectories_and_kpis_reproduce_the_pinned_run():
+    """The prefixed system reproduces its pinned fingerprint and KPIs, and the run is deterministic. The
+    fingerprint covers the whole projection of the run: the system's buffers and its four transfers, the vehicle's
+    eight states with its ``wait`` and ``route``, the capacities, the traffic counters and the charging events. A
+    change to any of them moves the pin."""
     fingerprint, kpis, *_ = outcome = transport()
     assert fingerprint.digest == "9d4246ed5d54904a67b7bb12189736b155074252e069c905343667b2578c8121"
     assert kpis == {

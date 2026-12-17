@@ -1,6 +1,5 @@
-"""The model with every component of plan 2 (``examples/intralogistics_components.py``): a stand, a rack, a staging area
-whose rows are lanes and a dock with trucks, three fleets under ``ReservationController`` with ``WaitOnly`` (design
-§7, §9).
+"""The model with every holder (``examples/intralogistics_components.py``): a stand, a rack, a staging area
+whose rows are lanes and a dock with trucks, three fleets under ``ReservationController`` with ``WaitOnly``.
 
 The example runs through ``runpy`` with its ``Environment`` replaced, in its own namespace, by one that attaches what a
 test needs. The run holds the pallet invariants and replays its deltas after every event; its result does not depend on
@@ -48,7 +47,7 @@ def run(attach: Callable[[Environment], object] = lambda env: None, **options: A
     made: list[Environment] = []
 
     class Attached(Environment):
-        def __init__(self) -> None:
+        def __init__(self, **_: Any) -> None:  # the script's own seed is replaced by the options
             super().__init__(**options)
             attach(self)
             made.append(self)
@@ -123,7 +122,7 @@ made = []
 
 
 class Digested(simulatte.environment.Environment):
-    def __init__(self):
+    def __init__(self, **_):  # the script's own seed is left out, as in `run`
         super().__init__()
         self.enable_digest()
         made.append(self)

@@ -1,4 +1,4 @@
-"""Pallets, positions and the defaults of a holder (design §5.1, §5.2)."""
+"""Pallets, positions and the defaults of a holder."""
 
 from __future__ import annotations
 

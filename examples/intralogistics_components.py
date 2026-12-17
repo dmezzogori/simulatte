@@ -1,11 +1,11 @@
-r"""A stand, a multi-level rack, a staging area whose rows are lanes, and a dock with trucks, served by three fleets.
+r"""A stand, a multi-level rack, a staging area and a dock with trucks, served by three fleets.
 
 A production line puts a pallet on the stand every 30 s while the stand is free. Fleet A takes it into the rack, fleet
 B takes it from the rack into a row of the staging area, entering from the start side, and fleet C takes it from the
 end side of the area into the truck at the dock. A truck of 6 positions arrives every 600 s (later when the dock still
 holds the previous one) and departs when it is full. Every road is one-way, so no two vehicles ever meet head-on; the
-rows of the staging area are the only two-way pieces, and each is a lane: a zone of capacity 1 with hold-back over the
-row's positions and its two access nodes::
+rows of the staging area are the only two-way pieces, and each takes one vehicle at a time: a zone of capacity 1 with
+hold-back over the row's positions and its two access nodes::
 
     AT ---------> WT <------------------ ST           ET <--------------- ERT
     ^             |                      ^            |                   ^
@@ -382,7 +382,7 @@ def line(env: Environment, stand: Stand, sku: SKU, created: list[Pallet]) -> Pro
 
 
 def main() -> None:
-    with Environment() as env:
+    with Environment(seed=19) as env:
         graph, zones = network()
         layout = env.layout
         layout.set_network(Explicit(graph, zones=zones))

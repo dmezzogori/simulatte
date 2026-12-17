@@ -1,4 +1,4 @@
-"""Coordinator side of remote staging and provisioning (protocol 1.1, design section 9).
+"""Coordinator side of remote staging and provisioning (protocol 1.1).
 
 ``stage_blob`` ships one content-addressed file as ``stage`` plus raw ``stage_fragment`` frames of
 at most 1 MiB, never more than 16 MiB beyond the worker's durable extent (its ``ack``), and returns

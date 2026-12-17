@@ -1,4 +1,4 @@
-"""Trace container and threaded recorder (spec §11.1, §11.2)."""
+"""Trace container and threaded recorder."""
 
 from __future__ import annotations
 
@@ -252,7 +252,7 @@ def test_initial_record_written_at_activation(tmp_path: Path, make_recorder: Cal
     assert prelude["events"][0][1] is None
     assert initial["cursor"] == (0.0, -1)
     assert initial["state"] == env.initial_state
-    layout = env.layout.prepare().bundle  # created at activation (spec §5.5)
+    layout = env.layout.prepare().bundle  # created at activation
     assert initial["manifest"] == {"parameters": {}, "time_unit": "minute", "warmup": 0.0, "layout": layout.manifest()}
     assert initial["layout"] == unpack(pack(layout.to_dict()))
     rec.close()
@@ -598,7 +598,7 @@ def test_large_prelude_then_warmup_then_activation_readable(
 
     records = _read(path)
     (initial,) = _of(records, RecordType.INITIAL)
-    # INITIAL (200 entities) is a single item above the bound, admitted alone (U2); nothing else exceeds it.
+    # INITIAL (200 entities) is a single item above the bound, admitted alone; nothing else exceeds it.
     assert initial.size - 9 > bound
     assert rec._peak_pending <= initial.size - 9
     preludes = _of(records, RecordType.PRELUDE)
@@ -858,8 +858,8 @@ class CellChange(DomainEvent):
 def test_recorder_does_not_depend_on_objects_mutated_after_emit(
     tmp_path: Path, make_recorder: Callable[..., TraceRecorder], mutate: str
 ) -> None:
-    """Ruling R30: the writer replays what was encoded, never the caller's objects. Codex probe: a list delta value
-    changed after emit, while the writer thread was busy, turned a later snapshot into (99,) and broke check()."""
+    """The writer replays what was encoded, never the caller's objects: a list delta value changed after emit,
+    while the writer thread is busy, must not turn a later snapshot into (99,) and break check()."""
     env = Environment(seed=42)  # not debug: debug mode rejects the mutable delta at emit
     Cell(env)
     path = tmp_path / "mutated.simtrace"
@@ -875,7 +875,7 @@ def test_recorder_does_not_depend_on_objects_mutated_after_emit(
     rec._write_batch = delayed  # ty: ignore[invalid-assignment]
     env.activate()
     values = [1]
-    op: Any = ["set", "cell", "values", 1]  # a list operation of scalar items (Codex probe_mutable_inner_op)
+    op: Any = ["set", "cell", "values", 1]  # a list operation of scalar items
     ops: Any = [op] if mutate == "op" else [("set", "cell", "values", values)]
     env.emit(CellChange(deltas=Deltas(tuple(ops) if mutate == "op" else ops)))
     assert entered.wait(10)
@@ -896,7 +896,7 @@ def test_recorder_does_not_depend_on_objects_mutated_after_emit(
 
 
 def _clock_run(observe: str, tmp_path: Path) -> tuple[int, float, list[tuple[float, int, str]]]:
-    """Codex probe_time_conversion: simulation time becomes a float subclass whose ``__float__`` draws from the RNG
+    """Simulation time becomes a float subclass whose ``__float__`` draws from the RNG
     (and would return NaN)."""
     from simulatte.job import ProductionJob
     from simulatte.server import Server
@@ -939,7 +939,7 @@ def _clock_run(observe: str, tmp_path: Path) -> tuple[int, float, list[tuple[flo
 
 
 def test_event_times_are_read_without_user_code(tmp_path: Path) -> None:
-    """Ruling R35: digests and traces read a float-subclass time through float.__float__, so observing draws nothing
+    """Digests and traces read a float-subclass time through float.__float__, so observing draws nothing
     from the RNG and no NaN time is recorded."""
     plain = _clock_run("none", tmp_path)
     digested = _clock_run("digest", tmp_path)
@@ -978,7 +978,7 @@ class _Ticks:
 def test_unsupported_or_nan_time_raises_at_the_first_recorded_event(
     tmp_path: Path, delay: Any, error: type[Exception], match: str, observe: str
 ) -> None:
-    """Ruling R35: event times in digests and traces are never NaN; a time type that is not a number raises."""
+    """Event times in digests and traces are never NaN; a time type that is not a number raises."""
     env = Environment(seed=1)
     gauge = Gauge(env, name="g")
     if observe == "digest":

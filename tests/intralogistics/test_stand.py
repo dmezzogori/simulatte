@@ -1,4 +1,4 @@
-"""The stand: one position at one node, the generic place where a pallet is handed over (design §5.2)."""
+"""The stand: one position at one node, the generic place where a pallet is handed over."""
 
 from __future__ import annotations
 

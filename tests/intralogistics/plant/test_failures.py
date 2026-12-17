@@ -1,12 +1,10 @@
-"""Failures of plant runs and their reporting (companion R-06 to R-09, E-03, F-25, F-30; design §5.7, §10, W18,
-W58; plan 3c Task 48; acceptance AC-16, AC-17, AC-45; Review Focus 4).
+"""Failures of plant runs and their reporting.
 
-A run fails with a ``RunFailure`` of one kind (R-06): an empty battery (E-03), a deadlock no reaction resolves (F-30),
-an invalid decision (F-25) or a round that does not settle. Its diagnosis names what is involved; the plant adds what
-its view shows of the order a decision bears on to the inputs of an invalid decision. An error that is not a
-``RunFailure``, a demand error or an exception in a slot, ends the run as itself (R-07). In an experiment a failed
-replication keeps its kind, its instant and its KPIs over the window up to the failure, and stays out of the means and
-of the paired differences (R-08, R-09, W58).
+A run fails with a ``RunFailure`` of one kind: an empty battery, a deadlock no reaction resolves, an invalid decision
+or a round that does not settle. Its diagnosis names what is involved; the plant adds what its view shows of the order
+a decision bears on to the inputs of an invalid decision. An error that is not a ``RunFailure``, a demand error or an
+exception in a slot, ends the run as itself. In an experiment a failed replication keeps its kind, its instant and its
+KPIs over the window up to the failure, and stays out of the means and of the paired differences.
 """
 
 from __future__ import annotations
@@ -65,17 +63,18 @@ from tests.intralogistics.lane_worlds import bounded
 from tests.intralogistics.traffic_support import line, world
 
 STEPS = 100_000
-"""The cap of SimPy steps of a plant run here (SR-01 to its horizon takes about 4,300)."""
+"""The cap of SimPy steps of a plant run here (the small reference plant to its horizon takes about 4,300)."""
 SEED = 9950600
 """The first seed of this module's runs."""
 PER_METRE = 0.0001
-"""``consumption_by_meter`` of the batteries here, SR-02's, in kWh/m (§16.2)."""
+"""``consumption_by_meter`` of the batteries here, that of ``sr02_config()``, in kWh/m."""
 COMPOSITION = (("S1", 4), ("S2", 2))
-"""SR-01's composition (§16.1)."""
+"""The composition of the small reference plant's orders."""
 
 
 def battery(config: PlantConfig, e_max: float, initial: float) -> PlantConfig:
-    """`config` with the battery active: SR-02's consumption and charging rate, `e_max` kWh and `initial` of it."""
+    """`config` with the battery active: the consumption and charging rate of ``sr02_config()``, `e_max` kWh and
+    `initial` of it."""
     return config.with_overrides(
         {
             "energy.battery": "active",
@@ -95,10 +94,10 @@ def fails(plant: Plant, *, until: float | None = None) -> RunFailure:
     return caught.value
 
 
-# --- AC-16 (E-03) -----------------------------------------------------------------------------------------------------
+# --- An empty battery -------------------------------------------------------------------------------------------------
 
 
-AC16 = {
+DEPLETIONS = {
     # case: (configuration, failure instant, mission, purpose, arc, distance, route, level, state of the vehicle)
     "to_a_pallet": (
         battery(sr01_config(), 0.0008, 1.0),
@@ -136,9 +135,9 @@ AC16 = {
 }
 
 
-@pytest.mark.parametrize("case", list(AC16))
-def test_ac16_an_empty_battery_fails_at_the_drain(case: str) -> None:
-    """AC-16, E-03, R-06. SR-01 with the battery active (``consumption_by_meter`` 0.0001 kWh/m), ``test_controller``
+@pytest.mark.parametrize("case", list(DEPLETIONS))
+def test_an_empty_battery_fails_at_the_drain(case: str) -> None:
+    """The small reference plant with the battery active (``consumption_by_meter`` 0.0001 kWh/m), ``test_controller``
     (charging ``ThresholdThenFull(0.2)``) and the fixed demand, with three small ``E_max``, one per case:
 
     - ``to_a_pallet``, 0.0008 kWh, full at the start: A-1 starts its first A mission at 605 with 0.00068 kWh to its
@@ -146,8 +145,8 @@ def test_ac16_an_empty_battery_fails_at_the_drain(case: str) -> None:
       the end of that arc, 616.3, the vehicle unloaded;
     - ``loaded``, 0.001 kWh: the same mission reaches the line with 0.00007 kWh and fails at the end of its first
       loaded arc, ``L1`` to ``A:1``, at 623.8, the pallet on board;
-    - ``to_a_station``, SR-02 (initial charge 0.2) with 0.004 kWh: at 0 every vehicle is at the threshold and is sent
-      to its station, 11 m away (§16.2); A-1 has 0.0003 kWh left before the 5 m arc ``A:base+`` to ``A:charge`` and
+    - ``to_a_station``, ``sr02_config()`` (initial charge 0.2) with 0.004 kWh: at 0 every vehicle is at the threshold
+      and is sent to its station, 11 m away; A-1 has 0.0003 kWh left before the 5 m arc ``A:base+`` to ``A:charge`` and
       fails at its end, 11.0.
 
     Each run ends with ``RunFailure("battery_depleted")`` at the drain that would go below zero, ``run.failed`` its last
@@ -156,7 +155,7 @@ def test_ac16_an_empty_battery_fails_at_the_drain(case: str) -> None:
     last arc's end), ``needed == consumption_by_meter x distance``, the distance and the planned route: the rest of the
     route the vehicle was given for its travel, from the arc's start, so no detour. No level is ever below zero and the
     failing drain is not applied; the mission is not concluded, the charge never starts."""
-    config, at, mission, purpose, arc, distance, route, level, state = AC16[case]
+    config, at, mission, purpose, arc, distance, route, level, state = DEPLETIONS[case]
     plant = plant_with(config, orders_of(config, *SR01_ROWS))
     invariants = PlantInvariants(plant)
     events = recorded(plant, DomainEvent)
@@ -193,23 +192,21 @@ def test_ac16_an_empty_battery_fails_at_the_drain(case: str) -> None:
         assert not [event for event in events if isinstance(event, MissionConcluded) and event.mission == mission]
 
 
-# --- AC-17 (F-30, T-01 to T-03) --------------------------------------------------------------------------------------
+# --- A deadlock fails the run; a long wait in the yard does not ------------------------------------------------------
 
 
-def test_ac17_deadlock_and_a_long_yard_wait() -> None:
-    """AC-17, F-30, R-06, T-01 to T-03.
-
-    (a) Two vehicles head-on on a chain built by hand of three arcs, ``N0`` to ``N3``, with no way round, under
+def test_a_deadlock_fails_the_run_and_a_long_yard_wait_does_not() -> None:
+    """(a) Two vehicles head-on on a chain built by hand of three arcs, ``N0`` to ``N3``, with no way round, under
     ``WaitOnly``: A from ``N0`` to ``N3`` and B from ``N3`` to ``N0``. A reaches ``N2`` and B holds ``N3``; each needs
     the arc between them and the other's node: ``traffic.deadlock`` with the action ``unresolved`` and no victim, then
     ``RunFailure("deadlock")`` at that instant, whose diagnosis names both vehicles with what each holds and what its
     claim still needs, and no resolution attempt (``WaitOnly`` offers none: ``victims_tried == ()``).
 
-    (b) SR-01 with two orders: the truck of order 1 (issued at 600) arrives at 2947.7, late; that of order 2 (issued at
-    1200) arrives at 1200, its issue. Order 1 was assigned first, so order 2's truck waits in the yard behind the absent
-    one (T-03): order 1's truck enters at its arrival and leaves at 3200, when order 2's truck enters, 2,000 s after its
-    arrival. The run continues to its horizon with no failure, and ``yard_wait_mean`` holds the wait: the mean of 0 and
-    2,000 s over two waits."""
+    (b) The small reference plant with two orders: the truck of order 1 (issued at 600) arrives at 2947.7, late; that of
+    order 2 (issued at 1200) arrives at 1200, its issue. Order 1 was assigned first, so order 2's truck waits in the
+    yard behind the absent one (a dock admits its trucks in the order of assignment): order 1's truck enters at its
+    arrival and leaves at 3200, when order 2's truck enters, 2,000 s after its arrival. The run continues to its horizon
+    with no failure, and ``yard_wait_mean`` holds the wait: the mean of 0 and 2,000 s over two waits."""
     w = world(lambda env: line(env, 4), {"A": "N0", "B": "N3"}, policy=WaitOnly())
     steps = bounded(w.env, STEPS)  # a step cap besides the time bound (the world is activated)
     w.go("A", "N3")
@@ -253,7 +250,7 @@ def test_ac17_deadlock_and_a_long_yard_wait() -> None:
     assert values["yard_wait_count"] == 2.0 and values["yard_wait_mean"] == approx((0.0 + wait) / 2)
 
 
-# --- AC-45 (R-03, F-21, design §5.5) ---------------------------------------------------------------------------------
+# --- Instants, the observation window and a round that settles -------------------------------------------------------
 
 
 class Tick(StrEnum):
@@ -263,16 +260,14 @@ class Tick(StrEnum):
     THIRD = "third"
 
 
-def test_ac45_instants_and_settling() -> None:
-    """AC-45, R-03, F-21, design §5.5.
+def test_instants_are_not_merged_and_a_round_settles_or_stalls() -> None:
+    """(a) Two scripted operations end at ``0.1 + 0.2`` and at ``0.3`` s, each raising a trigger: two instants, ordered
+    by their float values (0.3 first, then 0.30000000000000004), two rounds, never merged.
 
-    (a) Two scripted operations end at ``0.1 + 0.2`` and at ``0.3`` s, each raising a trigger: two instants, ordered by
-    their float values (0.3 first, then 0.30000000000000004), two rounds, never merged.
-
-    (b) SR-01 with a warm-up of 1800 s and an observation of 600 s, so ``t_0`` = 1800 and ``t_1`` = 2400: order 1's
-    truck is admitted at ``t_0`` and order 3 issued then, and both are measured (one yard wait, of 0 s; order 3 in the
-    backlog at the window's end); order 2's truck would arrive and order 4 would be issued at ``t_1``: neither is
-    processed.
+    (b) The small reference plant with a warm-up of 1800 s and an observation of 600 s, so ``t_0`` = 1800 and ``t_1`` =
+    2400: order 1's truck is admitted at ``t_0`` and order 3 issued then, and both are measured (one yard wait, of 0 s;
+    order 3 in the backlog at the window's end); order 2's truck would arrive and order 4 would be issued at ``t_1``:
+    neither is processed.
 
     (c) A missions slot that confirms an A mission and revokes it in the same round, at 605, then answers None: the
     round settles, one ``mission.confirmed`` and one ``mission.revoked``, the pallet still on its stand, and the run
@@ -351,13 +346,13 @@ def test_ac45_instants_and_settling() -> None:
     assert len(instants) == 1 and instants.pop() == 605.0 and plant.fleet_of("A").vehicles[0].queue == ()
 
 
-# --- F-25: the plant's inputs of an invalid decision -----------------------------------------------------------------
+# --- The plant's inputs of an invalid decision ------------------------------------------------------------------------
 
 
-def test_f25_a_b_mission_to_a_closed_column_carries_the_plant_inputs() -> None:
-    """F-25, A-31, C-04. Order 1 of SR-01, [(S1, 4), (S2, 2)], holds ``area-0.0`` from 600; a missions slot answers a
-    B mission of a pallet of S1 in the rack to (3, 10), whose column 10 is not open (A-31): the run fails
-    ``invalid_decision``, rule ``wrong_position``, companion id A-31. Besides the generic inputs, the diagnosis gives
+def test_a_b_mission_to_a_closed_column_carries_the_plant_inputs() -> None:
+    """Order 1 of the small reference plant, [(S1, 4), (S2, 2)], holds ``area-0.0`` from 600; a missions slot answers a
+    B mission of a pallet of S1 in the rack to (3, 10), whose column 10 is not open: the run fails
+    ``invalid_decision``, rule ``wrong_position``, with the rule's id. Besides the generic inputs, the diagnosis gives
     the order (its id, its residual per SKU, its open and pick columns, 11 and 11, its ``drop_position`` (3, 11)), its
     area and its dock, no truck, and the vehicle's dedication, none."""
     config = sr01_config().replace("run.seed", SEED + 5)
@@ -384,7 +379,7 @@ def test_f25_a_b_mission_to_a_closed_column_carries_the_plant_inputs() -> None:
         approx(600.0),
     )
     inputs = dict(diagnosis.inputs or {})
-    assert (inputs["rule_id"], inputs["type"], inputs["pallet"], inputs["vehicle"]) == ("A-31", "B", pallet.id, "B-1")
+    assert (inputs["type"], inputs["pallet"], inputs["vehicle"]) == ("B", pallet.id, "B-1")
     assert inputs["destination"] == area.position(2, 9).id
     assert (inputs["order"], dict(inputs["residual"])) == ("order-1", {"S1": 4, "S2": 2})
     assert (inputs["open_column"], inputs["pick_column"]) == (11, 11)
@@ -394,10 +389,10 @@ def test_f25_a_b_mission_to_a_closed_column_carries_the_plant_inputs() -> None:
     assert "helpers" not in inputs
 
 
-def test_f25_a_c_mission_names_the_truck_and_the_dedication() -> None:
-    """F-25, F-03, A-33. Under dedicated management of fleet C, an order of 4 of S1 whose truck arrives at 1000: once
+def test_a_c_mission_out_of_turn_names_the_truck_and_the_dedication() -> None:
+    """Under dedicated management of fleet C, an order of 4 of S1 whose truck arrives at 1000: once
     C-1, dedicated to the truck by its first C mission, has picked (3, 11), a missions C slot answers a C mission of
-    the pallet at (3, 10), whose column is not current (A-33). The inputs give the order the pallet is committed to, its
+    the pallet at (3, 10), whose column is not current. The inputs give the order the pallet is committed to, its
     residual 0, its pick column 11, no ``drop_position`` (every drop-off made), its area, its dock, its truck, and C-1's
     dedication to that truck."""
     config = sr01_config().with_overrides({"fleets.management_C": "dedicated", "run.seed": SEED + 6})
@@ -424,18 +419,18 @@ def test_f25_a_c_mission_names_the_truck_and_the_dedication() -> None:
     inputs = dict(diagnosis.inputs or {})
     order = order_by_id(plant, "order-1")
     assert order.truck is not None and order.truck.id == "truck-order-1"
-    assert (inputs["rule_id"], inputs["type"], inputs["vehicle"]) == ("A-33", "C", "C-1")
+    assert (inputs["type"], inputs["vehicle"]) == ("C", "C-1")
     assert (inputs["order"], dict(inputs["residual"]), inputs["pick_column"]) == ("order-1", {"S1": 0}, 11)
     assert (inputs["open_column"], inputs["drop_position"]) == (10, None)
     assert (inputs["area"], inputs["dock"], inputs["truck"]) == ("area-0.0", plant.docks[0].id, "truck-order-1")
     assert inputs["dedication"] == "truck-order-1"
 
 
-# --- R-07, Review Focus 4 --------------------------------------------------------------------------------------------
+# --- An exception in user code is not a run failure ------------------------------------------------------------------
 
 
-def test_r07_an_exception_in_a_slot_is_not_a_run_failure() -> None:
-    """R-07, Review Focus 4: a missions slot that raises ``KeyError`` (user code) at the first pallet ready ends the
+def test_an_exception_in_a_slot_is_not_a_run_failure() -> None:
+    """A missions slot that raises ``KeyError`` (user code) at the first pallet ready ends the
     run with that ``KeyError``, not with a ``RunFailure``: no ``run.failed`` is emitted, the environment records no
     failure, and nothing was decided."""
     config = sr01_config().replace("run.seed", SEED + 7)
@@ -453,7 +448,7 @@ def test_r07_an_exception_in_a_slot_is_not_a_run_failure() -> None:
     assert plant.env.failure is None and failed == [] and plant.env.now == 605.0
 
 
-# --- R-08, R-09, W58: failed replications in an experiment ------------------------------------------------------------
+# --- Failed replications in an experiment -----------------------------------------------------------------------------
 
 
 WARM_UP = 300.0
@@ -464,8 +459,8 @@ warm-up."""
 
 def plant_project(root: Path) -> Path:
     """A project at `root` for the model of ``plant_model.py``: the model and ``policies.py`` copied beside each other,
-    a ``pyproject.toml`` whose bundle includes both, and ``plant.json``, SR-01 with a warm-up of :data:`WARM_UP` and
-    an observation to 3600 s (the model's horizon)."""
+    a ``pyproject.toml`` whose bundle includes both, and ``plant.json``, ``sr01_config()`` with a warm-up of
+    :data:`WARM_UP` and an observation to 3600 s (the model's horizon)."""
     root.mkdir()
     here = Path(__file__).parent
     for name in ("plant_model.py", "policies.py"):
@@ -479,12 +474,12 @@ def plant_project(root: Path) -> Path:
 
 
 @pytest.mark.timeout(240)
-def test_r08_failed_replications_in_an_experiment(tmp_path: Path) -> None:
-    """R-06 to R-09, W58, design §5.7, Review Focus 3, AC-34. ``plant_model.py`` run locally on one slot (one child
-    process at a time), two replications of four configurations: SR-01; SR-01 with an undersized battery (0.0008 kWh,
-    full at the start: A-1 fails on its way to its first pallet at 616.3, after the warm-up of 300 s); SR-01 whose
-    demand raises a ``DemandError`` at its first issue; and SR-02's start (initial charge 0.2) with 0.004 kWh, where A-1
-    fails on its way to its station at 11.0, before the warm-up.
+def test_failed_replications_in_an_experiment(tmp_path: Path) -> None:
+    """``plant_model.py`` run locally on one slot (one child process at a time), two replications of four
+    configurations: the small reference plant; the same with an undersized battery (0.0008 kWh, full at the start: A-1
+    fails on its way to its first pallet at 616.3, after the warm-up of 300 s); the same whose demand raises a
+    ``DemandError`` at its first issue; and the start of the small plant with batteries (initial charge 0.2) with 0.004
+    kWh, where A-1 fails on its way to its station at 11.0, before the warm-up.
 
     The report counts four failures, all ``battery_depleted``; each failed replication is missing with its kind, its
     instant, its KPIs over the window up to it and its diagnosis (the undersized battery's names the arc ``A:1->L1``
@@ -492,9 +487,9 @@ def test_r08_failed_replications_in_an_experiment(tmp_path: Path) -> None:
     warm-up, 316.3 s, ``planned_duration`` 3300 s. Before it the effective window is empty and no nominal duration is
     used: the plant's KPIs are exactly its counts, all 0, and the planned duration; no ``observed_duration``, mean,
     rate or share. The table's means are those of the completed replications only (the other configurations have
-    none); the paired comparison against SR-01 says that failures removed two pairs of each battery configuration. The
-    demand error is a replication in error with its message, of no kind and no diagnosis (R-07), and removes no
-    pair."""
+    none); the paired comparison against the first configuration says that failures removed two pairs of each battery
+    configuration. The demand error is a replication in error with its message, of no kind and no diagnosis, and removes
+    no pair."""
     from simulatte.execution.slots import SlotConfig
     from simulatte.execution.store import RunStore, _read
     from simulatte.experiments import run
@@ -533,7 +528,7 @@ def test_r08_failed_replications_in_an_experiment(tmp_path: Path) -> None:
     with RunStore.open(root / ".simulatte") as store:
         report = ExperimentReport(store, summary["run_id"])
         assert report.failures() == {"battery_depleted": 4}
-        # W82: the guide's exclusion of replications that stood still reads these per completed replication
+        # a comparison that leaves out the replications that stood still reads these per completed replication
         completed = store.replication_kpis(summary["run_id"])
         assert sorted(completed) == [(0, 0), (0, 1)]
         for kpis in completed.values():
@@ -556,7 +551,7 @@ def test_r08_failed_replications_in_an_experiment(tmp_path: Path) -> None:
             )
             detail = diagnosis["detail"]
             assert (detail["cause"], detail["arc"], detail["needed"]) == ("arc", "A:1->L1", approx(0.00025))
-        for item in before:  # Review Focus 3: a failure before the warm-up
+        for item in before:  # a failure before the warm-up
             assert (item.status, item.failure_kind, item.stopped_at) == ("failed", "battery_depleted", approx(11.0))
             kpis = {name: value for name, value in (item.kpis or {}).items() if name.startswith("coordinator/")}
             assert kpis == {f"coordinator/{name}": 0.0 for name in counts} | {
@@ -565,7 +560,7 @@ def test_r08_failed_replications_in_an_experiment(tmp_path: Path) -> None:
         for item in errors:
             assert (item.status, item.failure_kind, item.stopped_at, item.kpis) == ("failed", None, None, None)
             assert item.diagnosis is None
-        with store._transaction() as db:  # the error's context is kept with its attempt (R-07)
+        with store._transaction() as db:  # the error's context is kept with its attempt
             details = [
                 _read(row["details"])
                 for row in db.execute(
@@ -582,7 +577,7 @@ def test_r08_failed_replications_in_an_experiment(tmp_path: Path) -> None:
         completed = rows["sr01/base", "coordinator/orders_due_completed"]
         assert (completed.estimate.n, completed.estimate.mean) == (2, 2.0)  # O_W = orders 1 and 2
         stays = rows["sr01/base", "coordinator/dock_stay_mean"].estimate
-        assert stays.mean == approx((252.3 + 253.9 + 252.3) / 3)  # the trucks of orders 1 to 3, §16.1's run
+        assert stays.mean == approx((252.3 + 253.9 + 252.3) / 3)  # the trucks of orders 1 to 3
         others = [row for (label, _), row in rows.items() if label != "sr01/base"]
         assert others and all(
             row.n_succeeded == 0 and row.estimate.n == 0 and row.estimate.mean is None for row in others

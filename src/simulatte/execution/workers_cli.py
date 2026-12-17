@@ -26,7 +26,7 @@ _WINDOWS_COORDINATOR = sys.platform == "win32"
 
 
 def _noted(check: WorkerCheck) -> WorkerCheck:
-    """Add the Windows-coordinator caveat to a check result (design 8): local experiments only."""
+    """Add the Windows-coordinator caveat to a check result: local experiments only."""
     if not _WINDOWS_COORDINATOR:
         return check
     return dataclasses.replace(check, messages=(*check.messages, WINDOWS_COORDINATOR_MESSAGE))

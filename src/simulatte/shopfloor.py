@@ -7,12 +7,14 @@ average (EMA) metrics for performance monitoring, and provides event signaling
 for job lifecycle events.
 
 The ShopFloor integrates with:
+
 - Server: Processing resources that handle jobs
 - ProductionJob: Jobs flowing through the shop floor
 - MaterialCoordinator: Optional material delivery coordination (protocol)
 - Environment: The SimPy-based simulation environment
 
 Extensibility is provided through:
+
 - OperationHook: Sync or generator-based hooks for before/after each operation
 - WIPStrategy: Pluggable WIP calculation strategies
 
@@ -55,18 +57,20 @@ class OperationHook(Protocol):
     in the same hook list and execute in registration order.
 
     Examples:
-        A synchronous logging hook::
+        A synchronous logging hook and a generator hook that adds setup time::
+
+            from simulatte import Environment
+            from simulatte.shopfloor import ShopFloor
 
             def log_hook(job, server, op_index, processing_time):
                 print(f"t={server.env.now}: {job.sku} op {op_index} on {server}")
-
-        A generator hook that adds setup time::
 
             def setup_time_hook(job, server, op_index, processing_time):
                 setup = 2.0 if job.sku.startswith("COMPLEX") else 0.5
                 yield server.env.timeout(setup)
 
-            shopfloor = ShopFloor(env=env, on_before_operation=setup_time_hook)
+            env = Environment()
+            shopfloor = ShopFloor(env=env, on_before_operation=[log_hook, setup_time_hook])
     """
 
     def __call__(
@@ -98,6 +102,7 @@ class WIPStrategy(Protocol):
     enter the shop floor and how they are decremented as operations complete.
 
     Two built-in strategies are provided:
+
     - StandardWIPStrategy: Full processing time per server
     - CorrectedWIPStrategy: Position-discounted WIP (1/1, 1/2, 1/3, ...)
     """
@@ -161,13 +166,10 @@ class MaterialCoordinator(Protocol):
 
 
 class Dispatcher(Protocol):  # pragma: no cover
-    """Reference protocol showing the full dispatcher interface.
+    """The methods a dispatcher object may define for :meth:`ShopFloor.attach_dispatcher`.
 
-    All methods are optional at runtime — ``attach_dispatcher`` wires
-    only those that are present and callable on the dispatcher object.
-
-    This protocol is NOT runtime-checkable. It exists for documentation
-    and IDE support. Partial implementations are explicitly supported.
+    Every method is optional: :meth:`ShopFloor.attach_dispatcher` registers those that the object has and that
+    are callable. The protocol is not runtime-checkable, so ``isinstance`` cannot test an object against it.
     """
 
     def on_before_operation(
@@ -176,7 +178,19 @@ class Dispatcher(Protocol):  # pragma: no cover
         server: Server,
         op_index: int,
         processing_time: float,
-    ) -> ProcessGenerator | None: ...
+    ) -> ProcessGenerator | None:
+        """Run after the job is granted the server and before material delivery and processing.
+
+        Args:
+            job: The job about to be processed.
+            server: The server the job holds.
+            op_index: Zero-based index of the operation.
+            processing_time: Duration of the operation.
+
+        Returns:
+            None, or a generator of SimPy events that the job waits for while holding the server.
+        """
+        ...
 
     def on_after_operation(
         self,
@@ -184,13 +198,46 @@ class Dispatcher(Protocol):  # pragma: no cover
         server: Server,
         op_index: int,
         processing_time: float,
-    ) -> ProcessGenerator | None: ...
+    ) -> ProcessGenerator | None:
+        """Run after processing and the WIP update, while the job still holds the server.
 
-    def on_job_finished(self, job: ProductionJob) -> None: ...
+        Args:
+            job: The job just processed.
+            server: The server the job holds.
+            op_index: Zero-based index of the operation.
+            processing_time: Duration of the operation.
 
-    def on_processing_end(self, job: ProductionJob, server: Server) -> None: ...
+        Returns:
+            None, or a generator of SimPy events that the job waits for while holding the server.
+        """
+        ...
 
-    def on_psp_arrival(self, job: ProductionJob, psp: PreShopPool) -> None: ...
+    def on_job_finished(self, job: ProductionJob) -> None:
+        """Run when a job completes its whole routing.
+
+        Args:
+            job: The finished job.
+        """
+        ...
+
+    def on_processing_end(self, job: ProductionJob, server: Server) -> None:
+        """Run after each operation, once the job has released the server.
+
+        Args:
+            job: The job that completed the operation.
+            server: The server it released.
+        """
+        ...
+
+    def on_psp_arrival(self, job: ProductionJob, psp: PreShopPool) -> None:
+        """Run when a job arrives at the pre-shop pool; registered only when ``psp`` is given to
+        :meth:`ShopFloor.attach_dispatcher`.
+
+        Args:
+            job: The job that arrived.
+            psp: The pool it arrived at.
+        """
+        ...
 
 
 # =============================================================================
@@ -207,7 +254,12 @@ class StandardWIPStrategy:
     """
 
     def add_job(self, job: ProductionJob, wip: dict[Server, float]) -> None:
-        """Add full processing times to WIP for all servers in routing."""
+        """Add the full processing time of each operation to its server's WIP.
+
+        Args:
+            job: The job entering the shop floor.
+            wip: The WIP of each server, updated in place.
+        """
         for server, processing_time in job.server_processing_times:
             wip.setdefault(server, 0.0)
             wip[server] += processing_time
@@ -220,7 +272,15 @@ class StandardWIPStrategy:
         processing_time: float,
         wip: dict[Server, float],
     ) -> None:
-        """Decrement WIP by the completed operation's processing time."""
+        """Subtract the completed operation's processing time from its server's WIP.
+
+        Args:
+            job: The job that completed the operation (unused).
+            server: The server where the operation completed.
+            op_index: Zero-based index of the operation (unused).
+            processing_time: Duration of the operation.
+            wip: The WIP of each server, updated in place.
+        """
         del job, op_index  # Unused but required by protocol
         wip[server] -= processing_time
 
@@ -229,6 +289,7 @@ class CorrectedWIPStrategy:
     """Position-discounted WIP strategy.
 
     Processing times are discounted by operation position:
+
     - 1st operation: full time (1/1)
     - 2nd operation: half time (1/2)
     - 3rd operation: third time (1/3)
@@ -243,7 +304,13 @@ class CorrectedWIPStrategy:
     """
 
     def add_job(self, job: ProductionJob, wip: dict[Server, float]) -> None:
-        """Add position-discounted processing times to WIP."""
+        """Add each operation's processing time divided by its position in the routing (1, 2, 3, ...) to its
+        server's WIP.
+
+        Args:
+            job: The job entering the shop floor.
+            wip: The WIP of each server, updated in place.
+        """
         for i, (server, processing_time) in enumerate(job.server_processing_times):
             wip.setdefault(server, 0.0)
             wip[server] += processing_time / (i + 1)
@@ -256,7 +323,15 @@ class CorrectedWIPStrategy:
         processing_time: float,
         wip: dict[Server, float],
     ) -> None:
-        """Decrement WIP and adjust remaining operations' discounts."""
+        """Subtract the completed operation's processing time, and move each remaining operation up one position.
+
+        Args:
+            job: The job that completed the operation.
+            server: The server where the operation completed.
+            op_index: Zero-based index of the operation (unused).
+            processing_time: Duration of the operation.
+            wip: The WIP of each server, updated in place.
+        """
         del op_index  # Unused but required by protocol
         wip[server] -= processing_time
         # Adjust remaining operations: they move up one position
@@ -337,18 +412,11 @@ class JobFinished(DomainEvent):
 
 
 class ShopFloor(Entity, kind="shopfloor"):
-    """Central orchestrator for job flow through a manufacturing simulation.
+    """Moves production jobs through the servers of their routing and tracks the WIP of each server.
 
-    The ShopFloor manages the complete lifecycle of production jobs as they move
-    through a sequence of servers. It tracks work-in-progress (WIP) at each server,
-    maintains metrics for performance monitoring, and signals events when jobs
-    complete processing steps or finish entirely.
-
-    Extensibility is provided through composition:
-    - on_before_operation / on_after_operation: Hooks for custom logic at each operation
-    - wip_strategy: Pluggable WIP calculation
-    - on_job_finished: Callbacks when jobs complete
-    - material_coordinator: Optional material delivery coordination
+    :meth:`add` releases a job onto the shop floor; it then queues at each server of its routing in turn. You
+    extend the flow with operation hooks (``on_before_operation``, ``on_after_operation``), a WIP strategy,
+    callbacks on finished jobs, a material coordinator, and :meth:`attach_dispatcher`.
 
     Attributes:
         env: The simulation environment providing time and process management.
@@ -371,7 +439,10 @@ class ShopFloor(Entity, kind="shopfloor"):
     Example:
         Basic usage with hooks::
 
-            from simulatte import Environment, Server, ProductionJob, ShopFloor
+            from simulatte import Environment
+            from simulatte.job import ProductionJob
+            from simulatte.server import Server
+            from simulatte.shopfloor import ShopFloor
 
             def setup_hook(job, server, op_index, pt):
                 yield server.env.timeout(1.0)  # 1s setup time
@@ -469,7 +540,11 @@ class ShopFloor(Entity, kind="shopfloor"):
             self.metrics = EMACollector(self, alpha=ema_alpha).attach(env)
 
     def snapshot(self) -> dict[str, Any]:
-        """Current entity state: WIP per server id and the number of jobs in the system."""
+        """Current entity state: WIP per server id and the number of jobs in the system.
+
+        Returns:
+            The state, a mapping from field name to value, as events and traces record it.
+        """
         return {
             "wip": {server.id: wire_float(load) for server, load in self.wip.items()},
             "jobs_in_system": len(self.jobs),
@@ -503,24 +578,33 @@ class ShopFloor(Entity, kind="shopfloor"):
     def on_before_operation(self, hook: OperationHook) -> None:
         """Register a hook to run before each operation.
 
-        Hooks registered post-construction execute after any hooks
-        passed via __init__, in registration order.
+        Hooks registered after construction run after the hooks passed to the constructor, in registration order.
+
+        Args:
+            hook: Called with the job and the server once the server is acquired, before material delivery and
+                processing. It may be a generator, which the shop floor then waits for.
         """
         self._before_operation.append(hook)
 
     def on_after_operation(self, hook: OperationHook) -> None:
         """Register a hook to run after each operation.
 
-        Hooks registered post-construction execute after any hooks
-        passed via __init__, in registration order.
+        Hooks registered after construction run after the hooks passed to the constructor, in registration order.
+
+        Args:
+            hook: Called with the job and the server once processing completes. It may be a generator, which the shop
+                floor then waits for.
         """
         self._after_operation.append(hook)
 
     def on_job_finished(self, callback: Callable[[ProductionJob], None]) -> None:
         """Register a callback for when a job completes its entire routing.
 
-        Callbacks registered post-construction execute after any callbacks
-        passed via __init__, in registration order.
+        Callbacks registered after construction run after the callbacks passed to the constructor, in registration
+        order.
+
+        Args:
+            callback: Called with the finished job.
         """
         self._on_job_finished.append(callback)
 
@@ -584,7 +668,11 @@ class ShopFloor(Entity, kind="shopfloor"):
         return self._wip_strategy
 
     def set_wip_strategy(self, strategy: WIPStrategy) -> None:
-        """Replace the shopfloor's WIP strategy."""
+        """Replace the shop floor's WIP strategy.
+
+        Args:
+            strategy: The strategy that computes the work a job adds to each server's WIP from now on.
+        """
         self._wip_strategy = strategy
 
     @property
@@ -605,6 +693,7 @@ class ShopFloor(Entity, kind="shopfloor"):
         """Release a job from the Pre-Shop Pool onto the shop floor.
 
         This method performs the following actions:
+
         1. Adds the job to the active jobs
         2. Updates WIP values via the configured WIP strategy
         3. Emits ``shopfloor.entered``
@@ -697,7 +786,7 @@ class ShopFloor(Entity, kind="shopfloor"):
             job: The job that just completed its entire routing.
 
         Example:
-            Counting completed jobs::
+            Counting completed jobs, inside a SimPy process (an excerpt: ``target`` is the number to wait for)::
 
                 completed = 0
                 while completed < target:
@@ -709,37 +798,20 @@ class ShopFloor(Entity, kind="shopfloor"):
         self.job_finished_event = self.env.event()
 
     def main(self, job: ProductionJob) -> ProcessGenerator:
-        """Execute the main processing loop for a job through all its servers.
+        """Run one job through its routing; :meth:`add` starts it as a process, so do not call it yourself.
 
-        This generator manages the complete lifecycle of a job as it moves through
-        its routing. For each server in the job's routing, it:
-
-        1. Requests and acquires the server resource (queuing if busy)
-        2. Executes on_before_operation hooks
-        3. If a MaterialCoordinator is configured, waits for material delivery
-        4. Processes the job for the specified duration
-        5. Updates WIP via the configured WIP strategy
-        6. Executes on_after_operation hooks
-        7. Signals processing completion (job_processing_end event + on_processing_end callbacks)
-
-        After all operations complete, it:
-        - Records the finish timestamp on the job
-        - Moves the job from active (jobs) to completed (jobs_done)
-        - Emits ``job.finished`` (the default EMACollector and other collectors update on it)
-        - Calls on_job_finished callbacks
-        - Signals job completion via signal_job_finished()
-        - Retires the job from the environment's entity registry (``entity.retired``); ``jobs_done`` and
-          other Python references keep it
+        At each server the job queues and is granted the server, runs the before-operation hooks, waits for its
+        material (with a material coordinator), is processed, updates the WIP, runs the after-operation hooks
+        and signals the end of processing. At the end of the routing the job moves from ``jobs`` to
+        ``jobs_done``, ``job.finished`` is emitted, the ``on_job_finished`` callbacks run,
+        :meth:`signal_job_finished` is called and the job is retired from the entity registry (``jobs_done``
+        keeps it).
 
         Args:
             job: The production job to process through its routing.
 
         Yields:
             SimPy events for server requests, hooks, material delivery, and processing.
-
-        Note:
-            This method is automatically spawned by add() and should not be
-            called directly. It runs as a SimPy process until the job completes.
         """
         env = self.env
         for op_index, (server, processing_time) in enumerate(job.server_processing_times):
@@ -822,7 +894,7 @@ class ShopFloor(Entity, kind="shopfloor"):
                 )
             )
             # The derived values are computed here from converted floats, as the job's properties compute them, never
-            # through those properties: their arithmetic on user number types would run only when observed (R34).
+            # through those properties: their arithmetic on user number types would run only when observed.
             env.emit(
                 JobFinished(
                     job=job_id,

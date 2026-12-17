@@ -1,6 +1,5 @@
 """The rack: slots by span, side and level along an aisle, the slots of one vertical served from one aisle node under
-one exclusive service, with a lift and a descent that depend on the level's height (design §5.2, W31; companion K-01
-to K-05 and AC-21)."""
+one exclusive service, with a lift and a descent that depend on the level's height."""
 
 from __future__ import annotations
 
@@ -233,10 +232,10 @@ def test_one_vehicle_per_vertical() -> None:
     assert all(state != "OPERATIONAL_WAIT" for _, _, state in w.states("v1"))
 
 
-def test_ac21_one_service_per_vertical() -> None:
-    """Companion AC-21: slots of one vertical at levels 0 and 1; an A drop-off into level 0 and a B pick-up from level 1
-    at that node at once. One service at a time, the vertical times of the pick-up in K-04's sequence (lift unloaded,
-    base, descent loaded); the slot is free at the end of the base pick-up, and the vertical when B leaves the node."""
+def test_one_service_per_vertical() -> None:
+    """Slots of one vertical at levels 0 and 1; an A drop-off into level 0 and a B pick-up from level 1 at that node at
+    once. One service at a time, the vertical times of the pick-up in their sequence (lift unloaded, base, descent
+    loaded); the slot is free at the end of the base pick-up, and the vertical when B leaves the node."""
     w = RackWorld(vehicles=2, sides=("left",), sink="T")
     assert [w.rack.address(slot).level for slot in w.rack.positions[:2]] == [0, 1]
     a_slot, b_slot = w.rack.positions[0], w.rack.positions[1]
@@ -256,12 +255,13 @@ def test_ac21_one_service_per_vertical() -> None:
     assert a.concluded_at == 12.0 and a_slot.pallet is not None and b.concluded_at is not None
 
 
-def test_ac21_under_reservation_control_the_node_is_held_until_the_vehicle_leaves() -> None:
-    """AC-21 with the node reserved (K-03: the node stays occupied until the vehicle leaves). On the builder's line, the
-    rack ``rack-N2`` has its one vertical at ``N2``; B (1 m long) stands there and picks up from level 1 for the sink
-    ``WH-B``, A brings a pallet from ``WH-A`` for level 0. The slot is free at the end of B's base pick-up (4.0) and the
-    service ends at 10.0, when B moves off, but B holds ``N2`` until its length has cleared the node, sqrt(2) s later
-    at 1 m/s²: only then is A, waiting before ``N2`` since 6.5, granted the node, and its service starts on arrival."""
+def test_under_reservation_control_the_node_is_held_until_the_vehicle_leaves() -> None:
+    """One service per vertical with the node reserved (the node stays occupied until the vehicle leaves). On the
+    builder's line, the rack ``rack-N2`` has its one vertical at ``N2``; B (1 m long) stands there and picks up from
+    level 1 for the sink ``WH-B``, A brings a pallet from ``WH-A`` for level 0. The slot is free at the end of B's base
+    pick-up (4.0) and the service ends at 10.0, when B moves off, but B holds ``N2`` until its length has cleared the
+    node, sqrt(2) s later at 1 m/s²: only then is A, waiting before ``N2`` since 6.5, granted the node, and its service
+    starts on arrival."""
     w = line_world(
         vehicles={"A": "WH_A_OUT", "B": "N2"},
         agv_type=builder_type(load_time=1.0, unload_time=2.0, lift=LIFT, length=1.0),

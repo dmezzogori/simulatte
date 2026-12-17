@@ -19,35 +19,33 @@ if TYPE_CHECKING:  # pragma: no cover
 
 
 class SlarLimit(Slar):
-    """SLAR augmented with a workload-norm limit on urgent insertion.
+    """SLAR with a workload norm on the release of urgent jobs.
 
-    Identical to `Slar` except for the urgent-insertion branch:
-
-    - Classic SLAR releases the urgent PSP candidate (negative PST) with
-      the shortest processing time, unconditionally.
-    - SLAR-Limit iterates urgent PSP candidates in ascending SPT order and
-      releases the **first** whose corrected workload contribution
-      ``PT / (i + 1)`` keeps every server in its routing at or below its
-      configured norm. If no urgent candidate fits, the drain safety-net
-      branch may still fire — same as in `Slar`.
-
-    The idle-prevention and drain-safety-net branches, the PST priority
-    rule, and the postponed-release mechanism are inherited unchanged.
-
-    The corrected contribution formula ``PT / (i + 1)`` only makes sense
-    under `CorrectedWIPStrategy`. Construction is *active*: the instance
-    sets `CorrectedWIPStrategy` on the shopfloor (so the formula applies)
-    and validates the norm coverage eagerly.
+    It differs from :class:`~simulatte.policies.slar.Slar` in its second rule only: the urgent jobs of the pool
+    are tried in order of shortest processing time, and the first whose corrected workload (processing time
+    divided by the operation's position in the routing) keeps every server of its routing at or under its norm
+    is released. If none fits, the third rule may still apply. Constructing it sets
+    :class:`~simulatte.shopfloor.CorrectedWIPStrategy` on the shop floor and wires it in as
+    :class:`~simulatte.policies.slar.Slar` does.
 
     Example:
         ```python
+        from simulatte import Environment
         from simulatte.policies.slar_limit import SlarLimit
+        from simulatte.psp import PreShopPool
+        from simulatte.scenario import Scenario
 
+        env = Environment(seed=1)
+        scenario = Scenario()
+        shop_floor, servers = scenario.build_floor(env)
+        psp = PreShopPool(env=env, shopfloor=shop_floor)
+        router = scenario.build_router(env, shop_floor, servers, psp=psp)
         slar_limit = SlarLimit(
             shopfloor=shop_floor, psp=psp, router=router,
             wl_norm=5.0,  # scalar norm, expanded to every server (a dict is also accepted)
             allowance_factor=3.0,
         )
+        env.run(until=1000)
         ```
 
     Reference:

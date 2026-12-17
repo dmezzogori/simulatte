@@ -1,4 +1,4 @@
-"""Typed run failures: ``RunFailure``, its ``Diagnosis`` and ``fail`` (design W18, §5.7)."""
+"""Typed run failures: ``RunFailure``, its ``Diagnosis`` and ``fail``."""
 
 from __future__ import annotations
 
@@ -88,7 +88,7 @@ def test_failure_survives_a_parent_process_that_waits() -> None:
 def test_a_reported_failure_stops_the_run_where_it_is() -> None:
     """Two processes wait on one event and both fail when it is processed: the first failure is the run's, with one
     ``run.failed``; an event already scheduled at that instant is not processed, and a later run raises the same
-    failure (design §5.7)."""
+    failure."""
     env = Environment()
     seen: list[RunFailed] = []
     env.bus.subscribe(seen.append, (RunFailed,))
@@ -177,7 +177,7 @@ def test_a_failure_raised_directly_stops_the_run() -> None:
 
 
 def test_a_failure_raised_directly_is_reported_by_a_manual_step() -> None:
-    """Review I2: under manual stepping, the step that a ``RunFailure`` raised without :func:`fail` reaches reports it:
+    """Under manual stepping, the step that a ``RunFailure`` raised without :func:`fail` reaches reports it:
     the run's failure is that failure, ``run.failed`` is emitted once, a process due at 3 never runs, and every later
     step raises the same failure."""
     env = Environment()
@@ -206,7 +206,7 @@ def test_a_failure_raised_directly_is_reported_by_a_manual_step() -> None:
 
 
 def test_a_failure_raised_directly_is_reported_under_execute_until(tmp_path: Path) -> None:
-    """Review I2: a managed run (``execute_until``) reports a ``RunFailure`` raised without :func:`fail`: the run's
+    """A managed run (``execute_until``) reports a ``RunFailure`` raised without :func:`fail`: the run's
     failure is set and the trace records ``run.failed`` and the outcome ``failed``."""
     path = tmp_path / "run.simtrace"
     env = Environment(seed=1)
@@ -224,7 +224,7 @@ def test_a_failure_raised_directly_is_reported_under_execute_until(tmp_path: Pat
 
 
 def test_execute_until_does_not_return_a_drained_run_that_failed() -> None:
-    """Review I3: the step that completes the last member of a finite population also reports a failure (the process
+    """The step that completes the last member of a finite population also reports a failure (the process
     calls :func:`fail` after completing it). ``execute_until`` raises the failure instead of returning ``drained``."""
     policy = FinitePopulation(arrivals=1, safety_limit=10)
     env = Environment()

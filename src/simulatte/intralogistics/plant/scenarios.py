@@ -1,12 +1,16 @@
-"""The reference configurations of companion §16, SR-01 to SR-04, and the composer of their fixed demand (W98).
+"""The plant's reference configurations and the composer of their fixed demand.
 
-Each function returns a new :class:`~simulatte.intralogistics.plant.config.PlantConfig` with every count given by hand,
-the values of §16 and nothing else: the scenarios are test data, not defaults and not a real plant, and their numbers
-are the oracles of the plant's tests, which import them from here. A configuration chooses no policy: SR-01's policies
-(§16.1) and SR-02's charging policy (§16.2) are named when the plant is built, as for any other configuration.
+There are five: the small reference plant (:func:`sr01_config`), the same plant with an active battery
+(:func:`sr02_config`), a transverse warehouse with several vehicles per fleet (:func:`sr03a_config`), its variant
+with nine docks (:func:`sr03b_config`) and the load plant (:func:`sr04_config`).
 
-SR-01 to SR-04 draw their orders with a custom composer, the record ``fixed`` version ``1``, whose composer is
-:class:`FixedComposer`: build them with ``builtin_demand(composer=FixedComposer())``.
+Each function returns a new :class:`~simulatte.intralogistics.plant.config.PlantConfig` with every count given by
+hand: the configurations are test data, not defaults and not a real plant, and the plant's tests take their expected
+numbers from them. A configuration chooses no policy: the policies are named when the plant is built, as for any
+other configuration.
+
+The reference configurations compose their orders with a custom composer, the record ``fixed`` version ``1``, whose
+composer is :class:`FixedComposer`: build them with ``builtin_demand(composer=FixedComposer())``.
 """
 
 from __future__ import annotations
@@ -36,17 +40,24 @@ __all__ = ["FixedComposer", "sr01_config", "sr02_config", "sr03a_config", "sr03b
 
 
 class FixedComposer:
-    """A custom composer (companion D-60) that returns its record's ``parameters["composition"]``, a list of
-    ``[SKU, quantity]`` lists, for every order, and draws nothing: the composer of SR-01 to SR-04, whose record
-    :meth:`record` writes."""
+    """A custom composer that returns its record's ``parameters["composition"]``, a list of
+    ``[SKU, quantity]`` lists, for every order, and draws nothing: the composer of the reference configurations,
+    whose record :meth:`record` writes."""
 
     identity = "fixed"
     version = "1"
 
     @staticmethod
     def record(*pairs: tuple[str, int]) -> CustomComposer:
-        """The record of a composition that is always `pairs`, each ``(SKU, quantity)``, in this order:
-        ``FixedComposer.record(("S1", 4), ("S2", 2))`` is SR-01's."""
+        """The record of a composition that is always the same.
+
+        Args:
+            *pairs: The ``(SKU, quantity)`` pairs of every order, in this order.
+
+        Returns:
+            The record to give as ``demand.composition``: ``FixedComposer.record(("S1", 4), ("S2", 2))`` is the
+            small reference plant's.
+        """
         return CustomComposer(
             identity=FixedComposer.identity,
             version=FixedComposer.version,
@@ -63,11 +74,12 @@ class FixedComposer:
         parameters: Mapping[str, Any],
         rng: random.Random,
     ) -> Sequence[Any]:
+        """The composition of the record, whatever the order; nothing is drawn from `rng`."""
         return parameters["composition"]
 
 
 def _vehicle(*, vertical: bool) -> VehicleConfig:
-    """§16.1 "Vehicles, all fleets" and "Vertical, fleets A and B"."""
+    """The vehicle of the reference configurations; with `vertical`, the lift and descent speeds of fleets A and B."""
     lift = (
         {}
         if not vertical
@@ -89,9 +101,14 @@ def _vehicle(*, vertical: bool) -> VehicleConfig:
 
 
 def sr01_config() -> PlantConfig:
-    """§16.1, SR-01: the functional scenario, every count given. One line, a longitudinal warehouse of 2 x 1 modules
-    of 2 levels (24 slots), one dock with two staging areas, one vehicle in each fleet, no battery, and an order of
-    [(S1, 4), (S2, 2)] every 600 s for an hour (seed 20261129). Its policies, named by §16.1, are not part of it."""
+    """The small reference plant, with every count given.
+
+    One line, a longitudinal warehouse of 2 x 1 modules of 2 levels (24 slots), one dock with two staging areas, one
+    vehicle in each fleet, no battery, and an order of [(S1, 4), (S2, 2)] every 600 s for an hour.
+
+    Returns:
+        A new configuration. It names no policy.
+    """
     return PlantConfig(
         demand=DemandConfig(
             skus=(SkuRecord("S1"), SkuRecord("S2")),
@@ -163,8 +180,14 @@ def sr01_config() -> PlantConfig:
 
 
 def sr02_config() -> PlantConfig:
-    """§16.2, SR-02: SR-01 with the battery active (``E_max`` 1 kWh, 0.0001 kWh/m, 0.001 kWh/s, an initial charge of
-    0.20). The charging policy, ``ThresholdThenFull(threshold=0.20)`` in §16.2, is not part of the configuration."""
+    """The small reference plant with an active battery.
+
+    The battery has an ``E_max`` of 1 kWh, consumes 0.0001 kWh/m, charges at 0.001 kWh/s and starts at a charge of
+    0.20. The reference runs of this plant charge with ``ThresholdThenFull(threshold=0.20)``.
+
+    Returns:
+        A new configuration. It names no policy, the charging policy included.
+    """
     return sr01_config().with_overrides(
         {
             "energy.battery": "active",
@@ -196,20 +219,36 @@ _SR03A = {
 
 
 def sr03a_config() -> PlantConfig:
-    """§16.3, SR-03A: a transverse warehouse of 2 x 2 modules with one cross aisle, three lines, two docks of one
-    area each, two vehicles per fleet and shared management of A and B; everything else is SR-01's."""
+    """The transverse reference plant, with several vehicles per fleet.
+
+    A transverse warehouse of 2 x 2 modules with one cross aisle, three lines, two docks of one area each, two
+    vehicles per fleet and shared management of A and B; everything else is the small reference plant's.
+
+    Returns:
+        A new configuration. It names no policy.
+    """
     return sr01_config().with_overrides(_SR03A)
 
 
 def sr03b_config() -> PlantConfig:
-    """§16.3, SR-03B: SR-03A with nine docks (SR-03B-S; the companion does not run it)."""
+    """The transverse reference plant with nine docks: a configuration for the sizer and the geometry.
+
+    Returns:
+        A new configuration. It names no policy.
+    """
     return sr03a_config().replace("docks.N_docks", 9)
 
 
 def sr04_config() -> PlantConfig:
-    """§16.4, SR-04: the load scenario, SR-01 with orders of [(S1, 22), (S2, 11)] about every hour, a warehouse of
-    10 x 4 modules of 4 levels, two lines, two docks and two vehicles per fleet, a warm-up of a week and an observation
-    of 30 days; the run holds three replications from seed 20261129."""
+    """The load reference plant.
+
+    The small reference plant with orders of [(S1, 22), (S2, 11)] about every hour, a warehouse of 10 x 4 modules of
+    4 levels, two lines, two docks and two vehicles per fleet, a warm-up of a week and an observation of 30 days, in
+    three replications.
+
+    Returns:
+        A new configuration. It names no policy.
+    """
     return sr01_config().with_overrides(
         {
             "demand.Q": 33,

@@ -34,7 +34,7 @@ def test_clean_runs_exit_zero_and_are_counted(capsys):
     assert "worlds 2 (seeds 5..6), runs 12," in out
     assert "runs that raised 0, runs that did not return within the limit 0" in out
     assert "runs with monitor violations 0\n" in out and "known limit" not in out
-    # worlds 5 and 6 have mapped batteries: no run fails (design §5.7, plan 1c Task 13); counts of the rest rule of W68
+    # worlds 5 and 6 have mapped batteries: no run fails; then the counts of the rest slots' retry rule
     assert "runs that failed 0: invalid_decision 0, deadlock 0, battery_depleted 0, stalled 0\n" in out
     assert "runs that failed with a kind that is a defect of these worlds 0\n" in out
     assert "undersized worlds in the range 0: none\n" in out

@@ -1,9 +1,9 @@
-"""Stop requests while moving (spec §8.3).
+"""Stop requests while moving.
 
 An interrupt received while a kinematic vehicle moves stops it at the first node of its horizon where it can be at
 rest given its speed and deceleration. The arc being traversed keeps its profile, so the vehicle passes the end of
 that arc at the speed planned for it. At rest the executor withdraws its pending request, releases what lies ahead,
-emits ``agv.move_interrupted`` and raises the interrupt. The battery level stops nothing (design §5.7).
+emits ``agv.move_interrupted`` and raises the interrupt. The battery level stops nothing.
 
 The arcs are 10 m at ``Kinematics(1.5, 0.8, 0.8)``: a braking distance of 1.40625 m, so a run that passes a node at
 1.5 m/s rests at the next node.
@@ -60,7 +60,7 @@ def test_an_interrupt_on_a_cruising_arc_passes_its_end_at_speed_and_stops_at_the
     reserve: bool, margin: float
 ) -> None:
     """Cancelled at 10.0 on arc 2 of 6, which was entered at 1.5 m/s: the arc keeps its profile, N2 is passed at speed,
-    and the AGV rests at N3, wherever the horizon lies (spec §8.3)."""
+    and the AGV rests at N3, wherever the horizon lies."""
     w = world(lambda env: line(env, 7), {"A": "N0"}, reserve=reserve, lookahead_margin=margin)
     process = w.go("A", "N6")
     w.interrupt(process, 10.0)
@@ -331,8 +331,8 @@ def weak(depletion: Any = None, *, capacity: float = 1000.0, profile: Any = None
 
 @pytest.mark.parametrize("reserve", [False, True])
 def test_a_critical_level_found_at_the_goal_arrives(reserve: bool) -> None:
-    """A critical level on arrival at the goal (at most half the capacity, 0.18.0's threshold here) does not change the
-    outcome (spec §8.2): the travel arrives."""
+    """A critical level on arrival at the goal (at most half the capacity) does not change the outcome: the travel
+    arrives."""
     kind = weak(lambda distance, load, speed: distance * 60.0)
     w = world(lambda env: line(env, 2), {"A": "N0"}, reserve=reserve, agv_type=kind)
     w.go("A", "N1")
@@ -385,8 +385,8 @@ def test_invalid_sampled_limits_raise_naming_the_profile_and_the_values(
     "kin",
     [Kinematics(0.0, 0.8, 0.8), Kinematics(1.5, 0.0, 0.8), Kinematics(1.5, -0.8, 0.8), Kinematics(0.0, 0.8, 0.0)],
 )
-def test_limits_with_a_top_speed_or_acceleration_not_positive_stall_as_before(kin: Kinematics) -> None:
-    """A non-positive ``v_max`` or ``accel`` is a vehicle that cannot move (spec §9.1): the run stalls, whatever the
+def test_limits_with_a_top_speed_or_acceleration_not_positive_stall(kin: Kinematics) -> None:
+    """A non-positive ``v_max`` or ``accel`` is a vehicle that cannot move: the run stalls, whatever the
     deceleration, until an interrupt."""
     w = world(lambda env: line(env, 3), {"A": "N0"}, agv_type=vehicle(profile=Fixed(kin)))
     w.interrupt(w.go("A", "N2"), 5.0)
@@ -396,10 +396,7 @@ def test_limits_with_a_top_speed_or_acceleration_not_positive_stall_as_before(ki
     assert started.t_end == math.inf
 
 
-# --- fix round 1: one estimate for the check at rest, the horizon and charger reachability --------------------------
-
-
-# --- fix round 1: the trail clears with the controller's on a roomy node --------------------------------------------
+# --- the trail clears with the controller's on a roomy node ---------------------------------------------------------
 
 
 def long_vehicle_line(roomy: str | None) -> World:
@@ -415,7 +412,7 @@ def holds(w: World) -> list[str]:
 
 def test_an_agv_stopped_on_a_roomy_node_holds_only_that_node() -> None:
     """Driven N3 to N0, then towards N5 and cancelled 1 s in, the AGV rests at N2. On a node of capacity 1 its body,
-    100 m long, overlaps all it has driven over (control, below). On N2 of capacity 2 the trail clears (§6.6): it
+    100 m long, overlaps all it has driven over (control, below). On N2 of capacity 2 the trail clears: it
     overlaps N2 only, and the claims it held ahead (N3 and the segment) are released with the rest."""
     results = {}
     for roomy in (None, "N2"):

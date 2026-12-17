@@ -7,13 +7,26 @@ import re
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_layout_guide_examples_execute(tmp_path, monkeypatch):
+# The pages that hold the layout's published examples: a model without a network, the three declarations, the traffic
+# fields, a layout file over code, a stage and a presentation edit of a prepared bundle.
+LAYOUT_PAGES = (
+    "explanation/layouts.md",
+    "how-to/declare-a-network.md",
+    "reference/layout-files.md",
+    "reference/network-declarations.md",
+)
+
+
+def test_layout_examples_execute(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    guide = (ROOT / "docs/guides/layout.md").read_text(encoding="utf-8")
-    blocks = re.findall(r"```python \{ \.run \}\n(.*?)\n```", guide, re.DOTALL)
-    assert len(blocks) == 8, "Every layout use case must remain executable"
-    for index, block in enumerate(blocks):
-        exec(compile(block, f"layout.md:block-{index + 1}", "exec"), {"__name__": "__main__"})
+    count = 0
+    for name in LAYOUT_PAGES:
+        page = (ROOT / "docs/intralogistics" / name).read_text(encoding="utf-8")
+        blocks = re.findall(r"```python \{ \.run \}\n(.*?)\n```", page, re.DOTALL)
+        count += len(blocks)
+        for index, block in enumerate(blocks):
+            exec(compile(block, f"{name}:block-{index + 1}", "exec"), {"__name__": "__main__"})
+    assert count == 9, "Every layout use case must remain executable"
 
 
 def test_stage_file_edits_observers_and_saved_reuse(tmp_path):

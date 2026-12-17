@@ -14,7 +14,7 @@ import {
 import type { FacilityBox, Rect } from "./facility";
 import { PALETTE } from "./palette";
 
-/** Pixels: each side of the box of a rack, staging area or dock is at least this long (P2). */
+/** Pixels: each side of the box of a rack, staging area or dock is at least this long. */
 export const OUTLINE_MIN_PX = 8;
 /** Pixels: no cell drawn at symbol level is narrower than this; the cells of a rack merge until it holds. */
 export const CELL_MIN_PX = 3;
@@ -75,7 +75,7 @@ const quad = (o: Origin, a0: number, a1: number, b0: number, b1: number): Point[
 const flat = (points: readonly Point[]): number[] => points.flatMap((p) => [p.x, p.y]);
 
 /**
- * The box of an outlined item (P2): its footprint at both levels of detail, each side at least `OUTLINE_MIN_PX`
+ * The box of an outlined item: its footprint at both levels of detail, each side at least `OUTLINE_MIN_PX`
  * pixels, centred, with no fan-out offset.
  */
 export function footprintBox(item: FacilityItem, scale: number): FacilityBox {
@@ -102,7 +102,7 @@ const GAPS = new WeakMap<readonly (Point | null)[], number | null>();
 /**
  * The smallest gap between two consecutive placed aisle nodes of a rack, or null when it has no such pair. It is
  * computed once per list of aisle nodes, which the static geometry builds once per layout object, so the static
- * signature's merge factor stays constant in time per rack (P9).
+ * signature's merge factor stays constant in time per rack.
  */
 function smallestGap(shape: RackShape): number | null {
   const kept = GAPS.get(shape.aisle);
@@ -163,7 +163,7 @@ interface Band {
   outward: 1 | -1;
 }
 interface RackLocal {
-  /** The constants of P1 are recorded: the bands are narrow, the cells are those of a vertical's bay. */
+  /** The rack's dimensions (`bay_width`, `depth`, `aisle_width`) are recorded: the bands are narrow, the cells are those of a vertical's bay. */
   known: boolean;
   half: number;
   bands: Band[];
@@ -172,7 +172,7 @@ interface RackLocal {
 /**
  * The bands of a rack in its placement's frame. The aisle line is the placement's centre line for a rack with both
  * sides and `depth / 2` from it toward the side without slots for a rack with one; a band spans `aisle_width / 2`
- * to `aisle_width / 2 + depth` from it. Without the constants of P1, one band that is the whole outline.
+ * to `aisle_width / 2 + depth` from it. Without the rack's recorded dimensions, one band that is the whole outline.
  */
 function rackLocal(item: FacilityItem, shape: RackShape): RackLocal {
   const { bayWidth, depth, aisleWidth, sides } = shape;
@@ -331,7 +331,7 @@ export function drawTruck(g: Graphics, rect: Rect, loaded: number, scale: number
 export const YARD_MARK_PX = { width: 34, height: 12, cab: 8, hitch: 3, gap: 4 } as const;
 
 /**
- * The yard's mark at true-size level (W100): a truck seen from above as at a dock, of fixed pixel size, its front to
+ * The yard's mark at true-size level: a truck seen from above as at a dock, of fixed pixel size, its front to
  * the right, centred on `centre` in metres, drawn in outline: a long trailer, a clear gap, and a cab `CAB_WIDTH` of
  * the trailer's width with a windscreen line near its front. Nothing is filled: a filled cab at the end of a small box
  * reads as a battery's terminal. In `truckOutline`, or in the amber of waits (`PALETTE.waiting`) when `late`: a
@@ -372,7 +372,7 @@ export function dockOutside(item: FacilityItem, nodes: ReadonlyMap<string, MapNo
 /**
  * What of the outlined items the static layer's signature holds beside `staticGeneration`: their ids (an item that
  * enters or leaves the state under one layout), a dock's length and width, and the merge factor of each rack. Never
- * the geometry of their frames (P9): it costs the same for 2,000 slots as for none.
+ * the geometry of their frames: it costs the same for 2,000 slots as for none.
  */
 export const outlinedSignature = (items: readonly FacilityItem[], scale: number): (string | number)[][] =>
   items.map((f) =>
@@ -713,7 +713,7 @@ export function truckFrame(item: FacilityItem, scale: number, nodes?: ReadonlyMa
 
 /**
  * The truck of a dock (`drawTruck` in `truckFrame`), loaded to its order's progress, `loaded / quantity`, when the
- * order it serves is recorded with its quantity (W100: a truck whose order is complete looks full), else to its bed's
+ * order it serves is recorded with its quantity (so that a truck whose order is complete looks full), else to its bed's
  * `loaded / capacity`; nothing for an empty dock.
  */
 function fillDock(

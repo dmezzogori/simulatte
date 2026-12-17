@@ -1,4 +1,4 @@
-"""Provenance and the run manifest (spec §9.3).
+"""Provenance and the run manifest.
 
 A :class:`RunManifest` describes a run in two parts. The *requested* part is fixed by activation: software
 versions, platform, dependencies, RNG derivation, seed, parameters, time unit and warm-up. The *final* part

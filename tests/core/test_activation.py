@@ -124,7 +124,7 @@ def test_scheduling_is_restored_after_initializers(env: Environment) -> None:
 def test_initializer_cannot_advance_time(env: Environment) -> None:
     env.timeout(3)  # scheduled during preparation, allowed
     env.on_activate(env.step)
-    with pytest.raises(LayoutError, match=r"env\.activate\(\)"):  # step() needs activation (spec §5.1)
+    with pytest.raises(LayoutError, match=r"env\.activate\(\)"):  # step() needs activation
         env.activate()
     other = Environment()
     other.timeout(3)

@@ -10,7 +10,7 @@ import { TRAIL_ALPHA, drawTrail } from "./trail";
 import { drawVehicle } from "./vehicle";
 import { SYMBOL_PX } from "../map/model";
 
-// The map's legend (D1): what each mark means, with a swatch that the map's own drawing functions draw (through
+// The map's legend: what each mark means, with a swatch that the map's own drawing functions draw (through
 // `CanvasPen` in the legend's view), so that a swatch cannot drift from the map. The words follow the Studio map guide
 // (`docs/guides/studio-map.md`). A swatch is drawn in metres, its origin at its centre and y up, as the map is.
 
@@ -267,7 +267,7 @@ const TRAIL: LegendEntry = {
 };
 
 /**
- * The sections of the legend: for a recording with a map, the warehouse first (the rack's rule, D1), then its
+ * The sections of the legend: for a recording with a map, the warehouse first (the rack's rule), then its
  * vehicles, pallets and traffic, then the trail; without a map, the trail alone.
  */
 export function legendSections(map: boolean): LegendSection[] {
@@ -308,7 +308,7 @@ export function legendSections(map: boolean): LegendSection[] {
         {
           id: "stranded",
           title: "Stranded",
-          text: "red, a cross (recordings made before 0.19.0).",
+          text: "red, a cross (recordings made by an older version).",
           swatch: stateSwatch("stranded"),
         },
         { id: "loaded", title: "Carrying a pallet", text: "a brown square on its deck.", swatch: stateSwatch("idle", { loaded: true }) },

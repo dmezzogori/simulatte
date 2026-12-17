@@ -1,4 +1,4 @@
-"""Production collectors on the event bus (spec §12.1-§12.3, D52)."""
+"""Production collectors on the event bus."""
 
 from __future__ import annotations
 
@@ -129,7 +129,7 @@ def _results(env: Environment, system: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_two_shopfloors_one_env_scoped() -> None:
-    """Two prefixed systems in one environment give the results each gives alone (S18)."""
+    """Two prefixed systems in one environment give the results each gives alone."""
     alone = {}
     for prefix in ("a-", "b-"):
         env = Environment(seed=5)
@@ -189,7 +189,7 @@ def test_shopfloor_time_series_multi_server_wip() -> None:
 
 
 def test_custom_collector_replaces_the_time_series_protocol() -> None:
-    """The old ``TimeSeriesCollector`` hooks map to ``shopfloor.entered``, ``operation.completed`` and
+    """The three hooks of a time-series collector map to ``shopfloor.entered``, ``operation.completed`` and
     ``job.finished``."""
 
     class Lifecycle(Collector):
@@ -251,7 +251,7 @@ def test_workload_sums_jobs_and_ignores_the_wip_strategy() -> None:
 
 
 def test_workload_hook_holding_the_server() -> None:
-    """Work done stays done while an after-operation hook holds the server (spec §12.3, S19)."""
+    """Work done stays done while an after-operation hook holds the server."""
     env = Environment()
 
     def hold(job: ProductionJob, server: Server, op_index: int, processing_time: float) -> ProcessGenerator:

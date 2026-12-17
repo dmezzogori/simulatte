@@ -1,4 +1,4 @@
-"""Studio experiment, comparison, replay and worker commands (design 7).
+"""Studio experiment, comparison, replay and worker commands.
 
 These commands fence on run ids and store state, never on the project revision, and
 run without the Studio mutation lock. Definitions are validated against the bound
@@ -90,7 +90,7 @@ def prefix(db, attempt):
 
 
 def report(store, run_id: str, *, level=0.95, baseline=None, bonferroni=False, configuration=None) -> dict:
-    """The Task 5 report document of one run; ``KeyError`` for an unknown run.
+    """The report document of one run; ``KeyError`` for an unknown run.
 
     Each listed replication carries the trace of its committed result (``None`` otherwise),
     so Studio can open it in the viewer, and its request id, so Studio can replay it.

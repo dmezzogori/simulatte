@@ -1,4 +1,4 @@
-"""Replay a pre-generated workload through a simulatte shop, identically in every version (spec §14).
+"""Replay a pre-generated workload through a simulatte shop, identically in every version.
 
 The feeder bypasses the ``Router``: it builds a LumsCor job shop with constructors present in both
 ``simulatte==0.12.0`` and the current branch (``Environment``, ``ShopFloor``, ``Server``, ``PreShopPool``,
@@ -53,11 +53,11 @@ from simulatte.server import Server
 from simulatte.shopfloor import ShopFloor
 
 MODES = ("none", "default", "default_logging", "bare", "kpi", "digest", "full")
-_TRACE_MODES = ("digest", "full", "kpi")  # branch only: need the SP1 digest and trace recorder
+_TRACE_MODES = ("digest", "full", "kpi")  # branch only: need the digest and the trace recorder
 _BRANCH_ONLY_MODES = (*_TRACE_MODES, "bare")
 _NO_SUBSCRIBER_MODES = ("none", "default_logging", "bare")
 
-# LumsCor parameters of the G1 reference shop.
+# LumsCor parameters of the benchmark's shop.
 CHECK_TIMEOUT = 5.0
 WL_NORM = 6.0
 ALLOWANCE_FACTOR = 2
@@ -114,12 +114,12 @@ def load(path: str | Path) -> Workload:
 
 
 def has_trace() -> bool:
-    """Whether the installed simulatte has the SP1 digest and trace recorder."""
+    """Whether the installed simulatte has the digest and the trace recorder."""
     return hasattr(Environment, "enable_digest")
 
 
 def default_label() -> str:
-    """``head`` for a simulatte with the SP1 trace support, else ``simulatte <version>``."""
+    """``head`` for a simulatte with the trace recorder, else ``simulatte <version>``."""
     from importlib.metadata import version
 
     return "head" if has_trace() else f"simulatte {version('simulatte')}"
@@ -187,7 +187,7 @@ def run(
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}, got {mode!r}")
     if mode in _BRANCH_ONLY_MODES and not has_trace():
-        raise RuntimeError(f"mode {mode!r} needs the SP1 trace support, absent from this simulatte")
+        raise RuntimeError(f"mode {mode!r} needs the trace recorder, absent from this simulatte")
     if mode in ("full", "kpi") and trace_path is None:
         raise ValueError(f"mode {mode!r} needs a trace path")
     rows = workload.jobs

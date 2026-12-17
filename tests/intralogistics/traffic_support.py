@@ -71,7 +71,7 @@ def build(
 
 
 def t_layout(env: Environment, **network: Any) -> World:
-    """The layout of spec Appendix A: a line ``STORE_OUT, C1, C2, LINE_IN`` with ``PARK`` hanging off ``C1``."""
+    """The T layout: a line ``STORE_OUT, C1, C2, LINE_IN`` with ``PARK`` hanging off ``C1``."""
     return build(
         env,
         [("STORE_OUT", 0, 0), ("C1", 10, 0), ("C2", 20, 0), ("LINE_IN", 30, 0), ("PARK", 10, 10)],
@@ -119,9 +119,9 @@ def loop_with_side_node(env: Environment, **network: Any) -> World:
 class FullReplay:
     """Applies the deltas of every domain event and compares EVERY live entity, of every kind, after each event.
 
-    Two readers are checked (spec §17, U3): ``state`` replays from the first event seen (from ``{}`` when created
-    before any entity, from the live snapshot otherwise), and ``seeded`` replays from ``env.initial_state`` as a
-    reader that seeks from the start of the run does. Comparing after every event is comparing at every cursor.
+    Two readers are checked: ``state`` replays from the first event seen (from ``{}`` when created before any entity,
+    from the live snapshot otherwise), and ``seeded`` replays from ``env.initial_state`` as a reader that seeks from the
+    start of the run does. Comparing after every event is comparing at every cursor.
     """
 
     def __init__(self, env: Environment, *, from_snapshot: bool = False) -> None:
@@ -150,10 +150,10 @@ class FullReplay:
 
 
 class TrafficInvariants:
-    """Asserts the invariants of spec §17 after every domain event, from the live entities and the controller.
+    """Asserts the traffic invariants after every domain event, from the live entities and the controller.
 
     Node holders stay within the network capacity; a segment without ``passing`` never holds both directions, and a
-    holder in its both-directions state (§7.2) is its only holder; zone holders stay within capacity; a corridor's
+    holder in its both-directions state is its only holder; zone holders stay within capacity; a corridor's
     holders never show both orientations; every AGV placed with the controller that has no active motion holds its
     current node; an AGV holding a member of a zone or corridor holds that zone or corridor. ``checked`` counts the
     events checked (those after the network is built).
@@ -302,9 +302,9 @@ class TravelWorld:
 def may_give_up(fleet: Fleet) -> Callable[[AGV, float], bool]:
     """The rule of whether a travel of `fleet` may give up, for :func:`world`: the library's own rule
     (``MissionExecutor.may_give_up``, which also keeps a mission's retry delay) for a vehicle with a mission or a move
-    in progress (``fleet.executor.busy``), and 0.18.0's rule, never with a pallet on board and otherwise always, for a
-    travel driven directly (:meth:`TravelWorld.go`), outside any mission or move. Three tests need that raw-travel
-    answer: ``test_travel.py::test_hooks_of_a_waiting_travel``,
+    in progress (``fleet.executor.busy``), and the rule of a raw travel, never with a pallet on board and otherwise
+    always, for a travel driven directly (:meth:`TravelWorld.go`), outside any mission or move. Three tests need that
+    raw-travel answer: ``test_travel.py::test_hooks_of_a_waiting_travel``,
     ``test_wait_route_state.py::test_every_end_of_a_wait_clears_it[gave_up]`` and
     ``test_wait_route_state.py::test_giving_up_clears_the_route_at_the_next_state_change``."""
     executor = fleet.executor
@@ -331,15 +331,14 @@ def world(
 ) -> TravelWorld:
     """An activated world: `agvs` maps each AGV id to its start node id; one `Fleet` with all the AGVs, of one type.
 
-    Idle AGVs make way only with `make_way`, which adds a `Coordinator` with an empty ``Controller()`` (spec §7.10;
-    tests of idle traffic have their own file); without it the fleet has no coordinator and refuses every make-way
-    request, so an idle blocker stays where it stands. The fleet's ``executor.may_give_up`` is :func:`may_give_up`:
-    the library's rule for a vehicle with a mission or a move in progress, and 0.18.0's rule (``not agv.loaded``) for
-    a travel driven directly (:meth:`TravelWorld.go`), outside any mission, which ``MissionExecutor.may_give_up`` would
-    never let give up. `shape`
-    declares the graph on the environment's layout (a builder of this module or of a test file, its other arguments
-    bound); `options` go to the ``ReservationController``. ``World.nodes`` holds the canonical nodes of the resolved
-    network."""
+    Idle AGVs make way only with `make_way`, which adds a `Coordinator` with an empty ``Controller()`` (the tests of
+    idle traffic have their own file); without it the fleet has no coordinator and refuses every make-way request, so an
+    idle blocker stays where it stands. The fleet's ``executor.may_give_up`` is :func:`may_give_up`: the library's rule
+    for a vehicle with a mission or a move in progress, and the rule of a raw travel (``not agv.loaded``) for a travel
+    driven directly (:meth:`TravelWorld.go`), outside any mission, which ``MissionExecutor.may_give_up`` would never let
+    give up. `shape` declares the graph on the environment's layout (a builder of this module or of a test file, its
+    other arguments bound); `options` go to the ``ReservationController``. ``World.nodes`` holds the canonical nodes of
+    the resolved network."""
     env = Environment(debug=True)
     replay = FullReplay(env)
     declared = shape(env)
@@ -420,9 +419,8 @@ class AroundOnRequest(ShortestDistanceRouter):
 
 
 def claimed_again_twice(*, make: Callable[..., TravelWorld] | None = None) -> tuple[TravelWorld, AroundOnRequest]:
-    """The world of the test of a segment claimed again twice (``test_travel``, spec §7.2, Ruling A3-n), activated,
-    with its travels scheduled; the router is told to go round at 19.9. `make` builds the world, :func:`world` by
-    default."""
+    """The world of the test of a segment claimed again twice (``test_travel``), activated, with its travels scheduled;
+    the router is told to go round at 19.9. `make` builds the world, :func:`world` by default."""
     router = AroundOnRequest()
     w = (world if make is None else make)(
         lambda env: build(

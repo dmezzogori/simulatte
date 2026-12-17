@@ -1,5 +1,5 @@
-"""The travel executor (spec §6.6, §8.1-§8.4): routes, claims, the trail of released resources, interrupts, outcomes,
-the hooks a waiting travel gives the controller and the standard search of a step aside.
+"""The travel executor: routes, claims, the trail of released resources, interrupts, outcomes, the hooks a waiting
+travel gives the controller and the standard search of a step aside.
 
 Every world runs :class:`FullReplay` over every event; worlds with a ``ReservationController`` also run
 :class:`TrafficInvariants`. Travels run in a mission-like process (:meth:`World.go`) that records the outcome, or the
@@ -83,7 +83,7 @@ KIN = Kinematics(1.5, 0.8, 0.8)
 
 
 def run_of(arcs: int) -> tuple[ArcProfile, ...]:
-    """The profiles of a run over `arcs` arcs of 10 m from rest to rest at :data:`KIN` (spec §9.2)."""
+    """The profiles of a run over `arcs` arcs of 10 m from rest to rest at :data:`KIN`."""
     return plan_run(0.0, [10.0] * arcs, [1.5] * arcs, [0.0] + [1.5] * (arcs - 1) + [0.0], KIN)
 
 
@@ -172,11 +172,11 @@ def test_purpose_make_way_and_rest_are_the_routed_reason() -> None:
 
 def test_an_arc_drains_its_energy_at_its_average_speed() -> None:
     """A rest move ``A -> B -> C`` of the world of ``test_view.speed_world`` (2 m/s, 1 m/s² both ways, ``B -- C``
-    limited to 1 m/s, depletion ``distance * speed``; review of plan 1, I4), by hand. ``A -> B``: from rest to 2 m/s in
-    2 s over 2 m, down to the 1 m/s of the next arc in 1 s over 1.5 m, 6.5 m at 2 m/s in 3.25 s: 6.25 s, an average
-    of 10 / 6.25 = 1.6 m/s, 10 * 1.6 = 16. ``B -> C``: 9.5 m at 1 m/s in 9.5 s and down to rest in 1 s over 0.5 m:
-    10.5 s, an average of 10 / 10.5 m/s, 100 / 10.5. The battery reads 984 at ``B`` and 1000 - 16 - 100 / 10.5 at
-    ``C``; at twice the average speed it would read 968 at ``B``."""
+    limited to 1 m/s, depletion ``distance * speed``), by hand. ``A -> B``: from rest to 2 m/s in 2 s over 2 m, down to
+    the 1 m/s of the next arc in 1 s over 1.5 m, 6.5 m at 2 m/s in 3.25 s: 6.25 s, an average of 10 / 6.25 = 1.6 m/s, 10
+    * 1.6 = 16. ``B -> C``: 9.5 m at 1 m/s in 9.5 s and down to rest in 1 s over 0.5 m: 10.5 s, an average of 10 / 10.5
+    m/s, 100 / 10.5. The battery reads 984 at ``B`` and 1000 - 16 - 100 / 10.5 at ``C``; at twice the average speed it
+    would read 968 at ``B``."""
     from tests.intralogistics.test_view import speed_world
 
     m = speed_world()
@@ -287,7 +287,7 @@ def test_at_the_exit_port_the_corridor_stays_and_gates_a_later_same_direction_cl
 def test_an_interrupt_during_an_arc_takes_effect_where_the_run_comes_to_rest() -> None:
     """At 3 A holds N0 to N2 (the next arc and its braking distance). The arc to N1 keeps its profile, which passes N1
     at speed, so the first node a braking distance beyond it, N2, is where A comes to rest and the interrupt takes
-    effect (spec §8.3)."""
+    effect."""
     w = world(lambda env: line(env, 4), {"A": "N0"})
     process = w.go("A", "N3")
     w.interrupt(process, 3.0)
@@ -332,7 +332,7 @@ class OwnFleet(Fleet):
 
 @pytest.mark.parametrize("kind", [Fleet, OwnFleet])
 def test_no_route(kind: type[Fleet]) -> None:
-    """A travel for which the router finds no route raises ``ValueError`` naming the router (W42), after logging the
+    """A travel for which the router finds no route raises ``ValueError`` naming the router, after logging the
     missing path."""
     env = Environment(log_history_size=100)
     declared = build(env, [("A", 0, 0), ("B", 10, 0)], [])
@@ -346,7 +346,7 @@ def test_no_route(kind: type[Fleet]) -> None:
 
 def test_no_route_is_refused_when_the_mission_is_assigned() -> None:
     """Two buffers on unconnected nodes: the fleet validates the mission's routes and refuses it with ``unreachable``,
-    changing nothing (W42; in 0.18.0 the order failed after its cargo went back)."""
+    changing nothing."""
     env = Environment(debug=True)
     replay = FullReplay(env)
     declared = build(env, [("ORIGIN", 0, 0), ("DEST", 10, 0)], [])
@@ -423,8 +423,8 @@ def test_no_route_back_after_a_step_aside() -> None:
 def test_a_step_aside_of_the_standard_search_leaves_out_a_node_with_no_route_back() -> None:
     """The world above with a second way out of ``C1``, the two-way spur ``E``, longer than the one-way ``D``. The
     deadlock is resolved by a step aside to the node of the standard search: ``D``, the cheapest, has no route back to
-    ``S`` and is left out, so ``A`` steps aside to ``E`` and arrives. Before, it stepped aside to ``D`` and its travel
-    ended without a route there, which raises ``ValueError`` (random world 100031, shortest)."""
+    ``S`` and is left out, so ``A`` steps aside to ``E`` and arrives. A step aside to ``D`` would end without a route
+    there, which raises ``ValueError``."""
     points = [("C1", 10, 0), ("S", 0, 0), ("D", 10, 10), ("T", 20, 0), ("E", 10, -12)]
     nodes = {name: Node(name, x, y) for name, x, y in points}
     graph = LayoutGraph(
@@ -538,7 +538,7 @@ def test_hooks_of_a_waiting_travel() -> None:
     assert hooks.route() == (n["S"], n["P"], n["E"])
     assert hooks.loaded() is False
     assert hooks.give_ups() == 0  # a travel with no order has no give-ups
-    assert hooks.give_up(2.5) is True  # a travel with no order and no cargo may give up (spec §8.2)
+    assert hooks.give_up(2.5) is True  # a travel with no order and no cargo may give up
     assert hooks.try_reroute(frozenset({n["P"], n["Q"]}), None) is False  # no route
     assert hooks.try_reroute(frozenset(), None) is False  # the first claim is not admissible
     assert hooks.try_reroute(frozenset({n["P"]}), 1.0) is False  # too long: 28.3 > 20
@@ -661,7 +661,7 @@ def test_initial_placement_goes_through_the_controller() -> None:
     assert math.isclose(w.agvs["A"].battery.level, 1000.0)
 
 
-# --- fix round 1 ---------------------------------------------------------------------------------------------------
+# --- stalled runs ---------------------------------------------------------------------------------------------------
 
 
 def stalled() -> TrapezoidalProfile:
@@ -735,8 +735,8 @@ def turning(profile: Any) -> AGVType:
 
 def stalls_after_its_turn(agvs: dict[str, str], goal: str, *, follower: bool = False) -> tuple[World, simpy.Process]:
     """N0 to N1 is 200 m, N2 and N3 lie above N1. A travels from N0 to `goal` and turns 5 s on N1; its type is swapped
-    during the first arc, so the run that starts on N1 after the turn cannot move it (spec §8.3). With `follower`, B
-    leaves K for N1 at 1.0."""
+    during the first arc, so the run that starts on N1 after the turn cannot move it. With `follower`, B leaves K for N1
+    at 1.0."""
     w = world(
         lambda env: build(
             env,
@@ -757,7 +757,7 @@ def stalls_after_its_turn(agvs: dict[str, str], goal: str, *, follower: bool = F
 
 
 def test_a_wait_behind_a_vehicle_that_stalls_is_reported_at_the_stall() -> None:
-    """Hole G. B follows A, waits on K for N0 from 1.0, then on N0 for N1 from 10.8; its review at 40.8 finds A moving
+    """B follows A, waits on K for N0 from 1.0, then on N0 for N1 from 10.8; its review at 40.8 finds A moving
     and it sleeps. A rests on N1 to turn (its tail on ``N0~N1``, nothing is released) and the run after the turn stalls
     at 140.208: the executor tells the controller, which reports B at that instant, with A ``STALLED``. A is not asked
     to make way."""
@@ -772,9 +772,9 @@ def test_a_wait_behind_a_vehicle_that_stalls_is_reported_at_the_stall() -> None:
 
 
 def test_a_stalled_vehicle_withdraws_the_claim_it_had_asked_for_ahead() -> None:
-    """Audit (i) 3.7: A's look-ahead claim of the leg N2 to N3, where C rests, is pending when A rests on N1 to turn.
-    The run after the turn stalls: A withdraws that claim, which it can never use, and keeps what it holds; it never
-    was a wait. Interrupted later, A takes effect at N1 and travels again."""
+    """A's look-ahead claim of the leg N2 to N3, where C rests, is pending when A rests on N1 to turn. The run after the
+    turn stalls: A withdraws that claim, which it can never use, and keeps what it holds; it never was a wait.
+    Interrupted later, A takes effect at N1 and travels again."""
     w, process = stalls_after_its_turn({"A": "N0", "C": "N3"}, "N3")
     w.env.run(until=1000.0)
     a = w.agvs["A"]
@@ -820,9 +820,9 @@ def assert_flowing(w: World) -> None:
 
 @pytest.mark.parametrize("length", [0.0, 1.0])
 def test_a_head_on_meeting_at_a_passing_place_completes_with_a_length(length: float) -> None:
-    """A from R to Z, B from Z to R, passing at P (capacity 2). Q and Y lead into dead ends, so each waits at the
-    entry for the whole rest of its route: the deadlock is resolved by stepping A aside to P, with a length as
-    without one. Before the trail cleared on P, A kept ``P~Q`` there and the second deadlock stood unresolved."""
+    """A from R to Z, B from Z to R, passing at P (capacity 2). Q and Y lead into dead ends, so each waits at the entry
+    for the whole rest of its route: the deadlock is resolved by stepping A aside to P, with a length as without one:
+    the trail clears on P, so A does not keep ``P~Q`` there and leave the second deadlock unresolved."""
     w = world(
         lambda env: build(
             env,
@@ -963,8 +963,8 @@ class ThroughTheGoal(ShortestDistanceRouter):
 
 def test_a_reroute_asked_of_an_agv_on_its_goal_ends_the_travel_as_arrived() -> None:
     """A step aside from ``S`` to ``T`` passes through the goal ``G``; at ``G`` the way on is blocked by C and the
-    policy asks for a reroute. The AGV has arrived (spec §7.9): the reroute succeeds with the one-node route and the
-    travel ends, holding only the node it stands on."""
+    policy asks for a reroute. The AGV has arrived: the reroute succeeds with the one-node route and the travel ends,
+    holding only the node it stands on."""
     policy = Scripted()
     router = ThroughTheGoal({})
     w = world(
@@ -996,7 +996,7 @@ def test_a_reroute_asked_of_an_agv_on_its_goal_ends_the_travel_as_arrived() -> N
     assert not w.fleet.executor.travels._resolutions  # the count of the goal is dropped, as on any arrival
 
 
-# --- a segment claimed again in a new direction (spec §6.6, §7.2 "Both directions") -------------------------------
+# --- a segment claimed again in a new direction --------------------------------------------------------------------
 
 
 def turn_at_a_bend(angle: float) -> float:
@@ -1039,8 +1039,8 @@ def traffic_at(w: World, t: float) -> list[tuple[str, str]]:
 
 
 def back_at_50(vw: float, **network: Any) -> World:
-    """Scenario ``base`` of audit (ii) with ``V~W`` `vw` m: A drives from U to W and rests there, with ``13 - (10 +
-    vw)`` m of its body on ``U~V``; B rests on V. At 50 A travels back to U and B asks for ``V -> U``."""
+    """Scenario ``base`` with ``V~W`` `vw` m: A drives from U to W and rests there, with ``13 - (10 + vw)`` m of its
+    body on ``U~V``; B rests on V. At 50 A travels back to U and B asks for ``V -> U``."""
     w = world(
         lambda env: short_line(env, vw, **network), {"A": "U", "B": "V"}, agv_type=reverser(), hold_back_dead_ends=False
     )
@@ -1054,7 +1054,7 @@ def back_at_50(vw: float, **network: Any) -> World:
 
 def test_a_vehicle_waits_while_a_reversing_body_still_lies_on_the_segment_and_goes_when_it_has_left() -> None:
     """Scenario ``base``: at rest on W, A claims ``U~V`` again, backward, with 0.5 m of its body still on it as it
-    arrived. Without the state B was granted ``U~V`` at once and the two bodies lay head-on on it until 51.1. B waits,
+    arrived. Without the state B would be granted ``U~V`` at once and the two bodies lie head-on on it. B waits,
     blocked by A, and is granted at the instant A's odometer reaches the old clear point of ``U~V``, 0.5 m into the arc
     ``W -> V``: no release and no other traffic event at that instant."""
     w = back_at_50(2.5)
@@ -1083,9 +1083,9 @@ def test_a_zone_of_capacity_two_over_the_segment_does_not_hide_the_reversing_bod
 
 
 def test_the_state_ends_when_the_holder_starts_its_own_leg_over_the_segment() -> None:
-    """Scenario ``short_same``, end (a) (Ruling A3-d): ``V~W`` is 1.0 m, so the old clear point of ``U~V`` lies 2.0 m
-    beyond V. A passes V at speed and starts its own leg ``V -> U`` 1.0 m after departing: from that instant its body
-    on ``U~V`` is taken in the new direction, and B is granted then, behind it."""
+    """Scenario ``short_same``, where the holder's own leg ends the state: ``V~W`` is 1.0 m, so the old clear point of
+    ``U~V`` lies 2.0 m beyond V. A passes V at speed and starts its own leg ``V -> U`` 1.0 m after departing: from that
+    instant its body on ``U~V`` is taken in the new direction, and B is granted then, behind it."""
     w = back_at_50(1.0)
     ended = ends(w)
     w.env.run()
@@ -1236,11 +1236,11 @@ def test_an_idle_holder_in_the_state_is_asked_to_make_way() -> None:
 
 
 def test_the_state_of_a_reclaim_granted_while_moving_ends_at_the_old_clear_point_inside_the_arc() -> None:
-    """End (b) for a re-claim granted while the holder moves: A leaves W at 50 with its claim back over ``U~V`` and U
-    still pending, U being held by C. C leaves U at 50.5 (C has no extent, so U is released as it departs), and A is
-    granted ``U~V`` while moving, 0.1 m into the arc ``W -> V``. The old clear point of ``U~V`` lies 0.5 m into that
-    arc: the state ends there, at the instant the release scheduled at A's departure would have freed ``U~V``, with no
-    release."""
+    """The end at the old clear point, for a re-claim granted while the holder moves: A leaves W at 50 with its claim
+    back over ``U~V`` and U still pending, U being held by C. C leaves U at 50.5 (C has no extent, so U is released as
+    it departs), and A is granted ``U~V`` while moving, 0.1 m into the arc ``W -> V``. The old clear point of ``U~V``
+    lies 0.5 m into that arc: the state ends there, at the instant the release scheduled at A's departure would have
+    freed ``U~V``, with no release."""
     w = world(
         lambda env: build(
             env,
@@ -1274,10 +1274,10 @@ def test_the_state_of_a_reclaim_granted_while_moving_ends_at_the_old_clear_point
 
 
 def test_without_kinematic_limits_the_state_ends_at_the_arrival_that_ends_the_arc() -> None:
-    """End (b) for a profile without limits: its clear points inside an arc are released at the next arrival (spec
-    §6.6). V is the root of the branches U and W, so A's claim back from W covers both legs and claims ``U~V`` again
-    at rest; its old clear point lies 0.5 m into the arc ``W -> V`` of 2.5 m, and the state ends at the arrival on V,
-    1.25 s after departure."""
+    """The end at the old clear point, for a profile without limits: its clear points inside an arc are released at the
+    next arrival. V is the root of the branches U and W, so A's claim back from W covers both legs and claims ``U~V``
+    again at rest; its old clear point lies 0.5 m into the arc ``W -> V`` of 2.5 m, and the state ends at the arrival on
+    V, 1.25 s after departure."""
     w = world(
         lambda env: build(
             env, [("U", 0, 0), ("V", 10, 0), ("W", 12.5, 0), ("X", 10, 10)], [("U", "V"), ("V", "W"), ("V", "X")]
@@ -1337,12 +1337,12 @@ def test_no_timer_of_the_state_outlives_the_arc_or_the_travel() -> None:
 
 
 def test_a_holder_granted_the_segment_again_in_the_direction_of_its_body_stays_in_the_state() -> None:
-    """A segment claimed again twice (spec §7.2, Ruling A3-n). A, blocked on W by C, is sent aside to U: at 10.0 it
-    claims ``U~V`` again, backward, with 0.5 m of its body on it, and is interrupted in its turn at 12.0, keeping the
-    segment in the state. At 20.0 it travels to V round the cycle ``W, K, U, V`` and, through look-ahead, is granted
-    ``U~V`` forward, the direction its body lies in: it stays in the state, with the record equal to the body, until its
-    odometer reaches the old clear point 0.5 m into ``W -> K``. B, on U, asks for ``U -> V`` at 20.5: it waits behind
-    A, named as its blocker, and is granted at that end."""
+    """A segment claimed again twice. A, blocked on W by C, is sent aside to U: at 10.0 it claims ``U~V`` again,
+    backward, with 0.5 m of its body on it, and is interrupted in its turn at 12.0, keeping the segment in the state. At
+    20.0 it travels to V round the cycle ``W, K, U, V`` and, through look-ahead, is granted ``U~V`` forward, the
+    direction its body lies in: it stays in the state, with the record equal to the body, until its odometer reaches the
+    old clear point 0.5 m into ``W -> K``. B, on U, asks for ``U -> V`` at 20.5: it waits behind A, named as its
+    blocker, and is granted at that end."""
     w, _ = claimed_again_twice()
     ledger, a = w.controller.ledger, w.agvs["A"]
     segment = w.controller.network.segment(w.nodes["U"], w.nodes["V"])
@@ -1369,8 +1369,7 @@ def test_a_holder_granted_the_segment_again_in_the_direction_of_its_body_stays_i
 def test_a_step_aside_that_empties_the_battery_fails_the_run_when_the_travel_routes_again(router: str) -> None:
     """A, on ``C1`` at 10 of 100 (a profile slowed by the level, the default), steps aside to ``PARK``, 10 m, to let B
     pass, and arrives there at a level of exactly 0. Routing again to its goal, it cannot move: the run fails
-    ``battery_depleted`` at 67.698 under every router. Before, a router that costs by time found no route and the
-    travel ended without a route (the second no-route path of a trip, Task 13 part 4, fix round 3)."""
+    ``battery_depleted`` at 67.698 under every router, also one that costs by time and finds no route."""
     from simulatte.failures import RunFailure
     from simulatte.intralogistics.routing import CongestionAwareRouter, FastestRouter
     from tests.intralogistics.traffic_support import may_give_up

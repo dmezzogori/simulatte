@@ -1,12 +1,19 @@
-"""The reference mission policies (companion §15, F-03, F-08 to F-16, F-24, F-34, A-31, A-33, T-04; design W77, W78,
-W83, W86, W88; plan 4's P4-D8, P4-D11, P4-D12, P4-D16, P4-D18; Task 56): ``OldestRequestNearestVehicle`` for missions
-A and B and ``ByAssignmentNearestVehicle`` for missions C.
+"""The reference mission policies: ``OldestRequestNearestVehicle`` for missions A and B and
+``ByAssignmentNearestVehicle`` for missions C.
 
-The states are SR-01's and SR-03A's, run with the named policies (``named_controller``, with ``AssignAtRelease`` for
-area assignment, W96) under ``WaitOnly``, some set by scripted commands: pallets created in rack slots before the run,
-areas assigned by the coordinator's ``apply`` at a chosen instant (outside the round a decision is any code's command,
-W25), missions given by the fleets' commands.
+Their rules, in short. A and B requests form one queue by opening time, and the oldest that can be served is served by
+the nearest free vehicle. The aisle rule: at most one active mission per rack aisle. The row rule: at most one per
+staging row. A request passed over for the aisle rule reserves its aisle for the rest of the question, so that no
+younger request takes it first.
+
+The states are those of the small reference plant (``sr01_config()``) and the transverse plant (``sr03a_config()``),
+run with the named policies (``named_controller``, with ``AssignAtRelease`` for area assignment) under ``WaitOnly``,
+some set by scripted commands: pallets created in rack slots before the run, areas assigned by the coordinator's
+``apply`` at a chosen instant (outside the round a decision is any code's command), missions given by the fleets'
+commands.
 Every answer of the mission slots is checked against the aisle and row rules when it is made (:class:`Checked`).
+``A1`` to ``A6`` and ``B1`` to ``B6`` name order 1's A and B missions in order of confirmation, as the chronology
+fixtures label them.
 """
 
 from __future__ import annotations
@@ -71,7 +78,7 @@ from tests.intralogistics.plant.test_policy_legality import lane_wait
 from tests.intralogistics.plant.test_rows import SEED_7125, SEED_7144
 
 STEPS = 200_000
-"""The cap of SimPy steps of each run: SR-03A to 3600 takes about 10,000."""
+"""The cap of SimPy steps of each run: the transverse plant to 3600 takes about 10,000."""
 
 
 # --- Recording and checking the answers ------------------------------------------------------------------------------
@@ -103,8 +110,8 @@ class Asked:
 
 
 def check(view: PlantView, answer: Assign, broken: list[str]) -> None:
-    """W77, F-34: an answer names no rack slot in an aisle held for its vehicle and no staging position in a row held
-    for it; each breach is added to `broken`."""
+    """The aisle and row rules: an answer names no rack slot in an aisle held for its vehicle and no staging position in
+    a row held for it; each breach is added to `broken`."""
     slot = rack_side(view, answer)
     if slot is not None and view.aisle_of(slot) in view.held_aisles(answer.agv):
         broken.append(f"{view.now}: {answer!r} into the held aisle {view.aisle_of(slot)}")
@@ -165,7 +172,7 @@ class Run:
         return found
 
     def lane_waits(self) -> list[TrafficWaitStarted]:
-        """The waits for a row (F-34: none under these policies): ``held`` or ``gated`` by
+        """The waits for a row (none under these policies): ``held`` or ``gated`` by
         ``test_policy_legality.lane_wait``, read when each wait starts."""
         return [event for event, kind in self.zone_waits if kind in ("held", "gated")]
 
@@ -198,8 +205,8 @@ def named_run(
     **slots: Any,
 ) -> Run:
     """`config` with the named policies of ``named_controller`` and ``AssignAtRelease``, under which the states of these
-    tests were set (W96; `slots` replacing them), the recorded mission slots
-    and the fixed demand `orders` (or `demand`), ``PlantInvariants`` after every event."""
+    tests were set (`slots` replacing them), the recorded mission slots and the fixed demand `orders` (or `demand`),
+    ``PlantInvariants`` after every event."""
     ab, c = slots.pop("missions_ab", Checked()), slots.pop("missions_c", CheckedC())
     env = plant_environment(config)
     controller = named_controller(
@@ -255,7 +262,8 @@ def assign_at(plant: Plant, t: float, sequence: int, area: int) -> None:
 
 
 NO_RELEASE = {"production.k": 100}
-"""SR-01's ``k`` lowered to 100 s: an order issued at 600 with SR-01's lead of 1200 s is released, and production
+"""The small reference plant's ``k`` lowered to 100 s: an order issued at 600 with the plant's lead of 1200 s is
+released, and production
 starts, at 1700, so that no pallet is ready before then; areas are assigned by script."""
 
 
@@ -265,7 +273,7 @@ def pallet_of(plant: Plant, pallet_id: str) -> Pallet:
 
 
 def quiet(config: PlantConfig, orders: Any = (), **slots: Any) -> Plant:
-    """`config` with the named policies and ``AssignAtRelease`` (W96), its mission slots deciding nothing (``IdleSlot``)
+    """`config` with the named policies and ``AssignAtRelease``, its mission slots deciding nothing (``IdleSlot``)
     unless given in `slots`, and the fixed demand `orders`: a state set by script, at which the test asks a policy
     itself (:func:`ask`)."""
     slots = {"area_assignment": "AssignAtRelease", "missions_ab": IdleSlot(), "missions_c": IdleSlot(), **slots}
@@ -290,7 +298,7 @@ def described(answer: Assign | None) -> tuple[str, str, str] | None:
     return None if answer is None else (answer.pallet.id, answer.destination.id, answer.agv.id)
 
 
-# --- The queue of requests (W78, W86, P4-D18) ------------------------------------------------------------------------
+# --- The queue of requests --------------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -299,11 +307,11 @@ def described(answer: Assign | None) -> tuple[str, str, str] | None:
     ids=["B at 600", "B at 604", "B at 605.5", "tie at 605"],
 )
 def test_the_a_and_b_requests_form_one_queue_by_opening_time(assigned: float | str, first: str) -> None:
-    """W78, P4-D18: A and B requests in one queue by opening time, not A before B. SR-01 with a stock pallet of S1 in
-    ``rack-W0/23`` and order 1's area assigned by script; at 606 the policy is asked, A-1 and B-1 free: the A request of
-    ``pallet-1`` opened at ``view.ready_at(pallet-1)`` = 605 and the B request of S1 at ``order.assigned_at``; the
-    older is served. At a tie (the area assigned at the instant ``pallet-1`` is created, after it) the B request comes
-    first (W86): its key ``(605, 0, 1, 0)`` before ``(605, 1, 1)``."""
+    """A and B requests in one queue by opening time, not A before B. The small reference plant with a stock pallet of
+    S1 in ``rack-W0/23`` and order 1's area assigned by script; at 606 the policy is asked, A-1 and B-1 free: the A
+    request of ``pallet-1`` opened at ``view.ready_at(pallet-1)`` = 605 and the B request of S1 at
+    ``order.assigned_at``; the older is served. At a tie (the area assigned at the instant ``pallet-1`` is created,
+    after it) the B request comes first: its key ``(605, 0, 1, 0)`` before ``(605, 1, 1)``."""
     config = sr01_config()
     plant = quiet(config, orders_of(config, SR01_ROWS[0]), area_assignment=IdleSlot())
     (held,) = stock(plant, "S1", (0, 23))
@@ -326,7 +334,7 @@ def test_the_a_and_b_requests_form_one_queue_by_opening_time(assigned: float | s
     assert ready == 605.0
     assert order.assigned_at == (ready if assigned == "tie" else assigned)
     (order,) = plant.orders()
-    destination = order.area.positions[32].id  # row 3, column 11: the first expected position (A-30)
+    destination = order.area.positions[32].id  # row 3, column 11: the first expected position
     expected = (held.id, destination, "B-1") if first == "B" else ("pallet-1", None, "A-1")
     (answer,) = answers
     found = described(answer)
@@ -338,10 +346,10 @@ def test_the_a_and_b_requests_form_one_queue_by_opening_time(assigned: float | s
 
 
 def test_two_a_requests_ready_at_one_instant_go_by_ordinal() -> None:
-    """W86: SR-03A's order 1 (S1 and S2) is released at 300 on two of the three lines, and both pallets are ready at
-    305: two A requests of one opening time, served by ``view.ordinal``, the smaller first. Asked at 305.5 with the four
-    AB vehicles free and nothing assigned, the policy gives the smaller ordinal; with that pallet's mission confirmed by
-    script, it gives the other (a ready pallet whose A mission is confirmed is skipped)."""
+    """The transverse plant's order 1 (S1 and S2) is released at 300 on two of the three lines, and both pallets are
+    ready at 305: two A requests of one opening time, served by ``view.ordinal``, the smaller first. Asked at 305.5 with
+    the four AB vehicles free and nothing assigned, the policy gives the smaller ordinal; with that pallet's mission
+    confirmed by script, it gives the other (a ready pallet whose A mission is confirmed is skipped)."""
     config = sr03a_config()
     plant = quiet(config, orders_of(config, SR03A_ROWS[0]), area_assignment=IdleSlot())
     view = plant.coordinator.view
@@ -362,11 +370,11 @@ def test_two_a_requests_ready_at_one_instant_go_by_ordinal() -> None:
 
 
 def test_two_b_requests_go_by_sequence_then_position() -> None:
-    """W86: two orders (issued at 600 and 600.5) assigned at one instant (``area-0.0`` and ``area-0.1`` of SR-01 at
-    601), order 1 composed ``[(S2, 2), (S1, 4)]`` and order 2 ``[(S1, 4), (S2, 2)]``: their B requests share the
-    opening time, and go by order sequence, then position in the composition. With stock of S1 only, order 1's request
-    of S1 (position 1) comes before order 2's of S1 (position 0); with stock of both, order 1's request of S2 (position
-    0). Nothing is released before 1700, so no A request is open."""
+    """Two orders (issued at 600 and 600.5) assigned at one instant (``area-0.0`` and ``area-0.1`` of the small
+    reference plant at 601), order 1 composed ``[(S2, 2), (S1, 4)]`` and order 2 ``[(S1, 4), (S2, 2)]``: their B
+    requests share the opening time, and go by order sequence, then position in the composition. With stock of S1 only,
+    order 1's request of S1 (position 1) comes before order 2's of S1 (position 0); with stock of both, order 1's
+    request of S2 (position 0). Nothing is released before 1700, so no A request is open."""
     config = sr01_config().with_overrides(NO_RELEASE)
     rows = ((600.0, (("S2", 2), ("S1", 4))), (600.5, (("S1", 4), ("S2", 2))))
     for skus, expected in ((("S1",), ("S1", "area-0.0")), (("S1", "S2"), ("S2", "area-0.0"))):
@@ -384,7 +392,7 @@ def test_two_b_requests_go_by_sequence_then_position() -> None:
 
 
 def test_a_b_request_without_stock_gives_way_to_the_next_sku() -> None:
-    """F-24, P4-D18: SR-01's order 1 assigned at 601 with stock of S2 only: the request of S1 (position 0) has no
+    """The small reference plant's order 1 assigned at 601 with stock of S2 only: the request of S1 (position 0) has no
     candidate and the request of S2 of the same order is served; nothing is reserved for the request offered nothing."""
     config = sr01_config().with_overrides(NO_RELEASE)
     plant = quiet(config, orders_of(config, SR01_ROWS[0]), area_assignment=IdleSlot())
@@ -397,8 +405,8 @@ def test_a_b_request_without_stock_gives_way_to_the_next_sku() -> None:
 
 
 def test_the_nearest_vehicle_and_the_tie_by_index() -> None:
-    """§15, P4-D11, P4-D12: the nearest free vehicle by ``route_length`` from ``start_node``, ties within 1e-9 m by the
-    fleet's order. SR-03A's AB-1 and AB-2 stand on ``PA`` and AB-3 and AB-4 on ``PB``: at 305.5 the pallet of the
+    """The nearest free vehicle by ``route_length`` from ``start_node``, ties within 1e-9 m by the fleet's order. The
+    transverse plant's AB-1 and AB-2 stand on ``PA`` and AB-3 and AB-4 on ``PB``: at 305.5 the pallet of the
     smaller ordinal goes to AB-1 (at equal distance with AB-2, nearer than AB-3 and AB-4)."""
     config = sr03a_config()
     plant = quiet(config, orders_of(config, SR03A_ROWS[0]), area_assignment=IdleSlot())
@@ -422,7 +430,7 @@ def test_the_nearest_vehicle_and_the_tie_by_index() -> None:
 
 
 def test_with_no_free_a_vehicle_a_b_request_is_served() -> None:
-    """§15, P4-D18: under separate management (SR-03A with fleets A of one vehicle and B of two), at 305 two pallets
+    """Under separate management (the transverse plant with fleets A of one vehicle and B of two), at 305 two pallets
     are ready and A-1 is given the first by script; asked at 306, after order 1's area is assigned at 306 with stock of
     S1 in ``rack-W1``, the policy finds the older A request without a free A vehicle and serves the younger B
     request."""
@@ -470,7 +478,8 @@ class Counting:
 
 
 def test_no_helper_draw_without_a_free_vehicle_and_one_ask_per_request() -> None:
-    """R-02, F-24 (the stage's reading of "draw counts in debug mode"): in SR-01 to 3600 with ``RandomNearestSlot`` and
+    """A helper is asked, and its stream drawn, only for a request that a free vehicle could serve: in the small
+    reference plant to 3600 with ``RandomNearestSlot`` and
     ``RandomPallet``, at every question of the missions A and B slot the stream ``policy.storage`` is unchanged when no
     A vehicle is free, and ``policy.retrieval`` when no B vehicle is free; each helper is asked at most once per
     subject (a pallet, an order and SKU) and question; and both streams were drawn from."""
@@ -511,7 +520,7 @@ def test_no_helper_draw_without_a_free_vehicle_and_one_ask_per_request() -> None
 
 
 def test_the_storage_helpers_second_slot_when_the_first_is_in_a_held_aisle() -> None:
-    """W77, F-24 (the ruling on the review's point 6): in SR-03A the two pallets ready at 305 go to AB-1 and AB-2 in
+    """In the transverse plant the two pallets ready at 305 go to AB-1 and AB-2 in
     one round. ``RandomNearestSlot`` ranks the slots of ``rack-W0`` first; AB-1's mission holds ``aisle:W0``, so the
     storage answer for the second pallet starts with a slot of that aisle, held for AB-2, and the A mission takes the
     first slot of the answer outside it, in ``aisle:W1``. That question spends one storage draw."""
@@ -550,8 +559,9 @@ def test_the_storage_helpers_second_slot_when_the_first_is_in_a_held_aisle() -> 
 
 
 def test_under_shared_management_a_and_b_draw_on_one_pool() -> None:
-    """§15, F-02: in SR-03A (shared management of A and B) the A and B requests are served from the one AB fleet: every
-    A and B answer names a vehicle of it, and each of the four AB vehicles is given A and B missions over the run."""
+    """In the transverse plant (shared management of A and B) the A and B requests are served from the one AB fleet:
+    every A and B answer names a vehicle of it, and each of the four AB vehicles is given A and B missions over the
+    run."""
     run = named_run(sr03a_config(), orders_of(sr03a_config(), *SR03A_ROWS))
     checked_run(run.plant, steps=STEPS)()
     assert run.plant.env.failure is None
@@ -571,7 +581,7 @@ def test_under_shared_management_a_and_b_draw_on_one_pool() -> None:
 
 
 def test_the_c_slot_by_decreasing_row() -> None:
-    """§15, A-33: SR-01's order 1 is loaded from its pick columns by decreasing row, column 11 then column 10
+    """The small reference plant's order 1 is loaded from its pick columns by decreasing row, column 11 then column 10
     (``area-0.0/32``, ``/21``, ``/10``, ``/31``, ``/20``, ``/9``), every C mission by C-1, the first at the truck's
     admission at 1800."""
     config = sr01_config()
@@ -621,7 +631,7 @@ class Dedication(CheckedC):
 
 
 def test_the_c_slot_by_assignment_and_dedication() -> None:
-    """§15, F-03: SR-03A with dedicated management of fleet C. At every C answer the vehicle is the truck's dedicated
+    """The transverse plant with dedicated management of fleet C. At every C answer the vehicle is the truck's dedicated
     vehicle when it has one, and otherwise a vehicle dedicated to no truck (a vehicle dedicated elsewhere is never
     chosen); no docked order of smaller assignment sequence had a pallet that a vehicle allowed to it could take outside
     a held row. Trucks of both docks are loaded, and at some answers both are at their docks."""
@@ -640,9 +650,9 @@ def test_the_c_slot_by_assignment_and_dedication() -> None:
 
 
 def test_the_c_slot_is_asked_after_a_mission_revoked() -> None:
-    """F-24, E-08: the missions C slot listens to ``MISSION_REVOKED``. In SR-01 B-1 is given two B missions by script at
-    601, the second queued; its revocation at 610 raises ``MISSION_REVOKED``, and ``ByAssignmentNearestVehicle`` is
-    asked at 610 with it raised (and answers None: no truck is at a dock)."""
+    """The missions C slot listens to ``MISSION_REVOKED``. In the small reference plant B-1 is given two B missions by
+    script at 601, the second queued; its revocation at 610 raises ``MISSION_REVOKED``, and
+    ``ByAssignmentNearestVehicle`` is asked at 610 with it raised (and answers None: no truck is at a dock)."""
     config = sr01_config().with_overrides(NO_RELEASE)
     asked: list[tuple[float, frozenset[str], Any]] = []
 
@@ -672,9 +682,9 @@ def test_the_c_slot_is_asked_after_a_mission_revoked() -> None:
 
 
 def test_a_charged_vehicle_is_free_when_it_leaves_its_station() -> None:
-    """P4-D8 (F-15, W55): in SR-02 (battery active, initial charge 0.2, ``ThresholdThenFull``) A-1 charges from the
-    start and is not free until it leaves station A; the line's first pallet, ready at 605, gets its A mission at the
-    instant of A-1's ``charging.left``, through ``PLACE_FREED``, at 814.1."""
+    """In the small plant with batteries (``sr02_config()``: battery active, initial charge 0.2, ``ThresholdThenFull``)
+    A-1 charges from the start and is not free until it leaves station A; the line's first pallet, ready at 605, gets
+    its A mission at the instant of A-1's ``charging.left``, through ``PLACE_FREED``, at 814.1."""
     config = sr02_config()
     run = named_run(config, orders_of(config, SR01_ROWS[0]))
     checked_run(run.plant, steps=STEPS, until=900.0)()
@@ -682,23 +692,24 @@ def test_a_charged_vehicle_is_free_when_it_leaves_its_station() -> None:
     left = [float(e.t) for e in run.of(ChargingLeft) if e.agv == "A-1"]
     first = next(e for e in run.of(MissionConfirmed) if e.agv == "A-1")
     assert first.origin == "stand-L1/0" and first.pallet == "pallet-0"  # the line's first pallet, ready at 605
-    assert float(first.t) == left[0] == approx(814.1)  # P4-D8's text: A-1 leaves station A at 814.1 s
+    assert float(first.t) == left[0] == approx(814.1)  # A-1 leaves station A at 814.1 s
     (asked,) = [a for a in run.ab.asked if a.t == first.t and a.answer is not None]
     assert "place_freed" in asked.raised
 
 
-# --- The aisle rule and the order of service (W77, W78, W86, W88) ---------------------------------------------------
+# --- The aisle rule and the order of service
+# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
     ("config", "rows"),
     [(sr01_config(), SR01_ROWS), (sr03a_config(), SR03A_ROWS)],
-    ids=["SR-01", "SR-03A"],
+    ids=["sr01", "sr03a"],
 )
 def test_a_held_aisle_is_never_assigned(config: PlantConfig, rows: Any) -> None:
-    """W77: in runs of SR-01 and SR-03A to 3600 under ``WaitOnly``, no answer of the missions slots names a rack slot
-    in an aisle held for its vehicle (nor a staging position in a row held for it, F-34), checked at each answer as
-    plan 3b's ``test_aisles.py`` does; no wait for a lane zone starts."""
+    """In runs of the small reference plant and the transverse plant to 3600 under ``WaitOnly``, no answer of the
+    missions slots names a rack slot in an aisle held for its vehicle (nor a staging position in a row held for it),
+    checked at each answer as ``test_aisles.py`` does; no wait for a lane zone starts."""
     run = named_run(config, orders_of(config, *rows))
     checked_run(run.plant, steps=STEPS)()
     assert run.plant.env.failure is None and run.plant.env.now == 3600.0
@@ -707,9 +718,9 @@ def test_a_held_aisle_is_never_assigned(config: PlantConfig, rows: Any) -> None:
 
 
 def test_a_request_passed_over_is_confirmed_at_aisle_left() -> None:
-    """W77, W88: in SR-01, at 631.9 A-1 concludes its first A mission standing in ``aisle:W0``; the B request of S1
-    (open since 600) is passed over and reserves the aisle, so the A request of ``pallet-2`` is not served and A-1 is
-    sent to rest. B1 is confirmed at A-1's ``AISLE_LEFT``, 633.449, not later; the next A mission is confirmed at
+    """In the small reference plant, at 631.9 A-1 concludes its first A mission standing in ``aisle:W0``; the B request
+    of S1 (open since 600) is passed over and reserves the aisle, so the A request of ``pallet-2`` is not served and A-1
+    is sent to rest. B1 is confirmed at A-1's ``AISLE_LEFT``, 633.449, not later; the next A mission is confirmed at
     B-1's ``AISLE_LEFT`` after its pick-up, 660.349: the release each waits for."""
     config = sr01_config()
     run = named_run(config, demand=builtin_demand(composer=FixedComposer()))
@@ -719,7 +730,7 @@ def test_a_request_passed_over_is_confirmed_at_aisle_left() -> None:
     a_left, b_left = run.left("A-1", "aisle:"), run.left("B-1", "aisle:")
     b1 = next(e for e in run.of(MissionConfirmed) if e.agv == "B-1")
     a2 = [e for e in run.of(MissionConfirmed) if e.agv == "A-1"][1]
-    # the hand chronology under reading R (acceptance record): 631.9 + s and 654.049 + 6.3, s = sqrt(2.4)
+    # the hand-derived chronology of the named policies: 631.9 + s and 654.049 + 6.3, s = sqrt(2.4)
     assert float(b1.t) == a_left[0] == approx(633.4491933384829)
     assert float(a2.t) == b_left[0] == approx(660.3491933384829)
     asked = next(a for a in run.ab.asked if a.t == b1.t and a.answer is not None)
@@ -732,11 +743,11 @@ def test_a_request_passed_over_is_confirmed_at_aisle_left() -> None:
     ids=["A older", "tie", "B older"],
 )
 def test_the_oldest_request_first_across_fleets(assigned: float | str, served: str) -> None:
-    """W78, W86: SR-01 with a stock pallet of S1 in ``rack-W0/23``; A-1's first A mission holds ``aisle:W0`` from 605;
-    the A request of ``pallet-2`` opens at 625.3 and the B request of S1 when order 1 is assigned by script. The older
-    request is served first whatever its fleet: assigned at 630, the A request at 631.9 (A-1 concludes in the aisle,
-    which is not held for itself) and B1 after A2; assigned at 625.3, the instant ``pallet-2`` is created (a tie of
-    opening times), or at 620, the B request at A-1's ``AISLE_LEFT`` (633.449) and A2 at B-1's ``AISLE_LEFT``."""
+    """The small reference plant with a stock pallet of S1 in ``rack-W0/23``; A-1's first A mission holds ``aisle:W0``
+    from 605; the A request of ``pallet-2`` opens at 625.3 and the B request of S1 when order 1 is assigned by script.
+    The older request is served first whatever its fleet: assigned at 630, the A request at 631.9 (A-1 concludes in the
+    aisle, which is not held for itself) and B1 after A2; assigned at 625.3, the instant ``pallet-2`` is created (a tie
+    of opening times), or at 620, the B request at A-1's ``AISLE_LEFT`` (633.449) and A2 at B-1's ``AISLE_LEFT``."""
     config = sr01_config()
     run = named_run(config, orders_of(config, SR01_ROWS[0]), area_assignment=IdleSlot())
     (held,) = stock(run.plant, "S1", (0, 23))
@@ -768,10 +779,10 @@ def test_the_oldest_request_first_across_fleets(assigned: float | str, served: s
 
 
 def test_a_passed_over_request_keeps_its_place() -> None:
-    """P4-D18, W88: SR-01 with a stock pallet of S1 in ``rack-W0/23`` and order 1 assigned at 620, while A-1's first A
-    mission holds ``aisle:W0``: the B request is passed over at 620, at 625.3 (``pallet-2`` ready) and at 631.9, each
-    time reserving the aisle, and is served at A-1's ``AISLE_LEFT``, before the younger A request of ``pallet-2`` for
-    the same aisle, which is served at B-1's ``AISLE_LEFT``."""
+    """The small reference plant with a stock pallet of S1 in ``rack-W0/23`` and order 1 assigned at 620, while A-1's
+    first A mission holds ``aisle:W0``: the B request is passed over at 620, at 625.3 (``pallet-2`` ready) and at 631.9,
+    each time reserving the aisle, and is served at A-1's ``AISLE_LEFT``, before the younger A request of ``pallet-2``
+    for the same aisle, which is served at B-1's ``AISLE_LEFT``."""
     config = sr01_config()
     run = named_run(config, orders_of(config, SR01_ROWS[0]), area_assignment=IdleSlot())
     (held,) = stock(run.plant, "S1", (0, 23))
@@ -820,17 +831,18 @@ class Holding:
     ],
     ids=["served", "same aisle reserved", "no free B vehicle", "another aisle"],
 )
-def test_w88_the_reservation(
+def test_a_request_passed_over_for_its_aisle_reserves_it_within_the_question(
     config: PlantConfig, row: Any, held: dict[str, Any], no_free: tuple[str, ...], expected: str | None
 ) -> None:
-    """W88 at one question, asked 6 s after order 1's issue with the view's ``held_aisles`` and ``free_vehicles``
-    replaced for some vehicles and fleets (:class:`Holding`): order 1's B request (assigned 1 s after the issue, stock
-    of S1 in the first rack's last slot, in ``aisle:W0``) is older than the A request of the line's first pallet (ready
-    5 s after the issue). In SR-01 the B request is served when nothing holds its aisle. Passed over for the aisle rule
-    (``aisle:W0`` held for B-1), it reserves the aisle, and the younger A request, whose slots are all in that aisle, is
-    not served: None. Offered no candidate (no free B vehicle), it reserves nothing, and the A request is served in the
-    same aisle. In SR-03A, with ``aisle:W0`` held for every AB vehicle, the A request passes over the slots of the
-    reserved aisle at the head of its storage answer and takes the first slot in ``aisle:W1``."""
+    """The reservation at one question, asked 6 s after order 1's issue with the view's ``held_aisles`` and
+    ``free_vehicles`` replaced for some vehicles and fleets (:class:`Holding`): order 1's B request (assigned 1 s after
+    the issue, stock of S1 in the first rack's last slot, in ``aisle:W0``) is older than the A request of the line's
+    first pallet (ready 5 s after the issue). In the small reference plant the B request is served when nothing holds
+    its aisle. Passed over for the aisle rule (``aisle:W0`` held for B-1), it reserves the aisle, and the younger A
+    request, whose slots are all in that aisle, is not served: None. Offered no candidate (no free B vehicle), it
+    reserves nothing, and the A request is served in the same aisle. In the transverse plant, with ``aisle:W0`` held for
+    every AB vehicle, the A request passes over the slots of the reserved aisle at the head of its storage answer and
+    takes the first slot in ``aisle:W1``."""
     orders = orders_of(config, row)
     plant = quiet(config, orders, area_assignment=IdleSlot())
     stock(plant, "S1", (0, 23))
@@ -858,23 +870,24 @@ def test_w88_the_reservation(
 
 
 def test_as_first_worded_reserves_nothing() -> None:
-    """``AsFirstWorded`` (``named.py``, W88's measurements): with the reservation off, SR-01's A-1 takes the A request
-    of ``pallet-2`` at 631.9, standing in the aisle, and B1 waits until A-1 has stored the line's six pallets: it is
-    confirmed at 760.3, as the superseded derivation of the acceptance record has it."""
+    """``AsFirstWorded`` (``named.py``; the variant that measures what the reservation costs): with the reservation
+    off, the small reference plant's A-1 takes the A request of ``pallet-2`` at 631.9, standing in the aisle, and the
+    first B mission waits until A-1 has stored the line's six pallets: it is confirmed at 760.3."""
     config = sr01_config()
     run = named_run(config, demand=builtin_demand(composer=FixedComposer()), missions_ab=AsFirstWorded())
     checked_run(run.plant, steps=STEPS, until=800.0)()
     a2 = [e for e in run.of(MissionConfirmed) if e.agv == "A-1"][1]
     b1 = next(e for e in run.of(MissionConfirmed) if e.agv == "B-1")
-    # the superseded derivation of the acceptance record ("as first worded"): A2 at 631.9, B1 at 760.3
+    # derived by hand for the policy without the reservation: the second A mission at 631.9, the first B at 760.3
     assert float(a2.t) == approx(631.9) and float(b1.t) == approx(760.3)
 
 
-# --- The row rule (F-34, P4-D16, W83) --------------------------------------------------------------------------------
+# --- The row rule
+# ------------------------------------------------------------------------------------------------------
 
 Q4 = {"demand.Q": 4, "demand.composition": fixed_composer(("S1", 2), ("S2", 2))}
-"""SR-01 with orders of four pallets: an order's last pallet is in row 3 of column 10, where the next order assigned
-to the area drops its first pallet (row 3 of column 11)."""
+"""The small reference plant with orders of four pallets: an order's last pallet is in row 3 of column 10, where the
+next order assigned to the area drops its first pallet (row 3 of column 11)."""
 Q4_ROWS = tuple((600.0 * n, (("S1", 2), ("S2", 2))) for n in range(1, 7))
 
 
@@ -887,12 +900,12 @@ Q4_ROWS = tuple((600.0 * n, (("S1", 2), ("S2", 2))) for n in range(1, 7))
         ),
         (Q4, Q4_ROWS),
     ],
-    ids=["SR-01 with two B and two C vehicles", "SR-01 with orders of four pallets"],
+    ids=["two B and two C vehicles", "orders of four pallets"],
 )
 def test_a_held_row_is_never_assigned(overrides: dict[str, Any], rows: Any) -> None:
-    """F-34, W83: in runs of SR-01 with two B and two C vehicles, and with orders of four pallets, to 3600 under
-    ``WaitOnly``, no answer of the mission slots names a staging position in a row held for its vehicle (nor a rack
-    slot in an aisle held for it), no wait for a lane zone starts and the invariants hold (at most one vehicle on a
+    """In runs of the small reference plant with two B and two C vehicles, and with orders of four pallets, to 3600
+    under ``WaitOnly``, no answer of the mission slots names a staging position in a row held for its vehicle (nor a
+    rack slot in an aisle held for it), no wait for a lane zone starts and the invariants hold (at most one vehicle on a
     row's nodes). With two C vehicles, at the admission of order 1's truck (1800) C-1 is given the pallet of row 3 and
     C-2 the pallet of row 2 of column 11, both in one round."""
     config = sr01_config().with_overrides(overrides)
@@ -907,13 +920,13 @@ def test_a_held_row_is_never_assigned(overrides: dict[str, Any], rows: Any) -> N
 
 
 def test_a_held_row_is_never_assigned_while_a_b_vehicle_stands_in_it() -> None:
-    """F-34, W83: SR-01 with two B vehicles, order 1 (six pallets of S1) on ``area-0.0`` and order 2 on ``area-0.1``,
-    assigned at 601, with missions given by script at 601: B-2 to ``area-0.1/32`` and then, queued, to ``area-0.0/32``;
-    B-1 to ``area-0.0/21`` and then ``/10``. B-2's drop-off at ``area-0.0/32`` is the third of column 11 and opens
-    column 10: the next drop position, ``area-0.0/31``, is in row 3, where B-2 stands. B-1, free on ``PB``, is the
-    nearest free B vehicle to the stock pallet, and the row is held for it (``held_rows`` leaves out B-2 itself): the
-    policy answers None. The B mission is confirmed at the instant of B-2's ``ROW_LEFT``, its departure from the row's
-    access node on its rest move; no wait for a lane zone. Nothing is released before 1700."""
+    """The small reference plant with two B vehicles, order 1 (six pallets of S1) on ``area-0.0`` and order 2 on
+    ``area-0.1``, assigned at 601, with missions given by script at 601: B-2 to ``area-0.1/32`` and then, queued, to
+    ``area-0.0/32``; B-1 to ``area-0.0/21`` and then ``/10``. B-2's drop-off at ``area-0.0/32`` is the third of column
+    11 and opens column 10: the next drop position, ``area-0.0/31``, is in row 3, where B-2 stands. B-1, free on ``PB``,
+    is the nearest free B vehicle to the stock pallet, and the row is held for it (``held_rows`` leaves out B-2 itself):
+    the policy answers None. The B mission is confirmed at the instant of B-2's ``ROW_LEFT``, its departure from the
+    row's access node on its rest move; no wait for a lane zone. Nothing is released before 1700."""
     config = sr01_config().with_overrides({"fleets.N_B": 2, "network.parking_capacity.B": 2, **NO_RELEASE})
     run = named_run(config, orders_of(config, (600.0, (("S1", 6),)), (600.5, (("S2", 6),))), area_assignment=IdleSlot())
     plant, view = run.plant, run.view
@@ -947,7 +960,7 @@ def test_a_held_row_is_never_assigned_while_a_b_vehicle_stands_in_it() -> None:
 
 
 def test_a_held_row_is_never_assigned_until_the_c_mission_concludes() -> None:
-    """F-34, P4-D16, W83: SR-01 with orders of four pallets. Order 1's last pallet is picked from ``area-0.0/31``
+    """The small reference plant with orders of four pallets. Order 1's last pallet is picked from ``area-0.0/31``
     (row 3), which frees the area: order 3 is assigned to it at once, and its first drop position, ``area-0.0/32``, is
     in row 3, held by the C mission until it concludes at the truck. The policy answers None at the assignment and at
     C-1's ``ROW_LEFT`` out of row 3 (the departure between the C mission's confirmation and its conclusion; 1940.7 in
@@ -969,11 +982,11 @@ def test_a_held_row_is_never_assigned_until_the_c_mission_concludes() -> None:
 
 
 def test_a_held_row_is_freed_by_a_revocation() -> None:
-    """F-34, F-10: SR-01 with order 1's truck arriving at 900 and the missions C given by script: at the admission C-1
-    is given the pallet of ``area-0.0/32`` and, queued after it, that of ``area-0.0/10`` (row 1). B6's drop position,
-    ``area-0.0/9``, is in row 1, held by the queued C mission: the policy answers None when B5 concludes (933.149) and
-    at A-1's ``AISLE_LEFT`` (938.398, the aisle then free). The queued mission is revoked at 940: B6 is confirmed at
-    940, at ``MISSION_REVOKED``."""
+    """The small reference plant with order 1's truck arriving at 900 and the missions C given by script: at the
+    admission C-1 is given the pallet of ``area-0.0/32`` and, queued after it, that of ``area-0.0/10`` (row 1). B6's
+    drop position, ``area-0.0/9``, is in row 1, held by the queued C mission: the policy answers None when B5 concludes
+    (933.149) and at A-1's ``AISLE_LEFT`` (938.398, the aisle then free). The queued mission is revoked at 940: B6 is
+    confirmed at 940, at ``MISSION_REVOKED``."""
     config = sr01_config()
     order = timed_order(1, 600.0, (("S1", 4), ("S2", 2)), arrival=900.0)
     run = named_run(config, [order], missions_c=IdleSlot())
@@ -1009,7 +1022,7 @@ def test_a_held_row_is_freed_by_a_revocation() -> None:
 
 
 def test_three_rows_of_a_column_at_once() -> None:
-    """F-34, P4-D16 (the stage's ruling on the aisle rule): SR-03A with three stock pallets of S1, two in ``rack-W0``
+    """The transverse plant with three stock pallets of S1, two in ``rack-W0``
     and one in ``rack-W1``, and order 1 assigned at 301: one AB vehicle is given the first pallet of ``rack-W0`` for
     row 3 and another the pallet of ``rack-W1`` for row 2 at 301; the second pallet of ``rack-W0`` waits for its
     aisle, which the first B mission holds until its pick-up, and is given to a third AB vehicle for row 1 at the first
@@ -1058,14 +1071,14 @@ class Gated(Checked):
 
 
 def test_the_row_rule_under_shared_management() -> None:
-    """F-34, W83 under shared management (SR-03A, four AB vehicles, one production line, storage into ``rack-W1`` by a
-    test helper): order 1 (six of S1) on ``area-0.0`` and order 2 on ``area-1.0`` from 301, missions by script: AB-4 to
-    ``area-1.0/32`` and then, queued, to ``area-0.0/32``; AB-3 to ``area-0.0/21`` and ``/10``. The missions slot answers
-    None until AB-4's drop-off at ``area-0.0/32``, which opens column 10. Then the B request of order 1 (open since
-    301) has a stock pallet in ``rack-W0``, whose nearest free vehicle is AB-2, on ``PA``; row 3, where AB-4 stands
-    after its drop-off, is held for AB-2, so the request waits (passed over for the row, which reserves nothing) while
-    the younger A request of the line's pallet is served by AB-1 at that instant. The B mission is confirmed for AB-2 at
-    AB-4's ``ROW_LEFT``."""
+    """The row rule under shared management (the transverse plant, four AB vehicles, one production line, storage into
+    ``rack-W1`` by a test helper): order 1 (six of S1) on ``area-0.0`` and order 2 on ``area-1.0`` from 301, missions by
+    script: AB-4 to ``area-1.0/32`` and then, queued, to ``area-0.0/32``; AB-3 to ``area-0.0/21`` and ``/10``. The
+    missions slot answers None until AB-4's drop-off at ``area-0.0/32``, which opens column 10. Then the B request of
+    order 1 (open since 301) has a stock pallet in ``rack-W0``, whose nearest free vehicle is AB-2, on ``PA``; row 3,
+    where AB-4 stands after its drop-off, is held for AB-2, so the request waits (passed over for the row, which
+    reserves nothing) while the younger A request of the line's pallet is served by AB-1 at that instant. The B mission
+    is confirmed for AB-2 at AB-4's ``ROW_LEFT``."""
     config = sr03a_config().with_overrides({"demand.Q": 6, "production.N_lines": 1})
     gate = Gated()
     orders = orders_of(config, (300.0, (("S1", 6),)), (300.5, (("S2", 6),)))
@@ -1097,7 +1110,7 @@ def test_the_row_rule_under_shared_management() -> None:
     (dropped,) = scripted
     drop = dropped.concluded_at
     assert dropped.destination.id == "area-0.0/32" and drop is not None
-    # AB-1 and AB-2 stand on PA (by the line), AB-3 on PB: the line's pallet goes to AB-1, the tie by index (P4-D12);
+    # AB-1 and AB-2 stand on PA (by the line), AB-3 on PB: the line's pallet goes to AB-1, the tie by index;
     # the pallet of rack-W0/0 to AB-2 on PA (observed in this run: PA is nearer rack-W0 than PB or the row)
     a_mission = next(e for e in run.of(MissionConfirmed) if e.origin.startswith("stand") and float(e.t) >= drop)
     assert (float(a_mission.t), a_mission.agv) == (drop, "AB-1")
@@ -1111,10 +1124,10 @@ def test_the_row_rule_under_shared_management() -> None:
 
 @pytest.mark.parametrize("case", ["three", "two"])
 def test_the_row_rule_keeps_fleet_c_out_of_the_dock_deadlock(case: str) -> None:
-    """W83, G-34: the two dock cases that ``test_rows.py`` pins as deadlocks without the row rule, run with the named
-    policies under ``WaitOnly``: SR-03A with three vehicles a fleet and the orders of ``SEED_7144`` (fleet C ordered by
-    decreasing row, as ``ByAssignmentNearestVehicle`` orders it), and SR-03A's own fleets with the orders of
-    ``SEED_7125``. Neither fails (so no deadlock names a lane zone or ``D1``), no wait for a lane zone starts, and
+    """The two dock cases that ``test_rows.py`` pins as deadlocks without the row rule, run with the named policies
+    under ``WaitOnly``: the transverse plant with three vehicles a fleet and the orders of ``SEED_7144`` (fleet C
+    ordered by decreasing row, as ``ByAssignmentNearestVehicle`` orders it), and the plant's own fleets with the orders
+    of ``SEED_7125``. Neither fails (so no deadlock names a lane zone or ``D1``), no wait for a lane zone starts, and
     every C answer keeps the row rule. In ``three`` C-3 twice waits on ``C:0`` for the junction ``C:1``, which C-1 and
     C-2 hold on their way to rows 3 and 2: the wait names ``lane:SA0.0:1``, claimed with the leg onto its junction,
     which no vehicle holds; it is not a wait for the row."""
@@ -1134,7 +1147,7 @@ def test_the_row_rule_keeps_fleet_c_out_of_the_dock_deadlock(case: str) -> None:
     # 8 completed, observed in these runs; test_rows.py pins 8 for the same orders in its run to 3600 with the row rule
     # on (``RowRule`` in ``three``, ``NearestPallet(row_rule=True)`` in ``two``), after the deadlock without it
     assert sum(order.completed for order in run.plant.orders()) == 8
-    # observed in these runs and traced in the acceptance record (Reference policies, "A wait for a lane zone")
+    # observed in these runs
     bundled = [(round(float(e.t), 3), e.agv, e.node) for e, kind in run.zone_waits if kind == "bundled"]
     assert bundled == ([(1947.462, "C-3", "C:1"), (3246.341, "C-3", "C:1")] if case == "three" else [])
 
@@ -1157,10 +1170,11 @@ class Unreachable:
 
 
 def test_a_vehicle_at_infinite_distance_is_no_candidate() -> None:
-    """§15: a vehicle at infinite distance is not a candidate. In SR-01 with stock of S1 and order 1 assigned at 601,
-    asked at 606 with A-1 and B-1 unreachable: neither the A request of the line's first pallet nor the B request is
-    served (no candidate, nothing reserved). With B-1 only unreachable, the A request is served. At order 1's truck
-    (1800), with C-1 unreachable or the truck full, the C slot answers None; else it gives C-1 the pallet of row 3."""
+    """A vehicle at infinite distance is not a candidate. In the small reference plant with stock of S1 and order 1
+    assigned at 601, asked at 606 with A-1 and B-1 unreachable: neither the A request of the line's first pallet nor the
+    B request is served (no candidate, nothing reserved). With B-1 only unreachable, the A request is served. At order
+    1's truck (1800), with C-1 unreachable or the truck full, the C slot answers None; else it gives C-1 the pallet of
+    row 3."""
     config = sr01_config()
     plant = quiet(config, orders_of(config, SR01_ROWS[0]), area_assignment=IdleSlot())
     stock(plant, "S1", (0, 23))
@@ -1190,10 +1204,10 @@ def test_a_vehicle_at_infinite_distance_is_no_candidate() -> None:
 
 
 def test_the_c_slot_serves_the_docked_orders_by_assignment_sequence() -> None:
-    """§15 (``ByAssignmentNearestVehicle``): the docked orders are served by assignment sequence, not by order sequence
-    nor by dock. SR-03A with one C vehicle: order 2 is assigned first (to ``area-1.0``, dock ``D1``; assignment 1) and
-    order 1 second (to ``area-0.0``, dock ``D0``; assignment 2), one pallet of each is staged by script, and both trucks
-    are at their docks from 600.5. Asked at 650, the slot gives order 2's pallet into order 2's truck."""
+    """``ByAssignmentNearestVehicle``: the docked orders are served by assignment sequence, not by order sequence nor by
+    dock. The transverse plant with one C vehicle: order 2 is assigned first (to ``area-1.0``, dock ``D1``; assignment
+    1) and order 1 second (to ``area-0.0``, dock ``D0``; assignment 2), one pallet of each is staged by script, and both
+    trucks are at their docks from 600.5. Asked at 650, the slot gives order 2's pallet into order 2's truck."""
     config = sr03a_config().with_overrides({"fleets.N_C": 1, "network.parking_capacity.C": 1, **NO_RELEASE})
     orders = [
         timed_order(1, 300.0, (("S1", 4), ("S2", 2)), arrival=600.0),
@@ -1229,10 +1243,10 @@ def test_the_c_slot_serves_the_docked_orders_by_assignment_sequence() -> None:
 
 
 def test_retrieval_is_not_asked_when_the_row_is_held_for_every_free_b_vehicle() -> None:
-    """F-34: when the destination's row is held for every free B vehicle the request is passed over without asking the
-    retrieval helper. SR-01 at 602 with order 1 assigned at 601 and stock of S1: with ``lane:SA0.0:3`` (the row of
-    ``area-0.0/32``) held for B-1, the only B vehicle, the answer is None and retrieval is not asked; asked again
-    without the hold, it is asked once and the request is served."""
+    """When the destination's row is held for every free B vehicle the request is passed over without asking the
+    retrieval helper. The small reference plant at 602 with order 1 assigned at 601 and stock of S1: with
+    ``lane:SA0.0:3`` (the row of ``area-0.0/32``) held for B-1, the only B vehicle, the answer is None and retrieval is
+    not asked; asked again without the hold, it is asked once and the request is served."""
     config = sr01_config().with_overrides(NO_RELEASE)
     retrieval = Counting(policy_of("retrieval", "FifoPallet"))
     plant = quiet(config, orders_of(config, SR01_ROWS[0]), area_assignment=IdleSlot(), retrieval=retrieval)
@@ -1258,10 +1272,11 @@ def test_retrieval_is_not_asked_when_the_row_is_held_for_every_free_b_vehicle() 
 
 @pytest.mark.parametrize(("policy", "served"), [(OldestRequestNearestVehicle, None), (AsFirstWorded, "B-1")])
 def test_a_reserved_aisle_refuses_a_younger_b_request(policy: type, served: str | None) -> None:
-    """W88 for a younger request of the other kind: SR-01 with the A request of the line's first pallet (605) older than
-    order 1's B request (its area assigned at 606, stock of S1 in ``rack-W0/23``), asked at 607 with ``aisle:W0`` held
-    for A-1 only. The A request is passed over for the aisle and reserves it, so the B request, whose pallet lies in
-    it although the aisle is not held for B-1, is not served: None. ``AsFirstWorded`` reserves nothing and serves it."""
+    """The reservation against a younger request of the other kind: the small reference plant with the A request of the
+    line's first pallet (605) older than order 1's B request (its area assigned at 606, stock of S1 in ``rack-W0/23``),
+    asked at 607 with ``aisle:W0`` held for A-1 only. The A request is passed over for the aisle and reserves it, so the
+    B request, whose pallet lies in it although the aisle is not held for B-1, is not served: None. ``AsFirstWorded``
+    reserves nothing and serves it."""
     config = sr01_config()
     plant = quiet(config, orders_of(config, SR01_ROWS[0]), area_assignment=IdleSlot())
     stock(plant, "S1", (0, 23))
@@ -1275,11 +1290,11 @@ def test_a_reserved_aisle_refuses_a_younger_b_request(policy: type, served: str 
 
 
 def test_a_refusal_for_the_row_alone_reserves_nothing() -> None:
-    """W88: only a refusal for the aisle reserves it. SR-01 with two B vehicles on ``PB``, order 1 assigned at 601 with
-    stock of S1 in ``rack-W0/23``, asked at 606 with the row of ``area-0.0/32`` held for B-1 only: the B request (older)
-    asks retrieval, the pallet's nearest free B vehicle is B-1 (a tie with B-2 broken by index), whose row is held, and
-    the request is passed over for the row; the younger A request of the line's first pallet, in the same aisle, is
-    served by A-1."""
+    """Only a refusal for the aisle reserves it. The small reference plant with two B vehicles on ``PB``, order 1
+    assigned at 601 with stock of S1 in ``rack-W0/23``, asked at 606 with the row of ``area-0.0/32`` held for B-1 only:
+    the B request (older) asks retrieval, the pallet's nearest free B vehicle is B-1 (a tie with B-2 broken by index),
+    whose row is held, and the request is passed over for the row; the younger A request of the line's first pallet, in
+    the same aisle, is served by A-1."""
     config = sr01_config().with_overrides({"fleets.N_B": 2, "network.parking_capacity.B": 2})
     plant = quiet(config, orders_of(config, SR01_ROWS[0]), area_assignment=IdleSlot())
     stock(plant, "S1", (0, 23))
@@ -1313,9 +1328,9 @@ class Recording:
 
 
 def test_the_distance_is_measured_from_where_a_mission_that_picks_up_there_starts() -> None:
-    """§15, W69: a vehicle's distance to a pallet is ``route_length`` from ``start_node(agv, pick_up=position)``, the
-    position of the pallet the mission would pick up. In SR-01 at 606 (order 1 assigned at 600, stock of S1, the line's
-    first pallet ready), every ``start_node`` call of both mission slots names the pick-up position."""
+    """A vehicle's distance to a pallet is ``route_length`` from ``start_node(agv, pick_up=position)``, the position of
+    the pallet the mission would pick up. In the small reference plant at 606 (order 1 assigned at 600, stock of S1, the
+    line's first pallet ready), every ``start_node`` call of both mission slots names the pick-up position."""
     config = sr01_config()
     plant = quiet(config, orders_of(config, SR01_ROWS[0]))
     (held,) = stock(plant, "S1", (0, 23))
@@ -1348,7 +1363,7 @@ class Shifted:
 
 @pytest.mark.parametrize(("shift", "chosen"), [(5e-10, "AB-1"), (2e-9, "AB-2")])
 def test_two_distances_within_1e_9_are_a_tie(shift: float, chosen: str) -> None:
-    """P4-D11, P4-D12: AB-1 and AB-2 stand on ``PA`` of SR-03A at equal distance from the first pallet ready at 305;
+    """AB-1 and AB-2 stand on ``PA`` of the transverse plant at equal distance from the first pallet ready at 305;
     with AB-1's distance longer by 5e-10 m they are still a tie, broken by index (AB-1); longer by 2e-9 m, AB-2 is the
     nearest."""
     config = sr03a_config()

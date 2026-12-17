@@ -44,7 +44,7 @@ SEED_LIMIT = 2**63
 """Seeds are integers in ``[0, SEED_LIMIT)``."""
 _UNBOUND = object()  # sentinel: a stream not bound yet
 SETTLE_LIMIT = 1000
-"""Default of :attr:`Environment.settle_limit`: settle passes allowed at one instant (design W35)."""
+"""Default of :attr:`Environment.settle_limit`: settle passes allowed at one instant."""
 
 _EMITTABLE: set[type] = set()
 """Event classes :meth:`Environment.emit` has checked (registered, or not inheriting a registered type)."""
@@ -97,20 +97,22 @@ class Environment(simpy.Environment):
         """Initialize the simulation environment.
 
         Args:
-            seed: Seed of every RNG stream, an integer in ``[0, 2**63)``. ``None`` draws one from
-                  ``os.urandom``; read it back from :attr:`seed` to reproduce the run.
-            time_unit: Optional name of the unit of simulated time (for example ``"minute"``), recorded in the
-                       run manifest.
-            provenance: Optional hashes of the model, source, inputs and dependencies, recorded in the run
-                        manifest (see :class:`simulatte.provenance.Provenance`).
-            debug: Validate emitted events against the catalog and the entity state schemas, and reject
-                   subscribers that schedule SimPy events or draw from :meth:`rng`. Slower; meant for tests
-                   and model development.
+            seed: Seed of every RNG stream, an integer in ``[0, 2**63)``. ``None`` draws one from ``os.urandom``; read
+                it back from :attr:`seed` to reproduce the run.
+            time_unit: Optional name of the unit of simulated time (for example ``"minute"``), recorded in the run
+                manifest.
+            provenance: Optional hashes of the model, source, inputs and dependencies, recorded in the run manifest (see
+                :class:`simulatte.provenance.Provenance`).
+            parameters: Optional parameters of the model, recorded in the run manifest.
+            artifacts_dir: Optional directory for the files the model writes beside its results; read it back from
+                ``env.artifacts_dir``. A managed run sets it and publishes the files with the result.
+            debug: Validate emitted events against the catalog and the entity state schemas, and reject subscribers that
+                schedule SimPy events or draw from :meth:`rng`. Slower; meant for tests and model development.
             log_level: Lowest level written by the default sinks (``DEBUG``, ``INFO``, ``WARNING``, ``ERROR`` or
-                       ``CRITICAL``), for this environment only. At ``DEBUG`` the text, JSON and SQLite sinks also
-                       write every domain event, which then gets built at each emitting site.
+                ``CRITICAL``), for this environment only. At ``DEBUG`` the text, JSON and SQLite sinks also write every
+                domain event, which then gets built at each emitting site.
             log_file: Optional file path for log output (defaults to stderr), opened once in append mode.
-            log_format: Output format ("text" or "json").
+            log_format: Output format (``"text"`` or ``"json"``).
             log_history_size: Maximum number of log records kept by :attr:`log_history`.
             log_db_path: Optional SQLite database path for persistent log storage (see :attr:`log_db`).
         """
@@ -172,7 +174,7 @@ class Environment(simpy.Environment):
         """``wants(event_type)``: whether any subscriber listens to `event_type` (guard event construction with it).
 
         The bound lookup of the bus's interest cache rather than a method, so that a check costs one C call and no
-        Python frame while nobody listens (D56)."""
+        Python frame while nobody listens."""
         self.entities = EntityRegistry(self)
         self._sinks: list[LogSink] = []
         if log_format not in ("text", "json"):
@@ -197,11 +199,16 @@ class Environment(simpy.Environment):
     def emit(self, event: Event) -> None:
         """Stamp `event` and deliver it to the subscribers of its type.
 
-        Stamps `t`, `seq` and, for domain events while the projection is active, `ordinal`. Raises
-        `ValueError` for an instance that was already emitted or a non-domain event carrying deltas,
-        `RuntimeError` for a domain event emitted while subscribers are being called, and `TypeError` for an
-        instance of a subclass of a registered event type that is not registered itself (it would be recorded
-        under its parent's type with undeclared fields). Exceptions raised by subscribers propagate.
+        Stamps `t`, `seq` and, for domain events while the projection is active, `ordinal`. Exceptions raised by
+        subscribers propagate. Guard the construction of the event with :attr:`wants`.
+
+        Args:
+            event: A new instance of a registered event type.
+
+        Raises:
+            ValueError: The instance was already emitted, or it is not a domain event and carries deltas.
+            RuntimeError: A domain event is emitted while subscribers are being called.
+            TypeError: The event's class is an unregistered subclass of a registered event type.
         """
         if self._closed:
             return
@@ -292,9 +299,15 @@ class Environment(simpy.Environment):
     def rng(self, name: str) -> random.Random:
         """The RNG stream `name`, created on first use and cached.
 
-        Its seed is :func:`simulatte.rng.derive_seed` of :attr:`seed` and `name`, so streams are independent
-        of each other and of their creation order. In debug mode the stream counts its draws, and drawing
-        while subscribers are being called raises `RuntimeError`.
+        Its seed is :func:`simulatte.rng.derive_seed` of :attr:`seed` and `name`, so streams are independent of each
+        other and of their creation order. In debug mode the stream counts its draws, and drawing while subscribers are
+        being called raises `RuntimeError`.
+
+        Args:
+            name: The name of the stream, for example ``"wc-0/service"``.
+
+        Returns:
+            The stream, a ``random.Random``; the same object at every call with this name.
         """
         stream = self._streams.get(name)
         if stream is None:
@@ -317,17 +330,28 @@ class Environment(simpy.Environment):
     def bind(self, value: object, *, kind: Literal["contextual"], stream: str, owner: str) -> Callable[..., float]: ...
 
     def bind(self, value: object, *, kind: BindingKind, stream: str, owner: str) -> Callable[..., Any]:
-        """Resolve `value` into the callback of a binding `kind` (spec §8.2).
+        """Resolve `value` into the sampler a component calls, drawing from a named stream.
 
         - ``scalar`` (``() -> float``): a description with ``sampler(rng)`` or a number.
         - ``routing`` (``() -> Sequence[Server]``): a routing description or a fixed sequence of servers.
         - ``contextual`` (``(*context) -> float``): a description or a number; the context is ignored.
 
-        Descriptions draw from :meth:`rng` ``(stream)``. Any other callable is *opaque*: it is returned
-        unchanged and `owner` is recorded in :attr:`opaque_sampler_owners`. Raises `ValueError` for an
-        unknown kind and `TypeError` for a value of no accepted form. In debug mode binding a value to a
-        stream already bound to a different value raises `ValueError`: the two samplers would share one
-        stream and the result would depend on the order of their draws.
+        A description draws from :meth:`rng` ``(stream)``. Any other callable is *opaque*: it is returned unchanged and
+        `owner` is recorded in :attr:`opaque_sampler_owners`, and the run manifest is then incomplete.
+
+        Args:
+            value: A distribution description, a number, a fixed sequence of servers (``routing``) or a callable.
+            kind: ``"scalar"``, ``"routing"`` or ``"contextual"``: the shape of the callback.
+            stream: The name of the RNG stream the sampler draws from.
+            owner: The id of the component that binds the value.
+
+        Returns:
+            The callback of the binding kind.
+
+        Raises:
+            ValueError: The kind is unknown, or, in debug mode, the stream is already bound to a different value: the
+                two samplers would share one stream and the result would depend on the order of their draws.
+            TypeError: The value has no accepted form.
         """
         if self._debug:
             bound = self._bound_streams.get(stream, _UNBOUND)
@@ -351,7 +375,7 @@ class Environment(simpy.Environment):
 
     @property
     def initial_state(self) -> InitialState:
-        """Canonical initial state captured at activation, after the initializers (spec §10).
+        """Canonical initial state captured at activation, after the initializers.
 
         A read-only view, the same object the projection listeners receive. Raises `RuntimeError` before
         activation.
@@ -367,6 +391,9 @@ class Environment(simpy.Environment):
         initializers of :meth:`activate` ran (for example by a projection listener, or after activation) runs
         immediately. While an initializer runs, scheduling any SimPy event raises `RuntimeError`, and simulated
         time must not advance.
+
+        Args:
+            fn: A function without arguments; its return value is ignored.
         """
         if self._initializers_done:
             self._run_initializer(fn)
@@ -377,9 +404,14 @@ class Environment(simpy.Environment):
         """Request the semantic projection; `on_initial_state` receives the initial state at activation.
 
         Digests and trace recorders call this when they attach; every listener receives the same read-only
-        :attr:`initial_state`. Domain events get ordinals only once the projection is active, which happens after
-        every listener received the initial state; the first domain event after activation has ordinal 0. Raises
-        `RuntimeError` after activation.
+        :attr:`initial_state`. Domain events get ordinals only once the projection is active, which happens after every
+        listener received the initial state; the first domain event after activation has ordinal 0.
+
+        Args:
+            on_initial_state: Called once, at activation, with the initial state.
+
+        Raises:
+            RuntimeError: The environment is already activated.
         """
         if self._activated:
             raise RuntimeError("request_projection() must be called before activation")
@@ -387,7 +419,7 @@ class Environment(simpy.Environment):
 
     @property
     def layout(self) -> Layout:
-        """The layout of this environment, created on first use (spec §5.1).
+        """The layout of this environment, created on first use.
 
         ``Layout(env, file=..., limits=...)`` creates it with a file layer or limits; it must come before the first
         use of this property. Without either, activation creates the layout. The layout package is imported only
@@ -402,7 +434,7 @@ class Environment(simpy.Environment):
 
     def _guard_layout_advance(self) -> None:
         # Activation finalized the layout for good (prepare() succeeded before it, and a finalized layout stays
-        # finalized), so an activated environment reads this one field and nothing of the layout (spec §9).
+        # finalized), so an activated environment reads this one field and nothing of the layout.
         if not self._activated and self._layout is not None:
             from simulatte.layout.lifecycle import PreparationState
             from simulatte.layout.errors import LayoutError
@@ -415,13 +447,17 @@ class Environment(simpy.Environment):
                 )
 
     def activate(self) -> None:
-        """End preparation and start the run (spec §10). Idempotent; :meth:`run` calls it on first use.
+        """End preparation and start the run. Idempotent; :meth:`run` calls it on first use.
 
         The sequence is: run the initializers in registration order, capture :attr:`initial_state`, notify the
-        projection listeners and activate the projection, then execute the queued deferrable commands in call
-        order at the current time, before any scheduled event is processed. An exception from an initializer or
-        a command propagates; commands after a failing one are dropped. Calling it again after a failed
-        initializer, or from an initializer, raises `RuntimeError`.
+        projection listeners and activate the projection, then execute the queued deferrable commands in call order at
+        the current time, before any scheduled event is processed. An exception from an initializer or a command
+        propagates; commands after a failing one are dropped.
+
+        Call it yourself before stepping manually with :meth:`step`.
+
+        Raises:
+            RuntimeError: It is called again after a failed initializer, or from an initializer.
         """
         self._guard_layout_advance()
         if self._activated:
@@ -432,7 +468,7 @@ class Environment(simpy.Environment):
         if layout is None:
             from simulatte.layout.layout import Layout
 
-            layout = Layout(self)  # no layout was asked for: activation creates it (spec §5.5)
+            layout = Layout(self)  # no layout was asked for: activation creates it
         self._activation_started = True
         layout.prepare()
         initializers = self._initializers
@@ -538,14 +574,20 @@ class Environment(simpy.Environment):
     def run(self, until: float | simpy.Event | None = None) -> Any:
         """Activate the environment on first use (see :meth:`activate`), then run the simulation.
 
-        The stopping policy of the manifest is the one of the last call: a horizon for a numeric `until`,
-        exhaustion for ``None``. If it raises, trace recorders report the run as ``failed``.
+        The stopping policy of the manifest is the one of the last call: a horizon for a numeric `until`, exhaustion for
+        ``None``. If the run raises, trace recorders report it as ``failed``.
 
-        A run that has failed (:attr:`failure`) raises its failure, also when SimPy's run ends normally: a process
-        waiting on the event `until` can fail in the step that processes it, ahead of the callback that stops the
-        run, and an `until` event processed already makes SimPy return without a step. A ``RunFailure`` raised
-        without :func:`~simulatte.failures.fail` is reported by the step it reaches (:meth:`step`), or as it reaches
-        this method when it is raised outside a step.
+        A run that has failed (:attr:`failure`) raises its failure at every later call, also when no event is left to
+        process.
+
+        Args:
+            until: A time to stop at, an event to stop on, or ``None`` to run until no event is left.
+
+        Returns:
+            The value of the `until` event when one is given, else ``None``.
+
+        Raises:
+            RunFailure: The model ended the run with :func:`~simulatte.failures.fail`.
         """
         self._guard_layout_advance()
         try:
@@ -579,10 +621,16 @@ class Environment(simpy.Environment):
     # -------------------------------------------------------------------------
 
     def configure_kpis(self, *, warmup: float = 0.0) -> None:
-        """Set the warm-up of the KPI observation window (spec §12.2), recorded in the requested manifest.
+        """Set the warm-up of the KPI observation window, recorded in the requested manifest.
 
-        The window starts at `warmup`, a finite time ``>= 0``; see :func:`simulatte.kpi.observation_window`.
-        Raises `RuntimeError` once activation started and `ValueError` for an invalid warm-up.
+        The window starts at `warmup`; see :func:`simulatte.kpi.observation_window`.
+
+        Args:
+            warmup: The start of the observation window, a finite time ``>= 0``.
+
+        Raises:
+            RuntimeError: Activation has started.
+            ValueError: The warm-up is not a finite time ``>= 0``.
         """
         if self._activation_started:
             raise RuntimeError("configure_kpis() must be called before activation")
@@ -612,17 +660,24 @@ class Environment(simpy.Environment):
     def enable_digest(self) -> SemanticDigest:
         """Attach the semantic digest of the run and return it; later calls return the same digest.
 
-        Raises `RuntimeError` after activation unless the digest was already enabled.
+        Returns:
+            The digest of this environment.
+
+        Raises:
+            RuntimeError: The environment is activated and the digest was not enabled before.
         """
         if self._digest is None:
             self._digest = SemanticDigest.attach(self)
         return self._digest
 
     def fingerprint(self) -> Fingerprint:
-        """The digest (None unless :meth:`enable_digest` was called) and the KPI scalars of the run.
+        """The digest and the KPI scalars of the run.
 
-        The scalars are those of every attached :class:`~simulatte.kpi.Collector`, keyed
-        ``"<scope id>/<kpi name>"`` and sorted by key.
+        The scalars are those of every attached :class:`~simulatte.kpi.Collector`, keyed ``"<scope id>/<kpi name>"`` and
+        sorted by key.
+
+        Returns:
+            The fingerprint; its digest is None unless :meth:`enable_digest` was called.
         """
         kpis: dict[str, float] = {}
         for collector in self._collectors:
@@ -631,7 +686,11 @@ class Environment(simpy.Environment):
         return Fingerprint(digest=digest, kpis=dict(sorted(kpis.items())))
 
     def manifest(self) -> RunManifest:
-        """The manifest of the run: the requested part, plus the final part once :meth:`run` was called."""
+        """The manifest of the run.
+
+        Returns:
+            The requested part, plus the final part once :meth:`run` was called.
+        """
         requested = self._requested
         if requested is None:
             inputs = self._requested_inputs  # fixed at activation; before it, the current values
@@ -659,19 +718,29 @@ class Environment(simpy.Environment):
         return RunManifest(requested=requested, final=final)
 
     def volatile_metadata(self) -> VolatileMetadata:
-        """Host, wall-clock start and wall-clock time spent in :meth:`run`; separate from the manifest."""
+        """What differs between two runs of the same model on purpose: host, wall-clock start and wall-clock time.
+
+        Returns:
+            Host, wall-clock start and wall-clock time spent in :meth:`run`; separate from the manifest.
+        """
         return volatile_metadata(self._wall_clock_start, self._run_seconds)
 
     def unschedule(self, event: simpy.Event) -> None:
-        """Remove `event`, scheduled and not yet processed, from the event queue: it never fires and never advances the
-        clock. A process waiting on the removed event never resumes.
+        """Remove `event`, scheduled and not yet processed, from the event queue.
 
-        Raises `ValueError` when the event is not in the queue (never scheduled, already processed or already
-        unscheduled). SimPy has no cancellation, so this is the one place that knows the layout of its event queue: a
-        heap of ``(time, priority, eid, event)`` entries with a unique ``eid``. The entries are totally ordered, so
-        deleting one and restoring the heap leaves the order of every other entry unchanged. An event being processed
-        was popped before its callbacks run and is no longer in the queue.
+        The event never fires and never advances the clock. A process waiting on the removed event never resumes.
+
+        Args:
+            event: An event that is in the queue.
+
+        Raises:
+            ValueError: The event is not in the queue: never scheduled, already processed, being processed or already
+                unscheduled.
         """
+        # SimPy has no cancellation, so this is the one place that knows the layout of its event queue: a heap of (time,
+        # priority, eid, event) entries with a unique eid. The entries are totally ordered, so deleting one and
+        # restoring the heap leaves the order of every other entry unchanged. An event being processed was popped before
+        # its callbacks run and is no longer in the queue.
         queue = self._queue
         for index, entry in enumerate(queue):
             if entry[3] is event:
@@ -690,7 +759,7 @@ class Environment(simpy.Environment):
 
     @property
     def settle_limit(self) -> int:
-        """Settle passes allowed at one instant (default 1000, design W35); the next one fails the run as ``stalled``.
+        """Settle passes allowed at one instant (default 1000); the next one fails the run as ``stalled``.
 
         A hard cap, whether or not the state changed between passes. Settable until activation starts, then
         `RuntimeError`; a value that is not a positive ``int`` raises `TypeError` or `ValueError`.
@@ -711,27 +780,29 @@ class Environment(simpy.Environment):
     def at_settle(
         self, callback: Callable[[], object], *, describe: Callable[[], Mapping[str, Any]] | None = None
     ) -> None:
-        """Run `callback` once the events of each instant are processed, before time advances (design §5.5).
+        """Run `callback` once the events of each instant are processed, before time advances.
 
-        After :meth:`step` processed an event, a *settle pass* runs when the queue is empty or its next event is
-        later than :attr:`now`: every callback, in registration order, once. If a pass schedules an event at the
-        current instant, that event is processed and another pass follows. A stop event of ``run(until=t)`` ends the
-        run before a pass at ``t``; the pass runs when the run continues. Registering after activation is allowed.
+        After :meth:`step` processed an event, a *settle pass* runs when the queue is empty or its next event is later
+        than :attr:`now`: every callback, in registration order, once. If a pass schedules an event at the current
+        instant, that event is processed and another pass follows. A stop event of ``run(until=t)`` ends the run before
+        a pass at ``t``; the pass runs when the run continues. Registering after activation is allowed.
 
         Passes are counted per instant. One beyond :attr:`settle_limit` at the same instant fails the run with
         ``RunFailure("stalled")``, whose diagnosis detail holds ``passes`` and every `describe()` result, merged in
-        registration order (``passes`` and ``describe_errors`` win). A `describe` that raises or returns anything but
-        a map of wire values does not replace the failure: ``describe_errors`` lists, for each, its index among the
-        registered `describe` functions, the exception type and its message.
+        registration order. A `describe` that raises or returns anything but a map of wire values does not replace the
+        failure: the detail lists it under ``describe_errors``.
 
-        A pass does not mean that the model did something at that instant: a run resumed after ``run(until=t)`` and
-        the horizon event of a managed run (:func:`simulatte.stopping.execute_until`) can give an instant a pass
-        with no model event. Callbacks must decide from their own state (for example, triggers raised since the last
-        pass) whether there is anything to do.
+        A pass does not mean that the model did something at that instant: a run resumed after ``run(until=t)`` can give
+        an instant a pass with no model event. A callback must decide from its own state whether there is anything to
+        do.
 
-        Without a callback, :meth:`step` is the class method and the hook costs nothing; the first callback
-        shadows it with the settling step on this instance.
+        Args:
+            callback: A function without arguments, called in every settle pass.
+            describe: Optional function that returns a map of wire values, added to the detail of a ``stalled``
+                diagnosis.
         """
+        # Without a callback, step is the class method and the hook costs nothing; the first callback shadows it with
+        # the settling step on this instance.
         if not self._settle_callbacks:
             # A model build blocks step() with its own shadow; _building() installs the settling step after it.
             self.__dict__.setdefault("step", self._settling_step)
@@ -798,7 +869,7 @@ class Environment(simpy.Environment):
 
     @property
     def failure(self) -> RunFailure | None:
-        """The :class:`~simulatte.failures.RunFailure` that ended the run, or None (design §5.7).
+        """The :class:`~simulatte.failures.RunFailure` that ended the run, or None.
 
         Set when :func:`~simulatte.failures.fail` reports it, before it is raised: code that runs while the failure
         propagates (the ``finally`` of a process) reads it to leave the model as it was at the failure, without catching
@@ -893,7 +964,7 @@ class Environment(simpy.Environment):
 
     def _log(self, level: str, message: str, component: str | None, extra: dict[str, Any]) -> None:
         if not self._closed and self.bus.wants_log(LEVELS[level]):
-            # Debug mode records an immutable copy (R30), which also rejects values that are not wire values.
+            # Debug mode records an immutable copy, which also rejects values that are not wire values.
             frozen = cast("FrozenMap", freeze(extra)) if self._debug else FrozenMap(extra)
             self.emit(LogEvent(level=level, message=message, component=component, extra=frozen))
 
@@ -901,22 +972,40 @@ class Environment(simpy.Environment):
         """Emit a ``DEBUG`` :class:`~simulatte.events.LogEvent` at the current simulation time.
 
         Args:
-            message: The log message
-            component: Optional component name for filtering (e.g., "Server")
-            **extra: Additional structured data to include in the record (wire values in debug mode)
+            message: The log message.
+            component: Optional component name for filtering (for example ``"Server"``).
+            **extra: Additional structured data for the record.
         """
         self._log("DEBUG", message, component, extra)
 
     def info(self, message: str, *, component: str | None = None, **extra: Any) -> None:
-        """Emit an ``INFO`` :class:`~simulatte.events.LogEvent`; arguments as for :meth:`debug`."""
+        """Emit an ``INFO`` :class:`~simulatte.events.LogEvent` at the current simulation time.
+
+        Args:
+            message: The log message.
+            component: Optional component name for filtering (for example ``"Server"``).
+            **extra: Additional structured data for the record.
+        """
         self._log("INFO", message, component, extra)
 
     def warning(self, message: str, *, component: str | None = None, **extra: Any) -> None:
-        """Emit a ``WARNING`` :class:`~simulatte.events.LogEvent`; arguments as for :meth:`debug`."""
+        """Emit a ``WARNING`` :class:`~simulatte.events.LogEvent` at the current simulation time.
+
+        Args:
+            message: The log message.
+            component: Optional component name for filtering (for example ``"Server"``).
+            **extra: Additional structured data for the record.
+        """
         self._log("WARNING", message, component, extra)
 
     def error(self, message: str, *, component: str | None = None, **extra: Any) -> None:
-        """Emit an ``ERROR`` :class:`~simulatte.events.LogEvent`; arguments as for :meth:`debug`."""
+        """Emit an ``ERROR`` :class:`~simulatte.events.LogEvent` at the current simulation time.
+
+        Args:
+            message: The log message.
+            component: Optional component name for filtering (for example ``"Server"``).
+            **extra: Additional structured data for the record.
+        """
         self._log("ERROR", message, component, extra)
 
     @property
@@ -929,7 +1018,9 @@ class Environment(simpy.Environment):
         """The in-memory history of recent log records (``log_history_size`` of them).
 
         Example:
-            >>> env.log_history.query(level="ERROR", since=100.0)
+            The error records from time 100 on (an excerpt: ``env`` is an :class:`Environment` after a run)::
+
+                errors = env.log_history.query(level="ERROR", since=100.0)
         """
         return self._log_history
 

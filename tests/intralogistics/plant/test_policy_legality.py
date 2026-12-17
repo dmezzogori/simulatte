@@ -1,24 +1,23 @@
-"""The legality of the reference policies (companion §15, F-02, F-03, F-13, F-15, F-16, F-34, C-03 to C-05, K-06, A-11,
-A-21, A-31, A-33, T-04, E-05, E-09; design W7, W82, W83, W84; plan 4, Task 56): drawn worlds run with one registry
-name per slot, drawn uniformly, and no decision of them is invalid.
+"""The legality of the reference policies: drawn worlds run with one registry name per slot, drawn uniformly, and no
+decision of them is invalid.
 
-A world (:func:`world`) draws its plant's network as plan 3's ``test_generated_networks_are_sound`` draws it
+A world (:func:`world`) draws its plant's network as ``test_generated_networks_are_sound`` draws it
 (``test_network.random_config``); then, from a stream of its own, the vehicles (1 to 3 per fleet, both management modes
 of A and B and of C), ``congestion``, a built-in demand (automatic profiles over 6 SKUs, ``Q`` from 1 to 33, the
-mono-SKU target of the stage's calibration rule, an exponential interarrival whose mean keeps S-41's nominal fleet
+mono-SKU target of :func:`_mono_target`, an exponential interarrival whose mean keeps the sizer's nominal fleet
 utilisations below 0.7, ``k`` at least ``k_reference``), the battery (inactive, or active with ``E_max`` that covers the
 horizon's travel at full speed) and the policies. It runs 4 simulated hours with ``PlantInvariants``
 (:func:`run_world`).
 
-An ``invalid_decision`` or a ``stalled`` fails the test, and so does a wait for a row (F-34; :func:`lane_wait`: a lane
-zone among the wait's resources held by another vehicle, or in an earlier pending claim of one of its blockers) and a
-deadlock whose diagnosis names a lane zone (P4-D16). Only the worlds with ``congestion`` (a traffic controller that
-controls occupancy) can wait or deadlock, so they alone are evidence of F-34. A ``deadlock``
-elsewhere (a limit of the network outside the rows) and a ``battery_depleted`` (a threshold does not guarantee that a
-station is reached, E-09) are outcomes, counted by ``benchmarks/plant_policy_safety.py`` by shape and by traffic,
-charging and rest policy; a run that reaches its horizon is a completed run, or one that stood still by this test's own
-rule, the guide's filter as first written (W82, ``stood_still``, with its ``limit`` of 600 s; W82 as amended reads the
-idle rule only while work is pending, ``docs/guides/plant.md``).
+An ``invalid_decision`` or a ``stalled`` fails the test, and so does a wait for a row (the reference policies keep one
+active mission per row, so no vehicle of theirs waits for one; :func:`lane_wait`: a lane zone among the wait's
+resources held by another vehicle, or in an earlier pending claim of one of its blockers) and a deadlock in which a
+vehicle holds a lane zone. Only the worlds with ``congestion`` (a traffic controller that controls occupancy) can wait
+or deadlock, so they alone are evidence of the row rule. A ``deadlock`` elsewhere (a limit of the network outside the
+rows) and a ``battery_depleted`` (a threshold does not guarantee that a station is reached) are outcomes, counted by
+``benchmarks/plant_policy_safety.py`` by shape and by traffic, charging and rest policy; a run that reaches its
+horizon is a completed run, or one that stood still by this test's own rule (:func:`stood_still`, with its ``limit``
+of 600 s).
 """
 
 from __future__ import annotations
@@ -51,7 +50,7 @@ from tests.intralogistics.plant.support import PlantInvariants, checked_run
 from tests.intralogistics.plant.test_network import random_config
 
 SEEDS = range(9960000, 9960040)
-"""The legality worlds of the suite (the plan's Global Constraints); the benchmark runs 9961000 onward."""
+"""The legality worlds of the suite; the benchmark runs 9961000 onward."""
 
 HORIZON = 14400.0
 """Four simulated hours."""
@@ -60,10 +59,11 @@ STEPS = 5_000_000
 """The cap of SimPy steps of one world."""
 
 LIMIT = 600.0
-"""The ``limit`` of a standstill (W82), 600 s, the guide's value; not tied to a horizon."""
+"""The ``limit`` of a standstill, 600 s, the value of ``docs/plant/how-to/detect-a-standstill.md``; not tied to a
+horizon."""
 
 UTILISATION = 0.7
-"""S-41's nominal utilisation of each fleet stays below this."""
+"""The sizer's nominal utilisation of each fleet stays below this."""
 
 SLOTS_DRAWN = ("area_assignment", "storage", "retrieval", "missions_ab", "missions_c", "rest", "traffic", "routing")
 """The slots drawn for every world; ``charging`` is drawn when the battery is active."""
@@ -80,9 +80,9 @@ class World:
 
 
 def _mono_target(config: PlantConfig, Q: int) -> Decimal:
-    """The stage's mono-SKU target for the constructed profiles of `config` (D-52, D-53): 100 % when ``Q`` is 1 or every
-    active profile has one SKU; else 45 % when it lies inside D-52's theoretical interval ``(sum_z w_z sum_s p_zs^Q,
-    1)``; else that interval's midpoint."""
+    """A mono-SKU target that the calibration can reach for the constructed profiles of `config`: 100 % when ``Q`` is 1
+    or every active profile has one SKU; else 45 % when it lies inside the interval of reachable shares, ``(sum_z w_z
+    sum_s p_zs^Q, 1)``; else that interval's midpoint."""
     specs = construct_profiles(config).profiles
     active = [spec for spec in specs if Decimal(spec.probability) > 0]
     if Q == 1 or all(len(spec.skus) == 1 for spec in active):
@@ -136,7 +136,7 @@ def world(seed: int) -> World:
     config = base.with_overrides(values)
     target = _mono_target(config, Q)
     config = prepare_demand(config.replace("demand.composition", _with_target(composition, target))).config
-    # S-41: the nominal utilisations at a provisional mean interarrival time; they scale with 1 / T
+    # the sizer's nominal utilisations at a provisional mean interarrival time; they scale with 1 / T
     provisional = config.with_overrides(
         {
             "demand.order_interarrival_time": Dist.exponential(1000),
@@ -195,9 +195,9 @@ def _with_target(composition: Profiles, target: Decimal) -> Profiles:
 
 @dataclass
 class Outcome:
-    """What one world gave: ``completed``, ``stood_still`` (W82's two rules), or a ``RunFailure`` kind with its shape
-    (deadlocks: :func:`shape_of`) and diagnosis; the waits for a row (:func:`lane_wait`); the policies and the drawn
-    values."""
+    """What one world gave: ``completed``, ``stood_still`` (:func:`stood_still`), or a ``RunFailure`` kind with its
+    shape (deadlocks: :func:`shape_of`) and diagnosis; the waits for a row (:func:`lane_wait`); the policies and the
+    drawn values."""
 
     seed: int
     policies: dict[str, str]
@@ -220,17 +220,16 @@ class Outcome:
 def shape_of(diagnosis: Any) -> str:
     """The shape of a deadlock's diagnosis:
 
-    - ``lane``: a vehicle of the cycle holds a lane zone (a defect of the row rule, P4-D16). A zone only asked for
-      does not make the shape: a waiter whose claim names the row it enters next, free, is W71's first residual when
-      the nodes say so (Task 57's `sr04x-drawn` seeds 7104, 7105, 7107, 7116, 7126 and `sr04-shared` seed 7111), and a
-      wait for a row held by another vehicle is caught as a wait (:func:`lane_wait`), not by its shape;
-    - ``swap``: two vehicles stand on the two branches of one interface's base (W84);
-    - ``residual``: the held nodes are two, each held by two vehicles that ask for the other (W71's first residual,
-      W73);
+    - ``lane``: a vehicle of the cycle holds a lane zone (a defect of the row rule). A zone only asked for does not
+      make the shape: a waiter whose claim names the row it enters next, free, is a ``residual`` when the nodes say
+      so, and a wait for a row held by another vehicle is caught as a wait (:func:`lane_wait`), not by its shape;
+    - ``swap``: two vehicles stand on the two branches of one interface's base (``test_swap.py``);
+    - ``residual``: the held nodes are two, each held by two vehicles that ask for the other (four vehicles on two
+      two-place backbone nodes);
     - ``aisle_crossing``: two vehicles, one holding a rack aisle's zone and asking for a node the other holds, the
-      other asking for that aisle (the gate's seeds 9961007 and 9961508: a vehicle whose route crosses the aisle, on a
-      rest move, given the pallet of the line node where a loaded vehicle waits for that aisle; a ``WaitOnly`` limit of
-      aisles that routes cross, the guide's known limits of traffic);
+      other asking for that aisle (for example a vehicle whose route crosses the aisle, on a rest move, given the
+      pallet of the line node where a loaded vehicle waits for that aisle; a ``WaitOnly`` limit of aisles that routes
+      cross, ``docs/plant/reference/known-limits.md``);
     - ``other``.
     """
     held = {agv: tuple(resources) for agv, resources in diagnosis.held}
@@ -263,11 +262,11 @@ def shape_of(diagnosis: Any) -> str:
 
 
 def lane_wait(plant: Plant, event: TrafficWaitStarted) -> str | None:
-    """What a ``traffic.wait_started`` is with respect to the rows (F-34), read when it starts: None when its resources
+    """What a ``traffic.wait_started`` is with respect to the rows, read when it starts: None when its resources
     name no lane zone; ``held`` when another vehicle holds one of them (the reservation controller's ledger); ``gated``
     when one of its blockers has an earlier pending claim on one of them (the controller's gate: the blockers are the
     holders, then the vehicles whose earlier claims gate the wait); else ``bundled``, a wait for the junction leg that
-    the zone is claimed with (G-34), the zone free and asked for by no one before. ``held`` and ``gated`` are waits for
+    the zone is claimed with, the zone free and asked for by no one before. ``held`` and ``gated`` are waits for
     a row, which the reference policies never make; a ``bundled`` one is not."""
     zones = {resource for resource in event.resources if resource.startswith("lane:")}
     if not zones:
@@ -287,7 +286,7 @@ def lane_wait(plant: Plant, event: TrafficWaitStarted) -> str | None:
 
 
 def _lane_wait(plant: Plant, event: TrafficWaitStarted, outcome: Outcome) -> None:
-    """F-34: a wait for a row (:func:`lane_wait`, ``held`` or ``gated``) is recorded with its instant and vehicle; a
+    """A wait for a row (:func:`lane_wait`, ``held`` or ``gated``) is recorded with its instant and vehicle; a
     ``bundled`` one is counted."""
     kind = lane_wait(plant, event)
     if kind in ("held", "gated"):
@@ -300,9 +299,10 @@ def _lane_wait(plant: Plant, event: TrafficWaitStarted, outcome: Outcome) -> Non
 
 
 def stood_still(kpis: dict[str, float], limit: float = LIMIT) -> bool:
-    """This test's own rule, the guide's filter as first written (W82): a stuck wait reported and a wait open at the
-    end; or a wait open, or no mission concluded, for at least the last `limit` seconds. W82 as amended reads the idle
-    rule only while work is pending; this one does not."""
+    """This test's own rule of a standstill: a stuck wait reported and a wait open at the end; or a wait open, or no
+    mission concluded, for at least the last `limit` seconds. The filter of
+    ``docs/plant/how-to/detect-a-standstill.md`` reads the idle rule only while work is pending; this one does not, so
+    it also counts a lull of the demand."""
     open_wait = kpis.get("coordinator/traffic_wait_open_max", 0.0)
     stuck = any(value > 0 for name, value in kpis.items() if name.endswith("/stuck_waits"))
     if stuck and open_wait > 0:
@@ -314,7 +314,7 @@ def run_world(seed: int, *, invariants: bool = True, area_assignment: str | None
     """Run the world of `seed` to its horizon, with ``PlantInvariants`` after every event unless `invariants` is
     false; a ``RunFailure`` is an outcome. Any other exception propagates. With `area_assignment` that name replaces
     the drawn one, and every other draw stays (a choice among one or two names consumes the stream alike), so
-    ``"AssignAtRelease"`` gives the world as drawn before W96 added a second name."""
+    one seed can be run under each area assignment with everything else equal."""
     drawn = world(seed)
     if area_assignment is not None:
         drawn = replace(drawn, policies=drawn.policies | {"area_assignment": area_assignment})
@@ -348,10 +348,10 @@ def run_world(seed: int, *, invariants: bool = True, area_assignment: str | None
     return outcome
 
 
-@pytest.mark.timeout(180)  # measured: at most 29.5 s a world without coverage, four workers (Task 56)
+@pytest.mark.timeout(180)  # measured: at most 29.5 s a world without coverage, four workers
 @pytest.mark.parametrize("seed", SEEDS)
 def test_reference_policies_never_decide_illegally(seed: int) -> None:
-    """§15's legality argument, run (Task 56): the world of `seed`, with one registry name per slot, runs 4 simulated
+    """The world of `seed`, with one registry name per slot, runs 4 simulated
     hours with ``PlantInvariants`` with no ``invalid_decision`` or ``stalled``, no wait for a lane zone and no deadlock
     in which a vehicle holds a lane zone. A ``deadlock`` elsewhere and a ``battery_depleted`` are allowed (the
     benchmark counts them); the seed, the policies and the diagnosis are printed on failure."""
@@ -369,8 +369,8 @@ def test_reference_policies_never_decide_illegally(seed: int) -> None:
 
 
 def test_every_registry_name_of_the_drawn_slots_is_drawn() -> None:
-    """The worlds of :data:`SEEDS` draw every registry name of every slot they draw, so that each name, W96's
-    ``AssignAtRetrievalStart`` among them, decides in some world of the suite."""
+    """The worlds of :data:`SEEDS` draw every registry name of every slot they draw, so that each name
+    decides in some world of the suite."""
     drawn = [world(seed).policies for seed in SEEDS]
     for slot in SLOTS_DRAWN:
         assert {policies[slot] for policies in drawn} == set(REFERENCE_POLICIES[slot]), slot
@@ -394,7 +394,7 @@ def diagnosis(held: dict[str, tuple[str, ...]], requested: dict[str, tuple[str, 
             {"B-1": ("B:0~B:base-", "B:0", "B:0~B:base+", "B:base+"), "B-2": ("B:0~B:base+", "B:0", "B:0~B:base-")},
             "swap",
         ),
-        (  # the gate's seed 9961527
+        (  # the benchmark's world 9961527
             {"AB-1": ("B:5",), "AB-3": ("B:4",), "AB-4": ("B:5",), "AB-5": ("B:4",)},
             {
                 "AB-1": ("B:4~B:5", "B:4"),
@@ -404,7 +404,7 @@ def diagnosis(held: dict[str, tuple[str, ...]], requested: dict[str, tuple[str, 
             },
             "residual",
         ),
-        (  # Task 57's sr04x-drawn seed 7104: the residual on backbone C, one waiter's claim naming its next row, free
+        (  # the survey's sr04x-drawn, seed 7104: on backbone C, one waiter's claim names its next row, free
             {"C-1": ("C:19",), "C-2": ("C:19",), "C-3": ("C:18",), "C-4": ("C:18",)},
             {
                 "C-1": ("C:18~C:19", "C:18", "C:18~D2", "D2"),
@@ -414,7 +414,7 @@ def diagnosis(held: dict[str, tuple[str, ...]], requested: dict[str, tuple[str, 
             },
             "residual",
         ),
-        (  # the gate's seed 9961007
+        (  # the benchmark's world 9961007
             {"AB-2": ("aisle:W2", "W2:in"), "AB-3": ("L1",)},
             {"AB-2": ("A:3~W2:in", "A:3", "A:3~L1", "L1"), "AB-3": ("aisle:W2", "A:3~L1", "A:3")},
             "aisle_crossing",
@@ -428,7 +428,7 @@ def diagnosis(held: dict[str, tuple[str, ...]], requested: dict[str, tuple[str, 
     ids=["lane", "swap", "residual", "residual_naming_a_row", "aisle_crossing", "other"],
 )
 def test_the_shapes_of_a_deadlock(held: dict[str, Any], requested: dict[str, Any], shape: str) -> None:
-    """``shape_of`` names each shape from a small diagnosis: the first four from diagnoses met in this plan's runs."""
+    """``shape_of`` names each shape from a small diagnosis: the first five from diagnoses that runs gave."""
     assert shape_of(diagnosis(held, requested)) == shape
 
 

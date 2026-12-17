@@ -1,4 +1,4 @@
-"""Immutable ``experiment-v1`` definitions shared by the Python API, files and Studio (D92).
+"""Immutable ``experiment-v1`` definitions shared by the Python API, files and Studio.
 
 Definitions are data only: parameter values are checked against a model's schema
 when the experiment is expanded against a prepared model, not here.
@@ -61,6 +61,19 @@ def _names(values: Any, what: str, check: Callable[[Any], _T]) -> tuple[_T, ...]
 
 @dataclass(frozen=True, slots=True)
 class Replications:
+    """How many times each configuration is run, and with which seeds.
+
+    Replication ``i`` runs with seed ``base_seed + i`` in every configuration, so configurations are compared on the
+    same seeds.
+
+    Args:
+        count: The number of replications, at least 1.
+        base_seed: The seed of the first replication, not negative.
+
+    Raises:
+        ValueError: A value is out of its range, or the last seed would reach ``2**63``.
+    """
+
     count: int
     base_seed: int = 0
 
@@ -73,12 +86,29 @@ class Replications:
             raise ValueError("Replication seeds exceed 2**63")
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the replications as plain data, in the form of an ``*.experiment.json`` file.
+
+        Returns:
+            ``count`` and ``base_seed``; a seed above ``2**53 - 1`` as decimal text.
+        """
         # Wire integers stop at 2**53 - 1; larger seeds use canonical decimal text, as requests do.
         seed = self.base_seed if self.base_seed <= MAX_SAFE_INT else str(self.base_seed)
         return {"count": self.count, "base_seed": seed}
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Replications:
+        """Read the replications from plain data, in the form of an ``*.experiment.json`` file.
+
+        Args:
+            data: ``count`` and an optional ``base_seed`` (0 when absent); a seed above ``2**53 - 1`` is given as
+                canonical decimal text.
+
+        Returns:
+            The replications.
+
+        Raises:
+            ValueError: A key is missing or unknown, or the seed is not in the form its size requires.
+        """
         if not isinstance(data, Mapping) or "count" not in data or not set(data) <= {"count", "base_seed"}:
             raise ValueError("replications needs count and optional base_seed")
         seed = data.get("base_seed", 0)
@@ -93,12 +123,21 @@ class Replications:
 
 @dataclass(frozen=True, slots=True)
 class Grid:
-    """Cartesian product of parameter values, over parameter names in sorted order.
+    """Configurations as the Cartesian product of parameter values.
 
-    Canonical hashing sorts mapping keys, so declaration order cannot be part of the
-    identity; sorting names makes configuration order and labels a function of it.
-    Each parameter's values keep their listed order.
+    The configurations are ordered by parameter name, sorted, and within a parameter by the listed order of its
+    values. The order in which the parameters are declared does not matter.
+
+    Args:
+        parameters: A mapping from parameter name to a nonempty list of distinct values.
+
+    Raises:
+        ValueError: A name is not an identifier, a list is empty or repeats a value, or there are more than 64
+            parameters.
     """
+
+    # Canonical hashing sorts mapping keys, so declaration order cannot be part of the identity; sorting names makes
+    # configuration order and labels a function of it.
 
     # A mapping of names to value lists, kept as ``((name, values), ...)`` sorted by name.
     parameters: Any
@@ -126,12 +165,24 @@ class Grid:
         return math.prod(len(values) for _, values in self.parameters)
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the grid as plain data, in the form of an ``*.experiment.json`` file.
+
+        Returns:
+            ``{"grid": {name: values}}``.
+        """
         return {"grid": {name: list(values) for name, values in self.parameters}}
 
 
 @dataclass(frozen=True, slots=True)
 class Explicit:
-    """Listed parameter sets, each ``{"parameters": {...}}`` with an optional ``label``."""
+    """Configurations as a list of parameter sets.
+
+    Args:
+        configurations: A list of mappings ``{"parameters": {...}}``, each with an optional ``"label"``.
+
+    Raises:
+        ValueError: The list or one of its items is malformed.
+    """
 
     # Mappings ``{"parameters": {...}, "label"?: ...}``, kept as ``((label, ((name, value), ...)), ...)``.
     configurations: Any
@@ -166,6 +217,11 @@ class Explicit:
         return len(self.configurations)
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the configurations as plain data, in the form of an ``*.experiment.json`` file.
+
+        Returns:
+            ``{"explicit": [...]}``, one item per configuration with its ``parameters`` and, when set, its ``label``.
+        """
         items = []
         for label, parameters in self.configurations:
             items.append(({} if label is None else {"label": label}) | {"parameters": dict(parameters)})
@@ -174,6 +230,16 @@ class Explicit:
 
 @dataclass(frozen=True, slots=True)
 class LayoutVariant:
+    """A layout file that every configuration is also run on.
+
+    Args:
+        label: The name of the variant in the results: letters, digits, ``.``, ``_`` and ``-``, at most 64 characters.
+        file: The path of the layout file, relative to the project.
+
+    Raises:
+        ValueError: The label or the path is invalid.
+    """
+
     label: str
     file: str
 
@@ -186,6 +252,11 @@ class LayoutVariant:
             raise ValueError(f"Invalid layout file: {error}") from None
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the variant as plain data, in the form of an ``*.experiment.json`` file.
+
+        Returns:
+            ``label`` and ``file``.
+        """
         return {"label": self.label, "file": self.file}
 
 
@@ -209,6 +280,26 @@ def _configurations(data: Any) -> Grid | Explicit:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Experiment:
+    """The definition of an experiment: one model, its configurations and its replications.
+
+    An experiment runs ``configurations x layouts x replications`` runs. It is immutable; :meth:`to_dict` and
+    :meth:`from_dict` convert to and from the ``*.experiment.json`` format.
+
+    Args:
+        name: The name of the experiment.
+        model: The model to run, as ``"path/to/file.py:function"`` relative to the project.
+        replications: How many replications, and their seeds.
+        configurations: The parameter sets: a :class:`Grid` or an :class:`Explicit` list.
+        layouts: Layout variants; each configuration is run on each. Empty for the model's own layout.
+        stopping: When a run ends, a ``Horizon`` or a ``FinitePopulation``; None for the model's own.
+        level: The trace level of the runs, ``"kpi"`` or ``"full"``.
+        kpis: The KPIs to keep, as ``"<scope id>/<kpi name>"`` keys; empty for all.
+        workers: The names of the remote workers to run on; empty for the local slots.
+
+    Raises:
+        ValueError: A field is invalid, or the experiment exceeds 10,000 configurations or 1,000,000 replications.
+    """
+
     name: str
     model: str
     replications: Replications
@@ -252,7 +343,11 @@ class Experiment:
             raise ValueError("Experiment exceeds 1000000 replications")
 
     def to_dict(self) -> dict[str, Any]:
-        """The canonical definition: every key present, defaults explicit."""
+        """The definition as plain data, in the form of an ``*.experiment.json`` file.
+
+        Returns:
+            The canonical definition: every key present, defaults explicit.
+        """
         return {
             "schema": 1,
             "name": self.name,
@@ -268,6 +363,17 @@ class Experiment:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Experiment:
+        """Read a definition from plain data, in the form of an ``*.experiment.json`` file.
+
+        Args:
+            data: The definition, as :meth:`to_dict` writes it; keys with defaults may be left out.
+
+        Returns:
+            The experiment.
+
+        Raises:
+            ValueError: The data has unknown or missing keys, an unsupported schema, or a malformed part.
+        """
         if not isinstance(data, Mapping) or not _REQUIRED <= set(data) or not set(data) <= _KEYS:
             raise ValueError("Unsupported experiment definition keys")
         if type(data["schema"]) is not int or data["schema"] != 1:
@@ -297,7 +403,14 @@ class Experiment:
 
 
 def experiment_id(definition: Experiment | Mapping[str, Any]) -> str:
-    """Identity of the canonical definition; equals ``RunStore.put_experiment(experiment.to_dict())``."""
+    """The identity of a definition: a hash of its canonical form.
+
+    Args:
+        definition: An experiment or its dictionary.
+
+    Returns:
+        The id under which the run store keeps the definition.
+    """
     experiment = definition if isinstance(definition, Experiment) else Experiment.from_dict(definition)
     return canonical_hash("experiment-v1", experiment.to_dict())
 
@@ -316,7 +429,17 @@ def _constant(name):
 
 
 def load_experiment(path: str | Path) -> Experiment:
-    """Read a ``*.experiment.json`` file strictly: no duplicate keys, no NaN, bounded size."""
+    """Read an ``*.experiment.json`` file.
+
+    Args:
+        path: The file.
+
+    Returns:
+        The experiment it defines.
+
+    Raises:
+        ValueError: The file is not a valid definition; duplicate keys, NaN and oversized files are refused.
+    """
     with Path(path).open("rb") as stream:
         raw = stream.read(MAX_FILE_BYTES + 1)
     if len(raw) > MAX_FILE_BYTES:
@@ -333,7 +456,15 @@ def load_experiment(path: str | Path) -> Experiment:
 def experiment_type(
     stopping: Horizon | FinitePopulation | Mapping[str, Any],
 ) -> Literal["steady_state", "terminating_horizon", "terminating_finite"]:
-    """The C5.5 experiment type, derived from the stopping policy rather than declared."""
+    """The type of an experiment, derived from how its runs stop.
+
+    Args:
+        stopping: A stopping condition or its dictionary.
+
+    Returns:
+        ``"terminating_finite"`` for a finite population, ``"steady_state"`` for a horizon with a warm-up,
+        ``"terminating_horizon"`` for a horizon without one.
+    """
     policy = stopping if isinstance(stopping, (Horizon, FinitePopulation)) else stopping_from_dict(stopping)
     if isinstance(policy, FinitePopulation):
         return "terminating_finite"

@@ -213,7 +213,7 @@ def test_improved_node_leaves_a_stale_entry(algorithm: str) -> None:
     assert route == Route((a, b, c, d), 22.0)
 
 
-# --- FastestRouter (spec §10.2) ----------------------------------------------------------------------------------
+# --- FastestRouter -----------------------------------------------------------------------------------------------
 
 RIGHT = math.pi / 2
 SLOWING = 0.8333333333333334  # (1.5 - 0.5) ** 2 / (2 * 1.5) * (1 / 0.8 + 1 / 0.8) by hand; computed, one ulp below

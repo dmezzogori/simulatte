@@ -1,3 +1,0 @@
-uv not found
-none
-/Users/davide/.cache/simulatte

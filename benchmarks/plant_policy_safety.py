@@ -1,36 +1,44 @@
-"""The legality of the plant's reference policies over drawn worlds (plan 4, Task 56; companion §15).
+"""Whether the plant's named policies take only legal decisions, over randomly drawn plants.
 
 Run from the repository root:
   uv run --all-extras python benchmarks/plant_policy_safety.py --worlds 1000 --first 9961000
   uv run --all-extras python benchmarks/plant_policy_safety.py --worlds 1000 --first 9961000 \
       --area-assignment AssignAtRelease
 
+Each world is drawn from its seed alone (seeds ``--first`` to ``--first + --worlds - 1``) by
+``tests/intralogistics/plant/test_policy_legality.py``: a plant with a drawn network, 1 to 3 vehicles per fleet, either
+management mode, ``congestion`` on or off, a built-in demand with automatic profiles over 6 SKUs, order quantities from
+1 to 33, nominal fleet utilisations below 0.7, the battery inactive or active, and one name of the policy registry per
+slot, drawn uniformly. A world runs 4 simulated hours with ``PlantInvariants`` checked after every event
+(``--no-invariants`` leaves them out), within ``--limit`` wall-clock seconds; a world cut by the limit is counted apart
+as cut, never as reaching its horizon. The worlds run in at most ``--jobs`` (4) worker processes of a
+``ProcessPoolExecutor``, which reuses each worker from one world to the next; every world builds its own environment
+and plant, so it shares nothing with the worlds before it but the interpreter's imports.
+
 ``--area-assignment NAME`` puts that registry name in every world's area assignment slot and leaves every other draw
-as it is (a choice among one or two names consumes the stream alike): with ``AssignAtRelease`` the worlds are those
-measured before W96 added ``AssignAtRetrievalStart`` to the registry, whose figures in the guide are that policy's.
+as it is, so the same worlds can be compared under ``AssignAtRelease`` and ``AssignAtRetrievalStart``.
 
-Each world of ``tests/intralogistics/plant/test_policy_legality.py`` (seeds ``--first`` to ``--first + --worlds - 1``:
-a plant drawn as plan 3's ``test_generated_networks_are_sound`` draws its network, 1 to 3 vehicles per fleet, both
-management modes, ``congestion`` on or off, a built-in demand with automatic profiles over 6 SKUs, ``Q`` from 1 to 33
-and S-41's nominal fleet utilisations below 0.7, the battery inactive or active, and one registry name per slot drawn
-uniformly) runs 4 simulated hours with ``PlantInvariants`` (``--no-invariants`` leaves them out), within ``--limit``
-wall-clock seconds; a world cut by the limit is counted apart as cut, never as reaching its horizon. The worlds run in
-at most ``--jobs`` (4) worker processes of a ``ProcessPoolExecutor``, which reuses each worker from one world to the
-next; every world builds its own environment and plant, so it shares nothing with the worlds before it but the
-interpreter's imports.
+The script prints:
 
-The script prints the counts by outcome (``completed``; ``stood_still`` by the benchmarks' own rule, the guide's filter
-as first written (W82's two rules, with ``limit`` 600 s; the guide, as amended, reads the idle rule only while work is
-pending); and the ``RunFailure`` kinds); the deadlocks by shape (``test_policy_legality.shape_of``: ``swap``, W84;
-``residual``, W71's first residual; ``aisle_crossing``; ``other``; ``lane``, a defect); the worlds with ``congestion``
-on, the only ones with a traffic controller that controls occupancy and so the only evidence of F-34, with their
-deadlocks and depletions by traffic policy, and the worlds under free flow apart (their traffic slot is drawn but not
-used); the deadlocks and depletions by area assignment, charging and rest policy; the waits for a row (``held``,
-``gated``) and the waits for a junction whose claim names a free lane zone (``bundled``); each deadlock with its
-diagnosis; the runs that stood still; the worlds cut and the worlds that raised, with their seeds. The exit status is 1
-exactly when a world ended ``invalid_decision`` or ``stalled``, met a wait for a row or a deadlock in which a vehicle
-holds a lane zone (F-34, P4-D16), or raised; 0 otherwise. The wall-clock limit uses ``SIGALRM``, so the script runs on
-POSIX only."""
+- the counts by outcome: ``completed``; ``stood_still`` (a stuck wait reported and a traffic wait open at the end, or
+  a traffic wait open or no mission concluded for the last 600 s; the rule does not ask whether work was pending, so a
+  lull of the demand is counted too); and the ``RunFailure`` kinds;
+- the deadlocks by shape (``test_policy_legality.shape_of``): ``swap``, two vehicles of one fleet exchanging a
+  charging station and a parking area; ``residual``, two nodes each held by two vehicles that ask for the other;
+  ``aisle_crossing``, a vehicle whose route crosses a rack aisle against one waiting for that aisle; ``other``; and
+  ``lane``, a vehicle of the cycle holding a staging row, which is a defect;
+- the worlds with ``congestion`` on, by traffic policy, with their deadlocks and depletions: only these have a traffic
+  controller that enforces occupancy, so only these show whether the policies keep one vehicle per staging row. The
+  worlds under free flow are given apart (their traffic slot is drawn but not used);
+- the deadlocks and depletions by area assignment, charging and rest policy;
+- the waits for a row (``held``, ``gated``) and the waits for a junction whose claim names a free lane zone
+  (``bundled``);
+- each deadlock with its diagnosis, the runs that stood still, and the seeds of the worlds cut and of those that
+  raised.
+
+The exit status is 1 exactly when a world ended ``invalid_decision`` or ``stalled``, met a wait for a row or a deadlock
+in which a vehicle holds a lane zone (the named mission policies never send a vehicle to a row that another holds), or
+raised; 0 otherwise. The wall-clock limit uses ``SIGALRM``, so the script runs on POSIX only."""
 
 from __future__ import annotations
 
@@ -53,7 +61,7 @@ if str(ROOT) not in sys.path:
 from tests.intralogistics.plant.test_policy_legality import run_world  # noqa: E402
 
 MAX_JOBS = 4
-"""At most four worker processes (the stage's rule on processes)."""
+"""At most four worker processes, so that the worlds leave the machine usable."""
 
 
 class _Cut(BaseException):
@@ -159,7 +167,7 @@ def report(rows: list[dict[str, Any]], seeds: range) -> int:
             print(f"  WaitOnly seed {row['seed']} at {row['time']:.3f} ({row['shape']}): {row['diagnosis']}")
             print(f"    drawn {row['drawn']}; policies {row['policies']}")
     still = [row for row in runs if row["kind"] == "stood_still"]
-    print(f"stood still (W82): {len(still)}")
+    print(f"stood still: {len(still)}")
     for row in still:
         kpis = row["kpis"]
         missions = "/".join(f"{kpis.get(f'coordinator/{kind}_missions', 0.0):.0f}" for kind in "abc")
@@ -186,7 +194,7 @@ def report(rows: list[dict[str, Any]], seeds: range) -> int:
 def main(argv: list[str] | None = None) -> int:
     """Run the worlds and print the counts; the exit status is 1 on an illegal outcome or a world that raised."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--worlds", type=int, default=100)
+    parser.add_argument("--worlds", type=int, default=100, help="the number of worlds, one seed each")
     parser.add_argument("--first", type=int, default=9_961_000, help="the first seed")
     parser.add_argument(
         "--jobs", type=_jobs, default=min(MAX_JOBS, os.cpu_count() or 1), help="worker processes, 1 to 4"
@@ -196,7 +204,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--area-assignment",
         choices=("AssignAtRelease", "AssignAtRetrievalStart"),
-        help="this name in every world's area assignment slot instead of the drawn one (W96)",
+        help="this name in every world's area assignment slot instead of the drawn one",
     )
     args = parser.parse_args(argv)
     seeds = range(args.first, args.first + args.worlds)

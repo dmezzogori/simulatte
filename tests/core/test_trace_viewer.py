@@ -1,4 +1,4 @@
-"""SP3 display extensions preserve the domain trace and digest contract."""
+"""The viewer's display extensions preserve the domain trace and digest contract."""
 
 from __future__ import annotations
 

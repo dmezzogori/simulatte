@@ -1,4 +1,4 @@
-"""The plant configuration: conversion of numbers, defaults, paths and the JSON form (companion §2, W20, P3-D5)."""
+"""The plant configuration: conversion of numbers, defaults, paths and the JSON form."""
 
 from __future__ import annotations
 
@@ -89,7 +89,7 @@ def profiles_config() -> PlantConfig:
     return sr01_config().replace("demand.composition", composition)
 
 
-# --- Review Focus 1 ---------------------------------------------------------------------------------------------
+# --- decimal numbers keep their text ----------------------------------------------------------------------------
 
 
 def test_decimal_tokens_round_trip() -> None:
@@ -151,16 +151,16 @@ def test_a_decimal_written_in_exponent_form_keeps_its_text() -> None:
     assert PlantConfig.from_json(text) == config
 
 
-# --- reference scenarios ------------------------------------------------------------------------------------------
+# --- reference plants ---------------------------------------------------------------------------------------------
 
 
-def test_every_reference_scenario_builds_and_round_trips() -> None:
+def test_every_reference_plant_builds_and_round_trips() -> None:
     for build in (sr01_config, sr02_config, sr03a_config, sr03b_config, sr04_config, sr01_sizing_base):
         config = build()
         assert PlantConfig.from_json(config.to_json()) == config
 
 
-def test_reference_scenarios_hold_the_values_of_the_companion() -> None:
+def test_the_reference_plants_hold_their_documented_values() -> None:
     sr01 = sr01_config()
     assert sr01.get("run.seed") == 20261129
     assert sr01.get("demand.Q") == 6
@@ -322,7 +322,7 @@ def test_distributions_hold_form_and_parameters_and_compute_their_mean() -> None
     assert Dist.triangular(1, 2, 3).lower == 1
     assert Dist.uniform(5, 10).params == {"min": Decimal(5), "max": Decimal(10)}
     assert Dist.uniform(5, 10) == Dist("uniform", {"min": 5.0, "max": Decimal("10")})
-    assert Dist.uniform(5, 5).form == "uniform"  # no check here: validation rejects it (X-21)
+    assert Dist.uniform(5, 5).form == "uniform"  # no check here: validation rejects it
 
 
 def test_a_distribution_of_an_unknown_form_has_no_mean() -> None:
@@ -335,7 +335,7 @@ def test_a_distribution_of_an_unknown_form_has_no_mean() -> None:
 # --- defaults and origins -----------------------------------------------------------------------------------------
 
 
-def test_with_defaults_fills_the_companions_defaults_and_lists_them() -> None:
+def test_with_defaults_fills_the_defaults_and_lists_them() -> None:
     config = sr01_config().with_defaults()
     assert config.get("demand.loading_time_allowance") == Decimal(600)  # given, stays
     assert config.get("production.k_initial") == Decimal(86400)
@@ -445,7 +445,7 @@ def round_trip(config: PlantConfig) -> PlantConfig:
 
 
 def test_a_dependent_default_follows_a_changed_sku_count() -> None:
-    """X-14 (final review): ``skus`` defaulted from ``sku_count`` follows a new count, after a JSON round trip; a list
+    """``skus`` defaulted from ``sku_count`` follows a new count, after a JSON round trip; a list
     given by hand is never touched, and a count defaulted beside a given list is dropped."""
     defaulted = round_trip(sr01_config().replace("demand.skus", None).replace("demand.sku_count", 4).with_defaults())
     assert [s.id for s in defaulted.get("demand.skus")] == ["1", "2", "3", "4"]
@@ -468,8 +468,8 @@ def test_a_dependent_default_follows_a_changed_sku_count() -> None:
 
 
 def test_a_dependent_default_follows_a_changed_vehicle_count() -> None:
-    """X-14 (final review): a parking capacity defaulted from ``N_f`` follows a new count, also on the sizer's output
-    read back from JSON; a capacity given by hand is kept, and G-35 then names it."""
+    """A parking capacity defaulted from ``N_f`` follows a new count, also on the sizer's output read back from JSON; a
+    capacity given by hand is kept, and validation then names it (a parking area holds the vehicles placed there)."""
     base = sr01_sizing_base()
     sized = size(DemandSummary.from_config(base), Targets.from_config(base), base)
     assert sized.config is not None
@@ -485,11 +485,11 @@ def test_a_dependent_default_follows_a_changed_vehicle_count() -> None:
 
     by_hand = read.with_overrides({"network__parking_capacity__A": 1, "fleets__N_A": 2})
     assert by_hand.get("network.parking_capacity.A") == 1
-    assert [(p.path, p.rule) for p in validate(by_hand)] == [("network.parking_capacity.A", "G-35")]
+    assert [(p.path, p.rule) for p in validate(by_hand)] == [("network.parking_capacity.A", "parking_capacity")]
 
 
 def test_a_dependent_default_follows_a_changed_layout() -> None:
-    """X-14 (final review): ``aspect_ratio`` defaulted from ``warehouse_layout`` follows a new layout, after a JSON
+    """``aspect_ratio`` defaulted from ``warehouse_layout`` follows a new layout, after a JSON
     round trip; ``mono_sku_percentage`` follows the concentration mode; a value given by hand is kept."""
     defaulted = round_trip(sr01_config().replace("warehouse.aspect_ratio", None).with_defaults())
     assert defaulted.get("warehouse.aspect_ratio") == Decimal("1.5")
@@ -509,7 +509,7 @@ def test_a_dependent_default_follows_a_changed_layout() -> None:
 
 
 def test_with_defaults_recomputes_a_stale_dependent_default_read_from_json() -> None:
-    """X-14: a file edited by hand may hold a dependent default that no longer follows its source; ``with_defaults``
+    """A file edited by hand may hold a dependent default that no longer follows its source; ``with_defaults``
     treats it as absent and computes it again, and leaves a given value alone."""
     data = json.loads(
         sr01_config().replace("demand.skus", None).replace("demand.sku_count", 4).with_defaults().to_json()
@@ -536,7 +536,7 @@ def test_defaults_of_the_composition_by_profiles() -> None:
     advanced = sr01_config().replace("demand.composition", Profiles(concentration_mode="advanced")).with_defaults()
     assert advanced.get("demand.composition.mono_sku_percentage") is None
     assert advanced.get("demand.composition.class_share_ratio") == 2
-    other = sr01_config().replace("demand.composition", Profiles()).with_defaults()  # G1, W98: simplified by default
+    other = sr01_config().replace("demand.composition", Profiles()).with_defaults()  # simplified by default
     assert other.get("demand.composition.concentration_mode") == "simplified"
     assert other.origin("demand.composition.concentration_mode") == "default"
     assert other.get("demand.composition.mono_sku_percentage") == 45
@@ -611,7 +611,7 @@ def test_with_overrides_accepts_dotted_and_double_underscore_names() -> None:
     dotted = config.with_overrides({"fleets.N_A": 2})
     assert underscore == dotted
     assert underscore.get("fleets.N_A") == 2
-    assert underscore.get("fleets.N_B") == 1  # nothing else changes (X-14)
+    assert underscore.get("fleets.N_B") == 1  # nothing else changes
     deep = config.with_overrides({"fleets__A__v_loaded": 3, "demand__order_lead_time": Dist.constant(5), "run.seed": 1})
     assert deep.get("fleets.A.v_loaded") == 3
     assert deep.get("demand.order_lead_time") == Dist.constant(5)

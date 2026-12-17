@@ -1,7 +1,8 @@
-"""The layout kinds of 0.19.0: outlined placement, bundle schema 1.2 and ``layered-v3`` (design W24, W36, D8).
+"""The layout kinds of schema 1.2 (stand, rack, staging area, dock, production line): outlined placement, the
+bundle's schema version and ``layered-v3``.
 
-No component class of these kinds exists yet: the targets and bundles here are built by hand, and the entities of the
-two layout tests are fixtures whose kind is set to a kind of 0.19.0 after they are attached.
+The tests use no component class of these kinds: the targets and bundles here are built by hand, and the entities
+of the two layout tests are fixtures whose kind is set to one of these kinds after they are attached.
 """
 
 from __future__ import annotations
@@ -353,7 +354,7 @@ def model_1_1():
 
 
 def extended(kind="stand", *, outline=None):
-    """The 1.1 bundle extended by hand with a target of a kind of 0.19.0: schema 1.2 and ``layered-v3``."""
+    """The 1.1 bundle extended by hand with a target of one of these kinds: schema 1.2 and ``layered-v3``."""
     data = model_1_1().to_dict()
     node = data["network"]["nodes"][0]["id"]
     target = {"kind": kind, "explicitly_placed": False, "node_ids": [node]}
@@ -477,7 +478,7 @@ def test_a_saved_1_2_bundle_read_back_with_its_layers_unchanged_is_not_reported_
 
 class Fixture(Entity, kind="layout_fixture_1_2"):
     """A component kind known only to this test: one node field. Its kind is set after it is attached to one of the
-    kinds of 0.19.0, whose classes come with later tasks."""
+    kinds of schema 1.2, so that the test needs none of their classes."""
 
     state_schema: ClassVar[StateSchema] = StateSchema({"node": FieldSpec("str")})
 

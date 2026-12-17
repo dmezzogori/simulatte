@@ -1,4 +1,4 @@
-"""Experiment definitions expand to deterministic ordinary execution requests (D92, D96, D103, D104)."""
+"""Experiment definitions expand to deterministic ordinary execution requests."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Expand a definition against a pinned preparation into ordinary execution requests (D96, D103).
+"""Expand a definition against a pinned preparation into ordinary execution requests.
 
 Expansion is pure: it reads the prepared model's metadata and the caller's loaded
 layout variants and runtimes, and never touches a worker or the store.
@@ -33,7 +33,11 @@ class Configuration:
     layout_ref: Mapping[str, Any]
 
     def to_dict(self) -> dict[str, Any]:
-        """The mapping ``RunStore.create_experiment_run`` records for this configuration."""
+        """Return the mapping the run store records for this configuration.
+
+        Returns:
+            The label, the parameters, and the layout's hash and reference.
+        """
         return {
             "label": self.label,
             "parameters": _plain(self.parameters),
@@ -105,11 +109,19 @@ def expand(
     layouts: Mapping[str, tuple[str, Mapping[str, Any]]],
     runtime_by_kind: Mapping[str, Mapping[str, Any]],
 ) -> ExperimentRun:
-    """One request per configuration, replication and runtime kind, at the prepared revision.
+    """Expand a definition into one run request per configuration, replication and kind of runtime. The coordinator
+    calls it; a script uses :func:`~simulatte.experiments.run`.
 
-    ``layouts`` maps variant labels to ``(layout_hash, document_ref)``; a variant on the
-    configured layout file may be omitted and then uses the prepared layout.
-    ``runtime_by_kind`` maps ``local`` to the prepared runtime and ``uv`` to a provisioning spec.
+    Args:
+        experiment: The definition.
+        prepared: The prepared model, at the revision the requests are pinned to.
+        layouts: The layout variants, as a mapping from label to ``(layout_hash, document_ref)``. A variant on the
+            configured layout file may be left out and then uses the prepared layout.
+        runtime_by_kind: The runtime of each kind of slot: ``local`` maps to the prepared runtime and ``uv`` to the
+            description of a remote environment.
+
+    Returns:
+        The requests and the replications to store.
     """
     if type(experiment) is not Experiment:
         raise ValueError("expand needs an Experiment")
@@ -161,7 +173,7 @@ def expand(
                 )
                 requests[(configuration.index, index, kind)] = request
                 ids.append(content_id(request))
-    # Replication-major order: early replications of every configuration first (D96).
+    # Replication-major order: early replications of every configuration first.
     rows: tuple[dict[str, Any], ...] = tuple(
         {
             "configuration": configuration.index,

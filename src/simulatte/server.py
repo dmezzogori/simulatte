@@ -104,8 +104,8 @@ class ServerQueueReordered(DomainEvent):
 class ServerWorkCredited(DomainEvent):
     """:meth:`Server.process_job` credited `processing_time` to the server's ``worked_time`` (``set``).
 
-    Emitted by the server itself, so the credit replays for a ``ShopFloor`` and for direct ``Server`` users alike
-    (ruling R29); a ``ShopFloor`` operation emits ``operation.completed`` right after it.
+    Emitted by the server itself, so the credit replays for a ``ShopFloor`` and for direct ``Server`` users alike; a
+    ``ShopFloor`` operation emits ``operation.completed`` right after it.
     """
 
     server: str
@@ -249,7 +249,7 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
         self._jobs: list[BaseJob] | None = [] if retain_job_history else None
 
         env.entities.attach(self, name=name, label=label)
-        # Job locations written by the queue and grant hooks (spec §5.2), built once.
+        # Job locations written by the queue and grant hooks, built once.
         self._queue_location = f"queue:{self.id}"
         self._server_location = f"server:{self.id}"
 
@@ -260,7 +260,11 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
         return f"Server(id={self.id!r})"
 
     def snapshot(self) -> dict[str, Any]:
-        """Current entity state: capacity, job ids of users and queue (in order) and worked time."""
+        """Current entity state: capacity, job ids of users and queue (in order) and worked time.
+
+        Returns:
+            The state, a mapping from field name to value, as events and traces record it.
+        """
         return {
             "capacity": self.capacity,
             "users": [cast(ServerPriorityRequest, request).job.id for request in self.users],
@@ -537,7 +541,7 @@ def _wire_priority(priority: object) -> Wire:
 
     Numbers (``bool``, subclasses of ``int`` and ``float``, ``Fraction``, ``Decimal`` and NumPy scalars, see
     :func:`~simulatte._wire.wire_float`) become floats, None beyond the float range; other values are frozen, None
-    when they are not wire values (R14).
+    when they are not wire values.
     """
     number = wire_float_or_none(priority)
     if number is not None:

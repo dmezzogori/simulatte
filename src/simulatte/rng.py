@@ -1,4 +1,4 @@
-"""Random-number streams and sampler binding (spec §8).
+"""Random-number streams and sampler binding.
 
 Every source of randomness draws from a named stream of its environment: ``env.rng(name)`` returns a
 :class:`random.Random` seeded with :func:`derive_seed` of the environment seed and the stream name, so

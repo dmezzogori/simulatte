@@ -6,9 +6,9 @@ import { NODE_PX } from "./node";
 import { hitsVehicle, vehicleFrame } from "./vehicle";
 
 /**
- * Kinds not drawn, labelled or picked on a map as glyphs (M24): a fleet, the coordinator (a plant's too, W100) and a truck are entities
- * without a position (a truck is never placed: it is drawn and picked inside its dock, by `truckBox`); `order` and `warehouse` are kinds of 0.18.0
- * recordings, which a map skips (Review Focus 3). Any other kind the map does not know keeps its plain glyph.
+ * Kinds not drawn, labelled or picked on a map as glyphs: a fleet, the coordinator (a plant's too) and a truck are entities
+ * without a position (a truck is never placed: it is drawn and picked inside its dock, by `truckBox`); `order` and `warehouse` are kinds of older
+ * recordings, which a map skips. Any other kind the map does not know keeps its plain glyph.
  */
 const UNPLACEABLE = new Set(["order", "warehouse", "fleet", "coordinator", "plant_coordinator", "truck"]);
 

@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { isKnownLayoutVersion, openTrace, TraceCorrupted } from "../src/index";
 import { buildTrace } from "./build";
 
-// The layout kinds of 0.19.0 (design W24, W36, D8): schema 1.2, `layered-v3`, `node_ids` for each kind and an
+// The component kinds of the layout (stand, rack, staging area, dock, production line): schema 1.2, `layered-v3`, `node_ids` for each kind and an
 // `outline` for the outlined ones. No component class exists yet: the bundles are the 1.1 bundle of a test model,
 // extended by hand with a target.
 const INITIAL = { state: { cell: { $kind: "cell", value: 0 } }, cursor: [0, -1], manifest: {} };
@@ -144,8 +144,8 @@ it("refuses an outline held by only one of the two copies of the target", async 
   await expect(open(layout)).rejects.toThrow(TraceCorrupted);
 });
 
-it("keeps the trace fixtures' own layouts valid and the 0.18.0 warehouses open", async () => {
-  // a warehouse of a 0.18.0 recording is still a bound kind and does not make a bundle 1.2
+it("keeps the trace fixtures' own layouts valid and an older recording's warehouses open", async () => {
+  // a warehouse of an older recording is still a bound kind and does not make a bundle 1.2
   const layout = structuredClone(full.layout);
   const facility = { kind: "warehouse", explicitly_placed: false, node_ids: ["a"] };
   layout["targets"]["store"] = { ...facility, explicitly_named: true };

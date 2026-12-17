@@ -78,8 +78,7 @@ class LayerBundle:
     auto_layer: Mapping[str, Any] | None = None
     auto_checked: bool = field(default=False, repr=False, compare=False)
     """Whether ``auto_layer`` is the output of the auto layout of a preparation, already normalized and frozen: it is
-    taken as it is, not checked against the schema again (spec §9 of
-    ``specs/2026-11-23-layout-only-models-design.md``); the tests check it."""
+    taken as it is, not checked against the schema again; the tests check it."""
     code_checked: bool = field(default=False, repr=False, compare=False)
     """Whether every patch of ``code_stages`` is the data of a `FileLayer` or of an earlier bundle: checked against the
     schema, normalized and frozen when it was declared. A preparation resolves the layers a number of times, each with
@@ -287,7 +286,7 @@ class _Merge:
                     )
 
     def frozen(self) -> tuple[Mapping[str, Any], Mapping[Path, LeafValue]]:
-        """The data frozen once, and the leaves, which share its subtrees rather than copying them (spec §9)."""
+        """The data frozen once, and the leaves, which share its subtrees rather than copying them."""
         frozen = _freeze(self.data)
 
         def value_at(path: Path) -> Any:

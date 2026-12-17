@@ -117,8 +117,8 @@ def test_failed_preparation_leaves_initial_and_command_queue_untouched(failure):
 
 
 def test_layout_request_cancel_and_initial_placement():
-    """A request cancelled before the run is closed at once, with no mission (0.18.0's order stayed pending until the
-    activation and was then cancelled at time 0); the vehicle is placed where it starts."""
+    """A request cancelled before the run is closed at once, with no mission, and is not kept pending until
+    the activation; the vehicle is placed where it starts."""
     env = Environment(debug=True)
     layout = line(env)
     fleet, cart, origin, destination, *_ = system(env, layout, start="B")
@@ -577,7 +577,7 @@ def test_d30_identical_file_predicate_restatements_still_require_names(named, pr
             layout.prepare()
 
 
-# --- cost of a layout (spec §9) ---------------------------------------------------------------------------------
+# --- cost of a layout -------------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("model", ["timeouts", "shop"])
@@ -589,7 +589,7 @@ def test_step_after_activation_reads_nothing_of_the_layout(monkeypatch, model):
         for delay in range(1, 6):
             env.timeout(delay)
         steps = 5
-    else:  # jobs arrive and are created during the steps (spec §5.5: they cost nothing)
+    else:  # jobs arrive and are created during the steps (they cost nothing)
         env = Environment(seed=1)
         layout = Layout(env)
         build_immediate_release_system(env=env, scenario=Scenario.pure_job_shop(n_servers=4))
@@ -776,7 +776,7 @@ def test_model_errors_still_raise_at_prepare(monkeypatch):
 @pytest.mark.parametrize("name", [5, ("a", "b"), "s\ud800", "a\0b"])
 @pytest.mark.parametrize("kind", ["stage", "binder", "after"])
 def test_an_invalid_stage_or_binder_name_raises_where_it_is_declared(monkeypatch, kind, name):
-    """The names are saved in the bundle, which is built on first read: they are checked when declared (spec §9)."""
+    """The names are saved in the bundle, which is built on first read: they are checked when declared."""
     monkeypatch.setattr(bundle_module, "_build_bundle", lambda resolved: pytest.fail("bundle built"))
     layout = Layout(Environment())
     with pytest.raises(LayoutError, match="invalid stage name"):
@@ -796,7 +796,7 @@ def test_an_invalid_stage_or_binder_name_raises_where_it_is_declared(monkeypatch
 def test_preparing_checks_no_declared_patch_again_and_resolves_the_network_view_as_often_as_it_must(
     monkeypatch, kind, size, views
 ):
-    """A patch is checked against the schema when it is declared (spec §9: validation of the declared inputs stays at
+    """A patch is checked against the schema when it is declared (validation of the declared inputs stays at
     declaration and preparation); the resolutions of a preparation take the checked patches as they are. The network
     view, which preparation asks for twice, is resolved once when the second ask has the layers and targets of the
     first (an explicit network) and twice otherwise: for a lattice the targets of the second ask include the nodes the

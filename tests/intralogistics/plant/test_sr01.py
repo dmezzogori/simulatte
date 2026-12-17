@@ -1,6 +1,6 @@
-"""SR-01 with the test policies (companion §16.1; plan 3b Task 43): the gate of design §11 row 3. :func:`run_sr01`
-also serves the comparison of order 1 with its chronology (AC-55, ``test_chronology.py``) and the determinism tests
-(AC-47, ``test_determinism.py``).
+"""The small reference plant (``sr01_config()``) with the test policies and its five fixed orders, run to its horizon.
+:func:`run_sr01` also serves the comparison of order 1 with its chronology (``test_chronology.py``) and the
+determinism tests (``test_determinism.py``).
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ from tests.intralogistics.plant.support import (
 )
 
 STEPS = 100_000
-"""The cap of SimPy steps of an SR-01 run with the test policies: it takes about 4,300."""
+"""The cap of SimPy steps of a run of the small reference plant with the test policies: it takes about 4,300."""
 
 
 def approx(value: float) -> Any:
@@ -51,8 +51,9 @@ def approx(value: float) -> Any:
 
 @dataclass
 class Recorded:
-    """What one run of SR-01 recorded: the plant, its invariants, the steps taken, the missions by id, every event in
-    the order of emission, the mission of each traffic wait, and the plant's collectors when they were attached."""
+    """What one run of the small reference plant recorded: the plant, its invariants, the steps taken, the missions by
+    id, every event in the order of emission, the mission of each traffic wait, and the plant's collectors when they
+    were attached."""
 
     plant: Plant
     invariants: PlantInvariants
@@ -73,8 +74,9 @@ def run_sr01(
     controller: PlantController | None = None,
     demand: DemandFactory | None = None,
 ) -> Recorded:
-    """SR-01 (or `config`, SR-01 with some values changed) with `controller` (by default ``test_controller``, W77's
-    aisle rule on unless `aisle_rule` is false) and `demand` (by default the fixed demand of §16.1),
+    """The small reference plant (or `config`, that plant with some values changed) with `controller` (by default
+    ``test_controller``, which keeps one active mission per rack aisle unless `aisle_rule` is false) and `demand` (by
+    default the plant's five fixed orders),
     ``PlantInvariants`` after every event, to the horizon, bounded by :data:`STEPS`; with `trace`, a full trace
     recorded there and closed; with `kpis`, the plant's KPIs attached (``Plant.attach_kpis``); with `digest`, the
     semantic digest enabled."""
@@ -114,13 +116,14 @@ def run_sr01(
 
 
 def test_sr01_runs_to_its_horizon_with_test_policies(tmp_path: Path) -> None:
-    """The gate of design §11 row 3 (§16.1): SR-01 with ``test_controller``, W77's aisle rule on, and the fixed demand
-    runs to 3600 s with ``PlantInvariants`` (C-04, C-07, A-11, T-04, the lanes and the aisles) after every event and no
-    failure. The rule moves order 1's missions but not the orders' completion times, which are pinned here (addendum
-    of 2026-12-06, 20:15). Orders 1 and 2 complete
-    (T-07), their trucks leaving before 3600; orders 3 to 5 wait for an area (the areas are saturated, §16.1): each is
-    assigned after its release, once an area is freed (A-13). 30 pallets are requested; every pallet created is on a
-    stand, in a rack, on a vehicle, in staging, in a truck or left with one (C-07); the trace holds the 5 orders."""
+    """The small reference plant with ``test_controller``, one active mission per rack aisle, and the fixed demand
+    runs to 3600 s with ``PlantInvariants`` (commitments, conservation, one assignment per order, one truck per dock,
+    the lanes and the aisles) after every event and no failure. The aisle rule moves order 1's missions but not the
+    orders' completion times, which are pinned here. Orders 1 and 2 complete, and each truck leaves when its last
+    pallet is loaded, before 3600; orders 3 to 5 wait for an area, since the plant's two areas are held: each is
+    assigned after its release, once an area is freed by its order's last pick-up. 30 pallets are requested; every
+    pallet created is on a stand, in a rack, on a vehicle, in staging, in a truck or left with one (conservation); the
+    trace holds the 5 orders."""
     path = tmp_path / "sr01.simtrace"
     found = run_sr01(path)
     plant, env = found.plant, found.plant.env
@@ -134,9 +137,9 @@ def test_sr01_runs_to_its_horizon_with_test_policies(tmp_path: Path) -> None:
     assert first.completed and second.completed
     assert first.loading_end == approx(2052.3) and second.loading_end == approx(2653.9)
     assert [order.entered_at for order in (first, second)] == [1800.0, 2400.0]
-    # T-01: a truck arrives at its actual arrival before the horizon; orders 4 and 5 arrive at or after it
+    # a truck arrives at its actual arrival when that is before the horizon; those of orders 4 and 5 are not
     assert [order.actual_arrival for order in orders] == [1800.0, 2400.0, 3000.0, None, None]
-    # §16.1: orders 1 and 2 get an area at their release, orders 3 to 5 wait for one
+    # orders 1 and 2 get an area at their release, orders 3 to 5 wait for one
     assert [order.assigned_at for order in (first, second)] == [600.0, 1200.0]
     assert [order.assigned_at for order in (third, fourth, fifth)] == [approx(2023.3), approx(2626.5), approx(3223.3)]
     assert all(order.assigned_at > order.release for order in (third, fourth, fifth))
@@ -147,10 +150,10 @@ def test_sr01_runs_to_its_horizon_with_test_policies(tmp_path: Path) -> None:
     departed = [(e.t, e.truck) for e in found.events if isinstance(e, TruckDeparted)]
     assert departed == [(approx(t), f"truck-order-{n}") for n, t in ((1, 2052.3), (2, 2653.9), (3, 3252.3))]
 
-    # C-07: every pallet created is accounted for
+    # conservation: every pallet created is accounted for
     assert sum(order.quantity for order in orders) == 30
     created = Counter(e.sku for e in found.events if isinstance(e, PalletCreated))
-    assert created == Counter({"S1": 20, "S2": 10})  # §16.1: every requested pallet is produced before 3600
+    assert created == Counter({"S1": 20, "S2": 10})  # every requested pallet is produced before 3600
     assert +(found.invariants.departed) == Counter({"S1": 12, "S2": 6})
     held: Counter[str] = Counter()
     trucks = [dock.truck for dock in plant.docks if dock.truck is not None]

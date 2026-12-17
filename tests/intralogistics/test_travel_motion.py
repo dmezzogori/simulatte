@@ -1,9 +1,9 @@
-"""Runs of kinematic vehicles in the travel executor (spec §8.1, §9.2, §9.3).
+"""Runs of kinematic vehicles in the travel executor.
 
 A vehicle whose profile has ``limits`` keeps claims one arc plus its braking distance ahead, plans its speed from the
 current node to the last node it holds and passes nodes at speed, so a lone AGV has the same travel time under both
-controllers and however many nodes split a line. A profile without ``limits`` keeps the rest-to-rest motion of part A.
-The stop requests of spec §8.3 are pinned here for the simplest cases; ``test_stop_requests.py`` holds the rest.
+controllers and however many nodes split a line. A profile without ``limits`` keeps the rest-to-rest motion. The stop
+requests are pinned here for the simplest cases; ``test_stop_requests.py`` holds the rest.
 
 Every world runs :class:`FullReplay`; worlds with a ``ReservationController`` also run :class:`TrafficInvariants`.
 """
@@ -79,8 +79,8 @@ def at_rest(description: Any) -> bool:
 
 
 def assert_valid_descriptions(w: World, lengths: dict[tuple[str, str], float]) -> int:
-    """Every ``piecewise`` description of ``agv.move_started`` integrates to its arc length and to its duration
-    (spec §11.3), as ``motion_fraction`` checks it with the event times; returns how many there were."""
+    """Every ``piecewise`` description of ``agv.move_started`` integrates to its arc length and to its duration,
+    as ``motion_fraction`` checks it with the event times; returns how many there were."""
     count = 0
     for e in w.of(AgvMoveStarted):
         description = e.motion
@@ -250,7 +250,7 @@ def test_a_horizon_at_the_braking_distance_keeps_the_free_flow_times_exactly(blo
     """Blocks as long as the braking distance at ``v_max=1.59``, ``decel=1.14`` and around it. Exactly at it, the
     horizon lands on the braking distance and ``sqrt(2 d L)`` rounds one unit below ``v_max``; the AGV then claims one
     block more, until the backward pass gives the cap at the end of the next arc, and its times equal free flow
-    exactly (spec §9.3)."""
+    exactly."""
     assert math.sqrt(2 * 1.14 * BRAKING_1_59) < 1.59
     reserved = line_arrivals(1.59, 0.8, 1.14, block, 20, True)
     assert reserved == line_arrivals(1.59, 0.8, 1.14, block, 20, False)
@@ -377,8 +377,8 @@ def test_grant_at_the_instant_of_a_node_passed_at_speed_is_used() -> None:
 
 
 def test_a_claim_granted_on_an_arc_that_already_brakes_ends_in_a_stop_at_its_node() -> None:
-    """L leaves at 10, while F brakes on ``N1 -> N2`` for N2. F still stops there (the documented limit of spec
-    §9.3), restarts at once without a wait, and loses at most one deceleration and one acceleration."""
+    """L leaves at 10, while F brakes on ``N1 -> N2`` for N2. F still stops there (a documented limit of the
+    look-ahead), restarts at once without a wait, and loses at most one deceleration and one acceleration."""
     alone = world(side_line, {"F": "N0"}, hold_back_dead_ends=False)
     alone.go("F", "N4")
     alone.env.run()
@@ -481,8 +481,8 @@ def test_non_positive_limits_stall_the_run(v_max: float, accel: float) -> None:
 @pytest.mark.parametrize("gap", [5e-324, 1e-16, 5e-16])
 def test_an_arc_too_short_for_any_phase_is_described_as_linear(gap: float) -> None:
     """``B`` and ``C`` are distinct points a positive but tiny distance apart, passed at full speed: every phase of the
-    arc's profile rounds to a duration of 0, so the profile has none and its motion is ``linear`` (reviewer finding of
-    Task 9: such an arc is not a chord of length 0, and the layout accepts it)."""
+    arc's profile rounds to a duration of 0, so the profile has none and its motion is ``linear`` (such an arc is not a
+    chord of length 0, and the layout accepts it)."""
     points = [("N0", -10.0, 0.0), ("B", 0.0, 0.0), ("C", gap, 0.0), ("D", 10.0, 0.0)]
     w = world(
         lambda env: build(env, points, [("N0", "B"), ("B", "C"), ("C", "D")]),

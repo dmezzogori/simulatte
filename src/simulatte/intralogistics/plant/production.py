@@ -1,16 +1,16 @@
-"""Production by batches on lines (companion P-01 to P-08; design §6.3, W50; P3-D2, P3-D9, P3-D12).
+"""Production by batches on lines.
 
-An issued order is released at ``appointment - k`` (P-01, the coordinator's). Each (order, SKU) pair of its composition
-is one indivisible batch, produced on one line, one pallet at a time (P-02). In the plant's round, before admission,
+An issued order is released at ``appointment - k`` (the coordinator's). Each (order, SKU) pair of its composition
+is one indivisible batch, produced on one line, one pallet at a time. In the plant's round, before admission,
 :meth:`Production.assign` gives the first pending batch of the first released order to a free line drawn with one
-``plant.line_choice`` draw per batch (P-03, P-04); the line starts the first pallet, creates it on its stand after the
+``plant.line_choice`` draw per batch; the line starts the first pallet, creates it on its stand after the
 pallet production time of the SKU and awaits its pick-up; at the end of the base pick-up the stand's hook starts the
-next pallet at once, or, after the last, completes the batch and frees the line (P-05). Production commits no
-pallet to an order (P-06). At the end of the run the timers and batches in progress stay open and nothing is created
-in advance (P-08).
+next pallet at once, or, after the last, completes the batch and frees the line. Production commits no
+pallet to an order. At the end of the run the timers and batches in progress stay open and nothing is created
+in advance.
 
 ``plant.line_choice`` is drawn only here (:func:`choose_line`): the line of a batch depends on which lines are free
-when the round runs, not on the order in which the instant's events freed them (P3-D2).
+when the round runs, not on the order in which the instant's events freed them.
 """
 
 from __future__ import annotations
@@ -51,16 +51,16 @@ if TYPE_CHECKING:
 __all__ = ["Batch", "BatchState", "LineState", "Production", "ProductionLine", "choose_line", "production_times"]
 
 BatchState = Literal["pending", "assigned", "completed"]
-"""The state of a batch (P-02)."""
+"""The state of a batch."""
 
 LineState = Literal["free", "producing", "awaiting_pickup"]
-"""The state of a production line (P-02): ``free`` (no batch), ``producing`` (a pallet's timer is running, or the first
+"""The state of a production line: ``free`` (no batch), ``producing`` (a pallet's timer is running, or the first
 one is about to start) and ``awaiting_pickup`` (a finished pallet stands on the stand)."""
 
 
 @dataclass(eq=False)
 class Batch:
-    """The pair (order, SKU) of a composition (P-02): `quantity` pallets of `sku` for `order`, all produced on one line.
+    """The pair (order, SKU) of a composition: `quantity` pallets of `sku` for `order`, all produced on one line.
     `produced` counts the pallets created, `picked` those picked up from the stand. A plain object, not an entity; equal
     only to itself."""
 
@@ -75,7 +75,7 @@ class Batch:
 
 
 class ProductionLine(Entity, kind="production_line"):
-    """A production line (companion P-02): at most one batch and one finished pallet, which it creates on its `stand`
+    """A production line: at most one batch and one finished pallet, which it creates on its `stand`
     (the generic :class:`~simulatte.intralogistics.stand.Stand` at its node). `index` is the line's index from 1, the
     ``i`` of the node ``L<i>``. Built before activation.
 
@@ -137,7 +137,7 @@ class ProductionLine(Entity, kind="production_line"):
 
     @property
     def state(self) -> LineState:
-        """``free``, ``producing`` or ``awaiting_pickup`` (P-02)."""
+        """``free``, ``producing`` or ``awaiting_pickup``."""
         return self._state
 
     @property
@@ -265,8 +265,8 @@ def production_times(config: PlantConfig) -> dict[str, float]:
 
 
 def choose_line(env: Environment, free: Sequence[ProductionLine]) -> ProductionLine:
-    """The line of a batch (P-04): one ``u = random()`` of the stream ``plant.line_choice``, drawn for every batch (also
-    when one line is free, P3-D12), and the free line of index ``floor(u x n_free)`` among `free`, sorted by index."""
+    """The line of a batch: one ``u = random()`` of the stream ``plant.line_choice``, drawn for every batch (also
+    when one line is free), and the free line of index ``floor(u x n_free)`` among `free`, sorted by index."""
     u = env.rng("plant.line_choice").random()
     return free[min(math.floor(u * len(free)), len(free) - 1)]
 
@@ -280,7 +280,7 @@ class _Queued:
 
 
 class Production:
-    """The plant's production (P-01 to P-08) over `lines`, sorted by index, for the coordinator `coordinator`.
+    """The plant's production over `lines`, sorted by index, for the coordinator `coordinator`.
 
     `times` maps each SKU id to its pallet production time. It becomes the listener of the stand of each line, which
     must be a :class:`~simulatte.intralogistics.plant.holders.LineStand` (``TypeError`` otherwise)."""
@@ -306,7 +306,8 @@ class Production:
         return tuple(self._batches)
 
     def release(self, order: ShippingOrder) -> None:
-        """P-01, P-02: `order` is releasable; its batches are pending, one for each pair of its composition."""
+        """Take `order`, now releasable: its batches are pending, one indivisible batch for each (SKU, quantity)
+        pair of its composition. Releasable orders are served by appointment, ties by sequence number."""
         batches = [
             Batch(f"{order.id}/{sku.id}", order, sku, quantity, "pending", None, 0, 0)
             for sku, quantity in order.composition
@@ -316,7 +317,9 @@ class Production:
         bisect.insort(self._queue, entry, key=lambda queued: queued.key)
 
     def assign(self) -> None:
-        """P-03, P-04: while some line is free and some released order has a pending batch, the first such order by
+        """Assign pending batches to free lines.
+
+        While some line is free and some released order has a pending batch, the first such order by
         (appointment, sequence) gives its first pending batch in composition order to a free line drawn by
         :func:`choose_line`, which starts its first pallet."""
         queue = self._queue
@@ -333,19 +336,19 @@ class Production:
             self._begin(line, batch)
 
     def _begin(self, line: ProductionLine, batch: Batch) -> None:
-        """The line starts the next pallet of `batch`: its timer ends the production (P-05)."""
+        """The line starts the next pallet of `batch`: its timer ends the production."""
         delay = self.times[batch.sku.id]
         line._start(batch, float(self.env.now) + delay)
         self.env.timeout(delay).callbacks.append(lambda _: self._finished(line, batch))
 
     def _finished(self, line: ProductionLine, batch: Batch) -> None:
-        """The production time of a pallet is over: it is created on the stand (P3-D9), the line awaits its pick-up."""
+        """The production time of a pallet is over: it is created on the stand, the line awaits its pick-up."""
         pallet = create_pallet(line.stand.position, batch.sku, tags={"batch": batch.id, "order": batch.order.id})
         line._finish(batch, pallet)
         self.coordinator.raise_trigger(PlantTrigger.PALLET_READY, pallet)
 
     def picked_up(self, position: Position, pallet: Pallet) -> None:
-        """The end of the base pick-up from a line's stand (P-05): the line starts the next pallet of its batch at once,
+        """The end of the base pick-up from a line's stand: the line starts the next pallet of its batch at once,
         or, after the last, completes the batch and is free. A pallet that is not the one a line awaits (put on a stand
         by user code) is not the production's."""
         line = self._line_of.get(position.holder.id)

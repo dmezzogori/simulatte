@@ -1,4 +1,4 @@
-"""The staging area: a grid of positions, one node per position, each row a lane (design §5.2, §5.6, W5, W16, W37).
+"""The staging area: a grid of positions, one node per position, each row a lane.
 
 A vehicle enters a row from one of its two ends, travels along it to its position, serves it and leaves by the end it
 entered: it drops off entering from the area's ``drop_off`` side and picks up entering from its ``pick_up`` side. A
@@ -60,23 +60,38 @@ def _pair(name: str, field: str, value: Any, *, positive: bool) -> tuple[float, 
 
 
 class StagingArea(Holder, Entity, kind="staging_area"):
-    """A grid of positions, one node per position, each row a lane with a side for entering to drop off and a side
-    for entering to pick up.
+    """A grid of positions, one node per position, each row a lane.
 
-    ``rows[r][c]`` is the node of the position at row ``r``, column ``c``, the position of index ``r * columns + c``;
-    ``access[r]`` is the pair (start, end) of the access nodes of row ``r``, the start at column 0. Every row has the
-    same number of columns, at least one, and every node handle is distinct. `drop_off` and `pick_up` are the two
-    different sides. `pitch` and `margin` (metres, along the rows and across them) and `heading` (degrees, None for the
-    heading from position (0, 0) to position (0, columns - 1)) draw the area's outline in the layout only.
+    A vehicle enters a row from one side to drop off and from one side to pick up. The services take the vehicle's
+    base time only and are not exclusive. The positions' nodes, the access nodes and the junctions are service nodes.
 
-    Once the layout is prepared, each row must be a lane of the network (:func:`~simulatte.intralogistics.lanes.
-    resolve_lanes`): the area checks it when the environment activates, or at once when it is built after the layout
-    is prepared, and raises ``LayoutError`` naming the row and the fault. The services take the vehicle's base time
-    only and are not exclusive; the positions, the access nodes and the junctions are service nodes (W37).
+    Each row must be a lane of the network. The area checks it when the environment activates, or at once when it is
+    built after the layout is prepared, and raises ``LayoutError`` naming the row and the fault.
 
     Its recorded state maps position ids to the pallet, the SKU, the mission reserving the position and the mission
-    taking its pallet (``pallets``, ``skus``, ``reserved``, ``exits``), and holds the constants ``capacity``, ``rows``,
-    ``columns``, ``drop_off`` and ``pick_up``.
+    taking its pallet (``pallets``, ``skus``, ``reserved``, ``exits``), and holds the constants ``capacity``,
+    ``rows``, ``columns``, ``drop_off`` and ``pick_up``.
+
+    Args:
+        env: The environment, not yet activated.
+        name: The id of the area.
+        rows: ``rows[r][c]`` is the handle of the node of the position at row ``r``, column ``c``, which is the position
+            of index ``r * columns + c``. Every row has the same number of columns, at least one, and every handle is
+            distinct.
+        access: ``access[r]`` is the pair (start, end) of the handles of the access nodes of row ``r``; the start is at
+            column 0.
+        drop_off: The side a vehicle enters from to drop off, ``"start"`` or ``"end"``.
+        pick_up: The side a vehicle enters from to pick up; it differs from `drop_off`.
+        pitch: The distance between positions along the rows and across them, in metres. With `margin` and `heading` it
+            draws the area's outline in the layout only.
+        margin: The margin around the positions along the rows and across them, in metres.
+        heading: The direction of the rows in degrees; None for the heading from the first position of row
+            0 to its last.
+        label: Optional display label; defaults to the id.
+
+    Raises:
+        RuntimeError: The environment is already activated.
+        LayoutError: The layout is prepared and a row is not a lane of the network.
     """
 
     state_schema: ClassVar[StateSchema] = StateSchema(
@@ -164,21 +179,46 @@ class StagingArea(Holder, Entity, kind="staging_area"):
     # Addresses
 
     def position(self, row: int, column: int) -> Position:
-        """The position at `row`, `column`; ``ValueError`` for an address outside the area."""
+        """The position at `row`, `column`.
+
+        Args:
+            row: The index of the row.
+            column: The index of the column.
+
+        Returns:
+            The position.
+
+        Raises:
+            ValueError: The address is outside the area.
+        """
         for field, value, bound in (("row", row, self.rows), ("column", column, self.columns)):
             if type(value) is not int or not 0 <= value < bound:
                 raise ValueError(f"StagingArea {self.id!r}: {field} must be an int in [0, {bound}), got {value!r}")
         return self.positions[row * self.columns + column]
 
     def address(self, position: Position) -> tuple[int, int]:
-        """The (row, column) of `position`, the inverse of :meth:`position`."""
+        """The address of `position`, the inverse of :meth:`position`.
+
+        Args:
+            position: A position of the holder.
+
+        Returns:
+            Its (row, column).
+        """
         if position.holder is not self:
             raise ValueError(f"StagingArea {self.id!r}: {position.id} is not one of its positions")
         row, column = divmod(position.index, self.columns)
         return row, column
 
     def side(self, operation: Operation) -> Side:
-        """The side a vehicle enters from for `operation`: :attr:`drop_off` or :attr:`pick_up`."""
+        """The side a vehicle enters from for `operation`.
+
+        Args:
+            operation: ``"pick_up"`` or ``"drop_off"``.
+
+        Returns:
+            :attr:`drop_off` or :attr:`pick_up`.
+        """
         if operation == "drop_off":
             return self.drop_off
         if operation == "pick_up":
@@ -194,8 +234,15 @@ class StagingArea(Holder, Entity, kind="staging_area"):
     # Lanes
 
     def lanes(self) -> tuple[Lane, ...]:
-        """The lanes in row order, resolved and checked on first use after the layout is prepared; ``LayoutNotReady``
-        before, ``LayoutError`` naming the row and the fault when a row is not a lane."""
+        """The lanes of the area, resolved and checked on first use after the layout is prepared.
+
+        Returns:
+            The lanes, in row order.
+
+        Raises:
+            LayoutNotReady: The layout is not prepared yet.
+            LayoutError: A row is not a lane; the error names the row and the fault.
+        """
         lanes = self._lanes
         if lanes is None:
             for field in ("positions", "access"):
@@ -233,18 +280,41 @@ class StagingArea(Holder, Entity, kind="staging_area"):
         return found
 
     def lane(self, row: int) -> Lane:
-        """The lane of `row`."""
+        """The lane of `row`.
+
+        Args:
+            row: The index of the row.
+
+        Returns:
+            The lane.
+        """
         if type(row) is not int or not 0 <= row < self.rows:
             raise ValueError(f"StagingArea {self.id!r}: row must be an int in [0, {self.rows}), got {row!r}")
         return self.lanes()[row]
 
     def path(self, position: Position, side: Side) -> tuple[Node, ...]:
-        """The nodes from the access node of `side` of the row of `position` up to its node, both included."""
+        """The way into a row up to `position`.
+
+        Args:
+            position: A position of the area.
+            side: ``"start"`` or ``"end"``.
+
+        Returns:
+            The nodes from the access node of `side` of the position's row up to the position's node, both included.
+        """
         row, _ = self.address(position)
         return self.lane(row).path(position.node, side)
 
     def reachable(self, position: Position, side: Side) -> bool:
-        """Whether no position on :meth:`path` from `side` other than `position` is occupied or reserved."""
+        """Whether the way to `position` from `side` is clear.
+
+        Args:
+            position: A position of the area.
+            side: ``"start"`` or ``"end"``.
+
+        Returns:
+            True when no other position on :meth:`path` from that side is occupied or reserved.
+        """
         row, column = self.address(position)
         if side not in SIDES:
             raise ValueError(f"StagingArea {self.id!r}: side must be 'start' or 'end', got {side!r}")
@@ -255,7 +325,11 @@ class StagingArea(Holder, Entity, kind="staging_area"):
     # Holder
 
     def service_nodes(self) -> frozenset[Node]:
-        """The positions' nodes, the access nodes and the junctions of every row (W37)."""
+        """The nodes on which no vehicle may rest.
+
+        Returns:
+            The positions' nodes, the access nodes and the junctions of every row.
+        """
         nodes: set[Node] = set()
         for lane in self.lanes():
             nodes.update(lane.nodes)
@@ -263,14 +337,30 @@ class StagingArea(Holder, Entity, kind="staging_area"):
         return frozenset(nodes)
 
     def approach(self, position: Position, operation: Operation) -> tuple[Node, ...]:
-        """The path into the row from the side of `operation`: ``path(position, side(operation))``."""
+        """The path into the row from the side of `operation`.
+
+        Args:
+            position: A position of the area.
+            operation: ``"pick_up"`` or ``"drop_off"``.
+
+        Returns:
+            ``path(position, side(operation))``.
+        """
         return self.path(position, self.side(operation))
 
     def check_reachable(self, position: Position, agv: AGV, operation: Operation) -> str | None:
-        """``lane_blocked`` when `position` is not :meth:`reachable` from the side of `operation`; else, for a
-        drop-off, ``lane_conflict`` when `position` lies on the in-row path of a mission that holds a reservation or an
-        exit reservation on another position of the same row (its path from the side of its operation there); else
-        None."""
+        """Whether `agv` can serve `position` now.
+
+        Args:
+            position: A position of the holder.
+            agv: The vehicle that serves it.
+            operation: ``"pick_up"`` or ``"drop_off"``.
+
+        Returns:
+            ``"lane_blocked"`` when `position` is not :meth:`reachable` from the side of `operation`. Else, for a
+            drop-off, ``"lane_conflict"`` when `position` lies on the in-row path of a mission that holds a reservation
+            or an exit reservation on another position of the same row. Else None.
+        """
         side = self.side(operation)
         if not self.reachable(position, side):
             return "lane_blocked"
@@ -296,7 +386,11 @@ class StagingArea(Holder, Entity, kind="staging_area"):
 
     def snapshot(self) -> dict[str, Any]:
         """Current entity state: for each occupied or reserved position its pallet, SKU and missions, and the constants
-        of the area."""
+        of the area.
+
+        Returns:
+            The state, a mapping from field name to value, as events and traces record it.
+        """
         pallets: dict[str, str] = {}
         skus: dict[str, str] = {}
         reserved: dict[str, str] = {}

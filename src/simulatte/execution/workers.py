@@ -39,6 +39,18 @@ _WINDOWS_PLATFORMS = ("windows", "mingw", "msys", "cygwin")
 
 @dataclass(frozen=True)
 class WorkerSpec:
+    """A remote worker, as ``workers.toml`` describes it.
+
+    Args:
+        name: The name of the worker.
+        host: The host that ``ssh`` connects to.
+        slots: The number of replications it runs at a time.
+        ssh_args: Extra arguments of the ``ssh`` command.
+        uv: The path of ``uv`` on the host; None to find it on the ``PATH``.
+        cache: The directory on the host that holds the staged files and the environments.
+        provision_timeout: The most seconds to build an environment.
+    """
+
     name: str
     host: str
     slots: int
@@ -59,6 +71,12 @@ class WorkerCheck:
 
 
 def default_workers_path() -> Path:
+    """Where ``workers.toml`` is read from.
+
+    Returns:
+        The path in the environment variable ``SIMULATTE_WORKERS`` when it is set, else
+        ``~/.config/simulatte/workers.toml``.
+    """
     override = os.environ.get("SIMULATTE_WORKERS")
     if override:
         return Path(override)
@@ -66,7 +84,17 @@ def default_workers_path() -> Path:
 
 
 def load_workers(path: Path | str | None = None) -> dict[str, WorkerSpec]:
-    """Read and strictly validate ``workers.toml``; a missing file means no remote workers."""
+    """Read and validate ``workers.toml``.
+
+    Args:
+        path: The file; None for :func:`default_workers_path`.
+
+    Returns:
+        The workers by name; empty when the file does not exist.
+
+    Raises:
+        ValueError: The file is not a valid ``workers.toml``.
+    """
     path = default_workers_path() if path is None else Path(path)
     try:
         raw = path.read_bytes()

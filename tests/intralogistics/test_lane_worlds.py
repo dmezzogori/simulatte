@@ -1,10 +1,9 @@
-"""Random lane worlds (plan 2, Task 27, Step 4): the first 20 worlds of the lane stress run under both traffic policies
-with no monitor violation and end, at their horizon or with a ``RunFailure``; each lane check of the `LaneMonitor`
-reports a run built to break it; rows held by a vehicle with no mission are counted (ruling R4); and a run that does
-not end within its bound of steps is reported as such. The four features of the fix round (a parking area per fleet,
-a dispatch that pre-empts, a kinematic profile, vehicles longer than the pitch) are drawn from the seed alone and one
-small world of each runs clean; the monitor keeps every row a junction serves (M6) and counts the trips to another
-fleet's parking node (M5) apart."""
+"""Random lane worlds: the first 20 worlds of the lane stress run under both traffic policies with no monitor violation
+and end, at their horizon or with a ``RunFailure``; each lane check of the `LaneMonitor` reports a run built to break
+it; rows held by a vehicle with no mission are counted; and a run that does not end within its bound of steps is
+reported as such. Four features (a parking area per fleet, a dispatch that pre-empts, a kinematic profile, vehicles
+longer than the pitch) are drawn from the seed alone and one small world of each runs clean; the monitor keeps every row
+a junction serves and counts the trips to another fleet's parking node apart."""
 
 from __future__ import annotations
 
@@ -69,9 +68,9 @@ def test_a_world_is_drawn_from_its_seed_alone_within_its_ranges() -> None:
 
 
 def test_the_features_are_drawn_from_the_seed_alone_and_leave_the_other_draws_as_they_were() -> None:
-    """Each feature is drawn from its own generator after the old draws: `without_features` is the world of the seed
-    before the features existed (the pinned runs below and the runs of `benchmarks/lane_safety.py` before the fix round
-    are those of this spec), and every feature is drawn in a part of the first 200 worlds, alone and with the others."""
+    """Each feature is drawn from its own generator after the other draws: `without_features` is the world of the seed
+    with no feature (the pinned runs below and the runs of `benchmarks/lane_safety.py --no-features` are those of this
+    spec), and every feature is drawn in a part of the first 200 worlds, alone and with the others."""
     seeds = range(9_940_000, 9_940_200)
     specs = [lane_world_spec(seed) for seed in seeds]
     assert specs == [lane_world_spec(seed) for seed in seeds]
@@ -103,7 +102,7 @@ def test_a_small_world_of_each_feature_runs_clean(seed: int, feature: str) -> No
         assert "a rest move to a parking area" in record.features and record.foreign_parking_trips == 0
     if feature == "pre-emption":
         assert record.preempted > 0 and "a mission that pre-empted a rest or make-way move" in record.features
-        assert record.moved_stops > 0  # W69 moved the start node of a pre-empting mission past a junction of its row
+        assert record.moved_stops > 0  # the start node of a pre-empting mission is moved past a junction of its row
     env = Environment(seed=seed, log_level="CRITICAL")
     with env:
         world = build_lane_world(env, spec, policy="standard")
@@ -187,7 +186,7 @@ def test_the_monitor_reports_a_row_left_by_the_other_access_node() -> None:
 
 
 def test_the_monitor_counts_a_row_held_without_a_mission() -> None:
-    """R4: B-0 drops off at P(0,1), its mission concludes at 9 and nothing moves it (no rest slot): it holds row 0 with
+    """B-0 drops off at P(0,1), its mission concludes at 9 and nothing moves it (no rest slot): it holds row 0 with
     no mission to the end of the run, at 100. With a bound of 60 s the episode is counted, not in a retry delay; with a
     bound of 100 s it is not."""
     for bound, held in ((60.0, [("B-0", "lane:0", 9.0, 91.0, False)]), (100.0, [])):
@@ -216,10 +215,10 @@ def test_the_monitor_counts_a_row_held_without_a_mission() -> None:
 
 def test_with_no_corridor_through_a_row_no_row_is_held_under_wait_only() -> None:
     """R1's deciding case (seed 9940056 without its features, one area of 1 row by 5, ``loop``, ``WaitOnly``). With a
-    corridor derived over row 0 (before R1), D-0 dropped off at P0_0 at 38.48 with nothing left to do and its way out,
-    P0_0 to SA0, was blocked by that corridor, which P-1 still held the other way while it waited on the junction EJ0;
-    it held the row to the horizon and 4 missions concluded. With no corridor through a row no row is held and 97
-    missions conclude, as the run with the test-only patch that stood for the rule gave."""
+    corridor derived over row 0, D-0 dropped off at P0_0 at 38.48 with nothing left to do and its way out, P0_0 to SA0,
+    was blocked by that corridor, which P-1 still held the other way while it waited on the junction EJ0; it held the
+    row to the horizon and 4 missions concluded. With no corridor through a row no row is held and 97 missions conclude,
+    as the run with the test-only patch that stood for the rule gave."""
     record = run_lane_world(without_features(lane_world_spec(9_940_056)), policy="wait_only")
     assert record.violations == ()
     assert (record.held, record.held_delayed, record.concluded) == (0, 0, 97)
@@ -227,8 +226,9 @@ def test_with_no_corridor_through_a_row_no_row_is_held_under_wait_only() -> None
 
 
 def test_the_monitor_finds_a_corridor_through_a_row() -> None:
-    """The monitor's reference applies R1 apart from the controller: given no rows, it derives the three corridors
-    through the rows of the 3 by 4 world, which the controller does not, and reports the difference."""
+    """The monitor's reference applies the rule that no corridor crosses a row apart from the controller: given no rows,
+    it derives the three corridors through the rows of the 3 by 4 world, which the controller does not, and reports the
+    difference."""
     env = Environment(debug=True)
     w = lane_world(env, fleets={"B": ("SRC",)})
     monitor = LaneMonitor(
@@ -254,7 +254,7 @@ def test_the_monitor_finds_a_corridor_through_a_row() -> None:
     assert found[3] == []
 
 
-# --- a junction shared by two rows (M6) -------------------------------------------------------------------------
+# --- a junction shared by two rows ------------------------------------------------------------------------------
 
 
 def _shared_junction_monitor() -> LaneMonitor:
@@ -312,15 +312,15 @@ def test_a_row_left_onto_a_shared_junction_is_checked_for_the_right_row() -> Non
         assert "a junction passed while a vehicle waits for its row" in monitor.features, zone
 
 
-# --- a make-way move to another fleet's parking node (M5) -----------------------------------------------------------
+# --- a make-way move to another fleet's parking node ----------------------------------------------------------------
 
 
 @pytest.mark.parametrize("own", [True, False])
 def test_a_trip_to_another_fleets_parking_node_is_counted_and_not_a_trip_to_park_without_a_place(own: bool) -> None:
-    """M5 of the review of stage 4: plan 1's make-way search may send a vehicle to the parking node of another fleet,
-    where it holds no place. In world 9940117 (a parking area per fleet) ``D-0`` is sent there at 0: the monitor counts
-    the trip and reports nothing. Without the monitor's knowledge of each vehicle's own area (`parking_of`), plan 1's
-    check reports it as a trip to park without a place."""
+    """The make-way search may send a vehicle to the parking node of another fleet, where it holds no place. In world
+    9940117 (a parking area per fleet) ``D-0`` is sent there at 0: the monitor counts the trip and reports nothing.
+    Without the monitor's knowledge of each vehicle's own area (`parking_of`), the check of the random worlds reports it
+    as a trip to park without a place."""
     spec = lane_world_spec(9_940_117)
     env = Environment(seed=spec.seed, log_level="CRITICAL")
     with env:

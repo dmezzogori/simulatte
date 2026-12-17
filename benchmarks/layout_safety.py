@@ -1,4 +1,4 @@
-"""Randomized safety check of layout-built traffic models (spec §8.4).
+"""Randomized safety check of layout-built traffic models: random worlds run under an independent monitor.
 
 Run from the repository root:
   uv run --all-extras python benchmarks/layout_safety.py --worlds 1000 --first 100000
@@ -8,8 +8,8 @@ through the layout and run under both traffic controllers and the three routers:
 world under one controller and one router, with ``env.run()`` and no ``until``, under the monitor of that module: an
 independent body model of every vehicle, the holdings ledger, a replay of the deltas at every event, and the checks
 at the end of a run that ended on its own. The wall-clock limit of each run is a failure when it is reached: a run
-that is cut is never a pass. A run that fails with a ``RunFailure`` (an empty battery, an unresolved deadlock, design
-§5.7) is an outcome of the model, not an error of the run: the monitor has checked it up to the failure.
+that is cut is never a pass. A run that fails with a ``RunFailure`` (an empty battery, an unresolved deadlock)
+is an outcome of the model, not an error of the run: the monitor has checked it up to the failure.
 
 The worlds are built on fleets, buffers and transport requests, with the battery mapping of that module, under which
 no vehicle runs out of energy; the worlds of ``UNDERSIZED`` keep their drawn, undersized batteries for the failure
@@ -29,12 +29,11 @@ A world draws its traffic policy (``random_worlds.traffic_policy``): ``WaitOnly`
 on, ``StandardTrafficPolicy`` otherwise. The ``ReservationController`` runs of a world that draws ``WaitOnly`` are run a
 second time under ``StandardTrafficPolicy`` (three more runs, "forced"), so that the standard policy covers every world
 and ``WaitOnly`` the worlds that draw it. The forced runs change no draw and no other run, and are reported apart: the
-counts, the four groups of measures and the feature table count the six drawn runs of each world only, as they did
-before the forced runs were added; the lines after the four groups give the forced runs and the
-``ReservationController`` runs by policy (drawn standard, drawn ``WaitOnly``, forced standard, and standard in every
-world). A forced run that raised, did not return, shows a violation or fails with a kind that is a defect is listed
-with the others, marked ``(StandardTrafficPolicy forced)``, and sets the exit status to 1 as any run does.
-"""
+counts, the four groups of measures and the feature table count the six drawn runs of each world only; the lines after
+the four groups give the forced runs and the ``ReservationController`` runs by policy (drawn standard, drawn
+``WaitOnly``, forced standard, and standard in every world). A forced run that raised, did not return, shows a violation
+or fails with a kind that is a defect is listed with the others, marked ``(StandardTrafficPolicy forced)``, and sets the
+exit status to 1 as any run does."""
 
 from __future__ import annotations
 

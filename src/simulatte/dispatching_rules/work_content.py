@@ -59,5 +59,12 @@ def work_in_next_queue(job: BaseJob, server: Server) -> float:
     Reference: Blackstone, Phillips & Hogg (1982), A state-of-the-art survey of
     dispatching rules for manufacturing job shop operations, IJPR 20(1), 27-45.
     https://doi.org/10.1080/00207548208947745
+
+    Args:
+        job: The queued job.
+        server: The server whose queue is sorted.
+
+    Returns:
+        The work queued at the job's next server, or 0.0 on its last operation; lower is served first.
     """
     return _work_in_next_queue(job, server)

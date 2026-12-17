@@ -28,7 +28,16 @@ class Distribution(Protocol):
     rate for a target utilization.
     """
 
-    def sampler(self, rng: random.Random) -> Callable[[], float]: ...
+    def sampler(self, rng: random.Random) -> Callable[[], float]:
+        """Return a sampler that draws from ``rng``.
+
+        Args:
+            rng: The random generator to draw from.
+
+        Returns:
+            A zero-argument callable returning one value per call.
+        """
+        ...
 
     @property
     def mean(self) -> float: ...
@@ -62,7 +71,15 @@ class Exponential:
             raise ValueError(msg)
 
     def sampler(self, rng: random.Random) -> Callable[[], float]:
-        """A sampler drawing from `rng`."""
+        """Return a sampler that draws from ``rng``.
+
+        Args:
+            rng: The random generator to draw from; :meth:`Environment.bind <simulatte.environment.Environment.bind>`
+                passes a named stream of the environment.
+
+        Returns:
+            A zero-argument callable returning one value per call.
+        """
         rate = self.rate
         expovariate = rng.expovariate
         return lambda: expovariate(rate)
@@ -88,7 +105,15 @@ class Erlang:
             raise ValueError(msg)
 
     def sampler(self, rng: random.Random) -> Callable[[], float]:
-        """A sampler drawing from `rng`."""
+        """Return a sampler that draws from ``rng``.
+
+        Args:
+            rng: The random generator to draw from; :meth:`Environment.bind <simulatte.environment.Environment.bind>`
+                passes a named stream of the environment.
+
+        Returns:
+            A zero-argument callable returning one value per call.
+        """
         shape, scale = self.shape, 1.0 / self.rate
         gammavariate = rng.gammavariate
         return lambda: gammavariate(shape, scale)
@@ -123,7 +148,16 @@ class TruncatedErlang:
             raise ValueError(msg)
 
     def sampler(self, rng: random.Random) -> Callable[[], float]:
-        """A sampler drawing from `rng` (a variable number of draws per sample)."""
+        """Return a sampler that draws from ``rng``, resampling until the value is at most ``max_value`` (so the
+        number of draws per value varies).
+
+        Args:
+            rng: The random generator to draw from; :meth:`Environment.bind <simulatte.environment.Environment.bind>`
+                passes a named stream of the environment.
+
+        Returns:
+            A zero-argument callable returning one value per call.
+        """
         rate, shape, max_value = self.rate, self.shape, self.max_value
         expovariate = rng.expovariate
 
@@ -157,7 +191,15 @@ class LogNormal:
             raise ValueError(msg)
 
     def sampler(self, rng: random.Random) -> Callable[[], float]:
-        """A sampler drawing from `rng`."""
+        """Return a sampler that draws from ``rng``.
+
+        Args:
+            rng: The random generator to draw from; :meth:`Environment.bind <simulatte.environment.Environment.bind>`
+                passes a named stream of the environment.
+
+        Returns:
+            A zero-argument callable returning one value per call.
+        """
         mu, sigma = self.mu, self.sigma
         lognormvariate = rng.lognormvariate
         return lambda: lognormvariate(mu, sigma)
@@ -180,7 +222,15 @@ class Uniform:
             raise ValueError(msg)
 
     def sampler(self, rng: random.Random) -> Callable[[], float]:
-        """A sampler drawing from `rng`."""
+        """Return a sampler that draws from ``rng``.
+
+        Args:
+            rng: The random generator to draw from; :meth:`Environment.bind <simulatte.environment.Environment.bind>`
+                passes a named stream of the environment.
+
+        Returns:
+            A zero-argument callable returning one value per call.
+        """
         low, high = self.low, self.high
         uniform = rng.uniform
         return lambda: uniform(low, high)
@@ -197,7 +247,14 @@ class Deterministic:
     value: float
 
     def sampler(self, rng: random.Random) -> Callable[[], float]:
-        """A sampler that always returns `value` (`rng` is not used)."""
+        """Return a sampler that always returns ``value``.
+
+        Args:
+            rng: Not used; accepted for the common sampler signature.
+
+        Returns:
+            A zero-argument callable returning ``value``.
+        """
         value = self.value
         return lambda: value
 
@@ -239,9 +296,15 @@ class PureJobShopRouting(_Routing):
         servers: The pool of servers to sample from. Its order defines the
             canonical machine index used by the directed descriptions.
 
-    Example:
+    Examples:
+        >>> from simulatte import Environment
+        >>> from simulatte.distributions import PureJobShopRouting
+        >>> from simulatte.scenario import Scenario
+        >>> env = Environment(seed=1)
+        >>> shop_floor, servers = Scenario().build_floor(env)
         >>> routing = env.bind(PureJobShopRouting(servers), kind="routing", stream="r/routing/A", owner="r")
-        >>> routing()  # Returns e.g., [server_2, server_5, server_1]
+        >>> [server.id for server in routing()]
+        ['wc-5', 'wc-4']
 
     References:
         Oosterman, B., Land, M., & Gaalman, G. (2000). The influence of shop
@@ -251,7 +314,15 @@ class PureJobShopRouting(_Routing):
     """
 
     def sampler(self, rng: random.Random) -> Callable[[], Sequence[Server]]:
-        """A sampler drawing routings from `rng`."""
+        """Return a sampler that draws routings from ``rng``.
+
+        Args:
+            rng: The random generator to draw from; :meth:`Environment.bind <simulatte.environment.Environment.bind>`
+                passes a named stream of the environment.
+
+        Returns:
+            A zero-argument callable returning one routing (a sequence of distinct servers) per call.
+        """
         servers = self.servers
         randint, sample = rng.randint, rng.sample
         n = len(servers)
@@ -278,9 +349,15 @@ class GeneralFlowShopRouting(_Routing):
         servers: The pool of servers to sample from. Their order defines the
             canonical machine index along which routings are directed.
 
-    Example:
+    Examples:
+        >>> from simulatte import Environment
+        >>> from simulatte.distributions import GeneralFlowShopRouting
+        >>> from simulatte.scenario import Scenario
+        >>> env = Environment(seed=2)
+        >>> shop_floor, servers = Scenario().build_floor(env)
         >>> routing = env.bind(GeneralFlowShopRouting(servers), kind="routing", stream="r/routing/A", owner="r")
-        >>> routing()  # Returns e.g., [server_1, server_4, server_5]
+        >>> [server.id for server in routing()]
+        ['wc-1', 'wc-2', 'wc-4', 'wc-5']
 
     References:
         Oosterman, B., Land, M., & Gaalman, G. (2000). The influence of shop
@@ -290,7 +367,15 @@ class GeneralFlowShopRouting(_Routing):
     """
 
     def sampler(self, rng: random.Random) -> Callable[[], Sequence[Server]]:
-        """A sampler drawing directed routings from `rng`."""
+        """Return a sampler that draws directed routings from ``rng``.
+
+        Args:
+            rng: The random generator to draw from; :meth:`Environment.bind <simulatte.environment.Environment.bind>`
+                passes a named stream of the environment.
+
+        Returns:
+            A zero-argument callable returning one routing, in the order of :attr:`servers`, per call.
+        """
         servers = self.servers
         position = {server: index for index, server in enumerate(servers)}
         randint, sample = rng.randint, rng.sample
@@ -329,23 +414,51 @@ class FlowShopRouting(_Routing):
     """
 
     def sampler(self, rng: random.Random) -> Callable[[], Sequence[Server]]:
-        """A sampler that always returns every server, in order (`rng` is not used)."""
+        """Return a sampler that always returns every server, in order.
+
+        Args:
+            rng: Not used; accepted for the common sampler signature.
+
+        Returns:
+            A zero-argument callable returning :attr:`servers`.
+        """
         routing = self.servers
         return lambda: routing
 
 
 def pure_job_shop_routing(servers: Sequence[Server]) -> PureJobShopRouting:
-    """Pure Job Shop routing description over `servers` (see ``PureJobShopRouting``)."""
+    """Return the Pure Job Shop routing description over ``servers``; see :class:`PureJobShopRouting`.
+
+    Args:
+        servers: The servers, in the order that defines their machine index.
+
+    Returns:
+        The routing description.
+    """
     return PureJobShopRouting(tuple(servers))
 
 
 def general_flow_shop_routing(servers: Sequence[Server]) -> GeneralFlowShopRouting:
-    """General Flow Shop routing description over `servers` (see ``GeneralFlowShopRouting``)."""
+    """Return the General Flow Shop routing description over ``servers``; see :class:`GeneralFlowShopRouting`.
+
+    Args:
+        servers: The servers, in the order that defines their machine index.
+
+    Returns:
+        The routing description.
+    """
     return GeneralFlowShopRouting(tuple(servers))
 
 
 def pure_flow_shop_routing(servers: Sequence[Server]) -> FlowShopRouting:
-    """Pure Flow Shop routing description over `servers` (see ``FlowShopRouting``)."""
+    """Return the Pure Flow Shop routing description over ``servers``; see :class:`FlowShopRouting`.
+
+    Args:
+        servers: The servers, in the order that defines their machine index.
+
+    Returns:
+        The routing description.
+    """
     return FlowShopRouting(tuple(servers))
 
 
@@ -384,6 +497,7 @@ def arrival_rate_for_utilization(
         the mean inter-arrival time for an exponential arrival process.
 
     Example:
+        >>> from simulatte.distributions import arrival_rate_for_utilization
         >>> # Pure flow shop, M = 6, rho = 0.90, E[p] = 1.0 -> mean IAT 1.111
         >>> round(1 / arrival_rate_for_utilization(0.9, n_servers=6, mean_routing_length=6), 3)
         1.111
@@ -414,6 +528,7 @@ def twk_due_date(allowance_factor: float) -> Callable[[Sequence[float]], float]:
         A callable ``(processing_times) -> float`` returning ``K * sum(...)``.
 
     Example:
+        >>> from simulatte.distributions import twk_due_date
         >>> rule = twk_due_date(8.74)  # FOCUS pure-job-shop K (6 work centres)
         >>> rule([1.0, 2.0])           # offset for a 3.0 work-content order
         26.22
@@ -444,6 +559,7 @@ class RunningStats:
         M2: Sum of squared differences from the mean (internal state).
 
     Example:
+        >>> from simulatte.distributions import RunningStats
         >>> stats = RunningStats()
         >>> for value in [2.0, 4.0, 6.0]:
         ...     stats.update(value)

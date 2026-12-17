@@ -21,14 +21,14 @@ export interface OverviewGroup {
 export interface Overview {
   vehicles: readonly OverviewGroup[];
   /**
-   * The missions under way, counted by mission state. Each is a field of its vehicle (W14), whose line names its
+   * The missions under way, counted by mission state. Each is a field of its vehicle, whose line names its
    * pallet and goal: the panel lists no line per mission. `counts` has no prototype: a state may be named `__proto__`.
-   * `requests` is one line per open transport request (W64), the ones no vehicle has taken, in natural order of id.
+   * `requests` is one line per open transport request, the ones no vehicle has taken, in natural order of id.
    * The coordinator records the ids only, so a line names the id and says that it waits.
    */
   goods: { counts: Readonly<Record<string, number>>; requests: readonly OverviewLine[] };
   /**
-   * The plant's yard and open orders (W100): each a summary and one line per waiting truck or open order, capped as a
+   * The plant's yard and open orders: each a summary and one line per waiting truck or open order, capped as a
    * group of vehicles is (`hidden` counts the lines that did not fit). Neither is an element of the map: a line's id
    * is the order's. Null for a recording without them.
    */
@@ -58,7 +58,7 @@ const quantities = (load: Readonly<Record<string, number>>): string =>
     .map(([sku, n]) => `${n} ${sku}`)
     .join(", ");
 
-/** What a vehicle carries: its pallet, else (a 0.18.0 recording) its load, else nothing. */
+/** What a vehicle carries: its pallet, else (an older recording) its load, else nothing. */
 const carried = (v: VehicleItem): string =>
   v.pallet !== null ? `loaded ${v.pallet}` : v.loaded ? `loaded, ${quantities(v.load)}` : "empty";
 
@@ -163,7 +163,7 @@ export function orderText(model: MapModel, o: OrderItem): string {
   ].join(" · ");
 }
 
-/** The Yard and Orders sections of the panel (W100), each capped at `cap` lines. */
+/** The Yard and Orders sections of the panel, each capped at `cap` lines. */
 function shippingLists(model: MapModel, shipping: Shipping, cap: number): { yard: OverviewList; orders: OverviewList } {
   const list = (text: string, lines: OverviewLine[]): OverviewList => ({
     text,

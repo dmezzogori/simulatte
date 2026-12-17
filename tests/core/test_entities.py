@@ -379,7 +379,7 @@ def test_kind_registration_rules() -> None:
     assert env.entities.snapshot()["test_same-0"] == {"$kind": "test_same", "x": 3, "label": "test_same-0"}
 
 
-# --- debug validation of lifecycle operations (U4) ------------------------------------------------------
+# --- debug validation of lifecycle operations ---------------------------------------------------------
 
 
 def test_debug_lifecycle_ops_for_dynamically_registered_kind(env_debug: Environment) -> None:
@@ -413,7 +413,7 @@ def test_debug_lifecycle_ops_for_dynamically_registered_kind(env_debug: Environm
         ("unknown_kind", good),
         ("test_gizmo", {k: v for k, v in good.items() if k != "tags"}),  # missing field
         ("test_gizmo", {**good, "extra": 1}),  # unknown field
-        ("test_gizmo", {**good, "level": 2}),  # int for a float field (R6)
+        ("test_gizmo", {**good, "level": 2}),  # int for a float field
         ("test_gizmo", {**good, "level": None}),  # not nullable
         ("test_gizmo", {**good, "tags": "y"}),  # not a list
         ("test_gizmo", {**good, "tags": (1,)}),  # list item of the wrong type

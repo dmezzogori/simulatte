@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 
 // The map through the render harness (harness/, served on its own port by playwright.config.ts): thirteen canvases with
 // labels hidden (three of them pin the scene without a map and the sprites, four draw racks, staging areas, docks and
-// trucks, one the reference plant, one the plant's yard at true size), a frame recorded by 0.18.0, then the
+// trucks, one the reference plant, one the plant's yard at true size), a frame recorded by an older version, then the
 // Overview panel and the click detail with hostile labels, and their updates in place. The harness sets
 // `document.title = "ready"` once the scene has drawn.
 const harness = "http://127.0.0.1:4174/";
@@ -42,7 +42,7 @@ const SHOTS: Shot[] = [
   { name: "no-layout", query: "frame=no-layout", colours: { nodeGlyph } },
   { name: "production", query: "frame=production", colours: { serverGlyph } },
   { name: "sprites-symbol", query: "frame=sprites&scale=8", colours: { strip, moving, waiting } },
-  // the warehouse kinds (plan 5): the hand-built row of racks, a staging area, docks, stands, a buffer and lines
+  // the warehouse kinds: the hand-built row of racks, a staging area, docks, stands, a buffer and lines
   { name: "warehouse-symbol", query: "frame=warehouse-sprites&scale=8&x=29&y=-2", colours: { pallet, rackBand } },
   { name: "warehouse-true-rack", query: "frame=warehouse-sprites&scale=30&x=4&y=0", colours: { pallet, rackBand } },
   { name: "warehouse-select-vehicle", query: "frame=warehouse-sprites&scale=8&select=A10", colours: { pallet, rackBand } },
@@ -121,7 +121,7 @@ for (const shot of SHOTS)
     await expect(page.locator("#host canvas")).toHaveScreenshot(`${shot.name}.png`, { maxDiffPixels: 300 });
   });
 
-test("a frame recorded by 0.18.0 draws its floor and vehicles without an error (Review Focus 3)", async ({ page }) => {
+test("a frame recorded by an older version draws its floor and vehicles without an error", async ({ page }) => {
   const problems = await open(page, "frame=corridor-wait-0.18.0&scale=8&labels=0");
   const counts = await count(page, { strip, moving, waiting });
   for (const name of ["strip", "moving", "waiting"]) expect(counts[name], `${name} pixels`).toBeGreaterThanOrEqual(20);
@@ -179,7 +179,7 @@ test("the detail of a dock names its truck, and a click on the ref shows the tru
   expect(problems).toEqual([]);
 });
 
-test("the Overview lists the plant's yard and open orders (W100), and an older recording has neither", async ({ page }) => {
+test("the Overview lists the plant's yard and open orders, and an older recording has neither", async ({ page }) => {
   const problems = await open(page, "frame=plant-yard&panel=1");
   const sections = page.locator("#overview .ov-section h3");
   await expect(sections).toHaveText(["Vehicles", "Goods", "Yard", "Orders", "Traffic", "Facilities"]);

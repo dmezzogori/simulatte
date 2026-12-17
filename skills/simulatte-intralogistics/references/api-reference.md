@@ -656,7 +656,7 @@ class Fleet:
     def move_returned(self, agv) -> SendPurpose | None: ...  # a move that ended at this instant where it started
     def move_ended(self, agv) -> SendPurpose | None: ...  # a move that ended at this instant, arrived or given up
     # where its next travel starts: the stop node of a moving vehicle; with pick_up, for a mission that picks up there
-    # (not on a junction of the row it enters first, W69)
+    # (not on a junction of the row it enters first)
     def start_node(self, agv, *, pick_up=None) -> Node: ...
 
     service_nodes: frozenset[Node]  # property: stations' nodes and every holder's service nodes
@@ -723,7 +723,7 @@ class Coordinator:
     def cancel(self, request) -> None: ...  # ValueError for a request that is not open
     def raise_trigger(self, trigger: StrEnum, subject=None) -> None: ...
     def make_way(self, agv, target=None, *, concerned=()) -> bool: ...  # for the traffic controller
-    def released(self, agv, resources) -> None: ...  # a controller of occupancy frees resources of agv: WAY_FREED (W68)
+    def released(self, agv, resources) -> None: ...  # a controller of occupancy frees resources of agv: WAY_FREED
 
     # hooks of a layer above
     def before_round(self) -> None: ...
@@ -941,8 +941,8 @@ default 100-unit battery enough for the worst case between two decisions; `Thres
 
 ## Plant warehouse model
 
-`simulatte.intralogistics.plant` (nothing outside it imports it; `import simulatte.intralogistics` does not load it). Guide:
-`docs/guides/plant.md`; every rule is cited by its id in the companion, `specs/2026-12-02-plant-warehouse-model.md`.
+`simulatte.intralogistics.plant` (nothing outside it imports it; `import simulatte.intralogistics` does not load it). The site
+states every rule, formula and default in its reference pages, under <https://simulatte.dev/plant/reference/>.
 
 ### Configuration
 
@@ -961,9 +961,7 @@ class PlantConfig:  # demand, production, docks, warehouse, network, fleets, ene
 
     def origin(self, path: str) -> Literal["given", "default", "computed"]: ...
     def get(self, path: str) -> Any: ...  # KeyError for a path that names nothing
-    def replace(
-        self, path: str, value: Any, *, origin: str = "given"
-    ) -> PlantConfig: ...  # dependent defaults follow (X-14)
+    def replace(self, path: str, value: Any, *, origin: str = "given") -> PlantConfig: ...  # dependent defaults follow
     def with_overrides(self, values: Mapping[str, Any]) -> PlantConfig: ...  # keys: dotted paths, or "__" for "."
     def with_defaults(self) -> PlantConfig: ...  # a dependent default with origin "default" is recomputed
     def to_dict(self) -> dict: ...
@@ -981,18 +979,18 @@ A count is an `int` (a bool or a decimal is kept as given and reported by `valid
 through its `repr`. The part classes, `Dist` (`constant`, `exponential`, `uniform`, `gamma`, `triangular`), `SkuRecord`,
 `CustomComposer` and `Profiles` are importable from the package.
 
-The companion's reference scenarios are public (W98): `sr01_config()`, `sr02_config()`, `sr03a_config()`, `sr03b_config()` and
-`sr04_config()` each return a new `PlantConfig` with every count given (test data, not a recommended plant; none names a policy),
+The reference plants are functions: `sr01_config()` (the small reference plant), `sr02_config()`, `sr03a_config()`,
+`sr03b_config()` and `sr04_config()` (the large one) each return a new `PlantConfig` with every count given (test data, not a recommended plant; none names a policy),
 and `FixedComposer` (with `FixedComposer.record(*pairs)`, the record of a fixed composition) is the composer they name, used as
 `builtin_demand(composer=FixedComposer())`. `Profiles.automatic(*, profile_count=4, code_shares=..., pallet_shares=...,
 profiles_per_sku_min=1, profiles_per_sku_max=2, profile_seed=9960710, **fields)` is the short form of the demand: a composition
 in automatic mode with those values written into the record (origin given; a keyword that is no field of `Profiles`, or
 `profile_mode`, raises `TypeError` naming `Profiles.automatic()`); `Profiles(profile_mode="automatic")` alone is refused.
 `concentration_mode` defaults to `simplified` (origin default); `advanced` must be named, and manual profiles that give an
-`alpha` with no mode named are refused by `validate` (X-04; an `alpha` written by `prepare_demand` is exempt).
+`alpha` with no mode named are refused by `validate` (an `alpha` written by `prepare_demand` is exempt).
 
 ```python
-def validate(config: PlantConfig, *, complete: bool = True) -> tuple[Problem, ...]: ...  # errors, and one warning: G-36, a transverse warehouse under `congestion` with `cross_aisle_capacity` 1 (severity error | warning | notice; the sizer's warnings are Problems); never corrects
+def validate(config: PlantConfig, *, complete: bool = True) -> tuple[Problem, ...]: ...  # errors, and one warning: a transverse warehouse under `congestion` with `cross_aisle_capacity` 1 (severity error | warning | notice; the sizer's warnings are Problems); never corrects
 @dataclass(frozen=True)
 class Problem: path: str; value: str; constraint: str; rule: str; severity: Literal["error", "warning", "notice"]
 class ConfigError(ValueError): problems: tuple[Problem, ...]
@@ -1000,11 +998,11 @@ class ConfigError(ValueError): problems: tuple[Problem, ...]
 def size(demand: DemandSummary, targets: Targets, base: PlantConfig) -> SizingReport: ...
 DemandSummary.from_config(config, *, pallet_shares=None); Targets.from_config(config)
 class SizingReport:  # config (None after an error), inputs, values, candidates, iterations, k_mode, utilizations, warnings, errors; ok, to_dict()
-# S-41: utilizations lines, A, B, C, docks, staging (from the release), staging_from_retrieval (from min(k, T_B) before the
+# utilizations: lines, A, B, C, docks, staging (from the release), staging_from_retrieval (from min(k, T_B) before the
 # appointment), aisles (lambda_p x (t_mission_A + t_aisle_B) / n_aisles, one active mission per aisle)
-# S-42 (W99, W107): after S-40's warnings, one warning (path `utilizations.<lines|A|B|C|docks|staging_from_retrieval|aisles>`)
-# for each nominal utilisation at or above `sizing.UTILIZATION_WARNING_THRESHOLD` (0.85, exact); `staging` is never warned:
-# the formulas guarantee neither punctuality nor the absence of queues
+# warnings: after the sizer's other warnings, one (path `utilizations.<lines|A|B|C|docks|staging_from_retrieval|aisles>`)
+# for each nominal utilisation at or above `sizing.UTILIZATION_WARNING_THRESHOLD` (0.85, exact); `staging` is never warned.
+# The formulas guarantee neither punctuality nor the absence of queues
 
 def plant_geometry(config: PlantConfig) -> PlantGeometry: ...  # exact fractions; ConfigError for an invalid configuration
 def plant_network(geometry: PlantGeometry, config: PlantConfig, *, backbone_lanes: Literal[1, 2] = 2) -> PlantNetwork: ...
@@ -1062,11 +1060,11 @@ answer; a missions slot answers its own mission types only (`not_permitted`). Tr
 `ORDER_RELEASED`, `LINE_FREED`, `PALLET_READY`, `PALLET_STORED`, `MISSION_REVOKED`, `AREA_ASSIGNED`, `COLUMN_OPENED`,
 `PALLET_STAGED`, `ROW_LEFT`, `AISLE_LEFT`, `COLUMN_DONE`, `AREA_FREED`, `TRUCK_IN_YARD`, `TRUCK_ADMITTED`, `DOCK_FREED`,
 `ORDER_COMPLETED`, `DEDICATION_ENDED` (`ROW_LEFT` and `AISLE_LEFT` come from `PlantRules.departed`). `PLANT_RULES` holds the plant's
-rule names, `PLANT_RULE_IDS` the companion id of every rule name it can meet (the diagnosis' `inputs["rule_id"]`).
+rule names; the diagnosis' `rule` is the name, to compare as given.
 
 `PlantView` (the generic `View` and): `k`, `config`, `orders()`, `releasable()`, `eligible()`, `lines()`, `batches()`,
 `ready_pallets()`, `ready_at(pallet)`, `racks()`, `free_slots()`, `level_height(slot)`, `entered_at(pallet)`, `aisle_of(slot)`,
-`vehicle_aisle(agv)`, `held_aisles(agv)`, `row_of(position)`, `vehicle_row(agv)`, `held_rows(agv)` (F-34, W83),
+`vehicle_aisle(agv)`, `held_aisles(agv)`, `row_of(position)`, `vehicle_row(agv)`, `held_rows(agv)`,
 `stock(sku)`, `commitment(pallet)`, `commitment_states(order, sku=None)`,
 `ordinal(pallet)`, `areas()`, `free_areas()`, `order_of(area)`, `drop_position(order)`, `pick_pallets(order)`, `docks()`,
 `dock_of(area)`, `dock_queue(dock)`, `yard()`, `truck_position(order)`, `fleet_of(role)`, `free_vehicles(fleet)`, `dedication(agv)`,
@@ -1074,7 +1072,7 @@ rule names, `PLANT_RULE_IDS` the companion id of every rule name it can meet (th
 `retrieval(order, sku)`. A `ShippingOrder` has `id`, `sequence`, `issue`, `appointment`, `deadline`, `release`, `composition`,
 `quantity`, `residual(sku)`, `committed(sku)`, `area`, `dock`, `assignment`, `assigned_at`, `actual_arrival` (None until the
 truck arrives), `truck`, `entered_at`, `loading_end`, `completed`, `open_column`, `pick_column`. A policy reads these queries and the
-documented fields of what they return, nothing else (W80): not `env`, not attributes reached through them, not a command
+documented fields of what they return, nothing else: not `env`, not attributes reached through them, not a command
 called outside an answer.
 
 ### Demand and the demand trace
@@ -1100,7 +1098,7 @@ class DemandTrace:
 ```
 
 With `env.artifacts_dir` set the plant writes the trace to `TRACE_FILE` (`demand-trace.jsonl`) as orders are issued. `check_order`
-checks one order (D-02).
+checks one order against the constraints every order must satisfy and returns the first one violated, or None.
 
 ### The built-in demand generator
 
@@ -1177,7 +1175,7 @@ class SkuSummary:
 
 # profiles, record (ConstructionRecord), ranking, notices
 def construct_profiles(config: PlantConfig) -> Construction: ...
-# ConfigError: an unreachable target (D-52), no convergence (D-54)
+# ConfigError: an unreachable target, no convergence
 def calibrate(specs: Sequence[ProfileSpec], Q: int, settings: Profiles) -> CalibrationRecord: ...
 # one value of a Dist from a stream; constant draws nothing
 def sampler(dist: Dist, rng: random.Random) -> Callable[[], float]: ...
@@ -1191,8 +1189,8 @@ deviation (`demand.lead_time`, `demand.deviation`); `appointment = issue + L`. A
 `profile_count`, `code_shares`, `pallet_shares`, `profiles_per_sku_min`, `profiles_per_sku_max`, `class_share_ratio`, `profile_seed`)
 are constructed by `prepare_demand`, never at build time, and replications use the saved profiles; in simplified mode
 `mono_sku_percentage` (45) calibrates every `alpha`, in advanced mode each profile gives its own. The draws are the methods of
-`random.Random`: a seed's orders were measured equal across interpreters on one platform and are not guaranteed equal
-across platforms (W91); a `DemandTrace` is portable, and its hash is the identity of a demand.
+`random.Random`: a seed's orders are equal across interpreters on one platform and are not guaranteed equal
+across platforms; a `DemandTrace` is portable, and its hash is the identity of a demand.
 
 ### Reference policies
 
@@ -1225,13 +1223,13 @@ filled by default, and `build_plant` raises `PreflightError`). A reference polic
 
 | Slot | Names |
 |---|---|
-| `area_assignment` | `AssignAtRelease` (first free area by (dock, area)), `AssignAtRetrievalStart(margin_factor=1, margin=0)` (the reference set's, W96, W103, W111: assigns at `max(release, appointment - (T_B(q) + margin_factor x T_B(q) + margin))`, evaluated left to right, a nominal estimate and not a bound, to a free area of the dock with the fewest orders assigned and not departed) |
+| `area_assignment` | `AssignAtRelease` (first free area by (dock, area)), `AssignAtRetrievalStart(margin_factor=1, margin=0)` (the reference set's: assigns at `max(release, appointment - (T_B(q) + margin_factor x T_B(q) + margin))`, evaluated left to right, a nominal estimate and not a bound, to a free area of the dock with the fewest orders assigned and not departed) |
 | `storage` | `RandomFreeSlot`, `RandomNearestSlot` (stream `policy.storage`) |
 | `retrieval` | `RandomPallet` (stream `policy.retrieval`), `FifoPallet`, `NearestPallet`, `FarthestPallet` |
-| `missions_ab` | `OldestRequestNearestVehicle` (one active mission per aisle and per row, oldest open request first, W88's reservation) |
+| `missions_ab` | `OldestRequestNearestVehicle` (one active mission per aisle and per row, oldest open request first, the aisle of a request passed over reserved for it) |
 | `missions_c` | `ByAssignmentNearestVehicle` (one active mission per row) |
-| `rest` | `NearestParking` (not `StayInPlace`, W75) |
-| `charging` | `ThresholdThenFull(threshold=0.2, until=1.0)`, `EnergyAware(until=1.0)` by name, which takes the reserve `build_plant` derives from the plant (W97: the energy of `4 x (D + 2 x W)` m plus the truck's bed over `E_max`, refused with `ValueError` when not below `until`, with the bound's terms and the least `E_max` that passes; above half of `until` it warns with `BatteryWarning` before the build, W105); `EnergyAware(reserve=0.0)` as an object keeps the class's reserve of 0 |
+| `rest` | `NearestParking` (`StayInPlace` is not a named policy: a `Stay` on a service node is invalid under congestion) |
+| `charging` | `ThresholdThenFull(threshold=0.2, until=1.0)`, `EnergyAware(until=1.0)` by name, which takes the reserve `build_plant` derives from the plant (the energy of `4 x (D + 2 x W)` m plus the truck's bed over `E_max`, refused with `ValueError` when not below `until`, with the bound's terms and the least `E_max` that passes; above half of `until` it warns with `BatteryWarning` before the build); `EnergyAware(reserve=0.0)` as an object keeps the class's reserve of 0 |
 | `traffic` | `WaitOnly`, `StandardTrafficPolicy` |
 | `routing` | `ShortestDistanceRouter`, `FastestRouter`, `CongestionAwareRouter` |
 
@@ -1243,19 +1241,19 @@ an id, except in the fleet layer's stock rest and charging slots, which use the 
 
 `PlantKPIs(plant)` is a `Collector` scoped to the coordinator: keys `coordinator/<name>`. `PlantCollectors(plant, fleets, traffic)`
 is what `Plant.attach_kpis()` returns. Names: `planned_duration`, `observed_duration`, `orders_due`, `orders_due_completed`,
-`orders_incomplete`, `orders_completed` (a plain count of the orders whose `loading_end` is in the window, whatever their deadline,
-M-15, W101, W108; `orders_due_completed` counts those of `O_W`, the orders whose deadline is in it), `incomplete_share`, `lateness_mean`, `lateness_max`, `late_share`, `overdue_count`, `overdue_delay_mean`,
+`orders_incomplete`, `orders_completed` (a plain count of the orders whose `loading_end` is in the window, whatever their deadline;
+`orders_due_completed` counts the orders whose deadline is in it), `incomplete_share`, `lateness_mean`, `lateness_max`, `late_share`, `overdue_count`, `overdue_delay_mean`,
 `overdue_delay_max`, `backlog_past_deadline`, `backlog_not_past_deadline`, `yard_wait_*` and `dock_stay_*` (`count`, `mean`,
 `open_count`, `open_mean`), `truck_throughput`, `pallet_throughput`, `dock_utilization`, `rack_occupancy_mean`, `rack_occupancy_max`,
 `rack_occupancy_relative`, `rack_free_mean`, `rack_reserved_mean`, `staging_pallets_mean`, `staging_assigned_share`,
 `staging_assigned_empty_share`, `<area id>:pallets_mean`, `:assigned_share`, `:assigned_empty_share`, `pickup_wait_share`
 and per line `<line id>:pickup_wait_share` (the share of the window in which a finished pallet waits on the line's stand
-for its pick-up, and its mean over the lines; W92), for `t` in `a`, `b`, `c`
+for its pick-up, and its mean over the lines), for `t` in `a`, `b`, `c`
 `<t>_missions`, `<t>_mission_time_mean`, `<t>_active_time_mean`, `<t>_loaded_distance_mean`, `<t>_unloaded_distance_mean`,
 `<t>_service_time_mean` (without the travel inside a truck), `<t>_open_missions`, `<t>_open_partial_mean`,
 `operational_occupancy`, `productive_activity` and per fleet key `<key>:operational_occupancy`, `<key>:productive_activity`,
 `traffic_wait_open_max` (the clipped age of the oldest traffic wait open at the window's end, 0 when none) and
-`time_since_last_mission` (the window's end less the last mission concluded in the window, or the window's length; W82:
+`time_since_last_mission` (the window's end less the last mission concluded in the window, or the window's length:
 a stuck wait to the horizon is not a failure, read such a replication before averaging it). A
 mean over no observation is absent and its count is 0; after a failure the window is `[t_0, t_stop]`, and before the warm-up
 ends every duration-based KPI is absent.
@@ -1267,8 +1265,8 @@ ends every duration-based KPI is absent.
 `area.freed`, `commitment.made`, `commitment.released`, `truck.yard_arrived`, `truck.admitted`, `dedication.started`,
 `dedication.ended` (classes in `simulatte.intralogistics.plant.events`, exported by the package). The four production
 events change the state of the `production_line` entity (`state`, `batch`, `since`, `until`). The plant's coordinator,
-id `coordinator`, is of kind `plant_coordinator` (W100; a `Coordinator` subclass of a kind of its own takes the request
-events' touches of `coordinator` through `simulatte.entities.base_kinds`, W109): besides the open transport `requests` it records `yard` (the
+id `coordinator`, is of kind `plant_coordinator` (a `Coordinator` subclass of a kind of its own takes the request
+events' touches of `coordinator` through `simulatte.entities.base_kinds`): besides the open transport `requests` it records `yard` (the
 trucks waiting, each `{order, arrival}`), `orders` (the open orders by id, each with its `state`, times, `quantity`,
 `staged`, `loaded`, `area`, `dock`, `truck`) and the counts `completed` and `completed_late` since the start of the
 run. The order events, `area.freed`, `truck.yard_arrived` and `truck.admitted` change that state; `order.staged` and

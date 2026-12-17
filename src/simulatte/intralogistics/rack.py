@@ -1,11 +1,11 @@
-"""The rack: slots by span, side and level along an aisle, each vertical served from one aisle node (design §5.2, W31).
+"""The rack: slots by span, side and level along an aisle, each vertical served from one aisle node.
 
 A vertical is the column of slots above one floor location on one side or the other of the aisle: span ``s`` and place
 ``p`` in the span make vertical ``s * places_per_span + p``. Every slot of a vertical, on both sides and at every level,
-is served from the vertical's aisle node, and they share one exclusive service: one vehicle at that node at a time
-(companion K-03). A service above the floor has a lift before the vehicle's base time and a descent after it, at the
+is served from the vertical's aisle node, and they share one exclusive service: one vehicle at that node at a time. A
+service above the floor has a lift before the vehicle's base time and a descent after it, at the
 vertical speeds of the vehicle's type (``AGVType.lift``), with no overlap between the horizontal and the vertical
-motion (K-04); a type without lift serves level 0 only (rule ``no_lift``).
+motion; a type without lift serves level 0 only (rule ``no_lift``).
 """
 
 from __future__ import annotations
@@ -69,22 +69,37 @@ def _real(value: object) -> bool:
 class Rack(Holder, Entity, kind="rack"):
     """Slots arranged by span, side and level along an aisle; the slots of one vertical are served from its aisle node.
 
-    `aisle` gives the aisle node of each vertical, in order along the aisle; its length is a multiple of
-    `places_per_span`. `levels` are the heights of the levels in metres, from 0 up, strictly increasing; one level is
-    allowed. `sides` are the sides of the aisle that have slots. The slot ``(span, place, side, level)`` is the position
-    of index ``((vertical * len(sides)) + sides.index(side)) * len(levels) + level``, with ``vertical = span *
-    places_per_span + place``.
+    The slot ``(span, place, side, level)`` is the position of index
+    ``((vertical * len(sides)) + sides.index(side)) * len(levels) + level``, with
+    ``vertical = span * places_per_span + place``.
 
     A drop-off at height ``h`` lifts loaded and descends unloaded, a pick-up lifts unloaded and descends loaded, each
     at its speed of ``AGVType.lift``; at height 0 there is neither phase. The services of one vertical are exclusive.
-    `bay_width`, `depth` and `aisle_width` (metres) and `heading` (degrees, None for the heading from the first aisle
-    node to the last) draw the rack's outline in the layout: along the aisle from the first to the last vertical
-    widened by half a bay at each end, across the aisle and a depth of slots on each side that has them.
 
-    Its recorded state maps position ids to the pallet, the SKU, the mission reserving the slot, the mission taking its
-    pallet and the vehicle serving it (``pallets``, ``skus``, ``reserved``, ``exits``, ``serving``), and holds the
-    constants ``capacity``, ``levels``, ``sides``, ``verticals``, ``places_per_span``, ``bay_width``, ``depth`` and
-    ``aisle_width``.
+    Its recorded state maps position ids to the pallet, the SKU, the mission reserving the slot, the mission taking
+    its pallet and the vehicle serving it (``pallets``, ``skus``, ``reserved``, ``exits``, ``serving``), and holds
+    the constants ``capacity``, ``levels``, ``sides``, ``verticals``, ``places_per_span``, ``bay_width``, ``depth``
+    and ``aisle_width``.
+
+    Args:
+        env: The environment, not yet activated.
+        name: The id of the rack.
+        aisle: The handle of the aisle node of each vertical, in order along the aisle. Its length is a multiple of
+            `places_per_span`.
+        levels: The heights of the levels in metres, from 0 up, strictly increasing. One level is allowed.
+        sides: The sides of the aisle that have slots: ``"left"``, ``"right"`` or both.
+        places_per_span: The number of verticals in a span.
+        bay_width: The width of a bay along the aisle, in metres. With `depth` and `aisle_width` it draws the rack's
+            outline in the layout: along the aisle from the first to the last vertical widened by half a bay at each
+            end, across the aisle and a depth of slots on each side that has them.
+        depth: The depth of a slot across the aisle, in metres.
+        aisle_width: The width of the aisle, in metres.
+        heading: The direction of the aisle in degrees; None for the heading from the first aisle node to the last. A
+            rack of one vertical needs it.
+        label: Optional display label; defaults to the id.
+
+    Raises:
+        RuntimeError: The environment is already activated.
     """
 
     state_schema: ClassVar[StateSchema] = StateSchema(
@@ -179,7 +194,20 @@ class Rack(Holder, Entity, kind="rack"):
     # Addresses
 
     def slot(self, span: int, place: int, side: RackSide, level: int) -> Position:
-        """The position of the slot ``(span, place, side, level)``; ``ValueError`` for an address outside the rack."""
+        """The position of the slot ``(span, place, side, level)``.
+
+        Args:
+            span: The index of the span along the aisle.
+            place: The index of the place in the span.
+            side: ``"left"`` or ``"right"``.
+            level: The index of the level, 0 for the floor.
+
+        Returns:
+            The position.
+
+        Raises:
+            ValueError: The address is outside the rack.
+        """
         for field, value, bound in (("span", span, self.spans), ("place", place, self.places_per_span)):
             if type(value) is not int or not 0 <= value < bound:
                 raise ValueError(f"Rack {self.id!r}: {field} must be an int in [0, {bound}), got {value!r}")
@@ -191,7 +219,14 @@ class Rack(Holder, Entity, kind="rack"):
         return self.positions[(vertical * len(self.sides) + self.sides.index(side)) * len(self.levels) + level]
 
     def address(self, position: Position) -> RackSlot:
-        """The address of `position`, the inverse of :meth:`slot`."""
+        """The address of `position`, the inverse of :meth:`slot`.
+
+        Args:
+            position: A position of the holder.
+
+        Returns:
+            Its span, place, side and level.
+        """
         index = self._index(position)
         level = index % len(self.levels)
         side = self.sides[index // len(self.levels) % len(self.sides)]
@@ -199,16 +234,39 @@ class Rack(Holder, Entity, kind="rack"):
         return RackSlot(span, place, side, level)
 
     def vertical(self, position: Position) -> int:
-        """The vertical of `position`: ``span * places_per_span + place``."""
+        """The vertical of `position`.
+
+        Args:
+            position: A position of the holder.
+
+        Returns:
+            ``span * places_per_span + place``.
+        """
         return self._index(position) // (len(self.levels) * len(self.sides))
 
     def height(self, position: Position) -> float:
-        """The height in metres of the level of `position`."""
+        """The height of the level of `position`.
+
+        Args:
+            position: A position of the holder.
+
+        Returns:
+            The height in metres.
+        """
         return self.levels[self._index(position) % len(self.levels)]
 
     def aisle_node(self, vertical: int) -> Node:
-        """The aisle node of `vertical`, a canonical node of the layout's network; ``LayoutNotReady`` until it is
-        bound."""
+        """The aisle node of `vertical`.
+
+        Args:
+            vertical: The index of a vertical.
+
+        Returns:
+            A canonical node of the layout's network.
+
+        Raises:
+            LayoutNotReady: The layout is not prepared yet.
+        """
         if type(vertical) is not int or not 0 <= vertical < self.verticals:
             raise ValueError(f"Rack {self.id!r}: vertical must be an int in [0, {self.verticals}), got {vertical!r}")
         if self._pending_aisle is not None:
@@ -236,17 +294,40 @@ class Rack(Holder, Entity, kind="rack"):
     # Services
 
     def service_nodes(self) -> frozenset[Node]:
-        """The aisle nodes."""
+        """The nodes at which a vehicle serves the slots.
+
+        Returns:
+            The aisle nodes.
+        """
         return frozenset(self.aisle)
 
     def check_reachable(self, position: Position, agv: AGV, operation: Operation) -> str | None:
-        """``no_lift`` for a slot above the floor and a vehicle whose type cannot lift, else None."""
+        """Whether `agv` can serve `position`.
+
+        Args:
+            position: A position of the holder.
+            agv: The vehicle that serves it.
+            operation: ``"pick_up"`` or ``"drop_off"``.
+
+        Returns:
+            ``"no_lift"`` for a slot above the floor and a vehicle whose type cannot lift, else None.
+        """
         if self.height(position) > 0 and agv.agv_type.lift is None:
             return "no_lift"
         return None
 
     def service(self, position: Position, pallet: Pallet, agv: AGV, operation: Operation) -> Service:
-        """A lift before the base time and a descent after it, both of ``height / speed``; neither at height 0."""
+        """The phases of a service: a lift before the vehicle's base time and a descent after it.
+
+        Args:
+            position: A position of the holder.
+            pallet: The pallet picked up or dropped off.
+            agv: The vehicle that serves it.
+            operation: ``"pick_up"`` or ``"drop_off"``.
+
+        Returns:
+            The service; both phases last ``height / speed``, and there is neither at height 0.
+        """
         height = self.height(position)
         if height == 0:
             return Service()
@@ -260,8 +341,20 @@ class Rack(Holder, Entity, kind="rack"):
     def service_time(
         self, agv_type: AGVType, position: Position, operation: Operation, *, load_weight: float = 0.0
     ) -> float:
-        """The lift and the descent of the service; 0 at height 0. ``ValueError`` naming the type for a slot above the
-        floor and a type that cannot lift."""
+        """The time of the lift and the descent of a service.
+
+        Args:
+            agv_type: The type of the vehicle.
+            position: A position of the holder.
+            operation: ``"pick_up"`` or ``"drop_off"``.
+            load_weight: The weight the vehicle carries.
+
+        Returns:
+            The time; 0 at height 0.
+
+        Raises:
+            ValueError: The slot is above the floor and the type cannot lift.
+        """
         height = self.height(position)
         if height == 0:
             return 0.0
@@ -271,7 +364,14 @@ class Rack(Holder, Entity, kind="rack"):
         return height / lift.up_unloaded + height / lift.down_loaded
 
     def service_lock(self, position: Position) -> simpy.Resource:
-        """The lock of the vertical of `position`, shared by both sides and every level."""
+        """The lock of the vertical of `position`.
+
+        Args:
+            position: A position of the holder.
+
+        Returns:
+            The resource one vehicle holds during a service; both sides and every level of the vertical share it.
+        """
         return self._locks[self.vertical(position)]
 
     def _lift(self, agv_type: AGVType) -> LiftSpeeds:
@@ -307,7 +407,11 @@ class Rack(Holder, Entity, kind="rack"):
 
     def snapshot(self) -> dict[str, Any]:
         """Current entity state: for each occupied, reserved or served slot its pallet, SKU, missions and vehicle, and
-        the constants of the rack."""
+        the constants of the rack.
+
+        Returns:
+            The state, a mapping from field name to value, as events and traces record it.
+        """
         pallets: dict[str, str] = {}
         skus: dict[str, str] = {}
         reserved: dict[str, str] = {}

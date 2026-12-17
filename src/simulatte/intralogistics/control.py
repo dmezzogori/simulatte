@@ -1,5 +1,5 @@
 """The control of the fleet layer: the triggers of a decision round, the decisions a slot answers, the slots and the
-controller that bundles them, and the error of an invalid decision (design §5.3 to §5.5, W6, W27, W49).
+controller that bundles them, and the error of an invalid decision.
 
 A command of a :class:`~simulatte.intralogistics.fleet.Fleet` validates completely before it changes anything; a failed
 check raises :class:`InvalidDecision` with the name of the rule it breaks, one of :data:`RULES`. The decision round of
@@ -49,11 +49,11 @@ __all__ = [
 
 
 class Trigger(StrEnum):
-    """What makes the coordinator run a decision round at an instant (W27).
+    """What makes the coordinator run a decision round at an instant.
 
     ``POSITION_FILLED``: a position becomes occupied, subject the position. ``PLACE_FREED``: a parking or station place
     is freed or released, subject the area or the station. ``WAY_FREED``: another vehicle released what blocks a vehicle
-    that a stock rest slot keeps (it must move and found no move; ``Coordinator.released``, W68), subject the kept
+    that a stock rest slot keeps (it must move and found no move; ``Coordinator.released``), subject the kept
     vehicle; only the stock rest slots listen to it. ``TRUCK_ARRIVED``: raised by a truck, subject the truck. A layer
     above defines its own ``StrEnum`` of triggers; the coordinator accepts a member of any.
     """
@@ -141,7 +141,7 @@ def register_rules(names: Iterable[str]) -> None:
 
 
 # ----------------------------------------------------------------------------------------------------------
-# Decisions (design §5.4)
+# Decisions
 # ----------------------------------------------------------------------------------------------------------
 
 
@@ -234,7 +234,7 @@ Decision = Assign | Revoke | ReplacePallet | Send | Charge | Stay
 
 
 # ----------------------------------------------------------------------------------------------------------
-# Slots and the controller (design §5.4)
+# Slots and the controller
 # ----------------------------------------------------------------------------------------------------------
 
 
@@ -284,7 +284,7 @@ def _listening(slot: Any, name: str, raised: tuple[tuple[StrEnum, object | None]
 
 
 class Controller:
-    """The slots of the decision round: `charging`, `dispatch` and `rest`, any of them None (design §5.4, W6).
+    """The slots of the decision round: `charging`, `dispatch` and `rest`, any of them None.
 
     :meth:`decide` asks, in this order, charging, dispatch and rest; a slot is asked when it listens to a raised
     trigger, or when its name is the subject of a raised ``TIMER`` (its own :class:`Wait`), until it answers None or a
@@ -305,6 +305,11 @@ class Controller:
     leaves the station's node and is idle again. A vehicle with idle power that stood there until its battery emptied
     then fails the run with ``battery_depleted`` at that make-way request. The coordinator accepts such a controller
     (a model may move its charged vehicles with fleet commands of its own); give it a rest slot unless that is meant.
+
+    Args:
+        charging: The charging slot, or None.
+        dispatch: The dispatch slot, or None.
+        rest: The rest slot, or None.
     """
 
     def __init__(
@@ -325,7 +330,11 @@ class Controller:
         return self.rest is not None
 
     def listens(self) -> frozenset[StrEnum]:
-        """The triggers some slot listens to."""
+        """The triggers some slot listens to.
+
+        Returns:
+            The union of the slots' ``listens``.
+        """
         found: set[StrEnum] = set()
         for name in _SLOTS:
             slot = getattr(self, name)
@@ -334,8 +343,16 @@ class Controller:
         return frozenset(found)
 
     def decide(self, view: View) -> Iterator[Decision | Wait]:
-        """The decisions of the slots that listen to a raised trigger, in the order charging, dispatch, rest; each is
-        yielded before the slot is asked again."""
+        """Ask the slots that listen to a raised trigger, in the order charging, dispatch, rest.
+
+        Each decision is yielded before the slot is asked again, so that the coordinator applies it first.
+
+        Args:
+            view: The coordinator's view.
+
+        Yields:
+            The decisions and ``Wait`` answers of the slots.
+        """
         for name in _SLOTS:
             slot = getattr(self, name)
             if slot is None or not _listening(slot, name, view.raised()):

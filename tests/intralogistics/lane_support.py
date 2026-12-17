@@ -1,5 +1,5 @@
-"""The lane world of the tests of staging areas and lanes (plan 2, Tasks 25 to 27): a staging area between a start
-aisle and an end aisle, a source below the start aisle, a sink below the end aisle, fleets under one coordinator.
+"""The lane world of the tests of staging areas and lanes: a staging area between a start aisle and an end aisle, a
+source below the start aisle, a sink below the end aisle, fleets under one coordinator.
 
 The geometry, with ``R`` rows, ``C`` columns and ``xe = C + 3``, in metres:
 
@@ -17,16 +17,15 @@ The geometry, with ``R`` rows, ``C`` columns and ``xe = C + 3``, in metres:
 - ``"loop"``: each aisle is one-way upwards (``SB`` to ``ST``, ``EB`` to ``ET``) with a one-way return aisle downwards
   2 m outside it: ``ST -> SRT -> SR{R-1} -> ... -> SR0 -> SRB -> SB`` at x = -2 and ``ET -> ERT -> ER{R-1} -> ... ->
   ERB -> EB`` at x = xe + 2. A vehicle waiting for row ``r`` from below stands on ``SJ{r-1}`` (``SB`` for row 0);
-- ``"two_way"``: each aisle is a two-way chain, as the companion's backbones, with no return aisle;
+- ``"two_way"``: each aisle is a two-way chain, as the plant's backbones, with no return aisle;
 - ``"crossing"``: the aisles of ``"loop"``, and at each junction a feeder from the return aisle, one-way:
   ``SR{r} -> SF{r} -> SJ{r}`` with ``SF{r}`` at ``(-1, 2r)``, and ``ER{r} -> EF{r} -> EJ{r}`` with ``EF{r}`` at
   ``(xe + 1, 2r)``. Each junction then has four neighbours, and a vehicle that comes down the return aisle for a row
   waits on the feeder while through traffic passes the junction along the aisle.
 
 `zone`: ``"lane"`` declares, for each row, the zone ``lane:{r}`` of capacity 1 with hold-back over ``SA{r}``, the
-positions and ``EA{r}`` and the segments between them (D1, W37); ``"positions"`` the same zone over the positions and
-the segments between them only (the companion's G-34 before W37), which the area refuses at activation; ``"none"`` no
-zone, also refused.
+positions and ``EA{r}`` and the segments between them; ``"positions"`` the same zone over the positions and the segments
+between them only, without the access nodes, which the area refuses at activation; ``"none"`` no zone, also refused.
 
 Every arc has its chord length, a whole number of metres, and every vehicle runs at a constant 1 m/s with load and
 unload times of 1 s and no battery, so every time is a whole number of seconds.

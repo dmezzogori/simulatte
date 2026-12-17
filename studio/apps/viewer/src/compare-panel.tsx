@@ -1,4 +1,4 @@
-/** Compare: two committed full recordings side by side on one clock (design 7, D100). React keeps
+/** Compare: two committed full recordings side by side on one clock. React keeps
  * the selections; frames update the time outputs, KPI tiles and transport imperatively. */
 import {useEffect, useRef, useState, type RefObject} from 'react';
 import {ComparePlayback, CompareRefused, type CompareRefusal, type Side} from './compare-playback';
@@ -40,7 +40,7 @@ export class ReplayNotifications {
 }
 
 /** Interactive results, the committed replications of one experiment report and succeeded replays.
- * An unverified replay is listed only when `includeUnverified` is on (D100); `hidden` counts the rest. */
+ * An unverified replay is listed only when `includeUnverified` is on; `hidden` counts the rest. */
 export function compareEntries(state: Pick<StudioState, 'results' | 'replays'> | null, report: Pick<ExperimentReport, 'name' | 'configurations' | 'replications'> | null,
   includeUnverified: boolean): {entries: CompareEntry[]; hidden: number} {
   const entries: CompareEntry[] = [], labels = new Map<string, string>();

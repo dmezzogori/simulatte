@@ -15,7 +15,7 @@ const GAP_PX = 4;
 const key = (p: Point): string => `${p.x}|${p.y}`;
 
 /**
- * The held floor (M10): every held strip over its drawn width and every held node as a disc, in one translucent
+ * The held floor: every held strip over its drawn width and every held node as a disc, in one translucent
  * colour; the ids in `selected` (what the selected vehicle holds) in a stronger one. Each is drawn once.
  */
 export function drawHeld(
@@ -57,7 +57,7 @@ export function reachPx(vehicle: VehicleItem, scale: number, detail: Detail): nu
 }
 
 /**
- * A wait line (M11): dashed amber, from outside the waiting vehicle's ring to the edge of its blocker, both where
+ * A wait line: dashed amber, from outside the waiting vehicle's ring to the edge of its blocker, both where
  * they are drawn (with the fan-out of the symbol level). `widthPx` is thicker for the selected vehicle.
  */
 export function drawWaitLine(

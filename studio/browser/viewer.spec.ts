@@ -418,7 +418,7 @@ test("a seek into a recorded wait shows it in the detail and the Overview withou
     .filter({ has: page.getByRole("heading", { name: "Traffic", exact: true }) })
     .locator("p");
   await expect(trafficLine).toHaveText(/^1 waiting/);
-  // the requests nobody has taken (W64): the coordinator's recorded `requests` at the cursor
+  // the requests nobody has taken: the coordinator's recorded `requests` at the cursor
   await expect(page.locator(".overview .ov-request")).toHaveText(["request-3 · waiting for a vehicle", "request-4 · waiting for a vehicle"]);
   expect((await page.locator(".status").textContent())?.trim()).toBe("paused"); // still paused: nothing played since the seek
   expect(errors).toEqual([]);
@@ -454,7 +454,7 @@ test("a vehicle chosen in the entity list shows its readable detail, and the off
   await offline.getByRole("button", { name: "Next event", exact: true }).click();
   await expect(offline.locator("output")).toContainText("seq");
   await expect(offline.locator("canvas")).toHaveCount(1);
-  // The player's selection shows the readable detail above its raw state view (spec section 5.8): click a buffer
+  // The player's selection shows the readable detail above its raw state view: click a buffer
   // where the canvas draws it, found by its fill colour (packages/scene/src/draw/palette.ts, buffer): one of the two
   // sinks, which hold no pallet (the sources are filled with the pallet colour).
   const buffer = await offline.locator("canvas").evaluate((source: HTMLCanvasElement) => {
@@ -477,7 +477,7 @@ test("a vehicle chosen in the entity list shows its readable detail, and the off
   expect(buffer).not.toBeNull();
   await offline.mouse.click(buffer!.x, buffer!.y);
   await expect(offline.locator("#detail .detail-line").first()).toHaveText(/^(?:West|East)-In · buffer$/);
-  // the player's legend (D1): hidden until its button shows it, drawn under the player's CSP, in a column right of the
+  // the player's legend: hidden until its button shows it, drawn under the player's CSP, in a column right of the
   // map, which narrows to make room for it
   await expect(offline.locator("#legend")).toBeHidden();
   const map = offline.locator("#stage > canvas");

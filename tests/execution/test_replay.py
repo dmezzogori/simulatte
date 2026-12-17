@@ -1,4 +1,4 @@
-"""Full-level replays linked `replay-of` and verified against the original (design 6, D100)."""
+"""Full-level replays linked `replay-of` and verified against the original."""
 
 from dataclasses import replace
 from pathlib import Path
@@ -226,7 +226,7 @@ def test_replay_stays_on_the_original_host_when_its_slots_are_busy(tmp_path, mon
             for name, host in (("alpha-1", "alpha"), ("beta-1", "beta")):
                 patch.setitem(coordinator._actors, name, SimpleNamespace(kind="uv", host=host))
             patch.setattr(coordinator, "_schedule", busy)
-            # Host beta is idle, but the replay of an alpha original never moves there (D100).
+            # Host beta is idle, but the replay of an alpha original never moves there.
             with pytest.raises(RuntimeError, match="Every compatible slot is busy"):
                 coordinator.replay(original.key.request_id)
             assert tried == ["alpha-1"]

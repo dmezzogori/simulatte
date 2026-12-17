@@ -28,11 +28,9 @@ HOURS = 4  # the hours observed after the warm-up of 7 h; HOURS = 24 is a full d
 SEED = 1
 
 # How the plant is sized. The demand is given (below), and the sizer computes every count that is not given from
-# target utilisations: 0.65, 0.55 and 0.40 for fleets A, B and C and 0.45 for the docks, each one step of 0.05 below
-# 0.7, 0.6, 0.45 and 0.5, so that the plant has room above its demand. Those are the nominal utilisations of the counts
-# once chosen by hand for this plant at an order every 600 s (6, 8 and 8 vehicles and 6 docks: 0.663, 0.591, 0.428 and
-# 0.451), each rounded up to the next multiple of 0.05; the sizer gives those counts for them. The lines' target is
-# 0.85, the threshold of the sizer's warning (S-42): with the default of 1 the sizer counts 3 lines at a nominal 0.94.
+# target utilisations: 0.65, 0.55 and 0.40 for fleets A, B and C and 0.45 for the docks, so that the plant has room
+# above its demand. The lines' target is 0.85, the threshold of the sizer's warning: with the default of 1 the sizer
+# counts 3 lines at a nominal 0.94.
 FLEET_TARGETS = {"A": 0.65, "B": 0.55, "C": 0.40}
 DOCK_TARGET = 0.45
 LINE_TARGET = 0.85
@@ -54,14 +52,14 @@ config = PlantConfig(
     ),
     # A pallet every 30 s on a line. k is given: production starts 5 h before the appointment, so that the pallets wait
     # in the rack, and the sizer sizes the rack for the stock k holds, about 1,000 slots; k may not exceed the least
-    # lead time (S-33). Left to the sizer, k is 28 min and the rack 120 slots in two aisles, which carry every storage
+    # lead time. Left to the sizer, k is 28 min and the rack 120 slots in two aisles, which carry every storage
     # and retrieval (a nominal utilisation of 2.06).
     production=ProductionConfig(pallet_production_time=30, k=5 * 3600, line_utilization=LINE_TARGET),
     # The lines, the docks and the vehicles are counted by the sizer against the targets above.
     docks=DockConfig(dock_utilization=DOCK_TARGET),
     # Nine aisles: an aspect ratio of 4 and a search radius of 0 make the sizer choose 4 x 9 modules (1,080 slots)
     # rather than 5 x 7 (1,050). The named policies keep one active mission per rack aisle, so the aisles' nominal
-    # utilisation (S-41's aisles) is kept well below 1: 0.66 with nine aisles, 0.80 with seven.
+    # utilisation is kept well below 1: 0.66 with nine aisles, 0.80 with seven.
     warehouse=WarehouseConfig(
         warehouse_layout="longitudinal", rack_span_positions=3, n_levels=5, aspect_ratio=4, search_radius=0
     ),
@@ -89,8 +87,8 @@ report = size(
 )
 if not report.warnings:
     print("sizer: no warning")
-for warning in report.warnings:  # each warning in full: its path, value, text and rule
-    print(f"sizer, {warning}")
+for warning in report.warnings:  # each warning: its path, its value and what it says
+    print(f"sizer, {warning.severity}: {warning.path} = {warning.value}: {warning.constraint}")
 config = report.config
 
 # Policies by registry name: the reference set's for area assignment, storage, retrieval, the missions, rest and

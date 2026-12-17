@@ -1,4 +1,4 @@
-"""Observer invariance and determinism of the production builders (spec §13, §17).
+"""Observer invariance and determinism of the production builders.
 
 Each of ``build_immediate_release_system``, ``build_lumscor_system`` and ``build_slar_system`` runs a short horizon
 under five observer configurations, from nothing to everything:
@@ -20,7 +20,7 @@ digests are identical, and so are the default EMA metrics and every KPI scalar p
 (exact equality). Full
 traces verify. Fresh processes with different ``PYTHONHASHSEED`` values reproduce the digest. Finally a counting,
 stateful priority policy shows that recording changes neither the number of policy calls nor the schedule, and
-that building events never calls user code (spec §6.1, S9).
+that building events never calls user code.
 """
 
 from __future__ import annotations
@@ -252,7 +252,7 @@ def test_digests_are_stable_across_hash_seeds_in_fresh_processes(outcomes: dict[
 
 
 # ---------------------------------------------------------------------------------------------------------
-# S9: event construction calls no user code
+# Event construction calls no user code
 # ---------------------------------------------------------------------------------------------------------
 
 

@@ -62,7 +62,7 @@ export class Projector {
    * the object's identity: a layout must not be mutated in place, a changed layout is a new object.
    */
   #static: StaticMap | null = null;
-  /** The fill of every holder, reused while the maps it was computed from are the same objects (P3). */
+  /** The fill of every holder, reused while the maps it was computed from are the same objects. */
   readonly #fills = new HolderFills();
   /** The builds of the static geometry so far (`StaticMap.generation`), across layout objects. */
   #generation = 0;

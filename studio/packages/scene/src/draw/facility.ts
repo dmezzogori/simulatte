@@ -76,7 +76,7 @@ export interface FacilityBox extends Rect {
 }
 
 /**
- * The half sides in pixels of the symbol of a small kind (design §7): a buffer, a stand or a production line, which
+ * The half sides in pixels of the symbol of a small kind: a buffer, a stand or a production line, which
  * stand beside their node, clear of its bay square, with their fan-out offset; null for any other kind.
  */
 export function smallHalf(kind: FacilityKind): { hw: number; hh: number } | null {
@@ -135,7 +135,7 @@ function groups(map: MapModel): Groups {
 }
 
 /**
- * The centre of a small kind's symbol in pixels, x right and y up, relative to its position (design §7): its position
+ * The centre of a small kind's symbol in pixels, x right and y up, relative to its position: its position
  * plus its fan-out offset, moved along the direction from its node until it is `CLEAR_PX` clear of the node's bay
  * square; then moved on in that direction until it is `SMALL_GAP_PX` clear of the symbols of the small kinds bound to
  * the same node before it in natural id order, so that those of one node form a row away from it.
@@ -191,7 +191,7 @@ function smallCentre(
 
 /**
  * The rectangle a facility is drawn in. An outlined kind (rack, staging area, dock): its footprint at both levels, each
- * side at least `OUTLINE_MIN_PX` pixels (P2). Otherwise, true-size level: its footprint. Symbol level: a symbol of fixed pixel
+ * side at least `OUTLINE_MIN_PX` pixels. Otherwise, true-size level: its footprint. Symbol level: a symbol of fixed pixel
  * size at its position plus its fan-out offset; that of a small kind (buffer, stand, production line) is placed by
  * `smallCentre`; a parking area or charging
  * station that is not fanned out grows to hold the vehicles fanned out on its position, its mark in a row above them.
@@ -373,7 +373,7 @@ export function boxExtent(box: Rect): { top: number; bottom: number; corner: Poi
 }
 
 /**
- * The bar of a buffer (design §7): the lower part of its box, filled to `occupied / capacity` from its lower edge;
+ * The bar of a buffer: the lower part of its box, filled to `occupied / capacity` from its lower edge;
  * null when it holds nothing or its fill is not known.
  */
 export function bufferBar(facility: { fill: Pick<Fill, "occupied" | "capacity"> | null }, box: Rect): Rect | null {
@@ -389,7 +389,7 @@ const squareOf = (fill: Fill | null): "occupied" | "reserved" | "free" =>
   fill !== null && fill.occupied > 0 ? "occupied" : fill !== null && fill.reserved > 0 ? "reserved" : "free";
 
 /**
- * A stand's square (design §7), also the output square of a production line: filled with the pallet colour when a
+ * A stand's square, also the output square of a production line: filled with the pallet colour when a
  * pallet stands on it, outlined in the pallet colour when a mission holds it, empty when free.
  */
 function drawSquare(g: Graphics, flat: number[], fill: Fill | null, px: number): void {
@@ -412,7 +412,7 @@ export function outputBox(
 }
 
 /**
- * The mark of a production line (design §7): `play` while it produces, `pause` while a pallet awaits pickup, none when
+ * The mark of a production line: `play` while it produces, `pause` while a pallet awaits pickup, none when
  * it is free, in a state this map does not know, or for any other item.
  */
 export function lineMark(item: FacilityItem): "play" | "pause" | null {
@@ -453,7 +453,7 @@ function drawLineBody(g: Graphics, item: FacilityItem, box: FacilityBox, px: num
 const flatOf = (points: readonly Point[]): number[] => points.flatMap((p) => [p.x, p.y]);
 
 /**
- * A small footprint (design §7): a buffer as its box with the bar of its pallets in `PALETTE.pallet` and the bay
+ * A small footprint: a buffer as its box with the bar of its pallets in `PALETTE.pallet` and the bay
  * square on its node; a stand as a square (`drawSquare`) with the bay square; a production line as its body with the
  * output square on its node, where a bay square would be. Text is the caller's.
  */
@@ -486,7 +486,7 @@ export function drawSmall(
 }
 
 /**
- * A facility (spec section 5.4): a buffer, a stand or a production line as a small footprint (`drawSmall`); a parking
+ * A facility: a buffer, a stand or a production line as a small footprint (`drawSmall`); a parking
  * area as a dashed outline with a "P"; a charging station as a filled outline with a bolt. Text is the caller's.
  */
 export function drawFacility(

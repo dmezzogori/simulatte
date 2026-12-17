@@ -1,6 +1,6 @@
-"""The row rule of the reference policies (companion F-34, W59, W83): the view's row queries ``PlantView.row_of``,
-``vehicle_row`` and ``held_rows``, which mirror the aisle queries of W77, and the deadlock at the dock that a C policy
-without the row rule meets on a plant of one staging area per dock (finding T1 of the review of stage 5).
+"""The row rule of the reference policies (at most one active mission per staging row): the view's row queries
+``PlantView.row_of``, ``vehicle_row`` and ``held_rows``, which mirror its aisle queries, and the deadlock at the dock
+that a C policy without the row rule meets on a plant of one staging area per dock.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ from tests.intralogistics.plant.support import (
 )
 
 STEPS = 100_000
-"""The cap of SimPy steps of each run: SR-01 to 2100 takes about 3,000."""
+"""The cap of SimPy steps of each run: the small reference plant to 2100 takes about 3,000."""
 
 
 def plant_of(config: PlantConfig, rows: Any, **slots: Any) -> Plant:
@@ -48,7 +48,7 @@ def plant_of(config: PlantConfig, rows: Any, **slots: Any) -> Plant:
 
 
 def rows_of(plant: Plant) -> dict[str, str]:
-    """Each node id of a staging row (its access nodes and positions, G-34) and the id of the row's lane zone, from the
+    """Each node id of a staging row (its access nodes and positions) and the id of the row's lane zone, from the
     network's declaration."""
     zones = plant.network.zones
     return {
@@ -61,7 +61,7 @@ def rows_of(plant: Plant) -> dict[str, str]:
 
 
 def test_row_of_names_the_lane_zone_of_a_staging_position() -> None:
-    """``PlantView.row_of``: the row of a staging position is its row's lane zone, ``lane:SA<g>.<a>:<r>`` (G-34), the
+    """``PlantView.row_of``: the row of a staging position is its row's lane zone, ``lane:SA<g>.<a>:<r>``, the
     same for the row's 11 positions and different for each row; a rack slot, a line's stand position, a truck position
     and a position of another plant's staging area have no row. ``vehicle_row`` of a vehicle without a node is None."""
     config = sr01_config()
@@ -89,7 +89,8 @@ def test_row_of_names_the_lane_zone_of_a_staging_position() -> None:
 
 
 def test_a_row_is_held_by_a_vehicle_in_it_and_by_a_mission_until_concluded() -> None:
-    """W83, F-34 (a rule of the reference policies, ``PlantView.held_rows``): in SR-01 to 2100 with the test policies,
+    """``PlantView.held_rows``, which the reference policies' row rule reads: in the small reference plant to 2100
+    with the test policies,
     B-1 drops order 1's pallets into ``area-0.0`` and order 2's into ``area-0.1``, C-1 loads order 1's truck from
     ``area-0.0`` from 1800, and from 2023.3, with ``area-0.0`` freed, B-1 drops order 3's first pallets there. At every
     mission change and departure, a row is held for C-1 exactly while B-1 is in it (``vehicle_row``, by the node its
@@ -197,10 +198,10 @@ def test_a_row_is_held_by_a_vehicle_in_it_and_by_a_mission_until_concluded() -> 
 
 
 def test_the_row_queries_at_a_row_left_of_order_1() -> None:
-    """W83 at the instant of ``ROW_LEFT``: SR-01's order 1 with the test policies; at B-1's first departure out of
-    ``lane:SA0.0:3`` (after its first drop-off, at (3, 11)) the C slot is asked with ``ROW_LEFT`` raised (subject
-    ``area-0.0``), B-1 is out of the row and nothing holds ``lane:SA0.0:3`` for C-1; B-1's second mission, already
-    confirmed for (2, 11), holds ``lane:SA0.0:2``."""
+    """The row queries at the instant of ``ROW_LEFT``: the small reference plant's order 1 with the test policies; at
+    B-1's first departure out of ``lane:SA0.0:3`` (after its first drop-off, at (3, 11)) the C slot is asked with
+    ``ROW_LEFT`` raised (subject ``area-0.0``), B-1 is out of the row and nothing holds ``lane:SA0.0:3`` for C-1; B-1's
+    second mission, already confirmed for (2, 11), holds ``lane:SA0.0:2``."""
     config = sr01_config()
     asked: list[tuple[float, frozenset[object], str | None, frozenset[str]]] = []
 
@@ -230,7 +231,7 @@ def test_the_row_queries_at_a_row_left_of_order_1() -> None:
 
 
 class RowRule(AssignmentNearest):
-    """The test policies' missions C with the row rule F-34 (W83), as ``ByAssignmentNearestVehicle`` has it: the pallets
+    """The test policies' missions C with the row rule, as ``ByAssignmentNearestVehicle`` has it: the pallets
     of the current column by decreasing row, skipping those in a row held for the vehicle the policy would give them."""
 
     def decide(self, view: PlantView) -> Assign | None:
@@ -258,7 +259,7 @@ class RowRule(AssignmentNearest):
 class NearestPallet(AssignmentNearest):
     """Missions C that a researcher might write: for the orders whose truck is at its dock, by assignment sequence,
     each free C vehicle in fleet order takes the pick pallet of least route cost from where it is; with `row_rule`,
-    skipping the pallets in a row held for it (F-34, W83)."""
+    skipping the pallets in a row held for it."""
 
     def __init__(self, *, row_rule: bool) -> None:
         self.row_rule = row_rule
@@ -296,8 +297,8 @@ SEED_7144 = (
     Order(9, 2316.0647071063104, (("S1", 4), ("S2", 2)), 3516.0647071063104, 0.0, 4116.06470710631),
     Order(10, 2663.9229536286916, (("S1", 3), ("S2", 3)), 3863.9229536286916, 0.0, 4463.922953628691),
 )
-"""The ten orders that the review's drawn demand issued for seed 7144 of its SR-03A family with three vehicles a fleet
-(interarrival exponential of mean 200 s), as written by the run's demand trace: a fixed demand, so the case does not
+"""The ten orders that a drawn demand (interarrival exponential of mean 200 s) issued for seed 7144 on the transverse
+plant with three vehicles a fleet, as written by the run's demand trace: a fixed demand, so the case does not
 depend on the interpreter's ``random``."""
 
 SEED_7125 = (
@@ -314,15 +315,16 @@ SEED_7125 = (
     Order(11, 2528.657761828041, (("S2", 6),), 3728.657761828041, 0.0, 4328.657761828041),
     Order(12, 3147.810268733267, (("S1", 5), ("S2", 1)), 4347.810268733267, 0.0, 4947.810268733267),
 )
-"""The twelve orders that a drawn demand (interarrival exponential of mean 300 s, the review's SR-03A family) issued for
+"""The twelve orders that a drawn demand (interarrival exponential of mean 300 s, on the transverse plant) issued for
 seed 7125 before 3432 s, written as a fixed demand."""
 
 
 def dock_case(case: str, *, row_rule: bool) -> Plant:
-    """SR-03A (two docks of one staging area each) under ``WaitOnly`` with a horizon of 3600 s, the test policies and
-    one of two missions C policies. ``"three"``: the review's case, three vehicles a fleet and three places in each
-    parking area, the test policies' missions C (:class:`RowRule` when `row_rule`), the orders of :data:`SEED_7144`.
-    ``"two"``: SR-03A's own fleets, two C vehicles, :class:`NearestPallet`, the orders of :data:`SEED_7125`."""
+    """The transverse plant (``sr03a_config()``: two docks of one staging area each) under ``WaitOnly`` with a horizon
+    of 3600 s, the test policies and one of two missions C policies. ``"three"``: three vehicles a fleet and three
+    places in each parking area, the test policies' missions C (:class:`RowRule` when `row_rule`), the orders of
+    :data:`SEED_7144`. ``"two"``: the plant's own fleets, two C vehicles, :class:`NearestPallet`, the orders of
+    :data:`SEED_7125`."""
     overrides: dict[str, Any] = {"run.warm_up": 0, "run.observation_duration": 3600}
     if case == "three":
         overrides |= {"fleets.N_A": 3, "fleets.N_B": 3, "fleets.N_C": 3, "run.seed": 7144}
@@ -360,14 +362,14 @@ def dock_case(case: str, *, row_rule: bool) -> Plant:
 def test_without_the_row_rule_c_vehicles_deadlock_in_pairs_at_a_dock_with_one_area(
     case: str, failed_at: float, requested: list[Any], held: list[Any], completed: int
 ) -> None:
-    """T1 of the review of stage 5 (W83, G-27, G-34): with one staging area per dock the dock stands at the height of
+    """With one staging area per dock the dock stands at the height of
     its area's row 2, so the dock node ``D1`` (one place, a service node) is joined to backbone C only at ``C:5``, the
     junction of row 2 of ``SA1.0``, and is the node before that junction on the way from the dock into the row. A C
     policy without the row rule gives the C vehicle standing on ``D1`` after its drop-off a pallet in row 2 while
     another C vehicle is in that row: the first waits on ``D1`` for the row's zone, the second, loaded, waits in the row
     for ``C:5`` and ``D1``, and the run fails ``deadlock`` naming the two (in ``three``, two of the fleet's three).
-    ``three``: the review's case (seed 7144, three vehicles a fleet, the test policies' missions C, at 3025.96).
-    ``two``: SR-03A's two C vehicles with a C policy that gives each free vehicle the pick pallet nearest to it (seed
+    ``three``: seed 7144's orders (three vehicles a fleet, the test policies' missions C, at 3025.96).
+    ``two``: the plant's two C vehicles with a C policy that gives each free vehicle the pick pallet nearest to it (seed
     7125, at 3432.42). With the row rule added to the same policy the same orders run to 3600 with no failure, eight of
     them completed."""
     plant = dock_case(case, row_rule=False)

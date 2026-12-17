@@ -3,7 +3,7 @@
 Run from an installed environment, or with PYTHONPATH=src for a source checkout.
 The coordinator prepares a generated project (a `@model` emitting EVENTS domain
 events) and runs it as an experiment of N replications, one distinct seed each, on
-`--slots` local experiment slots of the SP5 scheduler (`SlotConfig(local=N)`). A
+`--slots` local experiment slots of the experiment scheduler (`SlotConfig(local=N)`). A
 `Runner` baseline then runs the same model, horizon and seeds in-process, so the
 per-replication difference is the cost of isolation, tracing and publication, not
 of the simulation.

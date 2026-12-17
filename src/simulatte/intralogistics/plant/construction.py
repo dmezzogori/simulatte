@@ -1,11 +1,11 @@
-"""Automatic construction of demand profiles from three SKU classes (companion D-40 to D-49; plan 4's P4-D1, P4-D7).
+"""Automatic construction of demand profiles from three SKU classes.
 
-:func:`class_counts` splits the SKUs into the classes A, B and C (D-40) and :func:`target_shares` gives each SKU its
-initial target share (D-42, D-43), both in exact fractions. :func:`construct_profiles` checks what it can before any
-draw (D-41, D-43 with P4-D7, D-44's precondition), then draws the supports (D-44) and the weights (D-45) from one
+:func:`class_counts` splits the SKUs into the classes A, B and C and :func:`target_shares` gives each SKU its
+initial target share, both in exact fractions. :func:`construct_profiles` checks what it can before any
+draw, then draws the supports and the weights from one
 stream, ``random.Random(derive_seed(profile_seed, "demand.profiles"))``, kept across attempts. It returns the profiles
-with their record (D-49), the ranking and the notices of D-47 and D-32. This is the only module of the plant package
-that constructs a ``random.Random`` (P4-D1); every sum of floats here is ``math.fsum`` (W53).
+with their record, the ranking of the SKUs by target share and its notices. This is the only module of the plant package
+that constructs a ``random.Random``; every sum of floats here is ``math.fsum``.
 """
 
 from __future__ import annotations
@@ -30,8 +30,8 @@ _CLASSES = ("A", "B", "C")
 _PAIRS = (("A", "B"), ("B", "C"), ("A", "C"))
 _BASE = "demand.composition"
 _STREAM = "demand.profiles"
-_X06 = 1e-12
-"""The absolute and the relative tolerance of a sum that must be 1 (X-06)."""
+_SUM_TOLERANCE = 1e-12
+"""The absolute and the relative tolerance of a sum that must be 1."""
 _REQUIRED = (
     "profile_count",
     "code_shares",
@@ -51,9 +51,22 @@ def _ordered(keys: Mapping[str, Any]) -> list[str]:
 
 
 def class_counts(sku_count: int, code_shares: Mapping[str, Exact]) -> dict[str, int]:
-    """D-40: ``sku_count x code_share`` per class rounded down; the SKUs left go one each to the classes in decreasing
-    order of the dropped fraction, ties in the order A, B, C. Exact fractions throughout. ``ValueError`` when the
-    SKUs left are fewer than 0 or more than the classes (code shares that do not sum to 1)."""
+    """Split a number of SKUs into the classes A, B and C by their code shares.
+
+    ``sku_count x code_share`` per class is rounded down; the SKUs left go one each to the classes in decreasing
+    order of the dropped fraction, ties in the order A, B, C. Exact fractions throughout: 7 SKUs with code shares
+    0.2, 0.3 and 0.5 give A 1, B 2 and C 4.
+
+    Args:
+        sku_count: The number of SKUs.
+        code_shares: The share of the SKU codes in each class, by ``"A"``, ``"B"`` and ``"C"``.
+
+    Returns:
+        The number of SKUs in each class.
+
+    Raises:
+        ValueError: The SKUs left are fewer than 0 or more than the classes (code shares that do not sum to 1).
+    """
     classes = _ordered(code_shares)
     products = {c: sku_count * exact(code_shares[c]) for c in classes}
     counts = {c: floor(products[c]) for c in classes}
@@ -73,7 +86,8 @@ def class_counts(sku_count: int, code_shares: Mapping[str, Exact]) -> dict[str, 
 
 
 def _classes(skus: Sequence[str], counts: Mapping[str, int]) -> dict[str, str]:
-    """D-43: in master order, the first ``n_A`` SKUs are class A, the next ``n_B`` class B, the rest class C."""
+    """The class of each SKU: in master order, the first ``n_A`` SKUs are class A, the next ``n_B`` class B, the rest
+    class C."""
     result: dict[str, str] = {}
     position = 0
     for c in _ordered(counts):
@@ -86,11 +100,25 @@ def _classes(skus: Sequence[str], counts: Mapping[str, int]) -> dict[str, str]:
 def target_shares(
     skus: Sequence[str], counts: Mapping[str, int], pallet_shares: Mapping[str, Exact], class_share_ratio: Exact
 ) -> dict[str, Fraction]:
-    """D-42, D-43: the initial target share of every SKU, in master order, exactly. The SKUs are split into classes
-    by master order (D-43); in a class of share ``S`` and ``n > 1`` SKUs ranked ``j = 1 ... n``,
-    ``a_j = r - (r - 1) (j - 1) / (n - 1)`` with ``r = class_share_ratio`` and ``p_j = S a_j / sum(a)``; a single SKU
-    gets ``S``. The SKUs of a class of share 0 get 0 (inactive). ``ValueError`` when the counts do not add up to the
-    number of SKUs."""
+    """Compute the initial target pallet share of every SKU, exactly.
+
+    The SKUs are split into classes by master order; in a class of share ``S`` and ``n > 1`` SKUs ranked
+    ``j = 1 ... n``, ``a_j = r - (r - 1) (j - 1) / (n - 1)`` with ``r = class_share_ratio`` and
+    ``p_j = S a_j / sum(a)``; a single SKU gets ``S``. With a ratio of 1 the SKUs of a class share equally; with 2
+    the first has twice the share of the last. The SKUs of a class of share 0 get 0 and are inactive.
+
+    Args:
+        skus: The SKU ids in master order.
+        counts: The number of SKUs in each class, as :func:`class_counts` gives them.
+        pallet_shares: The share of the pallets in each class.
+        class_share_ratio: The ratio ``r``, at least 1.
+
+    Returns:
+        The target share of each SKU, in master order.
+
+    Raises:
+        ValueError: The counts do not add up to the number of SKUs.
+    """
     held = 0
     for c in counts:
         held += counts[c]
@@ -115,10 +143,11 @@ def target_shares(
 
 @dataclass(frozen=True)
 class Construction:
-    """An automatic construction (D-44 to D-49): the profiles ``P1`` ... ``PZ`` with their supports in master order
-    (D-46), weights and probabilities as the decimal text of their floats and no concentration; the record of D-49;
-    the ranking of D-47 (every SKU with its class and target share, by decreasing share, ties in master order); and
-    the notices of D-47 and D-32, never errors."""
+    """An automatic construction: the profiles ``P1`` ... ``PZ`` with their supports in master order,
+    weights and probabilities as the decimal text of their floats and no concentration; the record of the
+    construction, which the configuration saves; the ranking (every SKU with its class and target share, by decreasing
+    share, ties in master order); and the notices, never errors: a class whose least share does not exceed the
+    greatest share of the class after it, and a SKU without expected demand."""
 
     profiles: tuple[ProfileSpec, ...]
     record: ConstructionRecord
@@ -127,7 +156,7 @@ class Construction:
 
 
 def _stream(seed: int) -> random.Random:
-    """D-44's stream: ``random.Random(derive_seed(profile_seed, "demand.profiles"))``."""
+    """The stream of the construction: ``random.Random(derive_seed(profile_seed, "demand.profiles"))``."""
     return random.Random(derive_seed(seed, _STREAM))
 
 
@@ -167,8 +196,9 @@ def _checks(
     classes: Mapping[str, str],
     active: Sequence[str],
 ) -> list[Problem]:
-    """Every problem found before a draw: D-41, then D-43 (P4-D7), then D-44's precondition. ``shares`` are the code
-    and the pallet shares."""
+    """Every problem found before a draw: a class with a positive pallet share and no SKU, then a class given in
+    the master data that differs from the one derived, then too few active SKUs for the profiles. ``shares`` are the
+    code and the pallet shares."""
     code, pallet = shares
     problems: list[Problem] = []
     for c in _ordered(counts):
@@ -181,7 +211,7 @@ def _checks(
                     f"{len(records)} SKUs split by the code shares ({_shares_text(code)}) give the counts "
                     f"{_counts_text(counts)}, and a class with a positive pallet share needs at least one SKU; no SKU "
                     "is moved between classes and no share changed",
-                    "D-41",
+                    "empty_class",
                     "error",
                 )
             )
@@ -195,7 +225,7 @@ def _checks(
                     f"the SKU {record.id!r} is given class {given}, but the automatic construction makes it class "
                     f"{derived}: in master order the first SKUs are class A, the next class B and the rest class C, "
                     f"with the counts {_counts_text(counts)}; nothing is reassigned",
-                    "D-43",
+                    "class_mismatch",
                     "error",
                 )
             )
@@ -209,7 +239,7 @@ def _checks(
                 f"no SKU is active: with the pallet shares {_shares_text(pallet)} and the counts "
                 f"{_counts_text(counts)} every SKU has target share 0, and the construction needs at least one "
                 "active SKU",
-                "D-44",
+                "profile_supports",
                 "error",
             )
         )
@@ -220,7 +250,7 @@ def _checks(
                 str(most),
                 f"{len(active)} active SKUs x profiles_per_sku_max {most} = {len(active) * most} is less than "
                 f"profile_count {profile_count}: some profile would hold no SKU in every attempt",
-                "D-44",
+                "profile_supports",
                 "error",
             )
         )
@@ -228,7 +258,8 @@ def _checks(
 
 
 def _supports(rng: random.Random, active: Sequence[str], settings: Profiles) -> tuple[dict[str, list[int]], int]:
-    """D-44: per attempt, for each active SKU in master order, its degree ``rng.randint(min, max)`` (no draw when
+    """Draw the supports: per attempt, for each active SKU in master order, its degree ``rng.randint(min, max)`` (no
+    draw when
     ``min == max``) and its profiles ``rng.sample(range(1, Z + 1), degree)``; an attempt that leaves a profile empty
     is discarded. Returns each SKU's profiles in increasing index and the number of attempts made, the last one kept;
     ``ConfigError`` after ``max_profile_attempts`` discarded attempts."""
@@ -253,7 +284,7 @@ def _supports(rng: random.Random, active: Sequence[str], settings: Profiles) -> 
                 f"{limit} attempt{'' if limit == 1 else 's'} made (max_profile_attempts), and each left a profile "
                 f"without SKUs (the last: {', '.join(f'P{z}' for z in empty)}), with profile_seed "
                 f"{settings.profile_seed}; this is not a proof that no construction exists",
-                "D-44",
+                "profile_supports",
                 "error",
             )
         ]
@@ -261,12 +292,12 @@ def _supports(rng: random.Random, active: Sequence[str], settings: Profiles) -> 
 
 
 def _fail(path: str, value: str, constraint: str) -> ConfigError:
-    """The one problem of a failed check of D-45."""
-    return ConfigError([Problem(path, value, constraint, "D-45", "error")])
+    """The one problem of a failed check of the weights."""
+    return ConfigError([Problem(path, value, constraint, "profile_weights", "error")])
 
 
 def _positive(value: float, what: str, skus: str, z: int, settings: Profiles) -> float:
-    """D-45: ``value`` if it is positive and finite; else the construction fails naming the SKU and the profile."""
+    """``value`` if it is positive and finite; else the construction fails naming the SKU and the profile."""
     if value > 0.0 and math.isfinite(value):
         return value
     concentration = settings.share_split_concentration
@@ -281,14 +312,12 @@ def _positive(value: float, what: str, skus: str, z: int, settings: Profiles) ->
 
 
 def _sums_to_one(values: Sequence[float], what: str, path: str, shown: str) -> None:
-    """D-45, X-06: the ``fsum`` of ``values`` is 1 within an absolute and a relative tolerance of 1e-12 each; else
+    """Check that the ``fsum`` of ``values`` is 1 within an absolute and a relative tolerance of 1e-12 each; else
     the construction fails naming what does not sum to 1 and its sum."""
     total = math.fsum(values)
-    if math.isclose(total, 1.0, rel_tol=_X06, abs_tol=_X06):
+    if math.isclose(total, 1.0, rel_tol=_SUM_TOLERANCE, abs_tol=_SUM_TOLERANCE):
         return
-    raise _fail(
-        path, shown, f"{what} sum to {total!r}, not to 1 within the tolerance 1e-12 of X-06; nothing is rebalanced"
-    )
+    raise _fail(path, shown, f"{what} sum to {total!r}, not to 1 within the tolerance 1e-12; nothing is rebalanced")
 
 
 def _weights(
@@ -299,11 +328,11 @@ def _weights(
     settings: Profiles,
     pallet: Mapping[str, Exact],
 ) -> tuple[ProfileSpec, ...]:
-    """D-45, D-46: each active SKU's float target ``p_i`` split over its profiles in increasing index by
+    """Draw the weights: each active SKU's float target ``p_i`` split over its profiles in increasing index by
     ``rng.gammavariate(share_split_concentration, 1.0)`` draws normalised with ``math.fsum`` (no draw for one
     profile); ``J_zi = p_i x a_zi``, ``w_z = fsum`` of the profile's ``J_zi`` in master order and
-    ``p_zi = J_zi / w_z``. Each profile's weights and the probabilities must sum to 1 within X-06's tolerance (with
-    pallet shares that sum to 1 they do). Saved as the decimal text of the floats (S-02), supports in master order, no
+    ``p_zi = J_zi / w_z``. Each profile's weights and the probabilities must sum to 1 within a tolerance of 1e-12 (with
+    pallet shares that sum to 1 they do). Saved as the decimal text of the floats, supports in master order, no
     alpha."""
     count, concentration = settings.profile_count, settings.share_split_concentration
     assert count is not None and concentration is not None
@@ -354,7 +383,8 @@ def _weights(
 
 
 def _overlaps(ranking: Sequence[tuple[str, str, Fraction]], pallet: Mapping[str, Exact]) -> list[Problem]:
-    """D-47: for each pair A-B, B-C and A-C of non-empty classes, a notice when the minimum target share of the
+    """The class-overlap notices: for each pair A-B, B-C and A-C of non-empty classes, a notice when the minimum target
+    share of the
     preceding class is not greater than the maximum of the following one, ties included."""
     members: dict[str, list[tuple[str, Fraction]]] = {}
     for sku, c, share in ranking:
@@ -373,7 +403,7 @@ def _overlaps(ranking: Sequence[tuple[str, str, Fraction]], pallet: Mapping[str,
                     f"the minimum target share {decimal_text(low[1])} of class {first} (SKU {low[0]!r}) is not "
                     f"greater than the maximum target share {decimal_text(high[1])} of class {second} (SKU "
                     f"{high[0]!r}); classes are not reassigned from shares and nothing is corrected",
-                    "D-47",
+                    "class_share_order",
                     "notice",
                 )
             )
@@ -381,21 +411,32 @@ def _overlaps(ranking: Sequence[tuple[str, str, Fraction]], pallet: Mapping[str,
 
 
 def construct_profiles(config: PlantConfig) -> Construction:
-    """The automatic construction of D-40 to D-49 for ``config`` (automatic profiles; defaults filled).
+    """Construct the demand profiles of a configuration with automatic profiles.
 
-    The SKUs are ``config.with_defaults().demand.skus`` in master order: class counts (D-40), classes and ranks
-    (D-43), exact targets (D-42). Before any draw every problem found is listed in one ``ConfigError``: a class with
-    a positive pallet share and no SKU (D-41), a class given in the master data that differs from D-43's (P4-D7), and
-    D-44's precondition (an active SKU, and ``active x profiles_per_sku_max >= profile_count``). Then, from D-44's
-    stream, the supports (D-44) and the weights (D-45); either fails with a ``ConfigError`` of one problem. ``ranks``
-    count from 1 within each class, ``degrees`` hold the active SKUs, ``attempts`` counts the attempts made with the
-    one kept, and ``seed`` is ``profile_seed``. The notices are D-47's, then D-32's (from :func:`expected_summary`).
-    ``ValueError`` when the composition is not automatic profiles or a parameter it needs is absent.
+    The SKUs are ``config.with_defaults().demand.skus`` in master order. They are split into the classes A, B and C
+    (:func:`class_counts`), ranked within their class and given exact target shares (:func:`target_shares`). Then,
+    from a stream seeded by ``profile_seed``, each active SKU draws the profiles it is in (between
+    ``profiles_per_sku_min`` and ``profiles_per_sku_max`` of them; an attempt that leaves a profile empty is
+    discarded) and its target share is split over them. Replications use the saved profiles; nothing is constructed
+    when a plant is built.
 
-    It assumes a configuration that validates (``validate`` returns no error): on one that does not, it may raise a
-    ``ValueError`` of its own or of the standard library (``profiles_per_sku_max`` above ``profile_count``,
-    ``share_split_concentration`` 0, code shares that do not sum to 1), or the D-45 error of X-06 (pallet shares that
-    do not sum to 1)."""
+    In the record, ``ranks`` count from 1 within each class, ``degrees`` hold the active SKUs, ``attempts`` counts the
+    attempts made with the one kept, and ``seed`` is ``profile_seed``.
+
+    Args:
+        config: A configuration that validates, with automatic profiles.
+
+    Returns:
+        The profiles, their record, the ranking and the notices.
+
+    Raises:
+        ConfigError: Before any draw, listing every problem: a class with a positive pallet share and no SKU, a
+            class given in the master data that differs from the one its position gives it, no active SKU, or
+            ``active x profiles_per_sku_max < profile_count``. After the draws, with one problem: no attempt of
+            ``max_profile_attempts`` filled every profile, or a weight is not positive and finite.
+        ValueError: The composition is not automatic profiles, or a parameter it needs is absent. A configuration
+            that does not validate may also raise it.
+    """
     records, settings = _settings(config)
     ratio, seed = settings.class_share_ratio, settings.profile_seed
     assert settings.code_shares is not None and settings.pallet_shares is not None
@@ -434,7 +475,8 @@ def construct_profiles(config: PlantConfig) -> Construction:
     ranking = tuple(
         (sku, classes[sku], targets[sku]) for sku in sorted(skus, key=lambda sku: (-targets[sku], order[sku]))
     )
-    # D-32's notices depend only on which SKUs are in an active profile, not on Q or the concentrations.
+    # The notices of SKUs without expected demand depend only on which SKUs are in an active profile, not on Q or the
+    # concentrations.
     floats = [
         Profile(z, spec.id, spec.skus, tuple(float(w) for w in spec.weights), float(spec.probability), 1.0)
         for z, spec in enumerate(profiles, start=1)

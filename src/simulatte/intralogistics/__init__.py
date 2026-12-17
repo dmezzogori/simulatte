@@ -1,8 +1,7 @@
 """Pallet transport by AGV fleets between buffers and other holders.
 
 The names of ``__all__`` are imported from their modules on first use, so that importing one module of the package,
-such as ``graph`` for the network of a layout, does not import the fleet, traffic and AGV modules (spec §9 of
-``specs/2026-11-23-layout-only-models-design.md``).
+such as ``graph`` for the network of a layout, does not import the fleet, traffic and AGV modules.
 """
 
 from __future__ import annotations

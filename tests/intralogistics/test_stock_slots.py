@@ -1,11 +1,11 @@
-"""The stock slots of the decision round (design §5.4, W8, W34, W54, W56): the dispatch slots ``NearestIdle`` and
-``RoundRobin``, the rest slots ``StayInPlace`` and ``NearestParking``, the charging slots ``ThresholdThenFull`` and
-``EnergyAware``, and the gate of part B: three transfers on the new layer at the delivery times of 0.18.0.
+"""The stock slots of the decision round: the dispatch slots ``NearestIdle`` and ``RoundRobin``, the rest slots
+``StayInPlace`` and ``NearestParking``, the charging slots ``ThresholdThenFull`` and ``EnergyAware``, and three
+transfers of the builder's line at pinned delivery times.
 
 Every world is a hand-built one with a full replay and the pallet invariants after every event; expected values are
 computed from the model's rules (the default depletion is one unit of energy per metre, the default recharge one unit
-per unit of time). Under the default speed profile a vehicle slows with its battery (Open 1 of the stage 1 review): no
-test pins a time or an outcome of a vehicle travelling just above an empty battery.
+per unit of time). Under the default speed profile a vehicle slows with its battery: no test pins a time or an outcome
+of a vehicle travelling just above an empty battery.
 """
 
 from __future__ import annotations
@@ -173,7 +173,7 @@ def test_the_bounds_of_the_ranges_are_accepted() -> None:
 
 @pytest.mark.parametrize("slot", [StayInPlace, NearestParking])
 def test_the_rest_slots_take_no_retry_delay(slot: type) -> None:
-    """W68: the rest slots ask again at a release, not on a timer, so ``retry_after`` is gone."""
+    """The rest slots ask again at a release, not on a timer, so they take no ``retry_after``."""
     with pytest.raises(TypeError):
         slot(retry_after=1.0)
     assert not hasattr(slot(), "retry_after")
@@ -228,7 +228,7 @@ def test_nearest_idle_skips_a_request_whose_pallet_was_taken() -> None:
 
 
 def test_a_request_to_a_full_destination_is_served_at_the_round_of_the_freed_position() -> None:
-    """Review Focus 5: ``DST`` holds a pallet in its one position, so ``request-0`` stays open and the slot serves
+    """``DST`` holds a pallet in its one position, so ``request-0`` stays open and the slot serves
     ``request-1``; at 3.0 the pallet of ``DST`` is removed and the round raised by ``POSITION_FREED`` serves
     ``request-0`` with the vehicle left idle."""
     seen: list[tuple[str, ...]] = []
@@ -484,7 +484,7 @@ def test_nearest_parking_with_no_place_and_off_a_service_node_answers_nothing() 
 
 def test_wait_only_with_stay_in_place_leaves_an_idle_blocker_and_the_wait_is_stuck() -> None:
     """``vehicle-1``, idle on ``N1``, is in the way of ``vehicle-0``'s travel to ``WH_A_OUT``: ``StayInPlace`` leaves it
-    there (``N1`` is not a service node) and ``WaitOnly`` does not ask it to move (W34)."""
+    there (``N1`` is not a service node) and ``WaitOnly`` does not ask it to move."""
 
     def assign(w: FleetWorld, c: Coordinator) -> None:
         w.fleet.assign(source_pallets(w)[0], w.sink.positions[0], w.agvs["vehicle-0"])
@@ -523,7 +523,7 @@ class Spy:
 
 
 def demand_world(seed: int, rest: Any, controller: Any = None) -> tuple[FleetWorld, Coordinator]:
-    """The world of the review's probes: three vehicles on ``N1``, ``N2`` and ``N3`` at levels drawn from 75 to 100,
+    """A world with random demand: three vehicles on ``N1``, ``N2`` and ``N3`` at levels drawn from 75 to 100,
     the station ``CS`` of one place on ``S2`` beside ``N2``, the parking areas ``P`` on ``S1`` (beside ``N1``) and
     ``Q`` on ``S3`` (beside ``N3``) of one place each, a free side node ``S4`` beside ``N2`` and a source of capacity 4;
     ``ThresholdThenFull(0.6)``, ``NearestIdle`` and `rest`. A request of ``A`` to the sink is opened at exponential
@@ -555,14 +555,13 @@ def demand_world(seed: int, rest: Any, controller: Any = None) -> tuple[FleetWor
 
 
 def test_the_rest_slot_asks_again_while_a_vehicle_that_must_move_has_no_way_off() -> None:
-    """Review I1, seed 4 of the review's probe, under ``ReservationController`` with ``StandardTrafficPolicy``. Before,
-    the rest slot looked only at the vehicles raised in its round: ``vehicle-0``, charged at 109.86 with no node of the
-    standard search and no free parking place, held the station for ever, and the fleet stopped at 138.13 with three
-    requests open.
+    """Seed 4 of the demand world, under ``ReservationController`` with ``StandardTrafficPolicy``. Did the rest slot
+    look only at the vehicles raised in its round, ``vehicle-0``, charged at 109.86 with no node of the standard search
+    and no free parking place, would hold the station for ever, and the fleet stop with three requests open.
 
-    Now, at 106.91, ``vehicle-2`` concludes a mission on the sink's node and is queued at the full station; it is not
-    sent to park (I4), and the search without the parking areas' nodes finds no node while the others move: the slot
-    keeps it and, asked again when another vehicle releases what blocks it (``WAY_FREED``, W68), moves it to ``S4``
+    At 106.91, ``vehicle-2`` concludes a mission on the sink's node and is queued at the full station; it is not
+    sent to park, and the search without the parking areas' nodes finds no node while the others move: the slot
+    keeps it and, asked again when another vehicle releases what blocks it (``WAY_FREED``), moves it to ``S4``
     once that is free, still queued. The slot answers no ``Wait``. ``vehicle-0`` leaves the station at the instant it
     has charged, and the fleet serves requests to the end of the run."""
     rest = Spy(NearestParking())
@@ -626,10 +625,10 @@ def giving_up(until: float = 0.0) -> Callable[[Environment, Any], GivesUpUntil]:
 
 def test_a_rest_move_that_gives_up_at_once_is_not_sent_again_at_the_same_instant() -> None:
     """``vehicle-0``, idle on ``N1``, is sent to the parking area ``PA``; the controller ends the move's first claim
-    with ``GaveUp``, so the move ends at once where it started and the vehicle is idle again. Before the fix the slot
-    sent the same move again at the same instant until ``settle_limit`` failed the run as ``stalled``; now it skips the
-    vehicle at that instant (``view.move_returned`` names the move's purpose then, and nothing later), and the vehicle,
-    which may rest on ``N1``, stays there."""
+    with ``GaveUp``, so the move ends at once where it started and the vehicle is idle again. The slot does not send the
+    same move again at the same instant, which would go on until ``settle_limit`` failed the run as ``stalled``: it
+    skips the vehicle at that instant (``view.move_returned`` names the move's purpose then, and nothing later), and the
+    vehicle, which may rest on ``N1``, stays there."""
     w, c = coordinated(
         Controller(rest=NearestParking()),
         agv_type=builder_type(length=0.0),
@@ -654,7 +653,7 @@ def test_a_vehicle_on_a_service_node_whose_rest_move_gives_up_at_once_is_moved_l
     """``vehicle-0`` stands on ``WH_B_IN``, a service node, and must move; ``vehicle-1`` picks up on ``WH_A_OUT`` and
     leaves it at 2.0. Every claim asked at time 0 is given up, so the rest move ends at once where it started: the slot
     does not send it again at that instant but keeps it, with no resource named (its way out is not blocked), so any
-    release by another vehicle asks again (W68). At 2.0 ``vehicle-1`` leaves ``WH_A_OUT``: the move is sent again and
+    release by another vehicle asks again. At 2.0 ``vehicle-1`` leaves ``WH_A_OUT``: the move is sent again and
     the vehicle leaves the service node for ``P`` (the parking area ``PA`` there, which both slots take). No
     ``Wait``."""
     rest = Spy(slot())
@@ -685,7 +684,7 @@ def test_a_vehicle_on_a_service_node_whose_rest_move_gives_up_at_once_is_moved_l
 def test_a_vehicle_whose_rest_move_gives_up_at_once_with_nothing_busy_stays_on_the_service_node(slot: type) -> None:
     """``vehicle-0`` alone on ``WH_B_IN``, a service node, and every claim at time 0 given up: its rest move ends at
     once where it started and the slot keeps it, as a vehicle without a target; no other vehicle releases anything, so
-    nothing asks again (no ``Wait``, W68) and the run ends at 0 without a failure, the vehicle on the service node.
+    nothing asks again (no ``Wait``) and the run ends at 0 without a failure, the vehicle on the service node.
     ``Stay`` of that vehicle is legal at that instant (it waits to move, it does not rest by choice) and refused once
     time has passed."""
     rest = Spy(slot())
@@ -767,14 +766,13 @@ def test_move_ended_answers_the_purpose_of_a_move_that_ended_now_only() -> None:
 
 
 def test_a_rest_move_given_up_in_a_head_on_wait_is_not_sent_again_at_that_instant() -> None:
-    """The regression on a real path, under ``ReservationController`` with ``StandardTrafficPolicy(max_resolutions=0)``:
-    ``vehicle-0`` is idle on ``WH_B_IN``, ``vehicle-1`` picks up on ``N3`` for the sink, and the parking area ``PA``
-    is beyond ``N3`` (on ``P``, beside ``N2``); a spur ``S2`` leaves ``WH_B_IN``. The rest move to ``PA`` waits on
-    ``vehicle-1`` and gives up at 2.0, where it started. Before the fix ``NearestParking`` sent it again at 2.0, each
-    move given up at once, until the run failed ``stalled`` at 2.0 with 1001 rest routes. Now it is skipped at 2.0,
-    the controller moves ``vehicle-0`` out of the way to ``S2``, where it stays: idle at the end of a make-way move and
-    off a service node, it is not sent to park (D1 of the investigation of the deadlock share; before, the rest move
-    was made at 6.5 and the run ended at 28.36). The run returns."""
+    """The same on a real path, under ``ReservationController`` with ``StandardTrafficPolicy(max_resolutions=0)``:
+    ``vehicle-0`` is idle on ``WH_B_IN``, ``vehicle-1`` picks up on ``N3`` for the sink, and the parking area ``PA`` is
+    beyond ``N3`` (on ``P``, beside ``N2``); a spur ``S2`` leaves ``WH_B_IN``. The rest move to ``PA`` waits on
+    ``vehicle-1`` and gives up at 2.0, where it started. ``NearestParking`` does not send it again at 2.0 (each move
+    would be given up at once, until the run failed ``stalled``): it is skipped at 2.0, the controller moves
+    ``vehicle-0`` out of the way to ``S2``, where it stays: idle at the end of a make-way move and off a service node,
+    it is not sent to park. The run returns."""
     policy = StandardTrafficPolicy(max_resolutions=0)
 
     def assign(w: FleetWorld, c: Coordinator) -> None:
@@ -817,9 +815,9 @@ def test_nearest_parking_moves_a_charged_vehicle_off_a_station_on_a_parking_node
 
 
 def test_a_vehicle_queued_to_charge_is_not_sent_to_park() -> None:
-    """Review I4 (seed 2 of the review's probe, free flow): ``vehicle-0`` concludes a mission at 153.83 with 23.9 left
+    """Seed 2 of the demand world, under free flow: ``vehicle-0`` concludes a mission at 153.83 with 23.9 left
     and is queued at the full station. The rest slot asked in that round leaves it where it stands (under free flow no
-    node is a service node): it is never sent to a parking area, which is how it emptied its battery before, and the
+    node is a service node): it is never sent to a parking area, a move that would empty its battery, and the
     run reaches its end."""
     rest = Spy(NearestParking())
     w, _ = demand_world(2, rest)
@@ -843,11 +841,10 @@ def stepped(env: Environment, limit: int = 5000) -> bool:
 @pytest.mark.parametrize(("policy", "end"), [(WaitOnly, 49.98), (StandardTrafficPolicy, 51.0)])
 @pytest.mark.parametrize("slot", [StayInPlace, NearestParking])
 def test_no_retry_is_answered_behind_a_wait_that_never_ends(policy: type, end: float, slot: type) -> None:
-    """Round 2, N1 (the review's q3): ``vehicle-0`` concludes on ``WH_B_IN`` and must move, but finds no node, while
-    ``vehicle-1``, loaded, waits behind it for good. The slot keeps ``vehicle-0``; a wait releases nothing, so nothing
-    asks again (W68), and the run without a horizon ends with its stuck wait where it ended before the slots retried,
-    at 49.98 (``StandardTrafficPolicy``: its last review, at 51.0). Before round 2's fix the slot answered ``Wait``
-    every 1.0 for ever."""
+    """``vehicle-0`` concludes on ``WH_B_IN`` and must move, but finds no node, while ``vehicle-1``, loaded, waits
+    behind it for good. The slot keeps ``vehicle-0``; a wait releases nothing, so nothing asks again, and the run
+    without a horizon ends with its stuck wait at 49.98 (``StandardTrafficPolicy``: its last review, at 51.0). The slot
+    answers no ``Wait``, which would keep the run going every 1.0 for ever."""
     rest = Spy(slot())
     w, _ = coordinated(
         Controller(rest=rest),
@@ -873,10 +870,10 @@ def ready_world(
     then: Callable[[FleetWorld], object] | None = None,
     **world: Any,
 ) -> tuple[FleetWorld, Spy]:
-    """W66, closed by W68: ``vehicle-0`` stands on ``WH_B_IN``, the sink's node (a service node under the reservation
-    controller of `policy`), and must move; its only way out is ``N3``, where ``vehicle-1`` stands, and ``P`` is a free
-    side node of ``N3``. Before the run ``vehicle-1`` is given the source's first pallet for the sink, then `then`
-    runs: ready at the round of time 0 (unless `then` changes it), its mission starts at the end of that round."""
+    """``vehicle-0`` stands on ``WH_B_IN``, the sink's node (a service node under the reservation controller of
+    `policy`), and must move; its only way out is ``N3``, where ``vehicle-1`` stands, and ``P`` is a free side node of
+    ``N3``. Before the run ``vehicle-1`` is given the source's first pallet for the sink, then `then` runs: ready at the
+    round of time 0 (unless `then` changes it), its mission starts at the end of that round."""
     rest = Spy(slot())
 
     def assign(w: FleetWorld, c: Coordinator) -> None:
@@ -898,14 +895,12 @@ def ready_world(
 
 @pytest.mark.parametrize("slot", [StayInPlace, NearestParking])
 def test_the_rest_slot_asks_again_when_the_only_other_vehicle_starts_its_mission(slot: type) -> None:
-    """W66 (Davide, 2026-12-05; closed by W68), under ``WaitOnly``: at 0.0 ``vehicle-0`` must leave the sink's node and
-    finds no node (``vehicle-1`` stands on ``N3``), and ``vehicle-1`` is ready, its mission about to start at the end of
-    the round. The slot keeps ``vehicle-0`` with ``N3``; ``vehicle-1`` leaves ``N3`` as its mission starts, and that
-    release asks again in a round of the same instant (``WAY_FREED``): ``vehicle-0`` goes to ``P`` at 0.0 and
-    ``vehicle-1`` delivers its pallet to the sink. No ``Wait``. Under W66 in part the slot answered ``Wait`` and moved
-    it at 1.0; before that, a ready vehicle did not count: the slot answered None, nothing asked it again, and
-    ``vehicle-1`` waited for good behind ``vehicle-0`` on the sink's node (its wait stuck at 19.23, no mission
-    concluded)."""
+    """Under ``WaitOnly``, at 0.0 ``vehicle-0`` must leave the sink's node and finds no node (``vehicle-1`` stands on
+    ``N3``), and ``vehicle-1`` is ready, its mission about to start at the end of the round. The slot keeps
+    ``vehicle-0`` with ``N3``; ``vehicle-1`` leaves ``N3`` as its mission starts, and that release asks again in a round
+    of the same instant (``WAY_FREED``): ``vehicle-0`` goes to ``P`` at 0.0 and ``vehicle-1`` delivers its pallet to the
+    sink. No ``Wait``. Did a ready vehicle not count, the slot would answer None, nothing would ask it again, and
+    ``vehicle-1`` would wait for good behind ``vehicle-0`` on the sink's node, no mission concluded."""
     w, rest = ready_world(slot, WaitOnly())
     assert stepped(w.env)
     assert rest.answers[0][:2] == (0.0, None)
@@ -920,7 +915,7 @@ def test_a_vehicle_kept_behind_a_vehicle_that_never_leaves_is_not_asked_again(sl
     """The scene above with ``vehicle-2`` idle on ``N2`` and ``GiveUpOnce(retry_after=10.0)``: ``vehicle-1``, ready at
     0.0 (the slot keeps ``vehicle-0``), gives up its first claim behind ``vehicle-2`` at once and stands out the delay
     on ``N3``; at 10.0 it goes on and waits behind ``vehicle-2`` for good, still on ``N3``. Nothing that blocks
-    ``vehicle-0`` is released, so the slot is not asked again (W68: no timer), and ``vehicle-0`` stays on the sink's
+    ``vehicle-0`` is released, so the slot is not asked again (there is no timer), and ``vehicle-0`` stays on the sink's
     node; the run without a horizon ends."""
     w, rest = ready_world(slot, GiveUpOnce(retry_after=10.0), vehicles={"vehicle-2": "N2"})
     assert stepped(w.env)
@@ -940,7 +935,7 @@ def test_a_vehicle_queued_at_a_full_station_releases_nothing_for_the_kept_vehicl
     full station in ``CHARGING_WAIT``, its mission confirmed, so it is not ready. The slot keeps ``vehicle-0`` at 0.0;
     at 0.5 ``vehicle-2`` has charged and must leave the station's node, which it cannot either, and is kept in the
     round of its ``VEHICLE_IDLE``. Nothing is released (a request queued at a full station does not end by itself), so
-    nothing asks again (W68: no timer), and the run without a horizon ends at 0.5."""
+    nothing asks again (there is no timer), and the run without a horizon ends at 0.5."""
 
     def charges(w: FleetWorld) -> None:
         w.fleet.charge(w.agvs["vehicle-2"], w.stations["CS"])
@@ -963,11 +958,9 @@ def test_a_vehicle_queued_at_a_full_station_releases_nothing_for_the_kept_vehicl
 
 
 def test_a_kept_vehicle_is_asked_again_at_each_freed_place_and_at_no_other_time() -> None:
-    """Round 2, N2 (the review's q5), under W68: ``vehicle-0`` must leave ``WH_B_IN`` and finds no node while
-    ``vehicle-2`` charges on ``N2`` for 90.0, so the rest slot keeps it. Twenty ``PLACE_FREED`` ask it again twenty
-    times, each answered None, with no timer (before, each found a retry pending and the slot was asked once per
-    ``retry_after`` to the end of the charge); the slot is asked once more when the charge ends, and the run ends
-    then."""
+    """``vehicle-0`` must leave ``WH_B_IN`` and finds no node while ``vehicle-2`` charges on ``N2`` for 90.0, so the
+    rest slot keeps it. Twenty ``PLACE_FREED`` ask it again twenty times, each answered None, with no timer; the slot is
+    asked once more when the charge ends, and the run ends then."""
     rest = Spy(StayInPlace())
 
     def nudge(w: FleetWorld, c: Coordinator) -> None:
@@ -1000,10 +993,9 @@ def test_a_kept_vehicle_is_asked_again_at_each_freed_place_and_at_no_other_time(
 
 
 def test_nearest_parking_names_no_area_its_vehicle_may_not_rest_on() -> None:
-    """Round 2, N3 (the review's q6): the parking area ``PC`` shares ``C`` with the station ``CS``, a service node under
-    a controller of occupancy. ``NearestParking`` does not send the idle ``vehicle-0`` there (it would have to move off
-    again, and before this fix it went back and forth until its battery was empty): it stays on ``N1``, and the run
-    ends."""
+    """The parking area ``PC`` shares ``C`` with the station ``CS``, a service node under a controller of occupancy.
+    ``NearestParking`` does not send the idle ``vehicle-0`` there (it would have to move off again, and would go back
+    and forth until its battery is empty): it stays on ``N1``, and the run ends."""
     rest = Spy(NearestParking())
     w, _ = coordinated(
         Controller(rest=rest),
@@ -1022,10 +1014,10 @@ def test_nearest_parking_names_no_area_its_vehicle_may_not_rest_on() -> None:
 @pytest.mark.parametrize("slot", [StayInPlace, NearestParking])
 @pytest.mark.parametrize("two", [True, False], ids=["two-areas", "one-area"])
 def test_no_rest_target_is_a_parking_node_that_is_a_service_node(slot: type, two: bool) -> None:
-    """Round 3, R1 (the review's r1 and q6): parking areas on the nodes of stations, service nodes under a controller of
-    occupancy, and one idle vehicle on ``WH_B_IN``. The standard search of the rest slots leaves such nodes out, so the
-    vehicle is sent once, to a node where it may rest, and stays (before: with two such areas it went from one to the
-    other until its battery was empty; with one, it made a hop through it first)."""
+    """Parking areas on the nodes of stations, service nodes under a controller of occupancy, and one idle vehicle on
+    ``WH_B_IN``. The standard search of the rest slots leaves such nodes out, so the vehicle is sent once, to a node
+    where it may rest, and stays (it does not go from one such area to the other until its battery is empty, nor hop
+    through one first)."""
     areas = {"PC": ("C", 1), "PF": ("F", 1)} if two else {"PC": ("C", 1)}
     stations = {"CS": ("C", 1), "FS": ("F", 1)} if two else {"CS": ("C", 1)}
     rest = Spy(slot())
@@ -1188,7 +1180,7 @@ def test_threshold_then_full_to_a_full_station_queues_the_vehicle() -> None:
 def test_a_queued_vehicle_is_moved_off_a_service_node() -> None:
     """``vehicle-1`` is queued at the full station while it stands on ``WH_B_IN``: ``StayInPlace`` moves it off the
     sink's node in ``CHARGING_WAIT``. When ``vehicle-0`` has charged, it is idle on the station's node, a service node
-    it no longer uses (W56): the rest slot moves it off, and its departure gives the place to ``vehicle-1``."""
+    it has no more use for: the rest slot moves it off, and its departure gives the place to ``vehicle-1``."""
     w, c = station_world(
         Controller(charging=ThresholdThenFull(), rest=StayInPlace()),
         vehicles={"vehicle-0": "C", "vehicle-1": "WH_B_IN"},
@@ -1258,14 +1250,13 @@ def test_a_queued_vehicle_makes_way() -> None:
 def test_a_charge_travel_that_gives_up_keeps_its_place_and_goes_on_after_the_delay_or_a_move(
     made_way: bool, retry_after: float
 ) -> None:
-    """D2 of the investigation of the deadlock share: ``vehicle-0`` is sent to charge at ``CS`` on ``C`` from ``N1``;
-    its first claim is blocked by ``vehicle-1``, idle on ``N2``, and the policy gives the wait up with a delay of
-    `retry_after`. Before the fix the hook refused (a charge's travel never gave up). Now the travel gives up:
-    ``vehicle-0`` stands in ``CHARGING_WAIT`` on ``N1`` with its place reserved (``view.delayed``). ``vehicle-1`` leaves
-    at 1.0. Without a move ``vehicle-0`` goes on at 10.0, when the delay ends. Made way to ``SIDE`` at 2.0, as a
-    vehicle queued at a full station may be, it goes on from ``SIDE`` at the end of that move, whether the delay ends
-    after the move (10.0: its end then starts nothing more) or during it (2.5). Either way it charges once, on the place
-    reserved at 0.0."""
+    """``vehicle-0`` is sent to charge at ``CS`` on ``C`` from ``N1``; its first claim is blocked by ``vehicle-1``, idle
+    on ``N2``, and the policy gives the wait up with a delay of `retry_after`. A charge's travel may give up, and this
+    one does: ``vehicle-0`` stands in ``CHARGING_WAIT`` on ``N1`` with its place reserved (``view.delayed``).
+    ``vehicle-1`` leaves at 1.0. Without a move ``vehicle-0`` goes on at 10.0, when the delay ends. Made way to ``SIDE``
+    at 2.0, as a vehicle queued at a full station may be, it goes on from ``SIDE`` at the end of that move, whether the
+    delay ends after the move (10.0: its end then starts nothing more) or during it (2.5). Either way it charges once,
+    on the place reserved at 0.0."""
     w, c = coordinated(
         Controller(charging=ThresholdThenFull(threshold=0.5)),
         vehicles={"vehicle-0": "N1", "vehicle-1": "N2"},
@@ -1301,9 +1292,9 @@ def test_a_charge_travel_that_gives_up_keeps_its_place_and_goes_on_after_the_del
 
 
 def test_the_rest_slot_leaves_a_vehicle_in_a_charge_retry_delay_on_a_service_node() -> None:
-    """D2: the scene above without a move, with ``N1`` a buffer's node and ``StayInPlace`` as the rest slot.
+    """The scene above without a move, with ``N1`` a buffer's node and ``StayInPlace`` as the rest slot.
     ``vehicle-0`` gives its charge travel up on ``N1`` at 0.0 and stands out the delay of 10 there in
-    ``CHARGING_WAIT``: the rest slot, which moves a vehicle queued at a full station off a service node (W62), leaves a
+    ``CHARGING_WAIT``: the rest slot, which moves a vehicle queued at a full station off a service node, leaves a
     vehicle in a retry delay where it is (``view.delayed``), since it goes on by itself. Its first rest move is the one
     off the station once charged."""
     w, _ = coordinated(
@@ -1358,12 +1349,12 @@ class GiveUpThenClear(GiveUpOnce):
 
 
 def test_a_charge_after_a_give_up_keeps_the_mission_confirmed() -> None:
-    """Review Focus 4. ``vehicle-0`` (22.0, above the threshold 0.2 when its mission starts) leaves ``N3`` for the
-    pallet and gives up its unloaded travel on ``N2``, behind the idle ``vehicle-1`` on ``N1``, with 17.0 left (5 m
-    travelled). The charging slot asked at that instant answers nothing: the mission is back at the head of the queue
-    and the vehicle stands out the retry delay, neither idle nor ready. When the delay ends the vehicle is ready and the
-    charging slot is asked before the mission restarts: it charges at ``CS``, the mission stays confirmed, and it starts
-    when the charge has ended."""
+    """``vehicle-0`` (22.0, above the threshold 0.2 when its mission starts) leaves ``N3`` for the pallet and gives up
+    its unloaded travel on ``N2``, behind the idle ``vehicle-1`` on ``N1``, with 17.0 left (5 m travelled). The charging
+    slot asked at that instant answers nothing: the mission is back at the head of the queue and the vehicle stands out
+    the retry delay, neither idle nor ready. When the delay ends the vehicle is ready and the charging slot is asked
+    before the mission restarts: it charges at ``CS``, the mission stays confirmed, and it starts when the charge has
+    ended."""
     charging = Recorded()
     policy: list[GiveUpThenClear] = []
 
@@ -1527,9 +1518,9 @@ def test_energy_aware_reserve_covers_the_rest_move_after_a_mission() -> None:
 
 
 def test_stock_charging_slots_answer_only_legal_charges() -> None:
-    """Review Focus 7 and W54: no ``Charge`` the fleet would refuse is answered, and no run fails, for a full battery
-    under ``ThresholdThenFull(threshold=1.0)``; for a vehicle queued at a full station and raised idle again when its
-    rest move ends; for ``EnergyAware(until=0.3)`` before a mission that needs more than 30.0 with its reserve."""
+    """No ``Charge`` the fleet would refuse is answered, and no run fails, for a full battery under
+    ``ThresholdThenFull(threshold=1.0)``; for a vehicle queued at a full station and raised idle again when its rest
+    move ends; for ``EnergyAware(until=0.3)`` before a mission that needs more than 30.0 with its reserve."""
     w, _ = station_world(Controller(charging=ThresholdThenFull(threshold=1.0)))
     w.env.run()
     assert applied(w) == [] and level(w.agvs["vehicle-0"]) == 100.0
@@ -1563,18 +1554,18 @@ def test_stock_charging_slots_answer_only_legal_charges() -> None:
     assert len(w.of(MissionConcluded)) == 1 and level(w.agvs["vehicle-0"]) == 35.0
 
 
-# --- the gate of part B -----------------------------------------------------------------------------------------------
+# --- three transfers --------------------------------------------------------------------------------------------------
 
 SKU_B = SKU("B", 2.0, 0.2)
 
 
-def test_three_transfers_keep_the_018_times() -> None:
-    """The builder's line and components built by hand on the new layer: two vehicles on ``N1``, the source ``WH-A``
-    of ``A`` and ``B`` (capacity 100) and the sink ``WH-B`` (capacity 2), pick, put, load and unload 1.0, the
-    station ``CS-CENTER`` on ``N2`` and the parking area ``PA-N1``, battery 100 and the trapezoidal profile at 2 m/s and
-    1 m/s². Three requests of ``A`` at time 0: two are served at once, the third when the sink frees a position, by
-    ``vehicle-0`` (the tie at ``WH_B_IN`` broken by id). The missions conclude at the delivery times of 0.18.0. No
-    level reaches 0, so neither a depletion nor a stall bears on the run."""
+def test_three_transfers_conclude_at_their_pinned_times() -> None:
+    """The builder's line and components built by hand: two vehicles on ``N1``, the source ``WH-A`` of ``A`` and ``B``
+    (capacity 100) and the sink ``WH-B`` (capacity 2), pick, put, load and unload 1.0, the station ``CS-CENTER`` on
+    ``N2`` and the parking area ``PA-N1``, battery 100 and the trapezoidal profile at 2 m/s and 1 m/s². Three requests
+    of ``A`` at time 0: two are served at once, the third when the sink frees a position, by ``vehicle-0`` (the tie at
+    ``WH_B_IN`` broken by id). The missions conclude at pinned delivery times. No level reaches 0, so neither a
+    depletion nor a stall bears on the run."""
     env = Environment(debug=True)
     nodes = {name: Node(name, 5.0 * i, 0.0) for i, name in enumerate(LINE)}
     arcs = [Arc(nodes[a], nodes[b], bidirectional=True) for a, b in zip(LINE, LINE[1:], strict=False)]
@@ -1607,7 +1598,7 @@ def test_three_transfers_keep_the_018_times() -> None:
 
 
 def test_a_trace_of_a_run_of_the_new_layer_checks_and_verifies(tmp_path: Path) -> None:
-    """Review M7: a run with buffers, initial and tagged pallets, requests, missions, charging and parking, recorded at
+    """A run with buffers, initial and tagged pallets, requests, missions, charging and parking, recorded at
     level ``full``, reads back: ``check`` passes and ``verify`` holds."""
     out = tmp_path / "run.simtrace"
     with Environment(seed=7) as env:
@@ -1652,13 +1643,13 @@ def test_a_trace_of_a_run_of_the_new_layer_checks_and_verifies(tmp_path: Path) -
 
 
 def test_a_vehicle_that_made_way_onto_a_service_node_is_not_sent_back_to_rest_where_it_made_way_from() -> None:
-    """A livelock of rest and make-way moves (found in random world 100280, ``ReservationController``, shortest): on
-    the line ``S1, X, P, Q, Y, S2`` only ``P`` and ``Q`` are not service nodes, and ``S1`` and ``S2`` hold two vehicles.
+    """A livelock of rest and make-way moves (found in random world 100280, ``ReservationController``, shortest): on the
+    line ``S1, X, P, Q, Y, S2`` only ``P`` and ``Q`` are not service nodes, and ``S1`` and ``S2`` hold two vehicles.
     ``b``, idle on ``S1``, must move and goes to rest on ``Q``, past ``a`` resting on ``P``; ``a`` makes way to ``S2``,
-    the only node with room. Before the fix ``a``, idle on a service node, was sent back to rest on ``P`` past ``b``,
-    which made way to ``S1`` and was sent back to ``Q``, without end (84 routes by 1000). Now the
-    node ``a`` made way from stays out of its rest targets while its chain of make-way moves lasts, which it does while
-    ``a`` stands on a service node: ``a`` has no target and stays on ``S2`` (ruling 23), and the run returns."""
+    the only node with room. Were ``a``, idle on a service node, sent back to rest on ``P`` past ``b``, ``b`` would make
+    way to ``S1`` and be sent back to ``Q``, without end. The node ``a`` made way from stays out of its rest targets
+    while its chain of make-way moves lasts, which it does while ``a`` stands on a service node: ``a`` has no target and
+    stays on ``S2``, and the run returns."""
     env = Environment(debug=True)
     replay = FullReplay(env)
     PalletInvariants(env)
@@ -1715,15 +1706,14 @@ def test_nearest_parking_does_not_send_a_vehicle_back_to_park_where_it_made_way_
 
 
 def test_nearest_parking_does_not_park_again_a_vehicle_that_has_just_made_way() -> None:
-    """The livelock of random world 9930742 (D1 of the investigation of the deadlock share) in three arms ``A``, ``B``,
-    ``C`` of two blocks around ``P``, which holds the area ``PA`` of two places; the vehicles are longer than a block,
-    so one that came to rest beside ``P`` still holds it. ``a`` and ``b`` are parked; ``b`` makes way to ``A1``, and at
-    5.0 ``c`` is raised idle and sent to the free place. ``a`` leaves ``P`` for ``B1`` and ``b`` goes on to ``A2``.
-    Before the fix ``b``, idle where it made way to (its chain had left ``A1``, not ``P``), was sent back to park, where
-    ``c`` and ``a`` (beside ``P``) had to make way for it, and so on for ever, a vehicle every 8.5 s (106 routes by
-    300). Now a vehicle that became idle at the end of a make-way move and may stay is not sent to park
-    (``view.move_ended``): first by a guard of ``NearestParking``, since W68 by the single rest decision of the stock
-    rest slots, which takes none at the end of a move; and the run returns."""
+    """The loop that random world 9930742 could run into, in three arms ``A``, ``B``, ``C`` of two blocks around ``P``,
+    which holds the area ``PA`` of two places; the vehicles are longer than a block, so one that came to rest beside
+    ``P`` still holds it. ``a`` and ``b`` are parked; ``b`` makes way to ``A1``, and at 5.0 ``c`` is raised idle and
+    sent to the free place. ``a`` leaves ``P`` for ``B1`` and ``b`` goes on to ``A2``. Were ``b``, idle where it made
+    way to (its chain left ``A1``, not ``P``), sent back to park, ``c`` and ``a`` (beside ``P``) would have to make way
+    for it, and so on for ever, a vehicle every 8.5 s. A vehicle that becomes idle at the end of a make-way move and may
+    stay is not sent to park (``view.move_ended``): the stock rest slots take one rest decision, and none at the end of
+    a move; and the run returns."""
     env = Environment(debug=True)
     replay = FullReplay(env)
     nodes = {"P": Node("P", 0.0, 0.0)}
@@ -1816,10 +1806,10 @@ def one_way_world(*, sink: bool, policy: Any = None, sides: tuple[tuple[str, flo
 
 
 def test_a_vehicle_queued_at_a_full_station_is_not_moved_off_a_service_node_where_it_cannot_reach_the_station() -> None:
-    """W62 on a one-way network: ``v1``, queued for the station ``v0`` holds, stands on the sink's node ``S`` and must
+    """On a one-way network ``v1``, queued for the station ``v0`` holds, stands on the sink's node ``S`` and must
     move. The search's only node, ``D``, has no route to the station and is left out, so ``v1`` waits on ``S`` (no
-    target, ruling 23); it charges when ``v0`` leaves at 80.0, and only then rests on ``D``, its work done. Before the
-    fix ``v1`` was sent to ``D`` at 0.0 and the run raised ``ValueError`` (no route from ``D`` to ``C``) at 80.0."""
+    target); it charges when ``v0`` leaves at 80.0, and only then rests on ``D``, its work done. Sent to ``D`` at
+    0.0, it would have no route from ``D`` to ``C`` at 80.0."""
     env, coordinator, fleet, agvs, replay = one_way_world(sink=True)
     env.run()
     routes = [(round(float(e.t), 2), e.agv, e.reason, e.destination) for e in replay.of(AgvRouted)]
@@ -1829,7 +1819,7 @@ def test_a_vehicle_queued_at_a_full_station_is_not_moved_off_a_service_node_wher
 
 def test_a_vehicle_queued_at_a_full_station_makes_no_way_to_a_node_where_it_cannot_reach_the_station() -> None:
     """The same world without the sink: asked to make way at 1.0, the queued ``v1`` is not sent to ``D``, from which its
-    station has no route (before the fix it was, and the run raised ``ValueError`` at 80.0)."""
+    station has no route."""
     env, coordinator, fleet, agvs, replay = one_way_world(sink=False)
     env.run(until=1.0)
     coordinator.make_way(agvs["v1"])
@@ -1840,10 +1830,10 @@ def test_a_vehicle_queued_at_a_full_station_makes_no_way_to_a_node_where_it_cann
 
 
 def test_a_vehicle_in_its_retry_delay_makes_no_way_to_a_node_where_it_cannot_reach_its_mission() -> None:
-    """W61 on a one-way network: ``v1`` on ``S`` goes for the pallet on ``F``; its first claim is blocked by ``v0`` idle
-    on ``E`` and it gives up at once (a delay of 5.0). Asked at 1.0 to make way to ``D`` (one way from ``C``), from
-    which no route leads to ``F``, it refuses, and its mission starts again from ``S`` at 5.0. Before the fix it
-    accepted, and its restart from ``D`` would have had no route."""
+    """On a one-way network ``v1`` on ``S`` goes for the pallet on ``F``; its first claim is blocked by ``v0`` idle on
+    ``E`` and it gives up at once (a delay of 5.0). Asked at 1.0 to make way to ``D`` (one way from ``C``), from which
+    no route leads to ``F``, it refuses, and its mission starts again from ``S`` at 5.0: a restart from ``D`` would have
+    no route."""
     env = Environment(debug=True)
     replay = FullReplay(env)
     PalletInvariants(env)
@@ -1880,10 +1870,9 @@ ROUTERS = {"shortest": ShortestDistanceRouter, "fastest": FastestRouter, "conges
 
 @pytest.mark.parametrize("router", sorted(ROUTERS))
 def test_an_idle_vehicle_emptied_by_idle_power_fails_the_run_when_a_request_looks_at_it(router: str) -> None:
-    """The reviewer's probe of part 4 (W8, W60): ``vehicle-0`` stands idle at 10 of 100 with an idle power of 1.0, and a
-    request opens at 20.0. The dispatch slot asks the route cost of the vehicle: its idle power overdraws the battery,
-    and the run fails ``battery_depleted`` at 20.0 whatever the router. Before the fix a router that costs by time
-    found no route for a vehicle that cannot move, the run returned at 20.0 with the request open."""
+    """``vehicle-0`` stands idle at 10 of 100 with an idle power of 1.0, and a request opens at 20.0. The dispatch slot
+    asks the route cost of the vehicle: its idle power overdraws the battery, and the run fails ``battery_depleted`` at
+    20.0 whatever the router, also one that costs by time and finds no route for a vehicle that cannot move."""
     w, c = coordinated(
         Controller(dispatch=NearestIdle()),
         levels={"vehicle-0": 10.0},
@@ -1906,10 +1895,10 @@ def _request_at(w: FleetWorld, c: Coordinator, at: float) -> Any:
 def test_a_vehicle_emptied_while_queued_at_a_full_station_fails_the_run_when_its_charge_travel_starts(
     router: str,
 ) -> None:
-    """``vehicle-1`` waits for the station's one place (W48, ``CHARGING_WAIT`` drains idle power) while ``vehicle-0``
+    """``vehicle-1`` waits for the station's one place (``CHARGING_WAIT`` drains idle power) while ``vehicle-0``
     charges; when the place comes free its charge travel finds its battery overdrawn, and the run fails
-    ``battery_depleted`` at that instant whatever the router. Before the fix a router that costs by time found no route
-    for the travel and the run raised ``ValueError``."""
+    ``battery_depleted`` at that instant whatever the router, also one that costs by time and finds no route for the
+    travel."""
     w, c = station_world(
         Controller(charging=ThresholdThenFull(threshold=0.6), rest=StayInPlace()),
         vehicles={"vehicle-0": "N1", "vehicle-1": "N3"},
@@ -1936,10 +1925,9 @@ def _failure(w: FleetWorld, run: Callable[[], object] | None = None) -> tuple[st
 @pytest.mark.parametrize("router", sorted(ROUTERS))
 @pytest.mark.parametrize("direct", [True, False], ids=["make_way", "a_mission_through"])
 def test_an_idle_blocker_emptied_by_idle_power_fails_the_run_when_asked_to_make_way(router: str, direct: bool) -> None:
-    """The re-review's probe: ``vehicle-0`` idle on ``N2`` at 1.5 of 100 with an idle power of 1.0 is overdrawn from
-    1.5 on. Asked to make way, at 3.0 by a direct call or at 6.531 by ``vehicle-1``'s mission through ``N2``, it fails
-    the run ``battery_depleted`` then, whatever the router. Before, a router that costs by time found no make-way target
-    and the run returned, ``vehicle-1`` waiting for ever."""
+    """``vehicle-0`` idle on ``N2`` at 1.5 of 100 with an idle power of 1.0 is overdrawn from 1.5 on. Asked to make way,
+    at 3.0 by a direct call or at 6.531 by ``vehicle-1``'s mission through ``N2``, it fails the run ``battery_depleted``
+    then, whatever the router, also one that costs by time and finds no make-way target."""
     w, c = coordinated(
         Controller(dispatch=NearestIdle()),
         vehicles={"vehicle-0": "N2", "vehicle-1": "WH_A_OUT"},
@@ -1967,11 +1955,11 @@ def test_an_idle_blocker_emptied_by_idle_power_fails_the_run_when_asked_to_make_
 def test_a_battery_at_exactly_zero_fails_the_run_whatever_the_router(
     router: str, form: str, level: float, power: float, request_at: float, at: float
 ) -> None:
-    """A level of exactly 0, not overdrawn (W60: a vehicle at rest with a level of 0 cannot move): left by the unloaded
+    """A level of exactly 0, not overdrawn (a vehicle at rest with a level of 0 cannot move): left by the unloaded
     leg ``N1 -> WH_A_OUT`` of 5 m from a level of 5 (``leg``), by an idle power that drains exactly the level when the
     request opens (``drain``), or set at 0 on an idle vehicle (``idle``). The run fails ``battery_depleted`` under every
-    router, when the vehicle is asked to travel or a route query is about it. Before, a router that costs by time found
-    no route: the loaded travel raised ``ValueError``, or the run returned with the request open."""
+    router, when the vehicle is asked to travel or a route query is about it, also under a router that costs by time
+    and finds no route."""
     w, c = coordinated(
         Controller(dispatch=NearestIdle()),
         levels={"vehicle-0": level},
@@ -2007,11 +1995,10 @@ STATION_C = {"sides": [("C", 10.0, 5.0, "N2")], "stations": {"CS": ("C", 1)}}
 def test_a_vehicle_at_zero_queued_on_a_full_stations_node_fails_the_run_when_it_must_move(
     router: str, rest: bool
 ) -> None:
-    """``ReservationController`` and the stock slots: ``vehicle-0``, on ``N1`` at 15, is charged first and takes the
-    one place of ``CS``; ``vehicle-1`` at 0 stands on ``C`` and is queued (W62). It must leave the station's node, by
-    the rest slot's move off a service node or by the make-way request of ``vehicle-0``'s wait, and cannot: the run
-    fails ``battery_depleted`` at 0.0 under every router (controller ruling, Task 13 part 4 fix round 3). Before, the
-    routers by time found it no target and the run returned at 30.0 with both vehicles waiting."""
+    """``ReservationController`` and the stock slots: ``vehicle-0``, on ``N1`` at 15, is charged first and takes the one
+    place of ``CS``; ``vehicle-1`` at 0 stands on ``C`` and is queued. It must leave the station's node, by the rest
+    slot's move off a service node or by the make-way request of ``vehicle-0``'s wait, and cannot: the run fails
+    ``battery_depleted`` at 0.0 under every router, also those by time, which find it no target."""
     slots = Controller(charging=ThresholdThenFull(), rest=StayInPlace() if rest else None)
     w, _ = coordinated(
         slots,
@@ -2030,8 +2017,8 @@ def test_a_vehicle_at_zero_queued_on_a_full_stations_node_fails_the_run_when_it_
 @pytest.mark.parametrize("reservation", [True, False], ids=["reservation", "free_flow"])
 def test_a_vehicle_at_zero_on_its_stations_node_asked_to_make_way_fails_the_run(router: str, reservation: bool) -> None:
     """A direct ``make_way`` at 1.0 of ``vehicle-0``, idle at 0 on ``C``, its station's node: it cannot move, and the
-    run fails ``battery_depleted`` at 1.0 under every router, in the call. Before, the shortest-distance router started
-    the move, which failed at its start, and the routers by time found no target and the call answered false."""
+    run fails ``battery_depleted`` at 1.0 under every router, in the call, whether the router finds a target
+    (the shortest-distance one) or none (those by time)."""
     w, c = coordinated(
         Controller(),
         vehicles={"vehicle-0": "C"},
@@ -2052,8 +2039,7 @@ def test_a_route_query_about_a_vehicle_at_zero_on_its_stations_node_finds_no_rou
 ) -> None:
     """Dispatch only (no charging slot), ``vehicle-0`` idle at 0 on ``C``, a request at 20.0: the dispatch slot's route
     query answers that no route leads from there, under every router, so the vehicle is not assigned and the run
-    returns at 20.0 with the request open; it could still charge where it stands. Before, the shortest-distance router
-    assigned it and the run failed at 20.0, while the routers by time returned."""
+    returns at 20.0 with the request open; it could still charge where it stands."""
     w, c = coordinated(
         Controller(dispatch=NearestIdle()),
         vehicles={"vehicle-0": "C"},
@@ -2071,15 +2057,11 @@ def test_a_route_query_about_a_vehicle_at_zero_on_its_stations_node_finds_no_rou
     assert c.view.route_cost(agv, agv.current_node, w.nodes["N1"]) == math.inf
 
 
-# --- the choices of 0.18.0's strategies, restated on the stock slots (W30) -------------------------------------------
+# --- the choices of the stock slots ---------------------------------------------------------------------------------
 #
-# 0.18.0's tests of its dispatch strategies (nearest idle, round robin) and repositioning policies (stay in place,
-# nearest parking) in ``test_policies.py``, which went with those classes in Task 18, chose a vehicle or a parking area
-# for a hand-built order or vehicle. Here the same choices, in the same worlds but for two (the least-router-cost test
-# runs on the slow arm where 0.18.0 had a four-node line, and the nearest-area test has areas at 10 m and 20 m with
-# capacities 1 and 2 where 0.18.0 had 10 m and 30 m with 2 and 2), run through the coordinator, and the choice is read
-# from ``decision.applied``: an order is a transport request, the output bay of a warehouse the position of its pallet,
-# a context's ``cost`` the view's ``route_cost``.
+# Which vehicle the dispatch slots choose (nearest idle, round robin) and which parking area the rest slots choose (stay
+# in place, nearest parking), in hand-built worlds run through the coordinator. The choice is read from
+# ``decision.applied``, and a cost is the view's ``route_cost``.
 
 
 class Costing(ShortestDistanceRouter):
@@ -2098,7 +2080,7 @@ class Costing(ShortestDistanceRouter):
 
 @dataclass
 class Arm:
-    """A coordinated world on 0.18.0's slow arm: its environment, fleet, coordinator and replay."""
+    """A coordinated world on the slow arm: its environment, fleet, coordinator and replay."""
 
     env: Environment
     fleet: Fleet
@@ -2113,7 +2095,7 @@ class Arm:
 def slow_arm(
     controller: Controller, vehicles: dict[str, str], *, router: Any = None, areas: dict[str, str] | None = None
 ) -> Arm:
-    """0.18.0's ``_slow_arm``: ``S`` reaches ``E`` in 20 m through ``P`` (limited to 0.5 m/s, 40 s) or in 30 m through
+    """The slow arm: ``S`` reaches ``E`` in 20 m through ``P`` (limited to 0.5 m/s, 40 s) or in 30 m through
     ``Q`` (15 s at 2 m/s); ``R`` reaches ``E`` in 25 m without a limit (12.5 s); a source of one pallet on ``E`` and a
     sink on ``D``, 5 m from ``E``. `vehicles` maps the ids of the vehicles to their nodes, `areas` the names of the
     parking areas (one place each) to theirs. Without `areas` the pallet of the source is requested for the sink;
@@ -2162,8 +2144,7 @@ def slow_arm(
 )
 def test_nearest_idle_ranks_by_the_fleets_router_past_a_slow_arm(router: Any, chosen: str) -> None:
     """``agv-a`` on ``S`` is 20 m from the pallet on ``E`` but 40 s through ``P`` or 15 s through ``Q``, ``agv-b`` on
-    ``R`` 25 m and 12.5 s: the default router's cost chooses ``agv-a``, the fastest one ``agv-b`` (0.18.0
-    ``test_the_fastest_router_picks_another_agv_than_the_default_one_past_a_slow_arm``)."""
+    ``R`` 25 m and 12.5 s: the default router's cost chooses ``agv-a``, the fastest one ``agv-b``."""
     arm = slow_arm(Controller(dispatch=NearestIdle()), {"agv-a": "S", "agv-b": "R"}, router=router)
     arm.env.run(until=0.5)
     ((slot, decision, subjects),) = arm.decisions()
@@ -2172,9 +2153,7 @@ def test_nearest_idle_ranks_by_the_fleets_router_past_a_slow_arm(router: Any, ch
 
 def test_nearest_idle_takes_the_vehicle_of_least_router_cost_and_none_without_a_route() -> None:
     """The router's costs decide, not the distances: ``agv-b``, farther from ``E`` but at the cost of 7 against the 8 of
-    ``agv-a``, is chosen; a router with no route leaves the request open (0.18.0
-    ``test_picks_the_lowest_router_cost_to_the_best_output_bay``; the bay of an order is the position of its pallet, so
-    no ``best_bay`` is left to choose among)."""
+    ``agv-a``, is chosen; a router with no route leaves the request open."""
     costs = {"S>E": 8.0, "R>E": 7.0, "E>D": 1.0}
     arm = slow_arm(Controller(dispatch=NearestIdle()), {"agv-a": "S", "agv-b": "R"}, router=Costing(costs))
     arm.env.run(until=0.5)
@@ -2192,8 +2171,7 @@ def test_nearest_idle_takes_the_vehicle_of_least_router_cost_and_none_without_a_
 def test_the_fastest_router_ranks_a_vehicle_by_its_battery_level_now(router: Any, chosen: str) -> None:
     """The drained vehicle is 20 m from the pallet with idle power 0.1 after 800 s idle (100 accounted, 20 now: 50 s at
     0.4 m/s); the fresh one is 30 m away at 2 m/s (15 s): the fastest router chooses the fresh one, the default the
-    drained one (0.18.0 ``test_the_fastest_router_ranks_an_agv_by_its_battery_level_now``). The two types differ, so
-    each vehicle has its fleet (W29)."""
+    drained one. The two types differ, so each vehicle has its fleet."""
     env = Environment(debug=True)
     spots = [("N0", 0.0), ("N1", 10.0), ("N2", 20.0), ("N3", 30.0)]
     nodes = [Node(name, x, 0.0) for name, x in spots]
@@ -2229,9 +2207,9 @@ def test_the_fastest_router_ranks_a_vehicle_by_its_battery_level_now(router: Any
 
 
 def test_round_robin_skips_a_busy_and_an_incompatible_vehicle() -> None:
-    """``busy`` is on a mission, ``weak`` (the first fleet, of a type that carries nothing) cannot carry the pallet:
-    the slot's cursor takes the one vehicle left (0.18.0 ``test_skips_non_idle_and_incompatible``; the 0.18.0
-    vehicle's weight capacity is its type's ``compatible`` now, one type to a fleet)."""
+    """``busy`` is on a mission, ``weak`` (the first fleet, of a type that carries nothing) cannot carry the pallet: the
+    slot's cursor takes the one vehicle left (what a vehicle can carry is its type's ``compatible``, one type to a
+    fleet)."""
     w = line_world(activate=False, vehicles={"busy": "WH_A_OUT", "ok": "N2"})
     weak = AGV(
         env=w.env,
@@ -2251,9 +2229,7 @@ def test_round_robin_skips_a_busy_and_an_incompatible_vehicle() -> None:
 
 def test_nearest_parking_takes_the_nearest_area_with_a_place() -> None:
     """Two vehicles on ``WH_A_OUT`` and areas ``PN`` (one place, 10 m away by ``N1``) and ``PF`` (two places, 20 m by
-    ``N3``): the first vehicle takes ``PN`` and the second, ``PN`` being taken, ``PF`` (0.18.0
-    ``test_returns_nearest_parking_node_with_capacity`` and ``test_returns_none_when_all_full``: a full area is
-    not chosen)."""
+    ``N3``): the first vehicle takes ``PN`` and the second, ``PN`` being taken, ``PF`` (a full area is not chosen)."""
     w, _ = coordinated(
         Controller(rest=NearestParking()),
         vehicles={"vehicle-0": "WH_A_OUT", "vehicle-1": "WH_A_OUT"},
@@ -2281,8 +2257,7 @@ def test_nearest_parking_takes_the_nearest_area_with_a_place() -> None:
 )
 def test_nearest_parking_ranks_the_areas_by_the_fleets_router(router: Any, chosen: str) -> None:
     """``P-slow`` is 10 m from ``S`` behind a 0.5 m/s limit (20 s), ``P-fast`` 15 m away (7.5 s at 2 m/s): the default
-    router's cost chooses ``P-slow``, the fastest one and a router that costs ``S>Q`` less ``P-fast`` (0.18.0
-    ``test_ranks_areas_by_router_cost`` and ``test_nearest_parking_ranks_areas_by_the_fleets_router``)."""
+    router's cost chooses ``P-slow``, the fastest one and a router that costs ``S>Q`` less ``P-fast``."""
     arm = slow_arm(
         Controller(rest=NearestParking()), {"agv-a": "S"}, router=router, areas={"P-slow": "P", "P-fast": "Q"}
     )
@@ -2296,9 +2271,8 @@ def test_nearest_parking_ranks_the_areas_by_the_fleets_router(router: Any, chose
 @pytest.mark.parametrize("slot", ["dispatch", "rest", "charging"])
 def test_a_route_of_negative_or_nan_cost_is_refused_naming_the_router(slot: str, cost: float) -> None:
     """A router that costs the route the slot ranks -1 or NaN (``S>E`` for the dispatch slot, ``S>P`` for the rest slot,
-    ``N1>C`` for the charging slot) is refused by the stock slots as 0.18.0's ranking refused it, with a ``ValueError``
-    naming the router, which ends the run (0.18.0 ``test_invalid_route_cost_raises``). A route of infinite cost reads as
-    no route, where 0.18.0 raised: the slots skip it as unreachable."""
+    ``N1>C`` for the charging slot) is refused by the stock slots with a ``ValueError`` naming the router, which ends
+    the run. A route of infinite cost reads as no route: the slots skip it as unreachable."""
     if slot == "charging":
         w, _ = station_world(
             Controller(charging=ThresholdThenFull()),
@@ -2323,8 +2297,8 @@ def test_a_route_of_negative_or_nan_cost_is_refused_naming_the_router(slot: str,
 
 @pytest.mark.parametrize("slot", ["dispatch", "rest", "charging"])
 def test_a_route_of_infinite_cost_is_no_route_to_the_stock_slots(slot: str) -> None:
-    """Where 0.18.0 raised for it (above), the stock slots read a route of infinite cost as no route: nothing is
-    decided and the run ends."""
+    """The stock slots read a route of infinite cost as no route and do not raise for it: nothing is decided and the run
+    ends."""
     if slot == "charging":
         w, _ = station_world(
             Controller(charging=ThresholdThenFull()),

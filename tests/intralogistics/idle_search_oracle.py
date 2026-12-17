@@ -1,10 +1,12 @@
-"""A frozen copy of the standard search of ``simulatte.intralogistics.travel`` at ``358b85f``, and the check against it.
+"""A frozen copy of the standard search of ``simulatte.intralogistics.travel`` as one loop over the candidates, and
+the check against it.
 
 This file is never edited to follow ``travel.py``: it is the oracle against which the idle search that examines its
-candidates in ranked order (design §12.2 of ``specs/2026-11-27-route-search-reuse-design.md``) is compared, search by
-search. :func:`oracle_standard_target` is ``standard_target`` of the baseline and :func:`oracle_check_route` its
-``_check_route``, copied unchanged except for names. It imports from the library only types (``Node``, ``Segment``)
-and ``RouteRequest``; the fleet, the controller, its view and the router are used through their own methods.
+candidates in ranked order is compared, search by search. :func:`oracle_standard_target` is the ``standard_target`` that
+asks the router for every candidate in node order and keeps the best, and :func:`oracle_check_route` its
+``_check_route``; the baseline is the source these were copied from, unchanged except for names. It imports from the
+library only types (``Node``, ``Segment``) and ``RouteRequest``; the fleet, the controller, its view and the router are
+used through their own methods.
 
 Below the copy are :class:`CheckedSearches`, which, while active, makes every call of the library's standard search
 call both functions and fails on a different answer, and :func:`checked_idle_worlds`, which runs random worlds with
@@ -35,9 +37,9 @@ if TYPE_CHECKING:
 
 
 def _require_current_node(agv: AGV) -> Node:
-    """Return the AGV's current node, or fail on a broken mission invariant: the baseline's ``_require_current_node``
-    of 0.18.0's coordinator, which the search called on its host, copied unchanged here since the host of a ``Fleet``,
-    ``MissionExecutor``, has no such method."""
+    """Return the AGV's current node, or fail on a broken mission invariant: the baseline's ``_require_current_node``,
+    which the search calls on its host, kept here since the host of a ``Fleet``, ``MissionExecutor``, has no such
+    method."""
     if agv.current_node is None:
         raise RuntimeError(f"{agv.agv_id} has no current node")
     return agv.current_node
@@ -87,7 +89,7 @@ def oracle_standard_target(
     exclude: Collection[Node] = (),
     roomy: bool = False,
 ) -> Node | None:
-    """The node of the standard search (spec §7.9) for `agv`, or None when no node qualifies.
+    """The node of the standard search for `agv`, or None when no node qualifies.
 
     A candidate is any node other than the AGV's that has a free slot now, that the fleet's router reaches with a
     first claim admissible now, and that does not lie ahead on the remaining route of an AGV in `concerned` unless it
@@ -95,18 +97,17 @@ def oracle_standard_target(
 
     With `idle` (the AGV will be idle on arrival) the node of a parking area with a free slot is taken first, cheapest
     first; failing that, the node is not a service node, not the root of a dead-end branch (an idle AGV there stops
-    every vehicle that holds back for the branch; members stay valid) and not the node of a parking area that is full.
-    A node that a pending claim names is not taken either unless it keeps a free slot for each of those claims after
-    the move, and neither is a node whose route ends with a leg that needs a segment, zone or corridor named by a
-    pending claim: an idle AGV moved out of one wait's way must not fill what another wait needs. Nor is a node whose
-    route ends with a leg that needs a zone or corridor its holders make inadmissible for the AGV now: a node inside a
-    full zone is no free rest, and the AGV would stop short of it and block the way.
-    `purpose` and `load_weight` are those of the move the search is for; the router is asked with them, so that the
-    search and the move make the same request apart from the destination. Nodes in `exclude` are never
-    taken (a make-way move does not go back to a node the AGV made way from). With `roomy` (the fallback of a make-way
-    move, spec §7.9) the candidates are the service nodes and roots of capacity above 1, under every other rule except
-    one: the segment of the last leg may be named by a pending claim, since the AGV comes to rest on a node with room,
-    where its trail clears (§6.6).
+    every vehicle that holds back for the branch; members stay valid) and not the node of a parking area that is full. A
+    node that a pending claim names is not taken either unless it keeps a free slot for each of those claims after the
+    move, and neither is a node whose route ends with a leg that needs a segment, zone or corridor named by a pending
+    claim: an idle AGV moved out of one wait's way must not fill what another wait needs. Nor is a node whose route ends
+    with a leg that needs a zone or corridor its holders make inadmissible for the AGV now: a node inside a full zone is
+    no free rest, and the AGV would stop short of it and block the way. `purpose` and `load_weight` are those of the
+    move the search is for; the router is asked with them, so that the search and the move make the same request apart
+    from the destination. Nodes in `exclude` are never taken (a make-way move does not go back to a node the AGV made
+    way from). With `roomy` (the fallback of a make-way move) the candidates are the service nodes and roots of capacity
+    above 1, under every other rule except one: the segment of the last leg may be named by a pending claim, since the
+    AGV comes to rest on a node with room, where its trail clears.
     """
     controller = fleet.traffic_controller
     view = controller.view
@@ -173,7 +174,7 @@ class SearchMismatch(AssertionError):
 
 def orders(cost: object) -> bool:
     """Whether the ranked search may order a candidate of this cost: an exact ``float`` other than NaN, or an exact
-    ``int`` (design §12.2, "costs that do not order"). Written here from the design, not taken from ``travel.py``."""
+    ``int``; a cost of any other type does not order. Written here from the rule, not taken from ``travel.py``."""
     return (type(cost) is float and cost == cost) or type(cost) is int
 
 
@@ -225,12 +226,11 @@ class CheckedSearches:
     among those that pass only; read from the routes the router returns to the search under test), `raised` and
     `by_purpose`. `differences` keeps every message.
 
-    With `calls` (a list that the test's user callables append to), the calls made during the search under test must
-    be, as a multiset, among those made during the oracle's search: never an argument the oracle's search does not use.
-    The rule holds in a run where no user code raises: when such code raises, the search under test can go on to
-    candidates that the oracle's search, stopped by the exception, never reached (design §12.2). `observed` adds up
-    the calls of each side. With `pure`, the state of :func:`controller_state` is compared before
-    and after each of the two functions.
+    With `calls` (a list that the test's user callables append to), the calls made during the search under test must be,
+    as a multiset, among those made during the oracle's search: never an argument the oracle's search does not use. The
+    rule holds in a run where no user code raises: when such code raises, the search under test can go on to candidates
+    that the oracle's search, stopped by the exception, never reached. `observed` adds up the calls of each side. With
+    `pure`, the state of :func:`controller_state` is compared before and after each of the two functions.
     """
 
     def __init__(
@@ -362,16 +362,17 @@ def _hashable(call: Any) -> Any:
 # --- random worlds with every search checked -----------------------------------------------------------------------
 
 IDLE_VARIANTS = (*VARIANTS, "checked_routes")
-"""The conditions `checked_idle_worlds` can impose from outside the draw: those of Task 1 (``route_oracle.VARIANTS``)
-and ``checked_routes``, every router wrapped in a :class:`~tests.intralogistics.route_oracle.CheckingRouter` (a router
-that is not of a built-in type, whose routes the search checks in pass 1, and each of which is compared with Task 1's
-oracle). ``wrapped_view`` and ``equal_origin`` wrap the routers too, as Task 1 does."""
+"""The conditions `checked_idle_worlds` can impose from outside the draw: those of the route checks
+(``route_oracle.VARIANTS``) and ``checked_routes``, every router wrapped in a
+:class:`~tests.intralogistics.route_oracle.CheckingRouter` (a router that is not of a built-in type, whose routes the
+search checks in pass 1, and each of which is compared with the route oracle). ``wrapped_view`` and ``equal_origin``
+wrap the routers too, as the route checks do."""
 
 
 class LoadSensitivePlain(random_worlds.Plain):
     """A profile without limits whose travel time depends on the load and on the battery level, for the ``plain``
     variant (the drawn ``Plain`` ignores both): a share of the speed is lost to the load and to a low battery. The
-    same profile as Task 1's ``plain`` variant in ``route_oracle.py``."""
+    same profile as the ``plain`` variant of ``route_oracle.py``."""
 
     def travel_time(
         self, distance: float, load_weight: float = 0.0, battery_level: float = 1.0, speed_limit: float | None = None

@@ -3,8 +3,8 @@
 Only the child imports model code. The coordinator owns immutable inputs,
 assignment fences, durable receipt credit and the result visibility point.
 Each slot (``interactive``, ``local-<n>`` experiment slots and ``<worker>-<n>`` remote
-slots) is one actor thread owning one transport; the interactive slot keeps SP4
-supersession, experiment slots are fenced by their run's state, never by project
+slots) is one actor thread owning one transport; in the interactive slot a newer request
+supersedes the one it replaces, experiment slots are fenced by their run's state, never by project
 revisions. Remote slots stage the snapshot and documents and provision a uv
 environment before the unchanged ``run`` and publication loop.
 """
@@ -191,7 +191,7 @@ class Coordinator:
             self._events: deque[dict] = deque()
             self._event_bytes = 0
             self._scheduler = Scheduler(self)
-            # This interpreter's version; preflight derives a remote Python request from it (D105).
+            # This interpreter's version; preflight derives a remote Python request from it.
             self.python = platform.python_version()
             # One transport factory per slot kind. ``uv`` (remote) factories take the WorkerSpec.
             self._transports: dict[str, Any] = {"local": self._local_transport, "uv": self._ssh_transport}
@@ -245,7 +245,7 @@ class Coordinator:
         return LocalTransport.start(self.runtime.root, external_roots=self.distribution_roots)
 
     def _ssh_transport(self, spec, *, python=None):
-        # D105: the supervisor runs on the provisioning spec's Python request, as uv sync does.
+        # The supervisor runs on the provisioning spec's Python request, as uv sync does.
         requested = ".".join(self.python.split(".")[:2]) if python is None else python
         return SshTransport.start(spec, runtime=self.runtime, python=requested)
 
@@ -609,7 +609,7 @@ class Coordinator:
         return result
 
     def replay(self, identity: str, *, worker: str | None = None, timeout=None) -> ReplayResult:
-        """Re-execute a committed request at ``full`` level, linked ``replay-of``, and verify it (D100).
+        """Re-execute a committed request at ``full`` level, linked ``replay-of``, and verify it.
 
         Without ``worker`` the replay runs only on the original attempt's worker (local
         originals on local slots; a remote worker's slots are started from ``workers.toml``
@@ -652,7 +652,7 @@ class Coordinator:
             self._add_workers([spec])
         with self._condition:
             actors = list(self._actors.items())
-        # Without an explicit worker, only the original host qualifies (D100): never silently elsewhere.
+        # Without an explicit worker, only the original host qualifies: never silently elsewhere.
         slots = sorted(
             (
                 name
@@ -780,11 +780,11 @@ class Coordinator:
         """Expand an experiment at a pinned preparation and dispatch it to the local and remote slots.
 
         ``workers`` names ``local`` and/or workers of ``workers.toml`` (default: the file's, else
-        local); remote workers get ``<worker>-<n>`` slots and the project is preflighted once
-        (design 9). Reuses the preparation bound through ``inputs`` when there is one, else
+        local); remote workers get ``<worker>-<n>`` slots and the project is preflighted once. Reuses the preparation
+        bound through ``inputs`` when there is one, else
         prepares. ``timeout`` bounds the preparation and each replication attempt. Replications
         whose content already has a committed result are ``reused``. Returns the run id; the same
-        definition on unchanged inputs is the same run (D103).
+        definition on unchanged inputs is the same run.
         """
         from simulatte.experiments.definition import Experiment
         from simulatte.experiments.expansion import expand
@@ -873,7 +873,7 @@ class Coordinator:
         self._scheduler.activate(run_id, timeout=timeout)
 
     def resume_experiment(self, run_id: str, *, timeout=None) -> None:
-        """Dispatch a paused run's pending replications again (explicit only, D97)."""
+        """Dispatch a paused run's pending replications again (explicit only)."""
         self._deadline(timeout)
         with self._condition:
             if self._closed or self._fatal is not None:
@@ -944,7 +944,7 @@ class Coordinator:
 class SlotActor:
     """One execution slot: a thread owning one transport and at most one attempt at a time.
 
-    ``_run_job`` is the SP4 worker message loop, keyed on this slot's transport. The
+    ``_run_job`` is the worker message loop, keyed on this slot's transport. The
     interactive slot runs queued jobs; an experiment slot also asks the scheduler for
     the next replication whenever it is idle. A ``uv`` (remote) slot first stages the
     request's archives and documents and provisions its environment on the worker.
@@ -985,7 +985,7 @@ class SlotActor:
 
     def _start_worker(self, python: str | None = None):
         if self.worker is not None and python is not None and python != self.python:
-            self.worker.close()  # D105: one Python request per supervisor and environment.
+            self.worker.close()  # One Python request per supervisor and environment.
             self.worker = None
         if self.worker is None:
             try:
@@ -1008,7 +1008,7 @@ class SlotActor:
                     )
                     raise BootstrapError(reason, f"Remote bootstrap exited with status {code}: {error}") from error
                 raise WorkerUnreachable("Worker handshake failed") from error
-            # Protocol 1.0 supervisors predate remote staging; they serve local slots only.
+            # A supervisor that speaks protocol 1.0 has no remote staging; it serves local slots only.
             accepted = ((1, 0), (1, 1)) if self.kind == "local" else ((1, 1),)
             if (
                 hello.type != "hello"
@@ -1027,9 +1027,9 @@ class SlotActor:
         return self.worker
 
     def _remote(self, job):
-        """Stage, provision and return the ``run`` body for a ``uv`` request (design 9).
+        """Stage, provision and return the ``run`` body for a ``uv`` request.
 
-        Blobs are named by SHA-256 and documents keep their D84 envelope; the worker turns
+        Blobs are named by SHA-256 and documents keep their envelope (``schema``, ``kind``, ``value``); the worker turns
         them into host-local paths. ``runtime_ref`` is replaced by the environment's evidence.
         """
         c, key, request = self.coordinator, job.key, job.request

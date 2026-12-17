@@ -1,4 +1,4 @@
-"""Compare two ``run.py`` (or ``bench_sampling.py``) results and apply the overhead gate (spec §14, C1.9).
+"""Compare two ``run.py`` (or ``bench_sampling.py``) results and apply the overhead gate.
 
 The overhead is ``median(head) / median(base) - 1``. When both results are mode ``none`` (the no-subscriber
 comparison against ``simulatte==0.12.0``), the command exits with status 1 if the overhead exceeds

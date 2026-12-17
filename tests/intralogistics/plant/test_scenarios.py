@@ -1,5 +1,5 @@
-"""W98: the reference configurations SR-01 to SR-04 of companion §16 are the package's, with the values the tests
-used, and ``FixedComposer`` serves their fixed composition."""
+"""The reference configurations (``sr01_config()`` to ``sr04_config()``) are part of the package and keep their
+values, and ``FixedComposer`` serves their fixed composition."""
 
 from __future__ import annotations
 
@@ -19,14 +19,14 @@ PINNED = {
     "sr03b_config": "faaddf839f85309cda9b4123529f889878ce903ccbb54ca482dbbcc053ed9028",
     "sr04_config": "d57f77e66b50a5be6b0696ff2be7c1c78944ca91261e1bf30481fd39ec2159a6",
 }
-"""The ``sha256`` of each reference configuration's file form as the tests defined it before W98 moved it into the
-package (``tests/intralogistics/plant/support.py`` at commit da95c5d1)."""
+"""The ``sha256`` of each reference configuration's file form. The plant's tests take their expected numbers from
+these configurations, so a change of one value must show here."""
 
 
 @pytest.mark.parametrize("name", sorted(PINNED))
 def test_the_public_reference_configurations_are_the_tests(name: str) -> None:
-    """W98: the package's SR-01 to SR-04 are the configurations the tests used, byte for byte, and the tests use
-    them."""
+    """Each reference configuration of the package has its pinned file form, byte for byte, validates, and is the
+    function the tests' helpers use."""
     make = getattr(plant, name)
     assert getattr(support, name) is make
     assert hashlib.sha256(make().to_json().encode("utf-8")).hexdigest() == PINNED[name]
@@ -34,7 +34,8 @@ def test_the_public_reference_configurations_are_the_tests(name: str) -> None:
 
 
 def test_the_fixed_composer_writes_and_serves_its_record() -> None:
-    """W98: ``FixedComposer.record`` is SR-01's composition, and the composer returns it for every order."""
+    """``FixedComposer.record`` writes the small reference plant's composition, and the composer returns it for every
+    order."""
     record = plant.FixedComposer.record(("S1", 4), ("S2", 2))
     assert record == plant.sr01_config().demand.composition
     assert (record.identity, record.version) == (plant.FixedComposer.identity, plant.FixedComposer.version)

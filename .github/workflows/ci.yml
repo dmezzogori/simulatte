@@ -5,19 +5,37 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
 
 jobs:
+  # specs/ and plans/ are files of a feature branch: a branch removes its own before the merge. A draft pull request
+  # may still carry them; one that is ready for review, and main itself, may not.
+  development-files:
+    if: github.event_name == 'push' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: No development files are tracked
+        run: |
+          tracked="$(git ls-files specs plans)"
+          if [ -n "$tracked" ]; then
+            echo "::error::specs/ and plans/ must be removed before the merge to main"
+            echo "$tracked" | head -20
+            exit 1
+          fi
+
   test:
     runs-on: ubuntu-latest
-    # Measured job wall times, set-up included, on Linux in this round: test (3.14), the lane under coverage and the
-    # slowest, 60, 70, 93 and 90.1 minutes on 78c1fa4b, da95c5d1, 45ba6e25 and 897487d2 (run 48641830089, whose "Run
-    # tests" step took 89.6); in that run test (3.12) took 65.2, (3.13) 77.0 and (3.15) 88.4, and the other lanes of the
-    # round 49 to 91. The suite takes 2,208 s serially under coverage on bigboss at 02f4e4a3, and one lane varies by up
-    # to 1.45 times between runs. No lane uses xdist: three tests/execution tests fail intermittently under it on 3.12
-    # and 3.13. The limit is the slowest lane, 93 minutes, times 1.45 (135), rounded up: 140 minutes.
+    # The slowest lane is test (3.14), which runs under coverage: up to 93 minutes in CI, set-up included, of which
+    # the test step is about 90. The other test lanes take 49 to 91 minutes, and one lane varies by up to 1.45 times
+    # between runs. The limit is the slowest lane times 1.45 (135 minutes), rounded up: 140 minutes. No lane uses
+    # xdist: three tests of tests/execution fail intermittently under it on 3.12 and 3.13.
     timeout-minutes: 140
     strategy:
       fail-fast: false
@@ -60,8 +78,8 @@ jobs:
         run: uv run --python ${{ matrix.python-version }} --all-extras ty check src
 
       # Coverage is measured on 3.14 and 3.15 only. On 3.12 and 3.13 coverage traces every line with its C tracer, which
-      # made those lanes two to three times slower (45 to 63 minutes); no source line or branch depends on the
-      # interpreter version, so they measured what 3.14 measures and uploads. They run every test, without coverage.
+      # makes those lanes two to three times slower; no source line or branch depends on the interpreter version, so
+      # they would measure what 3.14 measures and uploads. They run every test, without coverage.
       - name: Run tests
         run: >-
           uv run --python ${{ matrix.python-version }} --all-extras pytest
@@ -84,9 +102,8 @@ jobs:
   test-pypy:
     name: test (pypy-3.12)
     runs-on: ubuntu-latest
-    # 46.7 minutes in CI, set-up included, in run 48641830089 (897487d2), for a lane that took 36 minutes at 814bde89
-    # (run 46880822469) and about 23 minutes on bigboss then (1,878 s serial on bigboss later). A lane varies by up to
-    # 1.45 times between runs: 46.7 x 1.45 is 68 minutes. The limit stays 120 minutes.
+    # This lane takes about 47 minutes in CI, set-up included, and a lane varies by up to 1.45 times between runs:
+    # 68 minutes. The limit of 120 minutes leaves room above that.
     timeout-minutes: 120
 
     steps:
@@ -139,6 +156,11 @@ jobs:
         # This lane must exercise the real Windows Job Object test, not its POSIX mocks.
         # Coverage is enforced by the full Linux matrix; retain platform-specific skips.
         run: uv run --python ${{ matrix.python }} --extra studio pytest tests/execution tests/core/test_statistics.py tests/core/test_experiments.py tests/core/test_experiment_results.py tests/core/test_studio.py tests/core/test_studio_http.py tests/core/test_studio_connections.py tests/core/test_studio_websocket.py tests/core/test_studio_live.py tests/core/test_studio_lifecycle.py tests/core/test_studio_monitor.py tests/core/test_studio_watcher.py tests/core/test_studio_experiments.py --no-cov
+      - name: Programs of the Production control and Observe pages
+        # These pages show output copied from one platform. The step runs their programs on macOS and Windows and
+        # compares them with a tolerance of one unit in the last printed place (tests/docs_output.py); the Linux lanes
+        # run them with the whole suite, and the Windows release lane runs tests/test_docs_run_blocks.py.
+        run: uv run --python ${{ matrix.python }} --extra studio pytest tests/test_docs_production.py tests/test_docs_observe.py --no-cov
       - name: Two-slot local experiment through the CLI
         # Local experiments are supported on every native platform; this runs the headless path end to end
         # with two slots, then reads the statistics back from the store.
@@ -177,17 +199,11 @@ jobs:
   release-windows:
     name: release on Windows (${{ matrix.part }}, Python ${{ matrix.python }})
     runs-on: windows-latest
-    # Measured on the five completed runs of this lane that have the CPython 3.12 jobs (all on the release branch; the
-    # earlier runs, without 3.12, took at most 46 min 13 s), set-up included (the whole job), in the order 3.12, 3.14,
-    # 3.15. `intralogistics` / `plant-layout-docs`: run 48638571956 (commit 42e0245c) 44 min 34 s, 44 min 4 s, 27 min
-    # 33 s / 58 min 43 s, 54 min 23 s, 45 min 55 s; run 48641830089 (897487d2) 39 min 39 s, 43 min 14 s, 28 min 23 s /
-    # 45 min 49 s, 42 min 31 s, 34 min 38 s; run 48662653318 (66a205f7) 45 min 44 s, 23 min 40 s, 37 min 40 s / 56 min
-    # 45 s, 35 min 15 s, 34 min 1 s; run 48674752089 (47b397a2) 43 min 22 s, 44 min 27 s, 22 min 41 s / 37 min 54 s, 48
-    # min 53 s, 46 min 25 s; run 48703773256 (e12dd42d) 43 min 35 s, 41 min 21 s, 37 min 43 s / 45 min 37 s, 53 min 56
-    # s, 44 min 47 s. The same part varies by up to a factor of two between runs on the shared runners. The limit is the
-    # longest measured time, 58 min 43 s (`plant-layout-docs` on 3.12, run 48638571956), times 1.45, 85.1 minutes,
-    # rounded up to 5 minutes: 90. The per-test timeout of `pyproject.toml` ends the whole pytest process when one test
-    # passes it, so the slow tests carry their own marks. The limit is set again when a run passes 62 minutes.
+    # Set-up included, a part of this lane takes 23 to 59 minutes on the shared runners (the longest is
+    # `plant-layout-docs` on CPython 3.12), and the same part varies by up to a factor of two between runs. The limit
+    # is the longest measured time times 1.45, 85 minutes, rounded up to 5 minutes: 90. Set it again when a run passes
+    # 62 minutes. The per-test timeout of `pyproject.toml` ends the whole pytest process when one test passes it, so
+    # the slow tests carry their own marks.
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -214,7 +230,7 @@ jobs:
           MPLBACKEND: Agg
         run: uv run --python ${{ matrix.python }} --all-extras pytest ${{ matrix.tests }} --no-cov
       - name: Plant examples as scripts
-        # Each takes under 2 s on bigboss, except plant_realistic, about 50 s; the step is bounded by its own limit.
+        # Each takes a few seconds, except plant_realistic, about a minute; the step is bounded by its own limit.
         if: matrix.part == 'plant-layout-docs'
         timeout-minutes: 10
         shell: bash
@@ -251,7 +267,7 @@ jobs:
                   print(item['configuration'], item['index'], item['request_id'])
           '@ | uv run python -
 
-  # TypeScript conformance reader (gate G2): the studio trace package reads the committed trace fixtures
+  # TypeScript conformance reader: the studio trace package reads the committed trace fixtures
   # and must reproduce the states the Python reader wrote into their expected JSON.
   trace-ts:
     runs-on: ubuntu-latest
@@ -338,16 +354,17 @@ jobs:
           name: studio-assets
           path: src/simulatte/studio/static/
 
-  # Overhead gate (spec §14, gate G3, decision D55): the branch's mode `none` against two baselines built from
-  # simulatte==0.12.0, on the same pre-generated workloads (benchmarks/README.md): the released package (the
-  # user-facing promise) and a copy of it without its env.debug calls (benchmarks/strip_debug.py), which isolates
-  # what SP1 itself added on the unobserved path. Only mode `none` can fail the job: when the median overhead
+  # Overhead gate: the branch's mode `none` (no subscriber, no recording) against two baselines built from
+  # simulatte==0.12.0, the last release without the event bus, on the same pre-generated workloads
+  # (benchmarks/README.md): the released package (what a user upgrading sees) and a copy of it without its
+  # env.debug calls (benchmarks/strip_debug.py), which isolates what the event bus costs a run that observes
+  # nothing. Only mode `none` can fail the job: when the median overhead
   # against the released baseline exceeds BUDGET_RELEASED + NOISE_RELEASED, or against the stripped one
   # BUDGET_STRIPPED + NOISE_STRIPPED; modes default (each version's default shop-floor metrics), default_logging
   # and kpi, the digest/full ratios, trace size, seeks, memory, sampling and the scaled-up intralogistics example
-  # are reported in the step summary (budgets for default, default_logging and kpi accepted as D59, report-only
-  # until calibrated on runners; specs/research/sp1-final-report.md). PR #57 took about 18 minutes on CPython
-  # and 25 on PyPy, setup included; the timeout is 45 minutes to leave room for slower runners.
+  # are reported in the step summary and gate nothing: their budgets are not calibrated on the runners. The job
+  # takes about 18 minutes on CPython and 25 on PyPy, set-up included; the timeout is 45 minutes to leave room for
+  # slower runners.
   bench:
     needs: trace-ts
     name: bench (${{ matrix.python }})
@@ -364,16 +381,15 @@ jobs:
             warmup: 8  # the JIT settles after about 7 runs of the CI workload
             pypy: true
     env:
-      # Overhead budgets and noise bands, the only place they are set (D55). Each baseline has its own pair: the
+      # Overhead budgets and noise bands, the only place they are set. Each baseline has its own pair: the
       # gate fails above BUDGET_RELEASED + NOISE_RELEASED against the released 0.12.0, or above
       # BUDGET_STRIPPED + NOISE_STRIPPED against the stripped copy.
-      # Noise bands were checked against PR #43 and the first successful main runner artifacts
-      # (specs/research/2026-10-10-pre-013-hardening.md). Keep 2% CPython; use 7% PyPy (upward bootstrap bound 6.22pp);
-      # calibration uses upward ratio uncertainty (false failures), not the full timing range.
-      # Original G3 calibration: specs/research/sp1-g3-report.md §3. The stripped baseline's CPython budget was 10 %,
-      # was tightened to 6.5 % after the tuning of D56 (G3 report §9; PyPy 3 %, the floor) and is 10.5 % since D106
-      # (2026-11-24): the pooled worst case measured on the development machine, 8.45 %, plus 2.0 points of
-      # headroom, as in §9. The limit against the stripped copy is 12.5 % on CPython with the 2 % band (was 8.5 %).
+      # A noise band is the upward uncertainty of the overhead ratio between runs on the shared runners (what would
+      # fail a run falsely), not the full range of the timings: 2 % on CPython and 7 % on PyPy, whose measured upward
+      # bound is 6.2 points.
+      # The budget against the stripped copy is 10.5 % on CPython: the worst pooled overhead measured on a
+      # development machine, 8.45 %, plus 2.0 points of headroom, so the limit with the band is 12.5 %. On PyPy it is
+      # 3 %, as against the released package.
       BUDGET_RELEASED: "0.03"
       NOISE_RELEASED: ${{ matrix.pypy && '0.07' || '0.02' }}
       BUDGET_STRIPPED: ${{ matrix.pypy && '0.03' || '0.105' }}
@@ -420,7 +436,7 @@ jobs:
           fi
           mkdir -p /tmp/out
           # The stripped baseline runs in the released environment with a copy of the package, without its
-          # env.debug calls, first on PYTHONPATH (D55).
+          # env.debug calls, first on PYTHONPATH.
           pkg=$(/tmp/base/bin/python -c 'import os, simulatte; print(os.path.dirname(simulatte.__file__))')
           /tmp/base/bin/python benchmarks/strip_debug.py "$pkg" /tmp/stripped
           # Fail the job unless the stripped copy is the one imported (and the released one otherwise).
@@ -457,7 +473,7 @@ jobs:
         run: |
           w=jobshop10-u90-5k
           echo "### Other modes, sampling and intralogistics, ${{ matrix.python }} (not gated)" >> "$GITHUB_STEP_SUMMARY"
-          # Modes default and default_logging: each version's defaults, against each baseline (budgets accepted as D59, not gated).
+          # Modes default and default_logging: each version's defaults, against each baseline (reported, not gated).
           header=""
           for mode in default default_logging; do
             /tmp/base/bin/python run.py --mode $mode --workload workloads/$w.json $RUN --json /tmp/out/base-$mode-$w.json
@@ -481,7 +497,7 @@ jobs:
               --summary "$GITHUB_STEP_SUMMARY" --no-header
           done
           # Where the digest's time goes, and the digest without hashing against none: the part of the recording
-          # ratio that Simulatte controls (D107; PyPy's BLAKE2 build is the rest, issue #59). Reported only.
+          # ratio that Simulatte controls (the rest on PyPy is its BLAKE2 build, issue #59). Reported only.
           mkdir -p /tmp/out/split
           /tmp/head/bin/python digest_split.py --workload workloads/$w.json --warmup ${{ matrix.warmup }} --repeat 5 \
             --processes 3 --json /tmp/out/split/digest-split-$w.json --summary "$GITHUB_STEP_SUMMARY"

@@ -1,31 +1,38 @@
-# Workload-Control Release Policies
+# Release: workload control
 
-This gallery contrasts a **push** baseline against four **workload-control pull** policies on a single seeded, multi-stage shop. The push baseline (immediate release) lets every job onto the floor the instant it arrives. The pull policies instead hold jobs in a Pre-Shop Pool (PSP) and release them only when the shop's aggregate load stays within configured norms — trading PSP waiting time for a calmer, less congested floor.
+This gallery runs a shop with no pool and four release policies that control the load of the machines, on one
+seed. After it you can build a shop under each policy and read what release control changes.
 
-The five systems:
+You need the [Production control](../guides/production-planning.md) overview. The program runs in your browser:
+press **Run**.
 
-- **Immediate** — push baseline; no release control, every arrival enters the shop at once.
-- **LumsCor** — LUMS-COR load-based release; releases against corrected workload norms checked periodically, with starvation avoidance.
-- **SLAR** — Superfluous Load Avoidance Release; releases on planned-slack starvation risk and urgent-job insertion, avoiding load that does not help.
-- **SLAR-Limit** — load-bounded SLAR; adds a workload-norm limit to SLAR's urgent-insertion branch.
-- **Continuous** — Continuous Release; releases continuously (on each completion and arrival) whenever a job's corrected load contribution fits every server norm.
+## The policies
 
-See also: [Release Policies API](../api/release-policies.md)
+| Row | Builder | Releases a job |
+|---|---|---|
+| immediate | `build_immediate_release_system` | on arrival; there is no pool |
+| LUMS COR | `build_lumscor_system` | at a periodic check, while the load of its machines stays under a norm |
+| SLAR | `build_slar_system` | when a machine runs out of work, or the job is urgent |
+| SLAR-Limit | `build_slar_limit_system` | as SLAR, with a load norm on urgent jobs |
+| continuous | `build_continuous_release_system` | at any completion, while the load stays under a norm |
 
-## Comparison
+[Release policies](../production/reference.md#release-policies) states the rules and parameters of each.
+
+## The program
 
 ```python { .run }
-"""Workload-control release policies compared on one seeded shop.
+"""Four release policies that control the load of the machines, compared with a shop with no pool.
 
-Immediate release (push baseline) vs LumsCor, SLAR, SLAR-Limit, and Continuous
-Release — all workload-control pull policies that hold jobs in a Pre-Shop Pool
-and release against load norms.
+LUMS COR, SLAR, SLAR-Limit and continuous release hold arriving jobs in a pre-shop pool and release them by
+the load of the machines or the urgency of the jobs. Every run has the same seed, so every policy faces the
+same jobs.
 
-Run: uv run python examples/gallery_release_workload.py
+Run: python gallery_release_workload.py
 """
 
 from __future__ import annotations
 
+from simulatte import Environment
 from simulatte.builders import (
     build_continuous_release_system,
     build_immediate_release_system,
@@ -33,64 +40,76 @@ from simulatte.builders import (
     build_slar_limit_system,
     build_slar_system,
 )
-from simulatte.environment import Environment
+from simulatte.collectors import ShopFloorKPIs
 
 SEED = 42
-HORIZON = 800.0
+WARMUP = 200.0
+UNTIL = 1200.0
 
-# label -> builder thunk taking only env
-SYSTEMS = {
-    "Immediate": lambda env: build_immediate_release_system(env=env),
-    "LumsCor": lambda env: build_lumscor_system(env=env, check_timeout=10.0, wl_norm_level=6.0, allowance_factor=2),
-    "SLAR": lambda env: build_slar_system(env=env, allowance_factor=3.0),
-    "SLAR-Limit": lambda env: build_slar_limit_system(env=env, allowance_factor=3.0, wl_norm_level=6.0),
-    "Continuous": lambda env: build_continuous_release_system(env=env, wl_norm_level=6.0, allowance_factor=2),
+# Each row is a builder and the parameters of its policy.
+POLICIES = {
+    "immediate": (build_immediate_release_system, {}),
+    "LUMS COR": (build_lumscor_system, {"check_timeout": 10.0, "wl_norm_level": 6.0, "allowance_factor": 2}),
+    "SLAR": (build_slar_system, {"allowance_factor": 3.0}),
+    "SLAR-Limit": (build_slar_limit_system, {"allowance_factor": 3.0, "wl_norm_level": 6.0}),
+    "continuous": (build_continuous_release_system, {"wl_norm_level": 6.0, "allowance_factor": 2}),
 }
 
 
-def run_system(builder) -> tuple[int, float, float, float]:
+def run(build, **parameters) -> dict[str, float]:
+    """Run the default shop under one policy and return its KPIs without the owner's prefix."""
     with Environment(seed=SEED) as env:
-        _psp, _servers, shop_floor, _router, _policy = builder(env)
-        env.run(until=HORIZON)
-        done = shop_floor.jobs_done
-        n = len(done)
-        avg_tis = shop_floor.average_time_in_system
-        tardiness = [max(0.0, j.lateness) for j in done]
-        mean_tard = sum(tardiness) / n if n else 0.0
-        pct_tardy = 100.0 * sum(1 for t in tardiness if t > 0) / n if n else 0.0
-        return n, avg_tis, mean_tard, pct_tardy
+        env.configure_kpis(warmup=WARMUP)
+        system = build(env=env, **parameters)
+        kpis = ShopFloorKPIs(system.shop_floor).attach(env)
+        env.run(until=UNTIL)
+        return {name.split("/")[1]: value for name, value in kpis.scalars().items()}
 
 
 def main() -> None:
-    print("Workload-control release policies (seed=42)")
-    print(f"{'Policy':<12}{'Done':>6}{'AvgTIS':>9}{'MeanTard':>10}{'%Tardy':>8}")
-    for name, builder in SYSTEMS.items():
-        n, tis, mt, pt = run_system(builder)
-        print(f"{name:<12}{n:>6}{tis:>9.2f}{mt:>10.2f}{pt:>7.1f}%")
+    print(f"{'policy':<12}{'makespan':>9}{'tardy':>8}{'tardiness':>11}{'jobs on floor':>15}{'throughput':>12}")
+    for name, (build, parameters) in POLICIES.items():
+        k = run(build, **parameters)
+        print(
+            f"{name:<12}{k['makespan']:>9.2f}{k['tardy_fraction']:>8.1%}{k['tardiness']:>11.2f}"
+            f"{k['jobs_in_system']:>15.2f}{k['throughput']:>12.3f}"
+        )
 
 
 if __name__ == "__main__":
     main()
 ```
 
-**Run it:**
+To run it on your machine, download the script into your project:
 
 ```bash
-uv run python examples/gallery_release_workload.py
+curl -O https://raw.githubusercontent.com/dmezzogori/simulatte/main/examples/gallery_release_workload.py
+python gallery_release_workload.py
 ```
 
 ## Output
 
 ```text
-Workload-control release policies (seed=42)
-Policy        Done   AvgTIS  MeanTard  %Tardy
-Immediate     1162    18.69      0.52    8.1%
-LumsCor       1162     9.46      0.58    5.5%
-SLAR          1162    10.31      0.01    0.3%
-SLAR-Limit    1161     9.39      0.37    2.8%
-Continuous    1158     9.94      0.75    4.7%
+policy       makespan   tardy  tardiness  jobs on floor  throughput
+immediate       17.79    6.3%       0.38          26.10       1.503
+LUMS COR        15.71    3.7%       0.22          14.05       1.492
+SLAR            16.41    0.1%       0.00          14.81       1.501
+SLAR-Limit      16.05    1.7%       0.15          13.93       1.495
+continuous      15.44    4.9%       0.79          14.93       1.489
 ```
 
-## Interpretation
+## Reading the output
 
-All four pull policies cut average time in system by roughly 45–50% versus the push baseline (≈9.4–10.3 vs 18.69), because they keep the floor lightly loaded and queues short. But `average_time_in_system` measures only first-server-entry to completion — it excludes the time a job waits in the PSP. `MeanTard` and `%Tardy` are derived from `job.lateness`, which is measured against the due date and so includes the *full* sojourn, PSP wait included. That is why the pull policies can show much lower AvgTIS yet comparable or even higher tardiness: the waiting they remove from the floor is partly pushed back into the pool. SLAR is the standout here, holding tardiness near zero while still cutting flow time by about 45%. For a deeper, step-by-step walkthrough of these trade-offs, see [comparing release policies](../tutorials/comparing-release-policies.md).
+The columns are KPIs of `ShopFloorKPIs`, measured after a warm-up of 200 time units. `makespan` is the mean
+time from a job's arrival to its completion, `tardy` the share of jobs completed after their due date, and
+`tardiness` the mean delay, counting zero for a job on time. `jobs on floor` is the mean number of jobs on the shop floor and `throughput`
+the number of jobs completed per time unit.
+
+- **Every policy about halves the number of jobs on the floor**, from 26.10 to between 13.9 and 14.9.
+- **The makespan shortens much less**, from 17.79 to between 15.4 and 16.4. It counts the wait in the pool:
+  most of the waiting has moved from the floor to the pool, and a part of it is gone.
+- **SLAR has almost no tardy job**, 0.1 %. When no queued job is urgent, it releases an urgent job of the pool ahead of the others.
+- **The throughput is that of the shop with no pool.** No policy holds jobs back faster than it releases them.
+
+[Comparing release policies](../tutorials/comparing-release-policies.md) builds a comparison like this one step
+by step, and then tunes a parameter.

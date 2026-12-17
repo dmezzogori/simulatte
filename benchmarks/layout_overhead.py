@@ -1,5 +1,4 @@
-"""What a layout costs a production model: construction, preparation, activation, the run (spec §9 of
-``specs/2026-11-23-layout-only-models-design.md``).
+"""What a layout costs a production model: construction, preparation, activation, the run.
 
 Run from the repository root:
   uv run --all-extras python benchmarks/layout_overhead.py --repeat 9
@@ -20,7 +19,7 @@ then, so ``none`` is the model whose layout is created at activation, not a mode
 - ``jobs_before_layout``: 10 servers and 1,600 production jobs created first, then ``Layout(env)`` and
   ``layout.prepare()`` timed together.
 - ``prepare_network``: ``layout.prepare()`` of a model with a transport network of 16, 100, 400 and 1,600 nodes,
-  declared as an ``Explicit`` square grid of arcs and as a ``Lattice`` of the same size (spec §5.2): the cost of
+  declared as an ``Explicit`` square grid of arcs and as a ``Lattice`` of the same size: the cost of
   preparation grows with the elements of the network (a few hundred microseconds per node), not with the model.
 - ``run``: a 10-server immediate-release pure job shop (``Scenario.pure_job_shop(n_servers=10)``, no default
   metrics, no subscriber, seed 7) built, activated outside the timing and run to a horizon of about 30,000 domain
@@ -28,7 +27,7 @@ then, so ``none`` is the model whose layout is created at activation, not a mode
   (``layout``) and with the layout created at activation (``none``), the two variants timed in alternating order;
   reported also as nanoseconds per domain event and as a ratio.
 
-Nobody observes these runs: no recorder, no digest, no manifest read (L14). ``--json`` writes the results with the
+Nobody observes these runs: no recorder, no digest, no manifest read. ``--json`` writes the results with the
 commit (or ``external`` and the package path when another tree is measured through ``PYTHONPATH``), the interpreter
 and the machine.
 """

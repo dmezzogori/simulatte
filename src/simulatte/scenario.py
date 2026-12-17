@@ -93,7 +93,24 @@ class _SingleFamilyKwargs(TypedDict, total=False):
 
 @dataclass(frozen=True)
 class SkuFamily:
-    """One product family: its routing, service-time distribution, due-date, and mix weight."""
+    """One product family: its routing, service-time distribution, due-date, and mix weight.
+
+    Attributes:
+        name: The family's name, used as the SKU of its jobs; unique within a :class:`Scenario`.
+        weight: Its share of the product mix, relative to the other families' weights; greater than 0.
+        service_time: The processing time of each operation. Defaults to a 2-Erlang of nominal mean 1, truncated at 4.
+        routing_factory: A function from the server pool to a routing description, replacing the shop type's
+            routing. It requires ``expected_routing_length``.
+        expected_routing_length: The mean number of operations per order, used to derive the arrival rate;
+            greater than 0. None takes the shop type's value.
+        due_date_offset: The due-date offset of its jobs; None takes the scenario's ``due_date_offset``.
+        twk_allowance_factor: When set, the due date is set by total work content
+            (:func:`~simulatte.distributions.twk_due_date` with this factor) instead of ``due_date_offset``.
+
+    Raises:
+        ValueError: ``weight`` or ``expected_routing_length`` is not greater than 0, or ``routing_factory`` is
+            given without ``expected_routing_length``.
+    """
 
     name: str = "F1"
     weight: float = 1.0
@@ -115,16 +132,30 @@ class SkuFamily:
             raise ValueError(msg)
 
     def routing_for(self, shop_type: ShopType) -> Callable[[Sequence[Server]], RoutingSource]:
-        """This family's routing factory (custom override or the shop-type default).
+        """Return this family's routing factory: ``routing_factory``, or the shop type's default.
 
         A factory maps the server pool to a routing description (managed: it draws from the
         router's ``<router>/routing/<sku>`` stream) or to a ``() -> Sequence[Server]`` callable
         (opaque: recorded in ``env.opaque_sampler_owners``).
+
+        Args:
+            shop_type: The shop type whose default routing applies when no factory is set.
+
+        Returns:
+            The factory.
         """
         return self.routing_factory or _ROUTING[shop_type]
 
     def mean_routing_length(self, shop_type: ShopType, n_servers: int) -> float:
-        """Expected operations per order, E[L] (explicit override, else shop-type formula)."""
+        """Return the expected number of operations per order, E[L].
+
+        Args:
+            shop_type: The shop type: ``n_servers`` for a pure flow shop, ``(n_servers + 1) / 2`` otherwise.
+            n_servers: The number of servers.
+
+        Returns:
+            ``expected_routing_length`` when set, otherwise the shop type's value.
+        """
         if self.expected_routing_length is not None:
             return self.expected_routing_length
         if shop_type is ShopType.PFS:
@@ -137,6 +168,9 @@ class Scenario:
     """Immutable description of a shop environment and its order stream.
 
     Attributes:
+        shop_type: The routing of the shop: :attr:`ShopType.PJS` (pure job shop, the default),
+            :attr:`ShopType.GFS` (general flow shop) or :attr:`ShopType.PFS` (pure flow shop).
+        n_servers: The number of single-capacity servers, at least 1.
         arrival_process: Factory producing the inter-arrival distribution. It is
             called with the resolved arrival **rate** (orders per time unit, from
             ``resolved_arrival_rate``) and must return a distribution description
@@ -184,17 +218,38 @@ class Scenario:
 
     @classmethod
     def pure_job_shop(cls, **overrides: Unpack[_PresetKwargs]) -> Scenario:
-        """Pure Job Shop preset (undirected routing)."""
+        """Return a scenario of a pure job shop: a random number of servers in random order.
+
+        Args:
+            **overrides: Other fields of the scenario (``n_servers``, ``target_utilization``, ``families``, ...).
+
+        Returns:
+            The scenario.
+        """
         return cls(shop_type=ShopType.PJS, **overrides)
 
     @classmethod
     def general_flow_shop(cls, **overrides: Unpack[_PresetKwargs]) -> Scenario:
-        """General Flow Shop preset (directed/sorted routing)."""
+        """Return a scenario of a general flow shop: a random number of servers in the order of their index.
+
+        Args:
+            **overrides: Other fields of the scenario (``n_servers``, ``target_utilization``, ``families``, ...).
+
+        Returns:
+            The scenario.
+        """
         return cls(shop_type=ShopType.GFS, **overrides)
 
     @classmethod
     def pure_flow_shop(cls, **overrides: Unpack[_PresetKwargs]) -> Scenario:
-        """Pure Flow Shop preset (all machines, fixed order)."""
+        """Return a scenario of a pure flow shop: every server, in the same order.
+
+        Args:
+            **overrides: Other fields of the scenario (``n_servers``, ``target_utilization``, ``families``, ...).
+
+        Returns:
+            The scenario.
+        """
         return cls(shop_type=ShopType.PFS, **overrides)
 
     @classmethod
@@ -214,6 +269,16 @@ class Scenario:
         non-None, so ``SkuFamily``'s own defaults fill the rest. ``**shop``
         forwards shop-level kwargs (``shop_type``, ``n_servers``,
         ``target_utilization``, ``arrival_rate``, ...).
+
+        Args:
+            service_time: The family's processing time of each operation; None keeps the default.
+            due_date_offset: The family's due-date offset; None takes the scenario's default.
+            twk_allowance_factor: When set, due dates by total work content with this factor.
+            name: The family's name.
+            **shop: Shop-level fields of the scenario.
+
+        Returns:
+            The scenario, with one family.
         """
         family_kwargs: _SingleFamilyKwargs = {"name": name}
         if service_time is not None:
@@ -230,6 +295,10 @@ class Scenario:
         The returned rate (orders per time unit) is fed to ``arrival_process`` in
         ``build_router``, which expects a sampler of inter-arrival times with mean
         ``1 / rate`` (the default ``Exponential`` satisfies this).
+
+        Returns:
+            ``arrival_rate`` when set, otherwise the rate that gives ``target_utilization`` for the mix's mean work
+            per order.
         """
         if self.arrival_rate is not None:
             return self.arrival_rate
@@ -263,6 +332,17 @@ class Scenario:
         with different prefixes can share an environment. `collect_workload` attaches a
         :class:`~simulatte.collectors.CurrentWorkloadCollector` to the shop floor and `collect_time_series` a
         :class:`~simulatte.collectors.ServerTimeSeries` to each server; ``env.collectors`` lists them.
+
+        Args:
+            env: The simulation environment.
+            prefix: Prefix of the entity ids.
+            default_metrics: Attach the shop floor's default EMA collector.
+            collect_workload: Attach a :class:`~simulatte.collectors.CurrentWorkloadCollector` to the shop floor.
+            collect_time_series: Attach a :class:`~simulatte.collectors.ServerTimeSeries` to each server.
+            retain_job_history: Servers keep references to the jobs they completed.
+
+        Returns:
+            The shop floor and its servers.
         """
         shop_floor = ShopFloor(env=env, name=f"{prefix}shopfloor", default_metrics=default_metrics)
         servers = tuple(
@@ -306,6 +386,9 @@ class Scenario:
             psp: The pre-shop pool, or ``None`` for immediate release.
             priority_policies: Optional priority policy callable for the router.
             prefix: Prefix of the router's id, ``f"{prefix}router"``.
+
+        Returns:
+            The router; it starts generating jobs when the environment runs.
 
         Raises:
             ValueError: If ``len(servers) != self.n_servers``.

@@ -1,6 +1,6 @@
 import { renderLegend } from "@simulatte/scene";
 
-// The map's legend (D1), a dock panel beside the scene that covers nothing of the map: hidden until the user shows it,
+// The map's legend, a dock panel beside the scene that covers nothing of the map: hidden until the user shows it,
 // then remembered, as the panel layout is, in local storage. Its entries and swatches come from `@simulatte/scene` (`renderLegend`), which draws each swatch with
 // the map's own drawing functions.
 

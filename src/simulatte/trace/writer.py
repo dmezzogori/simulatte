@@ -1,4 +1,4 @@
-"""Trace writer: :class:`TraceRecorder` (spec §11.2).
+"""Trace writer: :class:`TraceRecorder`.
 
 The recorder writes one trace file per environment. Two threads share the work:
 
@@ -61,7 +61,7 @@ Outcome = Literal["completed", "cancelled", "failed"]
 """How a recorded run ended (stored in the footer)."""
 
 ACTIVATION_MANIFEST_FIELDS: frozenset[str] = frozenset({"parameters", "time_unit", "warmup", "layout"})
-"""Requested-manifest fields fixed only at activation: stored in ``INITIAL``, the rest in ``HEADER`` (U1)."""
+"""Requested-manifest fields fixed only at activation: stored in ``INITIAL``, the rest in ``HEADER``."""
 
 _OUTCOMES = frozenset({"completed", "cancelled", "failed"})
 _ENTRY_HEADER = b"\x96"  # MessagePack fixarray of 6: [seq, ordinal, type, t, payload, deltas]
@@ -93,6 +93,11 @@ class ChunkLimits:
             raise ValueError(f"ChunkLimits.max_sim_window must be > 0 or None, got {self.max_sim_window}")
 
     def to_wire(self) -> FrozenMap:
+        """Return the limits as the map written to the trace header.
+
+        Returns:
+            The five limits by field name.
+        """
         return FrozenMap(
             {
                 "max_events": self.max_events,
@@ -128,17 +133,38 @@ _Item = tuple[str, int, Any]
 
 
 class TraceRecorder:
-    """Record the run of `env` to a trace file at `path` (spec §11).
+    """Record the run of `env` to a trace file at `path`.
 
-    Attach it before activation (it raises `RuntimeError` afterwards). It enables the semantic digest of
-    `env`, writes the header immediately, records prelude events and, at activation, the initial state. At
-    ``level="full"`` it records every domain event in chunks; at ``level="kpi"`` only the header, the initial
-    state, KPI records and the footer. At both levels it records ``kpi.sample`` events (the KPI series) in
-    ``KPI`` records. Several :meth:`Environment.run` calls continue the same trace.
+    Attach it before activation. It enables the semantic digest of `env`, writes the header immediately, records
+    prelude events and, at activation, the initial state. Several :meth:`Environment.run` calls continue the same
+    trace.
 
-    :meth:`close` (also called by :meth:`Environment.close`) seals the open chunk, writes the remaining KPI
-    samples, the KPI scalars and the footer, and waits until everything is on disk. `clock` is the time source
-    of the latency limit and of the blocked time reported when backpressure stops the simulation.
+    :meth:`close` (also called by :meth:`Environment.close`) seals the open chunk, writes the remaining KPI samples,
+    the KPI scalars and the footer, and waits until everything is on disk. Use the environment as a context manager
+    to have it called.
+
+    Args:
+        env: The environment to record, not yet activated.
+        path: The file to write. Give exactly one of `path` and `sink`.
+        level: ``"full"`` records every domain event in chunks; ``"kpi"`` records only the header, the initial state,
+            the KPI records and the footer. Both record the ``kpi.sample`` events.
+        sink: Where the records go instead of a file; managed execution uses it.
+        control: A function called while the recorder waits for the writer; managed execution uses it to stay
+            responsive.
+        execution: The description of a managed execution, written to the header. Given together with
+            `resolve_execution`.
+        resolve_execution: A function that returns the execution's part of the initial state.
+        kpis: The KPIs to record, as ``"<scope id>/<kpi name>"`` keys; None records all.
+        chunk_limits: When an open chunk of events is sealed.
+        max_pending_bytes: The most bytes queued for the writer; the simulation blocks beyond it until the writer
+            catches up.
+        max_initial_bytes: The most bytes of the encoded initial state.
+        clock: The time source of the latency limit and of the blocked time reported when the simulation had to wait for
+            the writer.
+
+    Raises:
+        RuntimeError: The environment is already activated.
+        ValueError: Both or neither of `path` and `sink` are given, or a limit is below 1.
     """
 
     def __init__(
@@ -370,7 +396,7 @@ class TraceRecorder:
                 p is not op or type(op) is not tuple for p, op in zip(prepared_ops, ops, strict=True)
             ):
                 # Not all immutable already: replay an immutable copy of what was just encoded, never the caller's
-                # objects, which may change before the writer thread applies them (R30).
+                # objects, which may change before the writer thread applies them.
                 deltas = Deltas(tuple(map(_frozen_op, ops)))
         entry = _ENTRY_HEADER + pack_event((seq, event.ordinal, name, t))[1:] + tail
         size = len(entry)
@@ -576,7 +602,7 @@ class TraceRecorder:
         File output admits an item that does not fit once the queue has drained. Raises the
         latched writer exception. Any other exception raised while waiting (for example KeyboardInterrupt)
         is re-raised after the item was queued anyway, overshooting the bound once, so that what the
-        simulation thread already committed to (sealed events, catalog extensions) reaches the file (R10).
+        simulation thread already committed to (sealed events, catalog extensions) reaches the file.
         Bounded segment output rejects oversize items and wakes blocked disk writes on interruption.
         """
         self._check_pending_size(size)
@@ -647,9 +673,12 @@ class TraceRecorder:
     def close(self, outcome: Outcome | None = None, *, termination: str | None = None) -> None:
         """Seal the open chunk, write the KPI scalars and the footer, and wait until all is on disk.
 
-        `outcome` defaults to ``"failed"`` if :meth:`Environment.run` raised, ``"cancelled"`` if a run was
-        interrupted, else ``"completed"``. Raises the latched writer exception, if any; the trace then has no
-        footer. Repeated calls do nothing.
+        Repeated calls do nothing. If the writer failed, its exception is raised here and the trace has no footer.
+
+        Args:
+            outcome: ``"completed"``, ``"failed"`` or ``"cancelled"``. By default ``"failed"`` if
+                :meth:`Environment.run` raised, ``"cancelled"`` if a run was interrupted, else ``"completed"``.
+            termination: Why a managed execution ended, written to its part of the footer.
         """
         if outcome is not None and outcome not in _OUTCOMES:
             raise ValueError(f"outcome must be one of {sorted(_OUTCOMES)}, got {outcome!r}")
@@ -682,7 +711,7 @@ class TraceRecorder:
                 outcome = "failed" if env._run_failed else "cancelled" if env._interrupted else "completed"
             try:
                 end = wire_time(env.now)
-            except (TypeError, ValueError):  # the run failed on its time (R35): end at the last recorded event
+            except (TypeError, ValueError):  # the run failed on a time that is no number: end at the last recorded one
                 end = self._last_t
             footer: Any = {
                 "outcome": outcome,

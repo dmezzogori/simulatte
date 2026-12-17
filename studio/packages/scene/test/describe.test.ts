@@ -19,7 +19,7 @@ const line = (lines: readonly DetailLine[] | null, start: string): DetailLine =>
 
 describe("a vehicle on corridor-wait", () => {
   const lines = detail("corridor-wait", "AGV-1")!;
-  it("gives the lines of spec section 5.7 in their order", () => {
+  it("gives the lines of a detail in their order", () => {
     expect(texts(lines)).toEqual([
       "AGV-1 · fleet tuggers · TRAFFIC_WAIT",
       "Pallet pallet-0 · mission mission-0 (loaded_travel), West/0 → East-In/0",
@@ -141,7 +141,7 @@ describe("the other kinds on corridor-wait", () => {
       "Vehicles at it: AGV-3",
     ]);
   });
-  it("counts a charging station's reserved places and lists its queue (I6)", () => {
+  it("counts a charging station's reserved places and lists its queue", () => {
     const frame = loadFrame("advanced-charging");
     const state = { ...frame.state, Charger: { ...frame.state["Charger"]!, reserved: ["AGV-1"], queue: ["AGV-2", "AGV-4"] } };
     const changed = { ...frame, state };
@@ -237,7 +237,7 @@ describe("a trace without the newer fields", () => {
     const lines = describeEntity(mapOf({ ...frame, state }), state, "AGV-3")!;
     expect(texts(lines)).toEqual(["AGV-3 · SERVICE", "Empty", "At node W", "Holds W, W~W_N"]);
   });
-  it("describes a vehicle of a 0.18.0 recording by its load, and its warehouses and orders not at all", () => {
+  it("describes a vehicle of an older recording by its load, and its warehouses and orders not at all", () => {
     const frame = loadFrozen();
     const model = mapOf(frame);
     expect(texts(describeEntity(model, frame.state, "AGV-3")).slice(0, 2)).toEqual([
@@ -416,7 +416,7 @@ describe("the holders of warehouse-sprites", () => {
     expect(line(lines, "Aisle nodes").refs).toEqual(["R1a0", "R1a1", "R1a2", "R1a3"]);
     expect(line(lines, "Vehicles at it").refs).toEqual(["A12"]);
   });
-  it("says how the map draws a rack of one face, and of one level (D1)", () => {
+  it("says how the map draws a rack of one face, and of one level", () => {
     const oneFace = { ...frame.state["R1"]!, sides: ["right"] };
     const faces = texts(detail("warehouse-sprites", "R1", { ...frame, state: { ...frame.state, R1: oneFace } }));
     expect(faces).toContain("One face: its slots right of its aisle, drawn as one band beside it");

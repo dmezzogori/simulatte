@@ -1,5 +1,5 @@
 /**
- * Trace container (spec §11.1): framing, CRC-32, reader limits and zlib chunk decompression.
+ * Trace container: framing, CRC-32, reader limits and zlib chunk decompression.
  *
  * A trace file is the magic `SIMTRACE`, the format version (major, minor) as two big-endian u16, a sequence of
  * records and, when the trace is complete, a trailer. Each record is
@@ -38,7 +38,7 @@ export class UnsupportedTrace extends Error {
   override readonly name = "UnsupportedTrace";
 }
 
-/** Bounds enforced while reading a trace (spec §11.1); raise them for trusted local files. */
+/** Bounds enforced while reading a trace; raise them for trusted local files. */
 export interface ReaderLimits {
   /** Largest payload of any record, in bytes. */
   maxRecord: number;

@@ -91,7 +91,7 @@ class BaseJob(ABC):
 
         self.routing: dict[Server, float] = dict(zip(self._servers, self._processing_times, strict=True))
         self.current_server: Server | None = None
-        # Where the job is (spec §5.2): null, "psp:<id>", "queue:<server>", "server:<server>", "transit" or "done".
+        # Where the job is: null, "psp:<id>", "queue:<server>", "server:<server>", "transit" or "done".
         self._location: str | None = None
 
         self.rework = False
@@ -440,7 +440,11 @@ class ProductionJob(BaseJob, Entity, kind="job"):
         return f"ProductionJob(id='{self.id}', sku='{self.sku}')"
 
     def snapshot(self) -> dict[str, Any]:
-        """Current entity state; times are floats and servers are referenced by id."""
+        """Current entity state; times are floats and servers are referenced by id.
+
+        Returns:
+            The state, a mapping from field name to value, as events and traces record it.
+        """
         finished_at = self.finished_at
         return {
             "sku": self.sku,

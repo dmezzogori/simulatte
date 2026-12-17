@@ -1,6 +1,5 @@
 """The staging area: a grid of positions, one node per position, each row a lane covered by a zone of capacity 1 with
-hold-back over its positions and its two access nodes (design §5.2, §5.6, W5, W16, W37; companion G-34, A-20 to A-22,
-F-13)."""
+hold-back over its positions and its two access nodes."""
 
 from __future__ import annotations
 
@@ -319,7 +318,7 @@ def test_activation_refuses_a_row_that_is_not_a_lane(options: dict[str, Any], me
 @pytest.mark.parametrize(
     ("zone", "message"), [("none", "no zone covers"), ("positions", "leaves out the row's nodes SA0, EA0")]
 )
-def test_activation_refuses_the_lane_worlds_without_d1_zones(zone: str, message: str) -> None:
+def test_activation_refuses_the_lane_worlds_without_a_zone_over_the_access_nodes(zone: str, message: str) -> None:
     env = Environment()
     seen: list[Any] = []
     env.bus.subscribe(seen.append, "*")

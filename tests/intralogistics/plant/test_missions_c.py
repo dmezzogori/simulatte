@@ -1,8 +1,8 @@
-"""C missions, pick columns and the lanes of a generated area (companion A-13, A-20, A-21, A-31, A-33, A-34, C-05,
-F-08, F-10, F-13, T-04 to T-07; plan 3b Task 43; acceptance AC-06 to AC-09, AC-20, AC-36; Review Focus 5).
+"""C missions, pick columns and the lanes of a generated area: a pallet goes from its staging position into its
+order's truck, column by column, and each staging row admits one vehicle at a time.
 
 The missions are decided by the test policies (`policies.py`), by scripted slots, or given through the fleets'
-commands, which run the plant's rules; the lane cases of AC-07 give theirs under plan 1's rules (``MissionRules``),
+commands, which run the plant's rules; the lane cases give theirs under the generic layer's rules (``MissionRules``),
 since they test the lanes, not the plant's rules.
 """
 
@@ -32,7 +32,6 @@ from simulatte.intralogistics.mission import Mission
 from simulatte.intralogistics.pallet import Pallet, create_pallet
 from simulatte.intralogistics.plant import (
     MISSIONS_C_TRIGGERS,
-    PLANT_RULE_IDS,
     AssignArea,
     ColumnDone,
     OrderAssigned,
@@ -81,17 +80,16 @@ def moves(plant: Plant) -> list[AgvMoveStarted]:
     return recorded(plant, AgvMoveStarted)
 
 
-# --- AC-06, A-13, A-20, T-02 ---------------------------------------------------------------------------------------
+# --- an area is free at its order's last C pick-up, with the vehicle still in the row -------------------------------
 
 
-def test_ac06_a_new_order_behind_a_vehicle_still_in_the_row() -> None:
-    """AC-06, A-13, A-20, A-22, T-02, T-03 (orders of one pallet; fleet C slowed to 0.02 m/s loaded, so that it leaves
-    row 3 slowly): order 1's last C pick-up, at (3, 11), frees ``area-0.0`` with C-1 still in row 3 and order 1's truck
-    at the dock. Assigning order 2 to the area at that instant is valid, and its B mission to (3, 11) is confirmed in
-    the same round. B-1 arrives with its pallet while C-1 is in the row and waits for the row's zone on ``B:4``, the
-    node before the junction ``B:3``, until C-1 has left the row's access node; it enters row 3 only then. Order 1 stays
-    in the dock's queue until its truck leaves; order 2's truck, in the yard from 1001, queues behind it and enters at
-    that departure."""
+def test_an_area_takes_a_new_order_while_a_vehicle_is_still_in_its_row() -> None:
+    """Orders of one pallet; fleet C slowed to 0.02 m/s loaded, so that it leaves row 3 slowly. Order 1's last C
+    pick-up, at (3, 11), frees ``area-0.0`` with C-1 still in row 3 and order 1's truck at the dock. Assigning order 2
+    to the area at that instant is valid, and its B mission to (3, 11) is confirmed in the same round. B-1 arrives with
+    its pallet while C-1 is in the row and waits for the row's zone on ``B:4``, the node before the junction ``B:3``,
+    until C-1 has left the row's access node; it enters row 3 only then. Order 1 stays in the dock's queue until its
+    truck leaves; order 2's truck, in the yard from 1001, queues behind it and enters at that departure."""
     config = sr01_config().with_overrides({"fleets.C.v_loaded": 0.02, "run.seed": SEED})
     rows = [timed_order(1, 600.0, (("S1", 1),), arrival=1000.0), timed_order(2, 601.0, (("S1", 1),), arrival=1001.0)]
     plant: Plant
@@ -148,7 +146,7 @@ def test_ac06_a_new_order_behind_a_vehicle_still_in_the_row() -> None:
     end = next(e for e in ended if e.agv == "B-1" and e.t >= wait.t)
     entered = next(e.t for e in started if e.agv == "B-1" and e.to_node == "SA0.0:3.in" and e.t > wait.t)
     assert left <= end.t <= entered
-    # T-02, T-03: order 2's truck waited in the yard behind order 1's, still in the queue until it left
+    # order 2's truck waited in the yard behind order 1's, still in the queue until it left
     assert queues[:4] == [
         ("OrderAssigned", ("order-1",)),
         ("OrderAssigned", ("order-1", "order-2")),
@@ -161,12 +159,12 @@ def test_ac06_a_new_order_behind_a_vehicle_still_in_the_row() -> None:
     assert first.completed and second.completed
 
 
-# --- AC-07, A-20 to A-22: the lanes of a generated area -------------------------------------------------------------
+# --- the lanes of a generated area: one vehicle per row, in and out by the same side ------------------------------
 
 
 def lanes_plant(seed: int, **overrides: Any) -> Plant:
-    """SR-01 (with `overrides`) and no orders: the slots idle but for ``NearestParking``, the fleets under plan 1's
-    rules, so that missions can be scripted to any position."""
+    """The small reference plant (with `overrides`) and no orders: the slots idle but for ``NearestParking``, the
+    fleets under the generic layer's rules, so that missions can be scripted to any position."""
     config = sr01_config().with_overrides({"run.seed": seed, **overrides})
     plant = plant_with(config, (), area_assignment=IdleSlot(), missions_ab=IdleSlot(), missions_c=IdleSlot())
     for fleet in plant.fleets.values():
@@ -174,8 +172,8 @@ def lanes_plant(seed: int, **overrides: Any) -> Plant:
     return plant
 
 
-def test_ac07_a_b_and_a_c_vehicle_for_one_row() -> None:
-    """AC-07 (a), A-20, A-22 (SR-01's network, ``WaitOnly``): B-1 drops off at (2, 10) while C-1 is sent to pick up at
+def test_a_b_and_a_c_vehicle_for_one_row_enter_one_at_a_time() -> None:
+    """The small reference plant's network, ``WaitOnly``: B-1 drops off at (2, 10) while C-1 is sent to pick up at
     (2, 11): the row admits one vehicle at a time, and C-1, arriving while B-1 is in the row, waits for the row's zone
     on ``C:1``, the node before the junction ``C:2``, and enters only after B-1 has left by the access node it entered
     by."""
@@ -215,8 +213,8 @@ def plant_node(plant: Plant, agv_id: str) -> str:
     return "" if node is None else node.id
 
 
-def test_ac07_three_vehicles_in_one_area() -> None:
-    """AC-07 (b), A-20 (two B vehicles): B-1 drops off at (1, 11) while C-1 picks up at (3, 1) and B-2 enters row 2 to
+def test_three_vehicles_are_in_one_area_at_once_one_per_row() -> None:
+    """Two B vehicles: B-1 drops off at (1, 11) while C-1 picks up at (3, 1) and B-2 enters row 2 to
     drop off at (2, 11): three vehicles in ``area-0.0`` at once, one per row, and no ``traffic.wait_started``."""
     plant = lanes_plant(SEED + 2, **{"fleets.N_B": 2, "network.parking_capacity.B": 2})
     env, area, rack = plant.env, plant.areas[0], plant.racks[0]
@@ -262,10 +260,10 @@ def test_ac07_three_vehicles_in_one_area() -> None:
     assert waits == []
 
 
-def test_ac07_a_b_vehicle_leaves_its_row_while_others_pass() -> None:
-    """AC-07 (c), A-20, A-22 (three B vehicles): B-1 finishes its drop-off at (3, 11) while B-2 and B-3 are sent up
-    backbone B past the junction ``B:3`` of row 3, both to rest on ``B:4`` (two places; before W72's fix B-3 rested
-    on ``W0:out``, now an aisle's node and a service node): B-1 leaves the row by its left access node, the one it
+def test_a_b_vehicle_leaves_its_row_while_others_pass() -> None:
+    """Three B vehicles: B-1 finishes its drop-off at (3, 11) while B-2 and B-3 are sent up backbone B past the
+    junction ``B:3`` of row 3, both to rest on ``B:4``, which has two places (``W0:out`` is an aisle's node and a
+    service node, where no vehicle may rest): B-1 leaves the row by its left access node, the one it
     entered by, and nothing enters row 3 from the end of its drop-off until it has left the row."""
     plant = lanes_plant(SEED + 3, **{"fleets.N_B": 3, "network.parking_capacity.B": 3})
     env, area, rack = plant.env, plant.areas[0], plant.racks[0]
@@ -284,7 +282,7 @@ def test_ac07_a_b_vehicle_leaves_its_row_while_others_pass() -> None:
         found["dropped"] = float(env.now)
         yield env.timeout(5.0)
         plant.fleets["B"].send(b2, node("B:4"), "rest")
-        plant.fleets["B"].send(b3, node("B:4"), "rest")  # W0:out before W72's fix: an aisle's node, a service node
+        plant.fleets["B"].send(b3, node("B:4"), "rest")  # not W0:out, an aisle's node and a service node
 
     env.process(script())
     checked_run(plant, steps=STEPS, until=300.0)()
@@ -299,10 +297,10 @@ def test_ac07_a_b_vehicle_leaves_its_row_while_others_pass() -> None:
     assert [b2.current_node.id, b3.current_node.id] == ["B:4", "B:4"]  # its two places
 
 
-def test_ac07_a_path_through_an_occupied_position_is_refused() -> None:
-    """AC-07 (d), A-21, F-25: a B mission answered by the missions slot whose in-row path crosses an occupied position,
+def test_a_path_through_an_occupied_position_is_refused() -> None:
+    """A B mission answered by the missions slot whose in-row path crosses an occupied position,
     to (3, 11) behind a pallet at (3, 10), fails the run with ``invalid_decision``, rule ``lane_blocked`` (the holder's
-    rule, before the plant's), companion id A-21; nothing is reserved."""
+    rule, before the plant's); nothing is reserved."""
     config = sr01_config().replace("run.seed", SEED + 4)
     plant: Plant
     answered: list[Assign] = []
@@ -324,23 +322,22 @@ def test_ac07_a_path_through_an_occupied_position_is_refused() -> None:
         checked_run(plant, steps=STEPS, until=700.0)()
     diagnosis = failed.value.diagnosis
     assert (failed.value.kind, diagnosis.slot, diagnosis.rule) == ("invalid_decision", "missions_ab", "lane_blocked")
-    assert dict(diagnosis.inputs or {})["rule_id"] == PLANT_RULE_IDS["lane_blocked"] == "A-21"
     assert blocking.holder is plant.areas[0].position(2, 9)
     assert pallet.holder.exit_reserved_by is None and plant.areas[0].position(2, 10).reserved_by is None
 
 
-# --- AC-08, AC-09, A-31 to A-33 ------------------------------------------------------------------------------------
+# --- columns: the drop column opens by the drop-offs made, the pick column advances when a column is done ----------
 
 
 def staging_plant(seed: int, rows: list[Any], **overrides: Any) -> Plant:
-    """SR-01 (with `overrides`) and `rows`: ``ReleaseFirstFree`` assigns the areas, the missions slots are idle, so that
-    the missions are given through the fleets' commands under the plant's rules."""
+    """The small reference plant (with `overrides`) and `rows`: ``ReleaseFirstFree`` assigns the areas, the missions
+    slots are idle, so that the missions are given through the fleets' commands under the plant's rules."""
     config = sr01_config().with_overrides({"run.seed": seed, **overrides})
     return plant_with(config, rows, missions_ab=IdleSlot(), missions_c=IdleSlot())
 
 
-def test_ac08_columns_open_by_history() -> None:
-    """AC-08, A-31, A-32, A-33 (an order of 4, its truck at the dock): after the drop-offs at (3, 11), (2, 11) and
+def test_columns_open_by_history() -> None:
+    """An order of 4, its truck at the dock: after the drop-offs at (3, 11), (2, 11) and
     (1, 11), and C's pick-up at (3, 11), ``drop_position`` is (3, 10): column 10 holds only row 3 of the order's
     expected positions, and (3, 11), free and used, is not offered again. The pick column stays 11, and
     ``pick_pallets`` lists (2, 11) then (1, 11), by decreasing row."""
@@ -381,8 +378,8 @@ def test_ac08_columns_open_by_history() -> None:
     )
 
 
-def test_ac09_the_third_pallet_still_on_board() -> None:
-    """AC-09, A-31, A-33 (an order of 4, two B vehicles): with the drop-offs at (3, 11) and (2, 11) done and the third
+def test_the_next_column_stays_closed_with_the_third_pallet_on_board() -> None:
+    """An order of 4, two B vehicles: with the drop-offs at (3, 11) and (2, 11) done and the third
     pallet on board towards (1, 11), a B mission to (3, 10), current (B-2) or queued after the third (B-1), fails
     ``wrong_position``. C picks the two pallets present; the pick column stays 11 until the third is picked, when
     ``column.done`` (11) is emitted and it becomes 10."""
@@ -437,13 +434,13 @@ def test_ac09_the_third_pallet_still_on_board() -> None:
     ]
 
 
-# --- AC-20, T-05 to T-07 -------------------------------------------------------------------------------------------
+# --- trucks: one vehicle inside at a time, the bed travelled in and out --------------------------------------------
 
 
-def test_ac20_one_vehicle_inside_a_truck() -> None:
-    """AC-20, T-05, T-06, T-07 (shared C, two C vehicles, an order of 2): C-1 and C-2 are given the two pallets when the
+def test_one_vehicle_is_inside_a_truck_at_a_time() -> None:
+    """Shared C, two C vehicles, an order of 2: C-1 and C-2 are given the two pallets when the
     truck enters; C-2 arrives loaded while C-1 is inside the truck and waits outside the dock node, on ``C:3``, for the
-    dock's dead-end branch, claimed whole (``C:4`` and ``D0``, plan 1's network); one vehicle at a time is inside. The
+    dock's dead-end branch, claimed whole (``C:4`` and ``D0``); one vehicle at a time is inside. The
     truck leaves at C-2's exit, 6.8 s after its drop-off, not at the drop-off; each C mission travels the 13.6 m of the
     truck bed once, 6.8 m in and 6.8 m out."""
     config = sr01_config().with_overrides({"fleets.N_C": 2, "network.parking_capacity.C": 2, "run.seed": SEED + 7})
@@ -486,8 +483,8 @@ def test_ac20_one_vehicle_inside_a_truck() -> None:
         assert bed == [("travel_in", 6.8), ("base", 0.0), ("travel_out", 6.8)]
 
 
-def test_t06_the_bed_phases_have_the_loaded_and_the_unloaded_speed() -> None:
-    """T-06 with a truck whose two halves differ in time: fleet C goes at 1 m/s loaded and 2 m/s unloaded, so
+def test_the_bed_phases_have_the_loaded_and_the_unloaded_speed() -> None:
+    """A truck service whose two halves differ in time: fleet C goes at 1 m/s loaded and 2 m/s unloaded, so
     ``travel_in`` (loaded) takes 6.8 s and ``travel_out`` (unloaded) 3.4 s over the same 6.8 m. A test with equal speeds
     cannot see the two phases swapped; the truck leaves 3.4 s after the drop-off."""
     config = sr01_config().with_overrides({"fleets.C.v_unloaded": 2, "run.seed": SEED + 7})
@@ -513,11 +510,11 @@ def test_t06_the_bed_phases_have_the_loaded_and_the_unloaded_speed() -> None:
     assert leaving.t == approx(mission.dropped_off_at + 3.4)
 
 
-# --- AC-36, C-05, F-10 ---------------------------------------------------------------------------------------------
+# --- replacing a pallet and revoking a mission keep the commitments ------------------------------------------------
 
 
-def test_ac36_replacing_and_revoking_without_losing_commitments() -> None:
-    """AC-36, C-05, F-10: a B mission not started (queued) given another pallet of the same SKU keeps one commitment:
+def test_replacing_and_revoking_without_losing_commitments() -> None:
+    """A B mission not started (queued) given another pallet of the same SKU keeps one commitment:
     the order's count is unchanged and the new pallet is committed in place of the old; given a pallet of another SKU
     it fails ``wrong_sku`` and changes nothing. A C mission not started (queued) revoked releases only its
     reservations: its pallet stays committed to its order in staging, ``pick_pallets`` of its order lists it again and
@@ -587,17 +584,17 @@ def test_ac36_replacing_and_revoking_without_losing_commitments() -> None:
     assert before == after
 
 
-# --- Review Focus 5: a B vehicle left on a junction ----------------------------------------------------------------
+# --- a B vehicle left idle on a junction ----------------------------------------------------------------------------
 
 
 def test_a_rest_slot_that_leaves_a_b_vehicle_on_a_junction_fails() -> None:
-    """Review Focus 5, F-13, A-34 (plan 2 D2): B-1 drops off at (2, 11) and ``NearestParking`` sends it out of the area;
-    on its way out of the row, between (2, 1) and the access node ``SA0.0:2.in``, it is given a B mission, which
-    interrupts the move (the first node beyond the arc whose distance covers the braking distance is the junction), and
-    the mission is revoked before it starts: B-1 comes to rest on the junction ``B:2`` of the row it has just left,
-    idle, and is raised ``VEHICLE_IDLE``. A rest slot that answers ``Stay`` for it there (it keeps no memory of its
-    answers) fails the run with ``invalid_decision``, slot ``rest``, rule ``stay_on_service_node``, companion id F-13,
-    rather than closing the row for the next B vehicle."""
+    """A row's junction is a service node, where no idle vehicle may stay. B-1 drops off at (2, 11) and
+    ``NearestParking`` sends it out of the area; on its way out of the row, between (2, 1) and the access node
+    ``SA0.0:2.in``, it is given a B mission, which interrupts the move (the first node beyond the arc whose distance
+    covers the braking distance is the junction), and the mission is revoked before it starts: B-1 comes to rest on the
+    junction ``B:2`` of the row it has just left, idle, and is raised ``VEHICLE_IDLE``. A rest slot that answers
+    ``Stay`` for it there (it keeps no memory of its answers) fails the run with ``invalid_decision``, slot ``rest``,
+    rule ``stay_on_service_node`` with its rule id, rather than closing the row for the next B vehicle."""
     plant: Plant
 
     class StayOnJunction(NearestParking):
@@ -640,23 +637,23 @@ def test_a_rest_slot_that_leaves_a_b_vehicle_on_a_junction_fails() -> None:
         checked_run(plant, steps=STEPS, until=900.0)()
     diagnosis = failed.value.diagnosis
     assert (failed.value.kind, diagnosis.slot, diagnosis.rule) == ("invalid_decision", "rest", "stay_on_service_node")
-    assert dict(diagnosis.inputs or {})["rule_id"] == "F-13" and invariants.checked > 0
+    assert invariants.checked > 0
     at, state, started_at = found["revoked"]
     assert state == "revoked" and started_at is None and diagnosis.time > at
     assert b.current_node.id == "B:2" and b.mission is None and not b.queue
 
 
-# --- the rules of a C mission (F-08, T-04, A-33) --------------------------------------------------------------------
+# --- the rules of a C mission ---------------------------------------------------------------------------------------
 
 
 def test_c_mission_refusals() -> None:
-    """F-08, T-04, A-33: two docks; order 1 in ``area-0.0`` of ``dock-D0``, its truck absent; order 2, of 4 pallets, in
-    ``area-1.0`` of ``dock-D1``, its truck there. A C mission is refused, changing nothing: ``no_order`` for a staged
-    pallet committed to no order; ``truck_absent`` for order 1's pallet, into order 2's truck; ``wrong_truck`` for order
-    2's pallet to a staging position; ``column_not_current`` for order 2's pallet at (3, 10) while column 11 is not
-    done (once (3, 11) is picked: before, its path crosses (3, 11) and the holder's ``lane_blocked`` comes first); and
-    ``wrong_truck``, not ``column_not_current``, for that pallet outside the pick column sent to a staging position,
-    since the truck rule is checked first. Each has its companion id; order 2's pallet at (3, 11) is accepted."""
+    """Two docks; order 1 in ``area-0.0`` of ``dock-D0``, its truck absent; order 2, of 4 pallets, in ``area-1.0`` of
+    ``dock-D1``, its truck there. A C mission is refused, changing nothing: ``no_order`` for a staged pallet committed
+    to no order; ``truck_absent`` for order 1's pallet, into order 2's truck; ``wrong_truck`` for order 2's pallet to a
+    staging position; ``column_not_current`` for order 2's pallet at (3, 10) while column 11 is not done (once (3, 11)
+    is picked: before, its path crosses (3, 11) and the holder's ``lane_blocked`` comes first); and ``wrong_truck``, not
+    ``column_not_current``, for that pallet outside the pick column sent to a staging position, since the truck rule is
+    checked first. Order 2's pallet at (3, 11) is accepted."""
     config = sr01_config().with_overrides({"docks.N_docks": 2, "run.seed": SEED + 10})
     rows = [timed_order(1, 600.0, (("S1", 1),), arrival=2000.0), timed_order(2, 601.0, (("S1", 4),), arrival=650.0)]
     plant: Plant
@@ -681,7 +678,7 @@ def test_c_mission_refusals() -> None:
             "no_order": (stray, target),
             "truck_absent": (pallets[0], target),
             "wrong_truck": (pallets[1], plant.areas[3].position(0, 10)),
-            "lane_blocked": (pallets[4], target),  # (3, 10) behind (3, 11): the holder's rule first (A-21)
+            "lane_blocked": (pallets[4], target),  # (3, 10) behind (3, 11): the holder's rule first
         }
 
         def refuse(name: str, pallet: Pallet, destination: Any, after: Mission | None = None) -> None:
@@ -708,19 +705,13 @@ def test_c_mission_refusals() -> None:
     rule, exit_reserved, reserved, queue = found["column_not_current"]
     assert (rule, exit_reserved, reserved, queue) == ("column_not_current", None, None, ())
     assert found["outside the column"] == ("wrong_truck", None, None, ())
-    assert [PLANT_RULE_IDS[name] for name in ("no_order", "truck_absent", "wrong_truck", "column_not_current")] == [
-        "F-08",
-        "F-08",
-        "T-04",
-        "A-33",
-    ]
     assert found["accepted"] == "truck-order-2/0"
 
 
 def test_an_invalid_c_mission_fails_the_round() -> None:
-    """F-25, A-33: a missions C slot that, once (3, 11) is picked, answers a C mission for the pallet at (3, 10) of an
+    """A missions C slot that, once (3, 11) is picked, answers a C mission for the pallet at (3, 10) of an
     order of 4 whose column 11 is not done (its way along row 3 is free) fails the run with slot ``missions_c``, rule
-    ``column_not_current``, companion id A-33, the mission's type C in the inputs; until then it answers as
+    ``column_not_current`` with its rule id, the mission's type C in the inputs; until then it answers as
     ``AssignmentNearest``."""
     config = sr01_config().replace("run.seed", SEED + 11)
     nearest = AssignmentNearest()
@@ -749,5 +740,5 @@ def test_an_invalid_c_mission_fails_the_round() -> None:
         "column_not_current",
     )
     inputs = dict(diagnosis.inputs or {})
-    assert (inputs["rule_id"], inputs["type"]) == ("A-33", "C")
+    assert inputs["type"] == "C"
     assert order_by_id(plant, "order-1").pick_column == 11

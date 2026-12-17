@@ -137,8 +137,7 @@ class TestFreeFlowController:
         assert controller.view.graph is graph
 
     def test_built_systems_of_two_environments_cannot_share_one_controller(self) -> None:
-        """The successor of the explicit-mode rule for two graphs in one environment: one environment has one network
-        (spec §5.6), so the controller refuses only a fleet of another environment's layout."""
+        """One environment has one network, so the controller refuses only a fleet of another environment's layout."""
         from simulatte.intralogistics.builders import build_simple_system
 
         controller = FreeFlowController()
@@ -203,14 +202,14 @@ class TestFreeFlowController:
         [
             (AGVState.IDLE, False, Disposition.IDLE),
             (AGVState.SERVICE, False, Disposition.SERVING),
-            # a traffic wait without an open wait of the controller (the retry delay of a give-up, design §5.7)
+            # a traffic wait without an open wait of the controller (the retry delay of a give-up)
             (AGVState.TRAFFIC_WAIT, False, Disposition.IDLE),
             (AGVState.OPERATIONAL_WAIT, False, Disposition.SERVING),
             (AGVState.CHARGING_WAIT, False, Disposition.IDLE),
             (AGVState.CHARGING, False, Disposition.SERVING),
             (AGVState.UNLOADED_TRAVEL, True, Disposition.MOVING),
             (AGVState.LOADED_TRAVEL, True, Disposition.MOVING),
-            # travelling at rest between two arcs and not in a traffic wait: turning (spec §9.4)
+            # travelling at rest between two arcs and not in a traffic wait: turning
             (AGVState.UNLOADED_TRAVEL, False, Disposition.SERVING),
             (AGVState.LOADED_TRAVEL, False, Disposition.SERVING),
         ],

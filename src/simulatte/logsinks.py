@@ -1,4 +1,4 @@
-"""Log sinks: write an environment's ``log`` events, and at ``DEBUG`` its domain events, somewhere (spec §7.2).
+"""Log sinks: write an environment's ``log`` events, and at ``DEBUG`` its domain events, somewhere.
 
 :meth:`Environment.debug <simulatte.environment.Environment.debug>`, ``info``, ``warning`` and ``error`` emit
 :class:`~simulatte.events.LogEvent` observer events on the environment's bus; a sink subscribes to them when it is
@@ -131,10 +131,20 @@ class LogSink:
         return self._closed
 
     def attach(self, env: Environment) -> Self:
-        """Subscribe to the ``log`` events of `env` (and, see the module docstring, its domain events); return self.
+        """Subscribe the sink to the ``log`` events of `env` and return it.
 
-        The sink is added to ``env.sinks`` and closed by ``env.close()``. Raises `RuntimeError` if the sink is
-        already attached or closed.
+        At level ``DEBUG`` the text, JSON and SQLite sinks also take every domain event, unless built with
+        ``render_domain=False``. The sink is added to
+        ``env.sinks`` and closed by ``env.close()``.
+
+        Args:
+            env: The environment.
+
+        Returns:
+            The sink itself.
+
+        Raises:
+            RuntimeError: The sink is already attached or closed.
         """
         if self._closed:
             raise RuntimeError(f"{type(self).__name__} is closed")
@@ -151,13 +161,21 @@ class LogSink:
         return self
 
     def enable_component(self, component: str) -> None:
-        """Keep the records of `component` again (and add it to the `components` allow-list, if one was given)."""
+        """Keep the records of `component` again (and add it to the `components` allow-list, if one was given).
+
+        Args:
+            component: The component name.
+        """
         self._excluded.discard(component)
         if self._components is not None:
             self._components.add(component)
 
     def disable_component(self, component: str) -> None:
-        """Drop the records of `component`."""
+        """Drop the records of `component`.
+
+        Args:
+            component: The component name.
+        """
         self._excluded.add(component)
 
     def close(self) -> None:
@@ -186,6 +204,11 @@ class LogSink:
 
         Diagnostics have sequence -1: they are not simulation or observer events.
         Closed sinks ignore them. Component filters and the warning threshold still apply.
+
+        Args:
+            t: The simulated time of the diagnostic.
+            message: The message, written at level ``WARNING`` under the component ``TraceRecorder``.
+            **extra: Structured data of the record.
         """
         if not self._closed:
             self._on_log(
@@ -362,7 +385,7 @@ class SQLiteSink(LogSink):
         return self._path
 
     def _open(self) -> None:
-        # Autocommit: every insert is its own transaction, as with the per-insert commits of the old store.
+        # Autocommit: every insert is its own transaction.
         conn = sqlite3.connect(str(self._path), check_same_thread=False, isolation_level=None)
         conn.row_factory = sqlite3.Row
         # PRAGMA statements return a row; consume it so the statement is finalized (PyPy's sqlite3 requires it).
@@ -465,7 +488,14 @@ class SQLiteSink(LogSink):
         ]
 
     def execute_sql(self, sql: str, params: tuple[Any, ...] = ()) -> list[sqlite3.Row]:
-        """Execute `sql` with `params` on the database and return the rows (``sqlite3.Row``, indexable by name).
+        """Execute `sql` with `params` on the database and return the rows.
+
+        Args:
+            sql: One SQL statement.
+            params: The values of its placeholders.
+
+        Returns:
+            The rows, as ``sqlite3.Row`` (indexable by name).
 
         Raises:
             RuntimeError: The sink is not attached or already closed.
@@ -535,6 +565,9 @@ class HistorySink(LogSink):
             component: Keep this component only, e.g. ``"Fleet"``.
             since: Keep records with ``t >= since``.
             until: Keep records with ``t <= until``.
+
+        Returns:
+            The matching records, as :class:`~simulatte.events.LogEvent` instances.
         """
         level_upper = level.upper() if level else None
         return [

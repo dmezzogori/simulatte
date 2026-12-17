@@ -1,4 +1,4 @@
-"""Motion arithmetic for AGVs: arc profiles as constant-acceleration phases (spec §9).
+"""Motion arithmetic for AGVs: arc profiles as constant-acceleration phases.
 
 This module is pure: it imports nothing from the simulation.
 """
@@ -84,7 +84,7 @@ class ArcProfile:
         return covered, v, accel, min(t, duration)  # rounding may leave t a little past the last phase
 
     def description(self) -> MotionDescription:
-        """The trace description of the profile (spec §11.3).
+        """The trace description of the profile.
 
         A profile with phases is ``piecewise``: entry speed, ``[duration, acceleration]`` pairs and the arc length;
         phases of zero duration never occur in a profile, so none is written. A profile without phases (a
@@ -127,7 +127,7 @@ class ArcProfile:
 
 
 def arc_profile(v_in: float, v_out: float, cap: float, length: float, kin: Kinematics) -> ArcProfile:
-    """The profile that enters an arc at `v_in`, leaves it at `v_out` and runs as fast as `cap` allows (spec §9.2).
+    """The profile that enters an arc at `v_in`, leaves it at `v_out` and runs as fast as `cap` allows.
 
     The AGV accelerates to the peak speed ``min(cap, sqrt((2 a d L + d v_in^2 + a v_out^2) / (a + d)))``, cruises
     and decelerates; phases of zero duration are omitted. Raises `ValueError` when an argument is negative, when
@@ -172,7 +172,7 @@ def rest_to_rest(length: float, cap: float, kin: Kinematics) -> ArcProfile:
 
 
 def backward_pass(lengths: Sequence[float], caps: Sequence[float], decel: float) -> list[float]:
-    """The backward pass of spec §9.2 over a run of arcs: for each node, the speed bound that still lets the AGV come
+    """The backward pass over a run of arcs: for each node, the speed bound that still lets the AGV come
     to rest at the last node.
 
     `caps` holds one cap per node (``caps[-1]`` is the speed at the last node, 0 at rest) and `lengths` one length
@@ -191,7 +191,7 @@ def backward_pass(lengths: Sequence[float], caps: Sequence[float], decel: float)
 def plan_run(
     v0: float, lengths: Sequence[float], arc_caps: Sequence[float], node_caps: Sequence[float], kin: Kinematics
 ) -> tuple[ArcProfile, ...]:
-    """The profiles of a run of arcs that starts at speed `v0` and ends at rest at the last node (spec §9.2).
+    """The profiles of a run of arcs that starts at speed `v0` and ends at rest at the last node.
 
     `lengths` and `arc_caps` hold one entry per arc; `node_caps` has one more, for the nodes from the current one to
     the horizon. ``node_caps[0]`` is ignored in favour of `v0` and ``node_caps[-1]`` must be 0. The arc caps are folded

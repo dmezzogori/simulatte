@@ -25,6 +25,16 @@ def _finite(value: Any, name: str) -> float:
 
 @dataclass(frozen=True, slots=True)
 class Horizon:
+    """Stop a run at a time.
+
+    Args:
+        until: The time at which the run ends.
+        warmup: The start of the KPI observation window.
+
+    Raises:
+        ValueError: Not ``until > warmup >= 0``, or a value is not finite.
+    """
+
     until: float
     warmup: float = 0.0
 
@@ -41,6 +51,21 @@ class Horizon:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class FinitePopulation:
+    """Stop a run when a finite population of work has been served.
+
+    Admission closes after a number of arrivals or at a cutoff time; the run ends when everything admitted has
+    completed. Give exactly one of `arrivals` and `cutoff`. The model accounts for its work with a
+    :class:`Population`.
+
+    Args:
+        safety_limit: A time at which the run ends in error if the population has not drained.
+        arrivals: The number of arrivals admitted.
+        cutoff: The time at which admission closes.
+
+    Raises:
+        ValueError: Both or neither of `arrivals` and `cutoff` are given, or a value is out of its range.
+    """
+
     safety_limit: float
     arrivals: int | None = None
     cutoff: float | None = None
@@ -83,17 +108,27 @@ class StoppingError(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class StopResult:
+    """How a managed run ended: its stopping condition, the reason and the time of the end."""
+
     policy: Horizon | FinitePopulation
     reason: str
     actual_end: float
 
 
 class Population:
-    """Explicit population accounting owned by the model, not an observer.
+    """The model's account of a finite population of work.
 
-    Bracket scheduled arrivals with pending/unpending, admit a key when work
-    enters, and complete it after its final domain transition. Keys cannot be
-    reused. Admission closes at the count/time cutoff even with work in flight.
+    Call :meth:`pending` and :meth:`unpending` around a scheduled arrival, :meth:`admit` when work enters, and
+    :meth:`complete` after its last state change. Admission closes at the count or time cutoff of the stopping
+    condition even with work in flight. Bind one population per environment, before activation.
+
+    Args:
+        env: The environment, not yet activated.
+        policy: The stopping condition; None for the one the run was started with.
+
+    Raises:
+        ValueError: The stopping condition is not a :class:`FinitePopulation`, or the environment is activated or has a
+            population already.
     """
 
     def __init__(self, env: Any, policy: FinitePopulation | None = None) -> None:
@@ -130,6 +165,17 @@ class Population:
             raise ValueError("Population key must be nonempty text")
 
     def admit(self, key: str) -> bool:
+        """Admit a unit of work, if admission is open.
+
+        Args:
+            key: A nonempty text that names the unit of work; never reused.
+
+        Returns:
+            Whether it was admitted; False once admission has closed.
+
+        Raises:
+            ValueError: The key was admitted before.
+        """
         self._key(key)
         if key in self._admitted:
             raise ValueError("Population key was already admitted")
@@ -142,18 +188,42 @@ class Population:
         return True
 
     def complete(self, key: str) -> None:
+        """Record that an admitted unit of work has ended.
+
+        Args:
+            key: A nonempty text that names the unit of work; never reused.
+
+        Raises:
+            ValueError: The key is not active.
+        """
         self._key(key)
         if key not in self._active:
             raise ValueError("Population key is not active")
         self._active.remove(key)
 
     def pending(self, key: str) -> None:
+        """Record that an arrival is scheduled, so that the run does not end before it.
+
+        Args:
+            key: A nonempty text that names the unit of work; never reused.
+
+        Raises:
+            ValueError: The key is already pending.
+        """
         self._key(key)
         if key in self._pending:
             raise ValueError("Arrival key is already pending")
         self._pending.add(key)
 
     def unpending(self, key: str) -> None:
+        """Record that a scheduled arrival has happened or was dropped.
+
+        Args:
+            key: A nonempty text that names the unit of work; never reused.
+
+        Raises:
+            ValueError: The key is not pending.
+        """
         self._key(key)
         if key not in self._pending:
             raise ValueError("Arrival key is not pending")

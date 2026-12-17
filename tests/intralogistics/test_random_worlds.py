@@ -1,5 +1,5 @@
-"""The random worlds of ``random_worlds.py``: a deterministic description whose draws are those of 0.18.0, runs on
-fleets, buffers and transport requests whose fingerprints are pinned, the battery mapping, and a monitor that detects a
+"""The random worlds of ``random_worlds.py``: a deterministic description whose draws are pinned, runs on fleets,
+buffers and transport requests whose fingerprints are pinned, the battery mapping, and a monitor that detects a
 violation."""
 
 from __future__ import annotations
@@ -60,8 +60,8 @@ FAILED = {
     182: ("deadlock", 340.981),
     272: ("deadlock", 180.452),
 }
-"""How the runs of :data:`EXERCISED` that do not run to their end fail: kind and instant (design §5.7). Under the
-battery mapping no battery runs out, and two runs meet a deadlock that no resolution breaks."""
+"""How the runs of :data:`EXERCISED` that do not run to their end fail: kind and instant. Under the battery mapping no
+battery runs out, and two runs meet a deadlock that no resolution breaks."""
 FINGERPRINTS = {
     26: "c65e54da58fda395a19f0ab4c6a77ec7420643eb0cfb856843c389f49ae5e14b",
     88: "16fd64e20b1c33a14e9c6c1bdc3d7670c161829c7f89d4d4b55e2d30bbd790cc",
@@ -69,22 +69,12 @@ FINGERPRINTS = {
     236: "96b865df7edefe8e1bd23c08dc4d27a59d841bbe7c1d8d4032412b4d08c0c10d",
     272: "2b4352e624e51060d6566759cc2777870dc89ff68b711fc1079bbdc561667a15",
 }
-"""``env.fingerprint()`` of the runs of the tests below. They were pinned at the last commit with explicit mode
-(e4afae4), where the run built with concrete objects and the run built through the layout gave equal run records, and
-re-pinned for each change of the model since (the vehicle's ``wait`` and ``route``, the capacities and the traffic
-counters, the energy and failure rules, the eight vehicle states, the fleet layer's state). All are pinned again on
-fleets, buffers and transport requests with the battery mapping (plan 1c, Task 13): the worlds are built from the same
-draws, so the networks, vehicles and order times are those of 0.18.0, but every run is a run of the new layer. Pinned
-again when the vehicle's ``load`` and ``order`` and the fleet's ``pending`` left the state (plan 1c, Task 18): the
-events, compared payload by payload, are those of the previous pins. 182 pinned again when ``NearestParking`` left a
-vehicle that has just made way where it stands (D1 of the investigation of the deadlock share). All pinned again when
-the charging station's ``swap_pool`` and the ``mode`` of ``charging.started`` and ``charging.ended`` left the
-projection (W65): the events, initial and final states and ends are those of the previous pins but for those fields.
-88 and 182 pinned again when the stock rest slots took the retry rule of W68 (one decision per mission or charge, a
-vehicle that must move asked again at a release): 182 now meets its unbroken deadlock at 340.981 instead of 316.938."""
+"""``env.fingerprint()`` of the runs of the tests below, on fleets, buffers and transport requests with the battery
+mapping. A fingerprint covers the whole projection of its run, so a change to the recorded state or to a rule that
+decides (energy and failures, the rest slots, the traffic policy) moves it."""
 SPEC_DRAWS = "d315166ed39e89e1ff6149ad9f71de3bdcc308a12069edabd27a2c1490cf5e68"
-"""SHA-256 of ``repr(world_spec(seed))`` for seeds 0 to 199, each followed by a newline, taken before the worlds moved
-to the new layer (plan 1c, Task 13): the draws of `world_spec` are unchanged, so seeds stay comparable."""
+"""SHA-256 of ``repr(world_spec(seed))`` for seeds 0 to 199, each followed by a newline: the draws of
+`world_spec` are pinned, so that a seed keeps its world."""
 
 
 SAFETY = {
@@ -114,17 +104,11 @@ SAFETY = {
         "facdfc225031c3e3ce2fa7543140ff7a1373560d0508f7a86dc7db8c8ca27ce4",
     ),
 }
-"""Five runs of the safety check (`benchmarks/layout_safety.py`, spec §8.4), by (seed, controller, router): what each
-exercises, how it ends (None when it reaches its end, else the kind and instant of its ``RunFailure``, design §5.7) and
-its ``env.fingerprint()``. Pinned again on fleets, buffers and transport requests with the battery mapping (plan 1c,
-Task 13), and when the vehicle's ``load`` and ``order`` and the fleet's ``pending`` left the state (Task 18, the same
-events), after a history of re-pins on 0.18.0's layer (the vehicle's ``wait`` and ``route``, the capacities and the
-traffic counters, the energy and failure rules, the give-up bound of the traffic policy, the eight vehicle states, the
-fleet layer's state). 100017 is an undersized world (`UNDERSIZED`) and still runs out of battery; 100083 and 100045,
-which did before, now reach their end; 100039 now meets a deadlock no resolution breaks. Together they exercise
-charging, a zone and a passing segment held by two, a deadlock, and both failure kinds, which the monitor checks up to
-the failure. The fingerprints are pinned again when the charging station's ``swap_pool`` and the ``mode`` of the
-charging events left the projection (W65; the same events, states and ends but for those fields)."""
+"""Five runs of the safety check (`benchmarks/layout_safety.py`), by (seed, controller, router): what each exercises,
+how it ends (None when it reaches its end, else the kind and instant of its ``RunFailure``) and its
+``env.fingerprint()``. 100017 is an undersized world (`UNDERSIZED`) and runs out of battery; 100083 and 100045 reach
+their end; 100039 meets a deadlock no resolution breaks. Together they exercise charging, a zone and a passing segment
+held by two, a deadlock, and both failure kinds, which the monitor checks up to the failure."""
 
 
 def test_world_spec_is_deterministic_per_seed():
@@ -139,11 +123,10 @@ def test_world_spec_is_deterministic_per_seed():
         assert out.stdout.strip() == repr(world_spec(45))
 
 
-def test_world_spec_draws_are_those_taken_before_the_new_layer():
-    """Every draw of `world_spec` for seeds 0 to 199 is the one taken before the worlds moved to fleets, buffers and
-    requests (:data:`SPEC_DRAWS`): the battery mapping and the buffers are made where a world is built. Three fields
-    that no world applies were renamed when 0.18.0's names went (plan 1c, Task 18); the repr is read with the names
-    they had when the digest was taken."""
+def test_world_spec_draws_keep_their_pinned_digest():
+    """Every draw of `world_spec` for seeds 0 to 199 is the pinned one (:data:`SPEC_DRAWS`): the battery mapping and
+    the buffers are made where a world is built, not drawn. Three fields that no world applies have a longer name in
+    the digest (a suffix ``_threshold`` or ``_nodes``); the repr is read with those names."""
     suffixes = (("low_battery", "_threshold"), ("critical_battery", "_threshold"), ("clear_service", "_nodes"))
     renamed = [(f"{name}=", f"{name}{suffix}=") for name, suffix in suffixes]
     digest = hashlib.sha256()
@@ -191,8 +174,8 @@ def test_an_undersized_world_runs_out_of_battery_and_the_same_world_mapped_does_
 def test_a_battery_emptied_while_queued_fails_the_run_whatever_the_router(monkeypatch, router):
     """World 100039 under ``FreeFlowController`` with its drawn battery (the seed put among the undersized worlds):
     agv-d waits for a place at the station in ``CHARGING_WAIT`` while its idle power empties its battery. Under every
-    router the run fails ``battery_depleted`` at 567.619, the instant its charge travel starts; before the fix of part
-    4, a router that costs by time found no route for a vehicle that cannot move and the run raised ``ValueError``."""
+    router the run fails ``battery_depleted`` at 567.619, the instant its charge travel starts, also under a
+    router that costs by time and finds no route for a vehicle that cannot move."""
     monkeypatch.setattr(random_worlds, "UNDERSIZED", frozenset({100039}))
     record = run_world(world_spec(100039), controller="free", router=router)
     assert record.failure is not None and (record.failure[0], round(record.failure[1], 3)) == (
@@ -222,15 +205,15 @@ def test_a_world_whose_fleet_cannot_reach_a_charger_everywhere_gets_a_capacity_f
 @pytest.mark.parametrize("controller", ["reservation", "free"])
 @pytest.mark.parametrize("router", ["shortest", "fastest", "congestion"])
 def test_the_world_that_could_not_charge_reaches_its_end_with_the_whole_run_capacity(controller, router):
-    """2000877 failed ``battery_depleted`` in all six runs under the threshold rule (Task 20); mapped for the whole
-    run, every run reaches its end with no violation."""
+    """2000877 cannot charge everywhere, so a capacity sized for the way to a station would empty in all six runs;
+    mapped for the whole run, every run reaches its end with no violation."""
     record = run_world(world_spec(2000877), controller=controller, router=router)
     assert record.failure is None and record.quiescent and not record.violations
 
 
 def test_a_mapped_world_charges_queues_at_a_full_station_and_reaches_its_end():
     """100005 under ``ReservationController`` and the shortest-distance router: its mapped batteries are charged three
-    times, a vehicle enters ``CHARGING_WAIT`` twice to wait for a place at a full station (W62), and the run reaches its
+    times, a vehicle enters ``CHARGING_WAIT`` twice to wait for a place at a full station, and the run reaches its
     end with no violation."""
     spec = world_spec(100005)
     assert spec.fleets[0].vehicle.battery_capacity < battery_mapping(spec)[0]
@@ -442,8 +425,7 @@ def _no_scan_after_a_release(monkeypatch):
 
 NO_SCAN_SEED = 9936206
 """A world whose run under the shortest-distance router reaches its end with an open wait that a release unblocked, when
-releases do not scan. 9931677, used on 0.18.0's layer, no longer shows it on fleets, buffers and requests; this seed is
-the first of 9936200 to 9936499 that does (plan 1c, Task 13)."""
+releases do not scan."""
 
 
 @pytest.mark.parametrize(
@@ -525,7 +507,7 @@ def _stuck_reported_twice(monkeypatch):
 
 
 def _stuck_on_direct_blockers_only(monkeypatch):
-    """The stuck rule of spec §7.9 applied to the wait's own blockers only: a waiting blocker counts whatever its own
+    """The rule of a stuck wait applied to the wait's own blockers only: a waiting blocker counts whatever its own
     wait is blocked by, so a wait is reported while a blocker of a blocker moves or serves."""
 
     def stuck(self, waiting, blockers):
@@ -662,8 +644,8 @@ def _every_slot_given_back_twice(monkeypatch):
 def _slot_given_back_as_a_wait_opens(monkeypatch):
     """The place of a trip to park is given back (``stopped``) as its AGV, still on the way to the area's node, enters a
     real traffic wait (the wait is open), as if the wait ended the travel; the AGV goes on to the node. Unlike a return
-    to the retry delay of a give-up, which ends the travel (W61, Task 20), the monitor must report it. A later
-    give-back, arrival or departure of a place no longer held is skipped."""
+    to the retry delay of a give-up, which ends the travel, the monitor must report it. A later give-back, arrival or
+    departure of a place no longer held is skipped."""
     areas: list[ParkingArea] = []
     reserve, release, arrive, leave = ParkingArea.reserve, ParkingArea.release, ParkingArea.arrive, ParkingArea.leave
     enter = AGV._enter_traffic_wait
@@ -769,7 +751,7 @@ def _slot_given_back_after_arrival(monkeypatch, delay):
 @pytest.mark.parametrize(("delay", "at"), [(0.0, 53.001), (5.0, 58.001)])
 def test_a_slot_given_back_while_its_agv_rests_parked_is_a_violation(monkeypatch, delay, at):
     """Seed 619 (`FreeFlowController`): agv-a arrives on P1's node at 53.0 and rests there, parked; a slot given back
-    then, or 5 later, is reported at that instant (spec §7.10: it goes back when the AGV next departs)."""
+    then, or 5 later, is reported at that instant (it goes back when the AGV next departs)."""
     _slot_given_back_after_arrival(monkeypatch, delay)
     record = run_world(world_spec(619), controller="free", router="shortest")
     (found, *_) = [
@@ -789,8 +771,8 @@ def _no_slot_ever_taken(monkeypatch):
     [(619, "free", 47.521, "g0_0", "agv-a"), (26, "reservation", 158.079, "g0_0", "agv-e")],
 )
 def test_a_trip_to_park_without_a_slot_is_a_violation_as_it_starts(monkeypatch, seed, controller, at, node, agv):
-    """Trips to park that take no slot: the first is reported at the instant the AGV is sent to the parking node (spec
-    §7.10: the slot is taken at the decision). With the slots taken, neither run has a violation (above)."""
+    """Trips to park that take no slot: the first is reported at the instant the AGV is sent to the parking node (the
+    slot is taken at the decision). With the slots taken, neither run has a violation (above)."""
     _no_slot_ever_taken(monkeypatch)
     record = run_world(world_spec(seed), controller=controller, router="shortest")
     (found, *_) = [v for v in record.violations if v[1] == "trip to park without a slot"]
@@ -829,15 +811,12 @@ def _back_into_the_delay(record, agv):
 
 
 def test_a_move_to_park_given_up_back_into_its_retry_delay_ends_the_travel():
-    """W61: a vehicle in the retry delay of a mission's give-up is sent to park out of the way; the move gives up in a
+    """A vehicle in the retry delay of a mission's give-up is sent to park out of the way; the move gives up in a
     deadlock, its slot is given back (``stopped``) and the vehicle goes back to ``TRAFFIC_WAIT``, its retry delay, not
-    to ``IDLE``. The travel has ended there: before the fix of Task 20 the monitor reported "parking slot given back
-    during a travel to the area's node" at these instants. In 2000422 fastest the third such give-up, at 76.713, is gone
-    with W63: ``agv-d``'s make-way moves have given up three times since 29.969 (64.215, 72.963, 74.838) with no move
-    arriving and no mission concluded, so its move of 75.838 is offered no give-up and ``agv-c`` reroutes instead. The
-    case of 2000040 shortest (``agv-f`` at 396.493 and 398.195) is gone since ``NearestParking`` leaves a vehicle that
-    has just made way where it stands (D1); no other world found shows it (2000000 to 2000299 shortest, 100000 to
-    100299 under each router)."""
+    to ``IDLE``. The travel has ended there, so the monitor reports no "parking slot given back during a travel to the
+    area's node" at these instants. In 2000422 fastest ``agv-d``'s make-way moves give up three times from 29.969
+    (64.215, 72.963, 74.838) with no move arriving and no mission concluded, so its move of 75.838 is offered no
+    give-up and ``agv-c`` reroutes instead."""
     record = run_world(world_spec(2000422), controller="reservation", router="fastest")
     assert _back_into_the_delay(record, "agv-d") == [72.963, 74.838]
     assert not record.violations
@@ -846,8 +825,8 @@ def test_a_move_to_park_given_up_back_into_its_retry_delay_ends_the_travel():
 def test_a_trip_to_park_pre_empted_in_its_instant_needs_no_slot():
     """2000575 fastest: agv-a, queued at the full station C0, is sent to park on g3_1 out of the way (slot reserved at
     991.355); in the same instant a place frees and the charging slot takes it from the queue, which pre-empts the move
-    (W47, ``parking.released`` with reason ``preempted``); the vehicle stops at c04 and is routed to charge. The trip
-    no longer goes to the area: before the fix of Task 20 the monitor reported "trip to park without a slot"."""
+    (``parking.released`` with reason ``preempted``); the vehicle stops at c04 and is routed to charge. The trip
+    does not go on to the area, so the monitor reports no "trip to park without a slot"."""
     record = run_world(world_spec(2000575), controller="reservation", router="fastest")
     assert 991.355 in _instants(record, logistics_events.AgvRouted, "agv-a", reason="make_way", destination="g3_1")
     assert 991.355 in _instants(record, logistics_events.ParkingReleased, "agv-a", reason="preempted")
@@ -901,10 +880,8 @@ def test_a_segment_granted_against_a_body_is_a_violation(monkeypatch):
 
 REVERSAL = (8101904, "fastest")
 """A run in which vehicles claim single-lane segments again in a new direction while their bodies still lie on them
-as they arrived (the first, agv-g on ``c03~g1_0`` at 30.619). On 0.18.0's layer agv-c did so on ``g0_2~g1_0`` at
-471.171 while agv-g asked for the segment the other way, which before the both-directions state of spec §7.2 was
-granted and laid the two bodies head-on; on fleets, buffers and requests no vehicle asks for a segment against a body
-that reverses on it, here or in the 4,500 reservation runs searched for one (plan 1c, Task 13)."""
+as they arrived (the first, agv-g on ``c03~g1_0`` at 30.619). No vehicle of the run asks for a segment against a
+body that reverses on it: the both-directions state is what would refuse it."""
 
 
 def _undone(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -921,8 +898,7 @@ def _undone(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 REFUSED = (4412263, "fastest")
-"""A second such run (the first re-claim, agv-a on ``c03~c04`` at 61.807). On 0.18.0's layer the rule refused agv-g an
-admission against agv-d's body on ``g1_1~g2_2`` at 314.707; here no vehicle asks for one."""
+"""A second such run (the first re-claim, agv-a on ``c03~c04`` at 61.807)."""
 
 
 @pytest.mark.parametrize(
@@ -991,8 +967,8 @@ def _monitor_of_claimed_again_twice() -> tuple[TravelWorld, random_worlds.Monito
 def test_the_monitor_takes_the_body_as_it_arrived_from_its_entry_at_the_re_claim():
     """The scenario of a segment claimed again twice (`test_travel`): A, in the state on ``U~V`` since its re-claim
     backward at 10.0, is granted the segment forward at 20.0, the direction its body lies in, and stays in the state
-    until 21.118 (Ruling A3-n). The whole monitor runs on the events of that world: no violation, and its own admission
-    test for B on ``U~V`` gives the ledger's blockers at every event."""
+    until 21.118. The whole monitor runs on the events of that world: no violation, and its own admission test for B on
+    ``U~V`` gives the ledger's blockers at every event."""
     w, monitor = _monitor_of_claimed_again_twice()
     controller = w.controller
     item = next(
@@ -1013,9 +989,9 @@ def test_the_monitor_takes_the_body_as_it_arrived_from_its_entry_at_the_re_claim
 
 
 def test_a_state_that_ends_when_the_segment_is_granted_again_is_a_violation(monkeypatch):
-    """A ledger that ends the state when its holder is granted the segment again, against spec §7.2 (Ruling A3-n): at
-    20.0 A's body still lies on ``U~V`` as it arrived before its re-claim, so it must still be in the state; the check
-    of recorded directions reports it."""
+    """A ledger that ends the state when its holder is granted the segment again, against the rule: at 20.0 A's body
+    still lies on ``U~V`` as it arrived before its re-claim, so it must still be in the state; the check of recorded
+    directions reports it."""
     take = HoldingsLedger.take
 
     def ends_at_the_grant(self, agv, items):
@@ -1048,8 +1024,8 @@ def _state_ends_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _no_end_at_the_old_clear_point(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The executor releases at clear points as before the rule and never reports the old clear point of a segment
-    claimed again: the state lasts until the holder's own leg, a rest with room, or a release."""
+    """The executor releases at clear points and never reports the old clear point of a segment claimed again: the state
+    lasts until the holder's own leg, a rest with room, or a release."""
 
     def release(self, trail, resources):
         resources = [resource for resource in resources if resource in trail.entries]
@@ -1081,7 +1057,7 @@ def _state_unread(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _state_on_passing_segments(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A segment with ``passing`` claimed again in a new direction is put in the state too (against Ruling A3-f)."""
+    """A segment with ``passing`` claimed again in a new direction is put in the state too (against the rule)."""
     take = HoldingsLedger.take
 
     def passing(self, agv, items):
@@ -1148,32 +1124,17 @@ REPLACED = {
     (4411943, "congestion"): (9933336, "congestion"),
     (500198, "fastest"): (9933368, "fastest"),
 }
-"""The hole runs that no longer reach their end on fleets, buffers and requests, each replaced by a fresh run from
-9933000 on under the same router (plan 1c, Task 13). All twenty fail with a deadlock no resolution breaks, which the
-battery mapping does not touch. A replacement reaches its end under ``ReservationController`` and needs the fix of its
-hole: with that fix undone it ends with an open wait that carries no report
-(:func:`test_a_replacement_hole_run_needs_the_fix_of_its_hole`). Hole A was fixed by the check of the waits with no
-review left (``ReservationController._check_asleep``), hole R by the cascade of a stuck report to the waits behind
-(``_report_stuck``); the two cover each other, so a run of hole R is chosen that reports with both undone. Among
-seeds 9933000 to 9933359 (1,080 runs) 39 runs need them: 35 in worlds of ``WaitOnly`` (the check alone undone makes
-them report), 4 under ``StandardTrafficPolicy`` (9933162 shortest and congestion, 9933263 and 9933276 congestion: only
-both undone); no run needs the cascade alone, and no run that needs the check has a gate waiver (9933164 fastest, the
-only waiver with waits open at the end, needs neither). The replacements are taken from those 39, distinct seeds but
-one (9933041, under two routers). Task 20: the whole-run battery rule (`battery_mapping`) changes world 9933162, whose
-congestion run no longer shows the case; 4100399 congestion is replaced by 9936628 congestion, a world of ``WaitOnly``
-that reports only with both fixes undone, as no other run under the congestion router of seeds 9933000 to 9933999 and
-9936500 to 9937299 under ``StandardTrafficPolicy`` does but 9933263 and 9933276, taken. The census above was taken
-under the mapping of Task 13: six more replacement worlds are mapped for the whole run since Task 20 (9933008,
-9933041, 9933172, 9933222, 9933293, 9933336); their runs changed and still show their case. W63 (the give-ups of
-rest and make-way moves count against the policy's bound) makes 500198 fastest fail with ``deadlock`` at 292.333:
-``agv-c``'s make-way moves give up at 79.747, 99.935 and 178.307 with no move arriving and no mission concluded
-between, so its make-way move of 180.558 is offered no give-up and the run takes another course. It is replaced by
-9933368 fastest, the first run under the fastest router from 9933000 on whose seed no other replacement uses that
-needs the fixes (a world of ``WaitOnly``, which reports with the check alone undone); no run under
-``StandardTrafficPolicy`` and the fastest router of seeds 9933000 to 9933699 does. W68 (the retry rule of the stock rest
-slots) changes 9933293 fastest, which reaches its end but no longer reports an open wait with the fixes undone; 4315085
-fastest is replaced by 9933475 fastest, the first run under the fastest router from 9933000 on that needs the fixes and
-whose seed no other replacement uses (a world of ``WaitOnly``)."""
+"""For each run of the lists below that does not reach its end (it fails with a deadlock no resolution breaks), the
+run under the same router that the tests use in its place, by ``(seed, router)``.
+
+A hole run is one that needs one of two checks of ``ReservationController`` to report every open wait: the check of
+the waits with no review left (``_check_asleep``), without which a wait is left stuck and unreported after a gate
+waiver, and the cascade of a stuck report to the waits behind it (``_report_stuck``), without which a wait behind a
+reported wait is. A run that fails says nothing of either, since the check of the open waits applies at the end of a
+run. Each replacement reaches its end and, with the check or checks of its case undone, ends with an open wait that
+carries no report (:func:`test_a_replacement_hole_run_needs_the_fix_of_its_hole`). The two checks cover each other,
+so a replacement of the second case reports only with both undone. Most replacements are worlds of ``WaitOnly``; two,
+9933263 and 9933276 congestion, run under ``StandardTrafficPolicy``."""
 
 
 def _hole(run):
@@ -1181,8 +1142,8 @@ def _hole(run):
 
 
 GATE_WAIVER = [_hole((7702388, "shortest"))]
-"""The run that ended with a wait left stuck and unreported after a gate waiver (hole A of audit (i)) until the check
-of the waits with no review left (traffic spec §7.9), or its replacement (:data:`REPLACED`)."""
+"""The run that would end with a wait left stuck and unreported after a gate waiver, without the check of the waits
+with no review left, or its replacement (:data:`REPLACED`)."""
 BEHIND_A_REPORTED_WAIT = [
     _hole(run)
     for run in (
@@ -1204,8 +1165,8 @@ BEHIND_A_REPORTED_WAIT = [
         (4109857, "congestion"),
     )
 ]
-"""The runs that ended with a wait behind a reported wait, stuck and unreported (hole R of audit (i)), pinned by the
-strict monitor before the fix, or their replacements (:data:`REPLACED`)."""
+"""Runs that would end with a wait behind a reported wait, stuck and unreported, without the cascade of a stuck
+report, or their replacements (:data:`REPLACED`)."""
 FOUND_SINCE = [
     _hole(run)
     for run in (
@@ -1230,8 +1191,7 @@ FOUND_SINCE = [
         (4412497, "fastest"),
     )
 ]
-"""Runs of hole R found by the later tasks and reviews of Assignment 3, each ending with an open wait with no report
-before the fix, or their replacements (:data:`REPLACED`)."""
+"""More runs of the same case, from other ranges of seeds, or their replacements (:data:`REPLACED`)."""
 
 
 def assert_hole_run(seed, router):
@@ -1254,12 +1214,12 @@ def test_a_run_with_a_wait_behind_a_reported_wait_ends_with_every_open_wait_repo
 
 
 def _without_the_check_of_sleeping_waits(monkeypatch):
-    """Hole A's fix undone: the waits with no review left are never checked."""
+    """The first check undone: the waits with no review left are never checked."""
     monkeypatch.setattr(ReservationController, "_check_asleep", lambda self: None)
 
 
 def _without_the_cascade(monkeypatch):
-    """Hole R's fix undone: a stuck report reaches no wait behind it."""
+    """The second check undone: a stuck report reaches no wait behind it."""
     monkeypatch.setattr(
         ReservationController, "_report_stuck", lambda self, waiting, blockers: self._report_one(waiting, blockers)
     )
@@ -1267,9 +1227,9 @@ def _without_the_cascade(monkeypatch):
 
 @pytest.mark.parametrize(("replaced", "run"), sorted(REPLACED.items()))
 def test_a_replacement_hole_run_needs_the_fix_of_its_hole(monkeypatch, replaced, run):
-    """With the fix of its hole undone (the check of the sleeping waits for hole A; that check and the cascade for hole
-    R, which cover each other) the replacement ends with an open wait that carries no report; with the fixes it is
-    clean (above)."""
+    """With the fix of its hole undone (the check of the sleeping waits for a gate waiver; that check and the cascade
+    for a wait behind a reported wait, which cover each other) the replacement ends with an open wait that carries no
+    report; with the fixes it is clean (above)."""
     _without_the_check_of_sleeping_waits(monkeypatch)
     if replaced != (7702388, "shortest"):
         _without_the_cascade(monkeypatch)
@@ -1292,11 +1252,9 @@ EAGER_UNSEEN = {
     (4412497, "fastest"),
     *(run for run in REPLACED.values() if run not in {(9933263, "congestion"), (9933276, "congestion")}),
 }
-"""Hole runs in which the eager stuck rule below does not show its fault: twelve runs kept from 0.18.0, which run
-differently on fleets, buffers and requests, and the nineteen replacements in worlds of ``WaitOnly``. The two
-replacements under ``StandardTrafficPolicy`` show it, with three kept runs (Task 20: 9933162 congestion, the third, is
-replaced by 9936628 congestion, of ``WaitOnly``; W63: the kept 500198 fastest, the fourth, is replaced by 9933368
-fastest, of ``WaitOnly``)."""
+"""Hole runs in which the eager stuck rule below does not show its fault: twelve runs that are not replaced, and the
+replacements in worlds of ``WaitOnly``. The two replacements under ``StandardTrafficPolicy`` show it, with the other
+runs that are not replaced."""
 
 
 @pytest.mark.parametrize(
@@ -1330,9 +1288,7 @@ def test_a_run_of_the_safety_check_returns_with_no_violation(seed, controller, r
 )
 def test_a_victim_staged_in_the_round_before_an_unresolved_one_does_not_move(seed, router, victim, at):
     """At one instant the first round of a deadlock stages a step aside of `victim`, and the set left is unresolved:
-    the run fails there (design §5.7). The staged step aside never runs, and ``run.failed`` is the last event. 100014
-    replaced 100059 (``agv-a`` at 516.902) when ``NearestParking`` left a vehicle that has just made way where it stands
-    (D1): 100059 shortest now reaches its end."""
+    the run fails there. The staged step aside never runs, and ``run.failed`` is the last event."""
     record = run_world(world_spec(seed), controller="reservation", router=router)
     assert record.failure is not None and (record.failure[0], round(record.failure[1], 3)) == ("deadlock", at)
     assert not record.violations
@@ -1348,14 +1304,11 @@ def test_a_victim_staged_in_the_round_before_an_unresolved_one_does_not_move(see
 
 
 def test_the_moves_of_a_vehicle_give_up_to_the_bound_and_the_run_reaches_its_end():
-    """W63: in 100540 congestion the make-way moves of ``agv-a`` give up at 210.404, 246.910 and 617.376, with no move
+    """In 100540 congestion the make-way moves of ``agv-a`` give up at 210.404, 246.910 and 617.376, with no move
     arrived and no mission concluded between (the give-ups at 613.320 and 621.432 are its mission's, counted on the
     mission); the deadlock of 625.488 offers its next make-way move no give-up and is resolved by ``bot-y`` stepping
     aside, and the run reaches its end. With the give-ups of moves not counted the run fails with ``deadlock`` at
-    637.7. Until a charge's travel could give up (D2 of the investigation of the deadlock share) this test ran 100381
-    congestion, the world of finding 1 (``agv-f``'s rest moves given up at 969.106, 1029.389 and 1032.997, then the
-    deadlock of 1065.834 resolved by ``bot-y``); there ``agv-b``'s charge travel now gives up at 393.248 and the run
-    takes another course, which reaches its end with or without the count."""
+    637.7."""
     record = run_world(world_spec(100540), controller="reservation", router="congestion")
     assert record.failure is None and record.quiescent and not record.violations
     reports = [
@@ -1374,14 +1327,11 @@ def test_the_moves_of_a_vehicle_give_up_to_the_bound_and_the_run_reaches_its_end
 
 
 def test_world_9930742_under_the_standard_policy_parks_no_vehicle_that_has_just_made_way_and_returns(monkeypatch):
-    """D1 of the investigation of the deadlock share: world 9930742 draws ``WaitOnly``; under ``StandardTrafficPolicy``
-    and the fastest router its run did not return. From 557 on, ``NearestParking`` sent each vehicle that made way back
-    to the area ``P1`` on ``g0_2`` it had been moved away from, where the vehicles beside it, longer than a block, had
-    to make way again: a rest move every 13.5 s, with no deadlock and no failure (10,925 events by 4000). A vehicle idle
-    at the end of a make-way move that may stay is no longer sent to park: the run returned at 663.093, with 1,952
-    events, as the investigation measured. Under W68 a vehicle that may stay is not decided again at the end of any
-    rest or make-way move, which removes the loop without ``NearestParking``'s own guard: the run returns at 733.755,
-    with 2,035 events, as the retry-rule report forecast."""
+    """World 9930742 draws ``WaitOnly``; here it runs under ``StandardTrafficPolicy`` and the fastest router. Were each
+    vehicle that made way sent back to park, ``NearestParking`` would send it, from 557 on, back to the area ``P1`` on
+    ``g0_2`` it was moved away from, where the vehicles beside it, longer than a block, would have to make way again:
+    a rest move every 13.5 s for ever, with no deadlock and no failure. A vehicle that may stay is not decided again
+    at the end of a rest or make-way move, so the run returns at 733.755, with 2,035 events."""
     monkeypatch.setattr(random_worlds, "traffic_policy", lambda seed: StandardTrafficPolicy())
     record = run_world(world_spec(9930742), controller="reservation", router="fastest", until=1500.0)
     assert record.failure is None and record.quiescent and not record.violations
@@ -1390,12 +1340,11 @@ def test_world_9930742_under_the_standard_policy_parks_no_vehicle_that_has_just_
 
 
 def test_a_charge_travel_of_100019_gives_up_keeping_its_place_and_the_run_reaches_its_end():
-    """D2 of the investigation of the deadlock share: in 100019 congestion ``agv-f``, on its way to the station ``C0``
-    on ``s14``, steps aside for ``agv-a`` until its resolutions run out; at 513.599 the policy offers it ``GiveUp``. A
-    charge's travel could not give up, and the run failed there with ``deadlock``. It now gives up, keeps its reserved
-    place and stands in ``CHARGING_WAIT``, is moved out of the way to ``c05`` at once, goes on to the station at the end
-    of that move (519.161) and charges from 525.254; the run reaches its end at 834.898, as the investigation measured
-    with the switch."""
+    """In 100019 congestion ``agv-f``, on its way to the station ``C0`` on ``s14``, steps aside for ``agv-a`` until its
+    resolutions run out; at 513.599 the policy offers it ``GiveUp``. Could a charge's travel not give up, the run
+    would fail there with ``deadlock``. It gives up, keeps its reserved place and stands in ``CHARGING_WAIT``, is
+    moved out of the way to ``c05`` at once, goes on to the station at the end of that move (519.161) and charges
+    from 525.254; the run reaches its end at 834.898."""
     record = run_world(world_spec(100019), controller="reservation", router="congestion")
     assert record.failure is None and record.quiescent and not record.violations
     events = [(kind, dict(fields)) for kind, fields in record.events]
@@ -1411,7 +1360,7 @@ def test_a_charge_travel_of_100019_gives_up_keeping_its_place_and_the_run_reache
     assert started == 525.254 and round(max(f["t"] for _, f in events), 3) == 834.898
 
 
-# --- the instant a failure cuts (design §5.7) ----------------------------------------------------------------------
+# --- the instant a failure cuts ------------------------------------------------------------------------------------
 
 
 def _closed_at_failure(monkeypatch):

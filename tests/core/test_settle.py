@@ -1,4 +1,4 @@
-"""``Environment.at_settle``: callbacks that run once the events of an instant are processed (design W15, W35, §5.5)."""
+"""``Environment.at_settle``: callbacks that run once the events of an instant are processed."""
 
 from __future__ import annotations
 
@@ -361,7 +361,7 @@ def test_passes_under_execute_until_with_a_horizon(delays: tuple[int, int], pass
 
 
 def test_no_pass_after_a_failure_that_a_process_swallows() -> None:
-    """Review I1: a model process wraps a library generator in ``try/except Exception``, swallows the failure that
+    """A model process wraps a library generator in ``try/except Exception``, swallows the failure that
     generator reports at 1 and goes on waiting. Nothing is left at that instant, yet no pass runs after ``run.failed``:
     the settling step raises the run's failure after the inner step."""
     env = Environment()
@@ -388,7 +388,7 @@ def test_no_pass_after_a_failure_that_a_process_swallows() -> None:
 
 
 def test_a_failure_raised_directly_in_a_pass_is_reported_by_the_step() -> None:
-    """Review I2: a settle callback that raises a ``RunFailure`` without :func:`fail` is reported by the settling step,
+    """A settle callback that raises a ``RunFailure`` without :func:`fail` is reported by the settling step,
     also under manual stepping: the run's failure is set, ``run.failed`` emitted once, and the next step raises it."""
     env = Environment()
     seen: list[RunFailed] = []
@@ -411,7 +411,7 @@ def test_a_failure_raised_directly_in_a_pass_is_reported_by_the_step() -> None:
 
 
 def test_a_failure_swallowed_in_a_pass_ends_the_pass() -> None:
-    """Review I1, in a pass: the first callback reports a failure and swallows it. The second callback does not run
+    """In a pass, the first callback reports a failure and swallows it. The second callback does not run
     after ``run.failed``, and the settling step raises the failure."""
     env = Environment()
     log: list[str] = []

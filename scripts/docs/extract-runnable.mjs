@@ -1,5 +1,5 @@
 // Extract the source of every runnable-tagged fenced code block from markdown.
-// Marker (Task 2): an opening fence whose info string contains `.run`,
+// Marker: an opening fence whose info string contains `.run`,
 // e.g. ```python { .run }  or  ```python {.run}
 export function extractRunnableBlocks(markdown) {
   const lines = markdown.split("\n");

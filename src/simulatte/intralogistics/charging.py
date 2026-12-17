@@ -40,28 +40,31 @@ class StationUse:
 
 
 class ChargingStation(Entity, kind="charging_station"):
-    """Models a battery charging facility placed on a graph node.
+    """A battery charging facility on a node of the network, with a number of places.
 
-    AGVs navigate to this station when their battery is low. The station has `n_slots` places, at least one. Its id is
-    ``name``.
+    A place is reserved when a charge is decided (:meth:`reserve`), taken on arrival (:meth:`arrive`) and freed when
+    the vehicle has left the station's node (:meth:`leave`), even after its level is reached. Available places are
+    ``n_slots - len(occupants) - len(reserved)``. A charge that finds no place available joins the station's queue
+    (:meth:`request`), first in first out, and reserves nothing; when a place is freed the oldest request gets it
+    reserved. :meth:`recharge` charges an occupant on its place.
 
-    The places of a fleet's vehicles (design §5.2, W48, companion E-05 to E-07): a place is reserved at the decision of
-    a charge (:meth:`reserve`), taken on arrival (:meth:`arrive`) and freed when the vehicle has left the station's node
-    (:meth:`leave`), even after its level is reached; available places are ``n_slots - len(occupants) -
-    len(reserved)``. A charge that finds no place available joins the station's queue (:meth:`request`), first in first
-    out, and reserves nothing; when a place is freed the oldest request gets it reserved. :meth:`recharge` charges an
-    occupant on its place.
+    Idle power does not drain while a vehicle is charging.
 
-    Events (spec §6.4): ``charging.reserved``, ``charging.requested``, ``charging.started`` when an AGV arrives on its
-    place, ``charging.ended`` when its charge on that place ends (no place is freed by it, design W65),
-    ``charging.left`` when it leaves the station's node, and ``agv.battery_changed`` after a recharge. Idle power (spec
-    §9.5) does not drain while the AGV is charging: a recharge brings the level up to date when it starts and the time
-    after that is not accounted. Recorded state: ``slots_in_use`` (vehicles on their places, charging or not),
-    ``reserved``, ``queue`` (oldest first) and ``slots``.
+    The station emits ``charging.reserved``, ``charging.requested``, ``charging.started`` when a vehicle arrives on
+    its place, ``charging.ended`` when its charge on that place ends (no place is freed by it), ``charging.left``
+    when it leaves the station's node, and ``agv.battery_changed`` after a recharge. Its recorded state is
+    ``slots_in_use`` (the vehicles on their places, charging or not), ``reserved``, ``queue`` (oldest first) and
+    ``slots``.
 
-    ``recharge_time`` is a distribution description or a number (managed) or a callable
-    ``(current_level, target_level) -> float`` (opaque), bound to the stream ``<name>/recharge``; without it the
-    recharge time is computed from the AGV battery's charging rate.
+    Args:
+        env: The environment.
+        name: The id of the station.
+        node: The handle of the node the station stands on.
+        n_slots: The number of places, at least one.
+        recharge_time: The time of a recharge: a distribution description or a number, or a callable ``(current_level,
+            target_level) -> float``, which the run manifest cannot describe. Drawn from the stream ``<name>/recharge``.
+            None computes the time from the charging rate of the vehicle's battery.
+        label: Optional display label; defaults to the id.
     """
 
     state_schema: ClassVar[StateSchema] = StateSchema(
@@ -89,7 +92,7 @@ class ChargingStation(Entity, kind="charging_station"):
         self.name = name
         self._node, self._pending_node = node_input(env, node, component="ChargingStation", parameter="node")
 
-        self._n_slots = int(n_slots)  # the state's constant (studio map spec §6.4)
+        self._n_slots = int(n_slots)  # a constant of the recorded state
         self._occupants: list[AGV] = []  # on their places, charging or not: the slots in use
         self._reserved: list[AGV] = []
         self._queue: list[AGV] = []  # the requests, oldest first
@@ -123,7 +126,11 @@ class ChargingStation(Entity, kind="charging_station"):
     def snapshot(self) -> dict[str, Any]:
         """Current entity state: the places in use (vehicles on their places, charging or not), the ids of the AGVs with
         a reserved place and of those whose request is queued (oldest first), and the number of slots, a constant
-        written once in the initial state (studio map spec §6.4)."""
+        written once in the initial state.
+
+        Returns:
+            The state, a mapping from field name to value, as events and traces record it.
+        """
         return {
             "slots_in_use": len(self._occupants),
             "reserved": [agv.id for agv in self._reserved],
@@ -158,7 +165,11 @@ class ChargingStation(Entity, kind="charging_station"):
     def reserve(self, agv: AGV) -> None:
         """Reserve a place for `agv`, at the decision of a charge; emits ``charging.reserved``.
 
-        ``ValueError``, changing nothing, when no place is available or `agv` holds a place or a request here.
+        Args:
+            agv: A vehicle.
+
+        Raises:
+            ValueError: With nothing changed: no place is available, or the vehicle holds a place or a request here.
         """
         if self._holds(agv):
             raise ValueError(f"{self.id}: {agv.id} already holds a place or a request here")
@@ -179,8 +190,15 @@ class ChargingStation(Entity, kind="charging_station"):
 
     def request(self, agv: AGV) -> None:
         """Queue the request of `agv` to charge at a station with no place available; emits ``charging.requested``.
-        ``ValueError``, changing nothing, when a place is available or `agv` holds a place or a request here. The level
-        it charges to is kept by whoever charges it (the fleet's executor)."""
+
+        The level it charges to is kept by whoever charges it (the fleet's executor).
+
+        Args:
+            agv: A vehicle.
+
+        Raises:
+            ValueError: With nothing changed: a place is available, or the vehicle holds a place or a request here.
+        """
         if self._holds(agv):
             raise ValueError(f"{self.id}: {agv.id} already holds a place or a request here")
         if self.available > 0:
@@ -198,8 +216,14 @@ class ChargingStation(Entity, kind="charging_station"):
             )
 
     def arrive(self, agv: AGV) -> None:
-        """`agv` arrived on its reserved place, which it now occupies, and its charge starts; emits
-        ``charging.started``. ``ValueError``, changing nothing, for a vehicle without a reserved place here."""
+        """Record that `agv` arrived on its reserved place, which it now occupies; emits ``charging.started``.
+
+        Args:
+            agv: A vehicle.
+
+        Raises:
+            ValueError: With nothing changed: the vehicle has no reserved place here.
+        """
         if agv not in self._reserved:
             raise ValueError(f"{self.id}: {agv.id} has no reserved place here")
         self._reserved.remove(agv)
@@ -219,10 +243,18 @@ class ChargingStation(Entity, kind="charging_station"):
             )
 
     def leave(self, agv: AGV) -> AGV | None:
-        """`agv` left the station's node: its place is free (``charging.left``). The oldest request then gets the place
-        reserved (``charging.reserved`` with `from_queue`), and its vehicle is returned; None when the queue is empty.
+        """Record that `agv` left the station's node: its place is free (``charging.left``).
 
-        ``ValueError``, changing nothing, for a vehicle that does not occupy a place reserved for it here.
+        The oldest request in the queue then gets the place reserved (``charging.reserved`` with `from_queue`).
+
+        Args:
+            agv: A vehicle.
+
+        Returns:
+            The vehicle whose queued request got the place, or None when the queue is empty.
+
+        Raises:
+            ValueError: With nothing changed: the vehicle does not occupy a place reserved for it here.
         """
         if agv not in self._occupants:
             raise ValueError(f"{self.id}: {agv.id} occupies no place here")
@@ -256,21 +288,28 @@ class ChargingStation(Entity, kind="charging_station"):
         return granted
 
     def recharge(self, agv: AGV, target_pct: float = 1.0) -> ProcessGenerator:
-        """Recharge the battery of `agv`, on its place (:meth:`arrive`), to `target_pct` of its capacity, then emit
-        ``charging.ended``; the vehicle keeps its place until it leaves the station's node (:meth:`leave`).
+        """Recharge the battery of `agv`, on its place, then emit ``charging.ended``.
 
-        ``ValueError``, before the charge starts, for a vehicle that occupies no place reserved for it here. Uses the
-        station's ``recharge_time`` if set, otherwise falls back to the AGV battery's own ``recharge_time`` method. Idle
-        power that would drain the battery below zero before the charge starts fails the run (design §5.7). The time of
-        the charge, ended or interrupted, does not drain idle power, whatever the vehicle's state (a fleet's vehicle is
-        in ``CHARGING``, a direct caller's need not be): the level is declared up to date when it ends.
+        The vehicle keeps its place until it leaves the station's node (:meth:`leave`). The time is the station's
+        ``recharge_time`` if set, otherwise that of the vehicle's battery. Idle power that would drain the battery
+        below zero before the charge starts fails the run; the time of the charge itself drains no idle power.
+
+        Args:
+            agv: A vehicle on its place (:meth:`arrive`).
+            target_pct: The level to charge to, as a share of the capacity.
+
+        Yields:
+            The SimPy events of the charge; run it as a process or with ``yield from``.
+
+        Raises:
+            ValueError: Before the charge starts: the vehicle occupies no place reserved for it here.
         """
         if agv not in self._occupants:
             raise ValueError(f"{self.id}: {agv.id} occupies no place here: reserve one and arrive before recharging")
         try:
             yield from self._charge(agv, target_pct)
         finally:
-            if self.env.failure is None:  # a failed run is left as it was at the failure (design §5.7)
+            if self.env.failure is None:  # a failed run is left as it was at the failure
                 agv.skip_idle_power()  # the time since the charge started was spent charging: it does not drain
         env = self.env
         if env.failure is None and env.wants(ChargingEnded):

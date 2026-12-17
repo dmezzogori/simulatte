@@ -1,15 +1,15 @@
-"""The plant's built-in demand generator, its custom composers and the demand report (companion D-01 to D-04, D-10 to
-D-13, D-31 to D-33, D-47 to D-49, D-60, D-70, R-02; plan 4's P4-D3 to P4-D5).
+"""The plant's built-in demand generator, its custom composers and the demand report.
 
 :func:`builtin_demand` gives a :data:`~simulatte.intralogistics.plant.demand.DemandFactory` whose generators draw
-each order from three components, each on its own stream of the :class:`DemandContext` (D-04, R-02): the arrival
-process (``demand.interarrival``, D-10), the composition (``demand.composition``: the profile composer of D-20 to D-22
-or a user :class:`Composer`, D-60) and the truck times (``demand.lead_time`` and ``demand.deviation``, D-11). The
+each order from three components, each on its own stream of the :class:`DemandContext`: the arrival
+process (``demand.interarrival``), the composition (``demand.composition``: the profile composer or a :class:`Composer`
+of
+your own) and the truck times (``demand.lead_time`` and ``demand.deviation``). The
 factory's ``check`` refuses, before the plant is built, a configuration it cannot serve: profiles that were not
-prepared (D-48, D-49) or a composer that is not the configuration's (P4-D4). :func:`prepare_demand` constructs,
-calibrates and reports (P4-D3): nothing is constructed or calibrated at build time, and replications use the saved
-profiles (D-49). Every sum of floats here is ``math.fsum`` (W53); nothing here draws but through the streams it is
-given (P4-D1).
+prepared or a composer that is not the configuration's. :func:`prepare_demand` constructs,
+calibrates and reports: nothing is constructed or calibrated at build time, and replications use the saved
+profiles. Every sum of floats here is ``math.fsum``; nothing here draws but through the streams it is
+given.
 """
 
 from __future__ import annotations
@@ -63,22 +63,22 @@ __all__ = [
 _BASE = "demand.composition"
 _CLASSES = ("A", "B", "C")
 _PAIRS = (("A", "B"), ("B", "C"), ("A", "C"))
-_X06 = Fraction(1, 10**12)
-"""The absolute and the relative tolerance of X-06, here the tolerance of a tie of D-47."""
+_SUM_TOLERANCE = Fraction(1, 10**12)
+"""The absolute and the relative tolerance within which two shares are tied."""
 _OUTPUT_FORM = "a sequence of (SKU, quantity) pairs or a mapping"
 _PREPARED_PATHS = ("demand.composition", "demand.skus", "demand.sku_count", "demand.Q")
 """The paths whose validation errors stop :func:`prepare_demand`: the composition and what it reads."""
 
 
 class Composer(Protocol):
-    """A user composer (D-60, P4-D4): passed to :func:`builtin_demand`, its `identity` and `version` must equal those of
+    """A user composer: passed to :func:`builtin_demand`, its `identity` and `version` must equal those of
     the configuration's ``CustomComposer`` record, which supplies its `parameters`.
 
     :meth:`compose` receives the SKU ids in master order, ``Q``, the order's sequence number and issue time, the
     record's parameters and the stream ``demand.composition``, and returns the order's composition: an ordered sequence
     of ``(SKU, quantity)`` pairs or an ordered mapping of SKU to quantity, with distinct SKUs and non-negative integer
     quantities summing to ``Q``. A composer may also declare ``pallet_shares``, a mapping of SKU id to its pallet share
-    as decimal text, which :func:`demand_shares` hands to the sizer (S-04)."""
+    as decimal text, which :func:`demand_shares` hands to the sizer."""
 
     identity: str
     version: str
@@ -107,29 +107,30 @@ def _total(values: Sequence[Fraction]) -> Fraction:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# The generator (D-01 to D-04, D-10, D-11, D-60)
+# The generator
 
 
 class BuiltinGenerator:
-    """The generator of :class:`BuiltinDemand` for one run (D-03): its state depends only on the context it is made
+    """The generator of :class:`BuiltinDemand` for one run: its state depends only on the context it is made
     with.
 
-    Each call of :meth:`next_order` draws, in this order and each from its own stream (D-04, R-02): the interarrival
-    time ``delta`` (``demand.interarrival``), so that ``issue_n = issue_(n-1) + delta_n`` from ``issue_0 = 0`` (D-10);
-    the composition (``demand.composition``), by the profile composer (D-20 to D-22, the order's ``profile`` its index
-    z) or by the composer (D-60, ``profile`` None); the lead time ``L`` (``demand.lead_time``) and the deviation
-    (``demand.deviation``) (D-11). ``appointment = issue + L`` as the float sum, computed so and in no other form, which
-    the intake's D-02 check accepts for every ``L >= k`` (W79), and ``deadline = appointment + loading_time_allowance``.
-    A constant law draws nothing (P4-D2). Replacing the composer changes no draw of the other components.
+    Each call of :meth:`next_order` draws, in this order and each from its own stream: the interarrival
+    time ``delta`` (``demand.interarrival``), so that ``issue_n = issue_(n-1) + delta_n`` from ``issue_0 = 0``;
+    the composition (``demand.composition``), by the profile composer (the order's ``profile`` its index
+    z) or by the composer (``profile`` None); the lead time ``L`` (``demand.lead_time``) and the deviation
+    (``demand.deviation``). ``appointment = issue + L`` as the float sum, computed so and in no other form, which
+    the intake's check ``appointment >= issue + k`` accepts for every ``L >= k``, and ``deadline = appointment +
+    loading_time_allowance``.
+    A constant law draws nothing. Replacing the composer changes no draw of the other components.
 
-    A composer's output (D-60, P4-D5): a mapping is read in its order, a sequence as pairs; each entry that is a list or
+    A composer's output: a mapping is read in its order, a sequence as pairs; each entry that is a list or
     a tuple becomes a tuple, entries of two items whose quantity is the integer 0 (``type(q) is int``) are removed
-    without reordering, and everything else goes into the order unchanged, for the intake to report at the issue
-    (D-02). An output that is neither a sequence (other than text) nor a mapping raises :class:`DemandError` here,
+    without reordering, and everything else goes into the order unchanged, for the intake to report at the issue.
+    An output that is neither a sequence (other than text) nor a mapping raises :class:`DemandError` here,
     when the order is drawn.
 
     `name` is ``"profiles"`` or ``"custom:<identity>@<version>"``; `quantity` is ``Q``, which the intake checks every
-    order against (D-02, P4-D5); `profiles` are the saved profiles read in floats, None with a composer."""
+    order against; `profiles` are the saved profiles read in floats, None with a composer."""
 
     name: str
     quantity: int
@@ -173,7 +174,11 @@ class BuiltinGenerator:
         self._allowance = float(allowance)
 
     def next_order(self) -> Order:
-        """The next order; never None: the intake stops asking at the horizon (D-70)."""
+        """The next order; never None: the intake stops asking at the horizon.
+
+        Returns:
+            The order, not yet checked: the plant checks it at its issue.
+        """
         self._issue = issue = self._issue + self._interarrival()
         self._sequence = sequence = self._sequence + 1
         if self._profile_composer is not None:
@@ -194,7 +199,7 @@ class BuiltinGenerator:
         )
 
     def _composed(self, sequence: int, issue: float) -> tuple[Any, ...]:
-        """The composer's output as an order's composition (D-60, P4-D5)."""
+        """The composer's output as an order's composition."""
         composer = self._composer
         assert composer is not None
         context = self._context
@@ -223,7 +228,7 @@ class BuiltinGenerator:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# The factory and its check (P3-D6, D-48 to D-50, D-60, P4-D3, P4-D4)
+# The factory and its check
 
 
 def _problem(path: str, value: str, constraint: str, rule: str) -> Problem:
@@ -231,7 +236,7 @@ def _problem(path: str, value: str, constraint: str, rule: str) -> Problem:
 
 
 def _composer_problems(composition: CustomComposer, composer: Composer | None) -> list[Problem]:
-    """D-60, P4-D4: a custom composition needs its composer, whose identity and version are the record's."""
+    """A custom composition needs its composer, whose identity and version are the record's."""
     if composer is None:
         return [
             _problem(
@@ -239,7 +244,7 @@ def _composer_problems(composition: CustomComposer, composer: Composer | None) -
                 repr(_name(composition)),
                 f"the composition is the custom composer {_name(composition)}: pass the composer to "
                 "builtin_demand(composer=...); there is no registry of composers",
-                "D-60",
+                "custom_composer",
             )
         ]
     problems = []
@@ -251,14 +256,14 @@ def _composer_problems(composition: CustomComposer, composer: Composer | None) -
                     f"{_BASE}.{name}",
                     repr(recorded),
                     f"the composer's {name} {given!r} must equal the configuration's {recorded!r}",
-                    "D-60",
+                    "custom_composer",
                 )
             )
     return problems
 
 
 def _calibration_problems(composition: Profiles, specs: tuple[ProfileSpec, ...], Q: Any) -> list[Problem]:
-    """D-48, D-50: simplified mode needs the calibration of the configuration as it is: a simplified calibration whose
+    """Simplified mode needs the calibration of the configuration as it is: a simplified calibration whose
     fingerprint is that of the current profiles, ``Q`` and calibration parameters (the bases' and the search's, defaults
     filled), whose target is ``mono_sku_percentage / 100`` (as the record stores it, its exact decimal text), and whose
     concentrations are the saved ones (``calibrated_specs``)."""
@@ -270,7 +275,7 @@ def _calibration_problems(composition: Profiles, specs: tuple[ProfileSpec, ...],
                 path,
                 "missing",
                 "simplified mode needs the calibration of the current profiles; prepare_demand calibrates",
-                "D-48",
+                "stale_calibration",
             )
         ]
     try:
@@ -286,7 +291,7 @@ def _calibration_problems(composition: Profiles, specs: tuple[ProfileSpec, ...],
                 f"{calibration.fingerprint} (mode {calibration.mode}), and the current ones have {current}; an edit of "
                 "the supports, weights, probabilities, Q, base_alpha_min, base_alpha_max, scale_alpha_min, "
                 "scale_alpha_max, max_iterations_alpha or mono_tolerance requires a new calibration (prepare_demand)",
-                "D-48",
+                "stale_calibration",
             )
         ]
     problems: list[Problem] = []
@@ -304,7 +309,7 @@ def _calibration_problems(composition: Profiles, specs: tuple[ProfileSpec, ...],
                 f"the calibration is stale: it was made for the target {shown}, and mono_sku_percentage "
                 f"{percentage} gives {'no target' if target is None else decimal_text(target)}; a new target requires "
                 "a new calibration (prepare_demand)",
-                "D-48",
+                "stale_calibration",
             )
         )
         return problems
@@ -314,7 +319,7 @@ def _calibration_problems(composition: Profiles, specs: tuple[ProfileSpec, ...],
         expected = None
     for i, spec in enumerate(specs):
         alpha = None if expected is None else expected[i].alpha
-        if spec.alpha is not None and (alpha is None or not _same(spec.alpha, alpha)):  # an absent one is D-50's
+        if spec.alpha is not None and (alpha is None or not _same(spec.alpha, alpha)):  # absence is listed apart
             problems.append(
                 _problem(
                     f"{_BASE}.profiles.{i}.alpha",
@@ -322,7 +327,7 @@ def _calibration_problems(composition: Profiles, specs: tuple[ProfileSpec, ...],
                     f"the concentration of the profile {spec.id!r} is not the one its calibration gives "
                     f"({'none' if alpha is None else format(alpha, 'f')}): in simplified mode the concentrations are "
                     "computed by the calibration (prepare_demand), never given",
-                    "D-48",
+                    "stale_calibration",
                 )
             )
     return problems
@@ -343,10 +348,10 @@ def _exact_map(values: Mapping[str, Any]) -> dict[str, Fraction]:
 def _construction_problems(
     composition: Profiles, specs: tuple[ProfileSpec, ...], record: ConstructionRecord, skus: Sequence[str]
 ) -> list[Problem]:
-    """D-49: the saved profiles of automatic mode belong to the parameters their construction was made under. The
+    """The saved profiles of automatic mode belong to the parameters their construction was made under. The
     record is compared with the current configuration (`composition` with its defaults filled, `skus` the master
-    order): ``seed`` with ``profile_seed``; ``requested_code_shares`` with ``code_shares``; the classes with those of
-    D-40 and D-43 for the current master order; the initial targets with D-42's for the current ``pallet_shares`` and
+    order): ``seed`` with ``profile_seed``; ``requested_code_shares`` with ``code_shares``; the classes with those
+    derived for the current master order; the initial targets with those of the current ``pallet_shares`` and
     ``class_share_ratio`` (each class's total with its pallet share first); the number of saved profiles with
     ``profile_count``; each degree with ``profiles_per_sku_min`` and ``profiles_per_sku_max``; ``attempts`` with
     ``max_profile_attempts``. ``share_split_concentration`` is not recorded and not checked, and a change of the
@@ -355,7 +360,7 @@ def _construction_problems(
     problems: list[Problem] = []
 
     def stale(path: str, value: str, what: str) -> None:
-        problems.append(_problem(path, value, f"the construction is stale: {what}; {_REMOVE}", "D-49"))
+        problems.append(_problem(path, value, f"the construction is stale: {what}; {_REMOVE}", "stale_construction"))
 
     seed, count = composition.profile_seed, composition.profile_count
     if isinstance(seed, int) and record.seed != seed:
@@ -398,7 +403,7 @@ def _construction_problems(
         stale(
             "demand.skus",
             f"{len(skus)} SKUs",
-            f"its classes are not those that D-40 and D-43 give the current master order of {len(skus)} SKUs: the "
+            f"its classes are not those that the code shares give the current master order of {len(skus)} SKUs: the "
             "SKUs or their number changed",
         )
         return problems
@@ -419,7 +424,7 @@ def _construction_problems(
         stale(
             f"{_BASE}.class_share_ratio",
             repr(ratio),
-            "its initial targets are not those of D-42 for the current pallet shares and class_share_ratio",
+            "its initial targets are not those that the current pallet shares and class_share_ratio give",
         )
     return problems
 
@@ -433,10 +438,9 @@ def _same(given: Any, computed: Decimal) -> bool:
 
 
 def _profiles_problems(config: PlantConfig, composition: Profiles) -> list[Problem]:
-    """P4-D3, D-48 to D-50: what the generator needs of profiles. In automatic mode, the saved profiles and their
-    construction record (D-49), the saved profiles checked as ``validate`` checks manual ones (it reads them only in
-    manual mode, X-13); every profile with its ``alpha`` (D-50); in simplified mode, a calibration that is not stale
-    (D-48)."""
+    """What the generator needs of profiles. In automatic mode, the saved profiles and their
+    construction record, the saved profiles checked as ``validate`` checks manual ones (it reads them only in
+    manual mode); every profile with its ``alpha``; in simplified mode, a calibration that is not stale."""
     demand = config.demand
     specs = composition.profiles
     automatic = composition.profile_mode == "automatic"
@@ -451,7 +455,7 @@ def _profiles_problems(config: PlantConfig, composition: Profiles) -> list[Probl
                 f"automatic mode needs the saved profiles and their construction record ({' and '.join(missing)} "
                 "missing): prepare_demand constructs them, and replications use the saved profiles and do not "
                 "rebuild them",
-                "D-49",
+                "stale_construction",
             )
         )
     if not isinstance(specs, tuple):
@@ -470,7 +474,7 @@ def _profiles_problems(config: PlantConfig, composition: Profiles) -> list[Probl
                         "missing",
                         f"the profile {spec.id!r} has no concentration alpha: it is given in advanced mode and "
                         "computed by prepare_demand's calibration in simplified mode",
-                        "D-50",
+                        "missing_alpha",
                     )
                 )
         if composition.construction is not None and isinstance(demand.skus, tuple):
@@ -492,7 +496,7 @@ def _problems(config: PlantConfig, composer: Composer | None) -> list[Problem]:
                 _BASE,
                 "missing",
                 "the built-in generator needs a composition, by profiles or by a custom composer",
-                "P3-D6",
+                "missing_composition",
             )
         )
     elif isinstance(composition, CustomComposer):
@@ -505,7 +509,7 @@ def _problems(config: PlantConfig, composer: Composer | None) -> list[Problem]:
                     "profiles",
                     f"a composer ({getattr(composer, 'identity', None)!r}) is given, but the composition is by "
                     "profiles; a composer serves a custom composition only",
-                    "D-60",
+                    "custom_composer",
                 )
             )
         problems.extend(_profiles_problems(c, composition))
@@ -513,43 +517,64 @@ def _problems(config: PlantConfig, composer: Composer | None) -> list[Problem]:
 
 
 class BuiltinDemand:
-    """The built-in demand factory (D-03): each call makes a new :class:`BuiltinGenerator` from its context, with the
-    composer given here (P4-D4) or the saved profiles. Its :meth:`check` is called by ``build_plant`` before anything is
+    """The built-in demand factory: each call makes a new :class:`BuiltinGenerator` from its context, with the
+    composer given here or the saved profiles. Its :meth:`check` is called by ``build_plant`` before anything is
     built."""
 
     def __init__(self, *, composer: Composer | None = None) -> None:
         self.composer = composer
 
     def check(self, config: PlantConfig) -> None:
-        """``ConfigError`` listing every problem that stops this factory serving `config`: no composition (P3-D6);
-        for profiles, a composer given (D-60), automatic mode without its saved profiles and construction record
-        (D-49), saved profiles of automatic mode that break the checks of manual profiles (supports of known, distinct
-        SKUs, positive weights, probabilities that sum to 1, an ``alpha`` above 0 in advanced mode; ``validate`` reads
-        them only in manual mode, X-13) or whose construction record is not that of the current parameters (D-49), a
-        profile without ``alpha`` (D-50), and in simplified mode a missing or stale calibration (D-48); for a custom
-        composition, no composer, or one whose identity or version is not the record's (D-60, P4-D4). The rest of the
-        configuration is ``validate``'s."""
+        """Check that this factory can serve a configuration; ``build_plant`` calls it before it builds anything.
+
+        The rest of the configuration is ``validate``'s.
+
+        Args:
+            config: The plant's configuration.
+
+        Raises:
+            ConfigError: Listing every problem. There is no composition. For profiles: a composer is given;
+                automatic mode lacks its saved profiles or construction record; the saved profiles of automatic mode
+                break the checks of manual profiles (supports of known, distinct SKUs, positive weights,
+                probabilities that sum to 1, an ``alpha`` above 0 in advanced mode), or their construction record is
+                not that of the current parameters; a profile has no ``alpha``; in simplified mode the calibration
+                is missing or stale. For a custom composition: no composer, or one whose identity or version is not
+                the record's. ``prepare_demand(config)`` repairs what it can.
+        """
         problems = _problems(config, self.composer)
         if problems:
             raise ConfigError(problems)
 
     def __call__(self, context: DemandContext) -> BuiltinGenerator:
-        """A new generator for one run (D-03)."""
+        """A new generator for one run."""
         return BuiltinGenerator(context, self.composer)
 
 
 def builtin_demand(*, composer: Composer | None = None) -> BuiltinDemand:
-    """The built-in demand factory, with `composer` for a custom composition (D-60, P4-D4)."""
+    """Make the built-in demand factory, to give to ``build_plant`` as ``demand``.
+
+    Its generators draw each order from three components, each on its own random stream: the arrival process
+    (``order_interarrival_time``), the composition (the profiles of the configuration, or `composer`) and the truck
+    times (``order_lead_time`` and ``arrival_deviation``). With profiles, the configuration must be prepared first
+    with :func:`prepare_demand`.
+
+    Args:
+        composer: The composer of a custom composition (``demand.composition`` a ``CustomComposer`` record); its
+            ``identity`` and ``version`` must be the record's. None for a composition by profiles.
+
+    Returns:
+        The factory. ``build_plant`` calls its ``check(config)`` before it builds anything.
+    """
     return BuiltinDemand(composer=composer)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# The report (D-31, D-32, D-47, D-48, D-54)
+# The report
 
 
 @dataclass(frozen=True)
 class ShareDeviation:
-    """D-48: the deviation of a SKU's (``key`` its id) or a class's (``key`` ``"class:<c>"``) expected share from its
+    """The deviation of a SKU's (``key`` its id) or a class's (``key`` ``"class:<c>"``) expected share from its
     initial target, in exact fractions; `lost` when the target is positive and the current share 0 (a warning)."""
 
     key: str
@@ -582,12 +607,21 @@ def _number(value: float) -> float | None:
 
 @dataclass(frozen=True)
 class DemandReport:
-    """The demand of a configuration before the run (D-31, D-47, D-48, D-54): the `expected` summary of the prepared
-    profiles (empty for a custom composer, D-32); the `ranking` of the SKUs by decreasing exact expected share, shares
-    within X-06's tolerance tied and ties in master order, with their classes and float shares (D-47); `notices`
-    (D-47's class overlaps and D-32's SKUs without expected demand, or the absence of expected values for a composer);
-    `warnings` (D-48's lost shares); the `deviations` from the construction's targets (D-48, empty without a
-    construction record); and the construction and calibration records."""
+    """The demand of a configuration before the run.
+
+    Attributes:
+        expected: The expected summary of the prepared profiles: per SKU its pallet share, presence and mean
+            quantity when present, the share of mono-SKU orders and the class shares. Empty for a custom composer.
+        ranking: The SKUs by decreasing exact expected share, each with its class and float share; shares within
+            1e-12 of each other are tied, and ties keep master order.
+        notices: Information, never errors: a class whose least share does not exceed the greatest share of the
+            class after it, a SKU without expected demand, or the absence of expected values for a composer.
+        warnings: One for every SKU whose initial target was positive and whose expected share is now 0.
+        deviations: The deviation of each SKU's and class's share from the construction's targets; empty without a
+            construction record.
+        construction: The record of the automatic construction, when there is one.
+        calibration: The record of the calibration, when there is one.
+    """
 
     expected: Summary
     ranking: tuple[tuple[str, str | None, float], ...]
@@ -598,10 +632,17 @@ class DemandReport:
     calibration: CalibrationRecord | None
 
     def versus(self, observed: Summary) -> tuple[dict[str, Any], ...]:
-        """The expected values beside the observed ones (D-31): one row per SKU of `observed` (``kind`` ``"sku"``:
+        """The expected values beside the observed ones: one row per SKU of `observed` (``kind`` ``"sku"``:
         share, presence and mean when present, expected and observed, and the observed count), one per class
         (``"class"``: the share) and one for the share of mono-SKU orders (``"mono"``). An expected value that the
-        report does not have (a custom composer's) is None."""
+        report does not have (a custom composer's) is None.
+
+        Args:
+            observed: The observed summary of a run's orders, from ``observed_summary``.
+
+        Returns:
+            The rows, each a dictionary.
+        """
         expected = {line.sku: line for line in self.expected.skus}
         rows: list[dict[str, Any]] = []
         for line in observed.skus:
@@ -643,7 +684,11 @@ class DemandReport:
 
     def to_dict(self) -> dict[str, Any]:
         """The report as JSON-ready data: exact values as decimal text (or ``p/q``), floats as they are, an undefined
-        value as None."""
+        value as None.
+
+        Returns:
+            A dictionary.
+        """
         return _plain(dataclasses.asdict(self))
 
 
@@ -657,7 +702,8 @@ class PreparedDemand:
 
 
 def _overlaps(lines: Sequence[SkuSummary], shares: Mapping[str, Fraction]) -> list[Problem]:
-    """D-47, recomputed after an edit (D-48): for each pair A-B, B-C and A-C of non-empty classes, a notice when the
+    """The class-overlap notices, recomputed from the current profiles: for each pair A-B, B-C and A-C of non-empty
+    classes, a notice when the
     minimum expected share of the preceding class is not greater than the maximum of the following one, ties
     included."""
     members: dict[str, list[tuple[str, Fraction]]] = {}
@@ -678,7 +724,7 @@ def _overlaps(lines: Sequence[SkuSummary], shares: Mapping[str, Fraction]) -> li
                     f"the minimum expected share {format(float(low[1]), '.10g')} of class {first} (SKU {low[0]!r}) is "
                     f"not greater than the maximum expected share {format(float(high[1]), '.10g')} of class {second} "
                     f"(SKU {high[0]!r}); classes are not reassigned from shares and nothing is corrected",
-                    "D-47",
+                    "class_share_order",
                     "notice",
                 )
             )
@@ -686,20 +732,20 @@ def _overlaps(lines: Sequence[SkuSummary], shares: Mapping[str, Fraction]) -> li
 
 
 def _not_greater(low: Fraction, high: Fraction) -> bool:
-    """``low <= high``, with values within X-06's tolerance (1e-12, absolute and relative) taken as tied: the saved
+    """``low <= high``, with values within the tolerance (1e-12, absolute and relative) taken as tied: the saved
     weights are the decimal text of floats, so a tie of the construction's exact targets may be broken by a rounding
-    in either direction (D-47 counts ties)."""
+    in either direction, and a tie counts as an overlap."""
     return low <= high or _tied(low, high)
 
 
 def _tied(a: Fraction, b: Fraction) -> bool:
-    """Whether `a` and `b` are within X-06's tolerance (1e-12, absolute and relative) of each other."""
-    return abs(a - b) <= max(_X06 * max(abs(a), abs(b)), _X06)
+    """Whether `a` and `b` are within the tolerance (1e-12, absolute and relative) of each other."""
+    return abs(a - b) <= max(_SUM_TOLERANCE * max(abs(a), abs(b)), _SUM_TOLERANCE)
 
 
 def _ranking(lines: Sequence[SkuSummary], shares: Mapping[str, Fraction]) -> tuple[tuple[str, str | None, float], ...]:
-    """D-47's ranking: the SKUs (`lines` in master order) by decreasing exact expected share, ties in master order. A
-    share within X-06's tolerance of the one ranked before it is tied with it, so that a tie of the construction's
+    """The ranking: the SKUs (`lines` in master order) by decreasing exact expected share, ties in master order. A
+    share within the tolerance of the one ranked before it is tied with it, so that a tie of the construction's
     targets, which the saved decimal text of floats may break by a rounding, is not ordered by that rounding: each run
     of tied shares keeps master order."""
     order = {line.sku: i for i, line in enumerate(lines)}
@@ -721,7 +767,7 @@ def _ranking(lines: Sequence[SkuSummary], shares: Mapping[str, Fraction]) -> tup
 def _deviations(
     record: ConstructionRecord, skus: Sequence[str], shares: Mapping[str, Fraction]
 ) -> tuple[tuple[ShareDeviation, ...], tuple[Problem, ...]]:
-    """D-48: each SKU's and class's deviation from its initial target, and a warning for every SKU whose target was
+    """Each SKU's and class's deviation from its initial target, and a warning for every SKU whose target was
     positive and whose expected share is now 0. Nothing is rebalanced."""
     deviations: list[ShareDeviation] = []
     warnings: list[Problem] = []
@@ -737,7 +783,7 @@ def _deviations(
                     repr(sku),
                     f"the SKU {sku!r} had the initial target share {decimal_text(target)} and the edited profiles give "
                     "it an expected share of 0; nothing is rebalanced",
-                    "D-48",
+                    "lost_share",
                     "warning",
                 )
             )
@@ -751,13 +797,13 @@ def _deviations(
 
 
 def _custom_report(composition: CustomComposer) -> DemandReport:
-    """D-32: a composer declares no theoretical probabilities, so the report holds no expected values."""
+    """A composer declares no theoretical probabilities, so the report holds no expected values."""
     notice = Problem(
         _BASE,
         repr(_name(composition)),
         f"the custom composer {_name(composition)} declares no theoretical probabilities: the report gives no expected "
         "values, and only the observed absence of a SKU is reported; nothing is inferred about its probability",
-        "D-32",
+        "absent_sku",
         "notice",
     )
     empty = Summary((), math.nan, {}, None, (notice,))
@@ -765,22 +811,37 @@ def _custom_report(composition: CustomComposer) -> DemandReport:
 
 
 def prepare_demand(config: PlantConfig, *, composer: Composer | None = None) -> PreparedDemand:
-    """Prepare the demand of `config` for the built-in generator and report it (P4-D3, D-31, D-47 to D-49, D-54).
+    """Prepare the demand of a configuration for the built-in generator, and report it.
 
-    The validation errors of the composition and of the SKUs and ``Q`` it reads are raised first (``ConfigError``).
-    For profiles: in automatic mode without saved profiles and construction record, the profiles are constructed
-    (:func:`~simulatte.intralogistics.plant.construction.construct_profiles`, D-44 to D-49); saved ones are used as
-    they are, checked as manual profiles and against their construction record, a construction made under other
-    parameters than the current ones being refused (D-49) rather than kept. Then the calibration (D-50 to D-54; in
-    simplified mode each ``alpha`` is computed, in advanced mode every profile must have one, D-50), the expected
-    summary with the D-32 notices, the ranking and D-47's notices over the expected shares, and, with a construction
-    record, the deviations from its targets with a warning for every lost share (D-48). Nothing is rebalanced. The
-    returned configuration holds the computed values with origin ``computed``: the profiles and the construction record
-    when they were constructed here, else only the computed ``alpha`` of each profile, and the calibration record.
+    Call it once, before the runs: nothing is constructed or calibrated when a plant is built, and replications use
+    the saved profiles.
 
-    For a custom composition (D-60) the configuration is returned unchanged with a report that has no expected values
-    and a notice (D-32); the composer must be the record's (P4-D4). An unreachable or non-converging calibration
-    raises its ``ConfigError`` (D-52 to D-54)."""
+    For a composition by profiles it works in three steps. In automatic mode without saved profiles, the profiles
+    are constructed (:func:`~simulatte.intralogistics.plant.construction.construct_profiles`); saved ones are used as
+    they are, after the checks of manual profiles and a comparison with their construction record. Then the
+    calibration: in simplified mode each profile's ``alpha`` is computed so that the expected share of mono-SKU
+    orders is ``mono_sku_percentage``; in advanced mode every profile must give one. Then the report. Nothing is
+    rebalanced.
+
+    For a custom composition the configuration is returned unchanged, with a report that has no expected values and
+    a notice.
+
+    Args:
+        config: The configuration; its counts and ``k`` may be absent.
+        composer: The composer of a custom composition; None for a composition by profiles.
+
+    Returns:
+        The configuration to build and run, and the demand report. The configuration holds the computed values with
+        origin ``computed``: the profiles and the construction record when they were constructed here, else only the
+        computed ``alpha`` of each profile, and the calibration record.
+
+    Raises:
+        ConfigError: The composition, the SKUs or ``Q`` have validation errors; saved profiles lack their
+            construction record, or were constructed under other parameters than the current ones (remove
+            ``profiles``, ``construction`` and ``calibration`` and prepare again); a profile lacks its ``alpha`` in
+            advanced mode; the calibration's target is unreachable or its search does not converge; or the composer
+            is not the record's.
+    """
     errors = [
         problem
         for problem in validate(config, complete=False)
@@ -797,7 +858,7 @@ def prepare_demand(config: PlantConfig, *, composer: Composer | None = None) -> 
         assert isinstance(composition, CustomComposer)
         return PreparedDemand(config, _custom_report(composition))
     if composer is not None:
-        raise ConfigError([problem for problem in _problems(config, composer) if problem.rule == "D-60"])
+        raise ConfigError([problem for problem in _problems(config, composer) if problem.rule == "custom_composer"])
     records = c.demand.skus
     Q = c.demand.Q
     assert records is not None and Q is not None
@@ -812,7 +873,7 @@ def prepare_demand(config: PlantConfig, *, composer: Composer | None = None) -> 
                         "missing",
                         "automatic mode needs the saved profiles with their construction record; the profiles "
                         "are saved and the record is not, so nothing is constructed again and nothing is discarded",
-                        "D-49",
+                        "stale_construction",
                     )
                 ]
             )
@@ -840,7 +901,7 @@ def prepare_demand(config: PlantConfig, *, composer: Composer | None = None) -> 
                 f"advanced mode needs the concentration alpha of every profile, and {spec.id!r} has none; the "
                 "constructed profiles are construct_profiles(config).profiles, to be saved with their alpha and the "
                 "record as construction",
-                "D-50",
+                "missing_alpha",
             )
             for i, spec in enumerate(specs)
             if spec.alpha is None
@@ -879,10 +940,21 @@ def prepare_demand(config: PlantConfig, *, composer: Composer | None = None) -> 
 
 
 def demand_shares(config: PlantConfig, *, composer: Composer | None = None) -> dict[str, Fraction] | None:
-    """The pallet shares the sizer needs (D-33, S-04, P4-D4): the exact shares of the saved profiles
-    (:func:`~simulatte.intralogistics.plant.profiles.exact_shares`), or the `composer`'s declared ``pallet_shares``
-    normalised exactly for a custom composition; None when there are none (profiles not saved, no composer, or a
-    composer that declares none). ``ValueError`` for declared shares whose sum is not positive."""
+    """The pallet share of each SKU, as the sizer needs them.
+
+    Args:
+        config: The configuration, prepared when its composition is by profiles.
+        composer: The composer of a custom composition.
+
+    Returns:
+        The exact shares of the saved profiles
+        (:func:`~simulatte.intralogistics.plant.profiles.exact_shares`), or for a custom composition the composer's
+        declared ``pallet_shares`` normalised exactly; None when there are none (profiles not saved, no composer,
+        or a composer that declares none). Pass it to ``DemandSummary.from_config(config, pallet_shares=...)``.
+
+    Raises:
+        ValueError: The composer's declared shares do not have a positive sum.
+    """
     composition = config.demand.composition
     if isinstance(composition, Profiles):
         return None if composition.profiles is None else exact_shares(composition.profiles)

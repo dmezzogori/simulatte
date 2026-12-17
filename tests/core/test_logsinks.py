@@ -120,8 +120,8 @@ def test_debug_mode_validates_extra() -> None:
 
 
 def test_debug_mode_freezes_extra() -> None:
-    """Event contents are immutable in debug mode (R30): a list in ``extra`` is recorded as a tuple, a copy the
-    caller can no longer change."""
+    """Event contents are immutable in debug mode: a list in ``extra`` is recorded as a tuple, a copy the
+    caller cannot change."""
     env = Environment(debug=True)
     values = [1, 2]
     env.info("frozen", values=values, table={"k": values})

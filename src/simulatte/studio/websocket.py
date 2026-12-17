@@ -13,7 +13,7 @@ import re
 MAX_MESSAGE = 256 << 10
 MAX_MESSAGES = 256
 MAX_QUEUE_BYTES = 4 << 20
-# Experiment commands fence on run ids and store state, not on the project revision (design 7):
+# Experiment commands fence on run ids and store state, not on the project revision:
 # their envelope may omit ``revision``, and a present one is validated but never compared.
 EXPERIMENT_COMMANDS = frozenset(
     (

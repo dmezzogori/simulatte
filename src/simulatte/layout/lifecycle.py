@@ -91,7 +91,7 @@ class PreparationCoordinator:
     def values(self) -> ResolvedValues:
         """The layers resolved with the current declarations and targets.
 
-        Attaching a target while declaring only marks them stale (spec §9): they are resolved again on the next read,
+        Attaching a target while declaring only marks them stale: they are resolved again on the next read,
         so attaching many entities before preparation resolves the layers once, not once per entity.
         """
         if self._stale:

@@ -1,9 +1,9 @@
-"""Experiment results: per-configuration intervals and paired comparisons (design 5, D98).
+"""Experiment results: per-configuration intervals and paired comparisons.
 
 Observations are the replication-level KPI scalars of succeeded or reused replications;
 samples inside a run are never read. Configuration labels, counts and the
 ``mixed_runtime`` flags come from :func:`simulatte.execution.scheduler.report`. Each listed
-replication with a result also names the SHA-256 of every artifact it published (W91): the
+replication with a result also names the SHA-256 of every artifact it published: the
 demand trace of a plant, for one, whose hash is the identity of the demand it faced.
 """
 
@@ -36,6 +36,11 @@ class Row:
     n_succeeded: int
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the row as plain data.
+
+        Returns:
+            The row's fields, with the estimate as a dictionary.
+        """
         return {
             "configuration": self.configuration,
             "label": self.label,
@@ -56,6 +61,11 @@ class PairedRow:
     removed_by_failure: int  # indices where either side failed with a RunFailure
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the row as plain data, without the differences of each replication index.
+
+        Returns:
+            The row's fields, with the estimate of the differences as a dictionary.
+        """
         # The per-index differences stay out of the document to keep it bounded.
         return {
             "configuration": self.configuration,
@@ -72,14 +82,23 @@ class PairedRow:
 class Missing:
     """A replication that has no result (failed, cancelled, lost, or not finished).
 
-    One that failed with a :class:`~simulatte.failures.RunFailure` also has its kind, the instant of the failure, its
-    KPIs over the window up to that instant and the failure's diagnosis (``Diagnosis.to_dict()`` as the child stored
-    it); the four are None for every other replication, and the diagnosis is None for a store written before it was
-    kept. ``kpis`` holds the finite numbers only: a KPI that is infinite or NaN at the failure (a mean over an empty
-    window, for example) is left out, so that the report stays plain JSON. ``error`` is the message its last attempt
-    ended with, the failure's or the text of an exception in the model (None when the attempt kept none), so that a
-    replication in error can be read; ``exception`` is the name of that exception's type (``KeyError``), None when
-    the attempt did not report one.
+    ``failure_kind``, ``stopped_at``, ``kpis`` and ``diagnosis`` are set for a replication that failed with a
+    :class:`~simulatte.failures.RunFailure`, and None for every other one.
+
+    Attributes:
+        configuration: The index of the configuration in the experiment's configurations, not its label.
+        index: The replication index.
+        status: The replication's state.
+        attempt: The id of its last attempt, or None.
+        failure_kind: The kind of the run failure.
+        stopped_at: The instant of the failure.
+        kpis: The KPIs over the window up to that instant; finite numbers only, so a KPI that is infinite or NaN
+            at the failure (a mean over an empty window, for example) is left out and the report stays plain JSON.
+        diagnosis: The failure's diagnosis, as ``Diagnosis.to_dict()``; None also for a store written by an older
+            version.
+        error: The message the last attempt ended with, the failure's or the text of an exception in the model;
+            None when the attempt kept none.
+        exception: The name of that exception's type (``KeyError``); None when the attempt reported none.
     """
 
     configuration: int
@@ -94,6 +113,11 @@ class Missing:
     exception: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the entry as plain data.
+
+        Returns:
+            The entry's fields by name.
+        """
         return {
             "configuration": self.configuration,
             "index": self.index,
@@ -125,7 +149,15 @@ def _finite(values: Mapping[str, Any] | None) -> dict[str, float] | None:
 
 
 class ExperimentReport:
-    """Statistics over the stored results of one experiment run."""
+    """Statistics over the stored results of one experiment run.
+
+    Args:
+        store: The open run store of the project.
+        run_id: The id of the run, as :func:`~simulatte.experiments.run` returns it.
+
+    Raises:
+        KeyError: The store has no run with this id.
+    """
 
     def __init__(self, store: RunStore, run_id: str):
         self.run_id = run_id
@@ -159,7 +191,15 @@ class ExperimentReport:
         return [item["label"] for item in self._summary["configurations"]]
 
     def table(self, level: float, *, bonferroni: bool = False) -> list[Row]:
-        """A row per configuration and KPI; ``bonferroni`` adjusts for the number of rows."""
+        """The estimate of each KPI in each configuration.
+
+        Args:
+            level: The confidence level of the intervals, for example 0.95.
+            bonferroni: Whether to adjust the level for the number of rows, so that the intervals hold together.
+
+        Returns:
+            A row per configuration and KPI.
+        """
         labels = self._labels()
         effective = self._level(level, len(labels) * len(self._kpis), bonferroni)
         return [
@@ -175,7 +215,16 @@ class ExperimentReport:
         ]
 
     def paired(self, baseline_label: str, level: float, *, bonferroni: bool = False) -> list[PairedRow]:
-        """Each other configuration minus the baseline, per KPI, paired by replication index."""
+        """The difference of each other configuration from a baseline, paired by replication index.
+
+        Args:
+            baseline_label: The label of the baseline configuration.
+            level: The confidence level of the intervals, for example 0.95.
+            bonferroni: Whether to adjust the level for the number of comparisons.
+
+        Returns:
+            A row per other configuration and KPI; a difference is the configuration minus the baseline.
+        """
         labels = self._labels()
         if baseline_label not in labels:
             raise ValueError(f"Unknown baseline {baseline_label!r}; configurations: {', '.join(labels)}")
@@ -195,7 +244,11 @@ class ExperimentReport:
         return rows
 
     def missing(self) -> list[Missing]:
-        """Replications without a result, in dispatch order."""
+        """The replications without a result.
+
+        Returns:
+            One entry each, in dispatch order.
+        """
         return [
             Missing(
                 item["configuration"],
@@ -214,19 +267,32 @@ class ExperimentReport:
         ]
 
     def same_replications(self) -> bool:
-        """Whether every configuration has a result at the same replication indices, so that its pointwise rows are
-        over the same replications as every other's (a KPI that a replication did not report aside)."""
+        """Whether every configuration has a result at the same replication indices.
+
+        Returns:
+            True when the rows of every configuration are over the same replications.
+        """
         return all(indices == self._with_result[0] for indices in self._with_result)
 
     def artifacts(self, configuration: int, index: int) -> dict[str, str]:
-        """The artifacts a replication with a result published, ``{path: "sha256:<hex>"}`` by path, the form of
-        ``DemandTrace.sha256``; empty for a replication without a result or that published none."""
+        """The files a replication published beside its result.
+
+        Args:
+            configuration: The index of the configuration.
+            index: The index of the replication.
+
+        Returns:
+            ``{path: "sha256:<hex>"}``; empty for a replication without a result or that published none.
+        """
         return {path: "sha256:" + digest for path, digest in self._artifacts.get((configuration, index), {}).items()}
 
     def failures(self) -> dict[str, int]:
-        """The count of replications that failed with a RunFailure, by kind (kinds sorted).
+        """The replications that failed with a ``RunFailure``, counted by kind.
 
         A replication that ended in any other error is missing but is not counted here.
+
+        Returns:
+            The counts by failure kind, kinds sorted.
         """
         counts: dict[str, int] = {}
         for item in self._replications:
@@ -246,11 +312,18 @@ class ExperimentReport:
         bonferroni: bool = False,
         configuration: int | None = None,
     ) -> dict[str, Any]:
-        """The report as plain data. ``pointwise`` is False only when ``bonferroni`` adjusts the level.
+        """The report as plain data.
 
-        ``m`` and ``effective_level`` describe the table's family of intervals; a baseline adds
-        ``paired_m`` and ``paired_effective_level`` for the comparison family. ``configuration``
-        lists only that configuration's replications, so each one stays reachable under the cap.
+        Args:
+            level: The confidence level of the intervals, for example 0.95.
+            baseline: The label of a baseline configuration; adds the paired comparisons.
+            bonferroni: Whether to adjust the level for the number of intervals.
+            configuration: List only this configuration's replications.
+
+        Returns:
+            The report. ``pointwise`` is False only when `bonferroni` adjusts the level; ``m`` and ``effective_level``
+            describe the table's family of intervals, and ``paired_m`` and ``paired_effective_level`` that of the
+            comparisons.
         """
         if configuration is not None and (
             type(configuration) is not int or not 0 <= configuration < len(self._observations)

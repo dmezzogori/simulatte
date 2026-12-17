@@ -1,17 +1,17 @@
-"""The traffic controller that enforces occupancy with claims (spec §6, §7).
+"""The traffic controller that enforces occupancy with claims.
 
 An AGV asks :class:`ReservationController` for a :class:`~simulatte.intralogistics.network.Claim` and gets all of it or
-waits. The controller orders pending claims by priority and request counter behind the fairness gate of §7.4 and grants
-those that are admissible (§7.3). Its :class:`~simulatte.intralogistics.traffic_holdings.HoldingsLedger` keeps the
-holdings of every resource, frees them on release (§7.5) and records them in the entities: each segment, zone and
+waits. The controller orders pending claims by priority and request counter behind the fairness gate and grants
+those that are admissible. Its :class:`~simulatte.intralogistics.traffic_holdings.HoldingsLedger` keeps the
+holdings of every resource, frees them on release and records them in the entities: each segment, zone and
 corridor is an entity (``segment``, ``zone``, in :mod:`~simulatte.intralogistics.traffic_entities`); nodes record their
 holders in the existing ``node`` entities. ``traffic.reserved`` and ``traffic.released`` carry every change of that
 state.
 
 An AGV that stops on a pending claim opens a wait (``traffic.wait_started``). The controller then asks idle blockers
-to make way (§7.10), looks for a deadlock among the waiting AGVs (§7.8) and asks the policy how the AGV reacts
-(§7.9), staging the first reaction that the travel's hooks accept; reviews follow on a timer only while the network
-changes (T23).
+to make way, looks for a deadlock among the waiting AGVs and asks the policy how the AGV reacts, staging the first
+reaction that the travel's hooks accept; reviews follow on a timer only while the network
+changes.
 """
 
 from __future__ import annotations
@@ -77,7 +77,7 @@ __all__ = ["ReservationController", "SegmentBinding", "ZoneBinding"]
 class _Pending:
     """A pending claim: the request (with its full claim), its queue key and, once the AGV stopped, its wait.
 
-    What the claim still needs is determined from the current holdings whenever it is tested (spec §7.5).
+    What the claim still needs is determined from the current holdings whenever it is tested.
     """
 
     request: ClaimRequest
@@ -102,26 +102,36 @@ class _Pending:
 
 
 class ReservationController:
-    """Grants claims all or nothing and enforces the occupancy of nodes, segments, zones and corridors (spec §7.7).
+    """Traffic controller that grants claims all or nothing and enforces the occupancy of nodes, segments, zones and
+    corridors.
 
-    ``graph`` is ``layout.graph()`` of the environment's layout; the controller is constructed before the layout is
-    prepared, which hands it the resolved network. The :class:`TrafficNetwork` is built by an activation initializer
-    registered here, from the graph, the capacities (those declared on the network, then the parking areas and charging
-    stations of the registered fleets, then ``node_capacity``), the zones declared on the network and the derivation
-    flags; no corridor is derived with a node of a staging row among its nodes (the nodes of the lanes of the
-    environment's live holders, ``lanes.live_lanes``; ruling R1), so that a row's lane zone alone governs it, nor with a
-    node whose id is in ``no_corridor`` (node ids a model leaves out of corridor derivation, empty by default; the plant
-    passes the nodes of its aisle zones, W72). An id of ``no_corridor`` that is not a node of the graph raises
-    ``ValueError`` at activation, also with ``derive_corridors`` false, and a single string ``TypeError`` at
-    construction. Its warnings are logged once. The same initializer attaches one ``segment`` entity per
-    segment and one ``zone`` entity per zone and corridor, each group in id order. Fleets must register before
-    activation and their vehicle types must have a ``length``. ``policy`` defaults to
-    :class:`~simulatte.intralogistics.traffic_policy.StandardTrafficPolicy`.
-    ``ledger`` (a :class:`~simulatte.intralogistics.traffic_holdings.HoldingsLedger`) holds who holds what. It is the
-    read API of the holdings for views and test helpers; only the controller changes it, and nothing outside the
-    controller may.
-    ``priority_fn`` (an AGV's priority, higher first; 0 for every AGV by default) must be a pure function of the
-    model's state, and how many times it is called is not specified.
+    Construct it before the layout is prepared, and give it to each fleet as `traffic_controller`. Fleets register
+    before activation and their vehicle types must have a ``length``. At activation the controller derives its
+    resources from the network (node capacities, segments, zones, corridors, dead-end branches) and logs the
+    network's warnings once. The traffic reference page states how each is derived and the rules of claims, waits
+    and deadlocks.
+
+    Attributes:
+        ledger: A :class:`~simulatte.intralogistics.traffic_holdings.HoldingsLedger` that records who holds what.
+            Read it freely; only the controller changes it.
+        view: The read-only :class:`~simulatte.intralogistics.traffic.TrafficView` of the network and its traffic.
+
+    Args:
+        env: The environment.
+        graph: The handle of the network, ``env.layout.graph()``.
+        node_capacity: The capacity of a node that declares none.
+        derive_corridors: Whether single-lane stretches between junctions become corridors, which vehicles enter in one
+            direction at a time.
+        hold_back_dead_ends: Whether a vehicle is held back from a dead-end branch that another vehicle occupies.
+        policy: How a waiting vehicle reacts. Defaults to
+            :class:`~simulatte.intralogistics.traffic_policy.StandardTrafficPolicy`.
+        priority_fn: The priority of a vehicle's claims, higher first; 0 for every vehicle by default. It must be a pure
+            function of the model's state; how many times it is called is not specified.
+        no_corridor: Ids of nodes to leave out of corridor derivation.
+
+    Raises:
+        TypeError: `no_corridor` is a single string.
+        ValueError: At activation: an id of `no_corridor` is not a node of the graph.
     """
 
     controls_occupancy = True
@@ -157,16 +167,17 @@ class ReservationController:
         self._queue: list[_Pending] = []  # sorted by key
         self._pending: dict[AGV, _Pending] = {}
         self._counter = 0
-        self._changes = 0  # grants, releases and ends of a state that blocked a claim: a review is due after one (T23)
+        self._changes = 0  # grants, releases and ends of a state that blocked a claim: a review is due after one
         self._revision = 0  # changes of the queue and of the holdings: the view's count of pending claims lives by it
         self.view = ReservationView(self)
-        self._coordinator: Coordinator | None = None  # told of each release (W68); found at activation
+        self._coordinator: Coordinator | None = None  # told of each release; found at activation
         env.on_activate(self._finalize)
 
     # Layout and finalization
 
     @property
     def graph(self) -> LayoutGraph:
+        """The graph of the network; available once the layout is prepared."""
         if self._pending_graph is not None:
             pending(self, "graph")
         assert self._graph is not None
@@ -215,7 +226,7 @@ class ReservationController:
 
     def _no_corridor_nodes(self) -> frozenset[Node]:
         """The nodes of ``no_corridor``; ``ValueError`` naming the ids that are not nodes of the graph. With the nodes
-        of the live lanes (ruling R1) they are the nodes no corridor is derived over."""
+        of the live lanes they are the nodes no corridor is derived over."""
         by_id = {node.id: node for node in self.graph.nodes}
         unknown = sorted(self._no_corridor - by_id.keys())
         if unknown:
@@ -225,7 +236,15 @@ class ReservationController:
     # Protocol
 
     def register_fleet(self, fleet: Fleet) -> None:
-        """Take the vehicles and facilities of `fleet` into account; only before activation."""
+        """Take the vehicles and facilities of `fleet` into account. A ``Fleet`` built with this controller calls it.
+
+        Args:
+            fleet: A fleet of the environment, registered before activation.
+
+        Raises:
+            RuntimeError: The environment is already activated.
+            ValueError: A vehicle type of the fleet has no ``length``.
+        """
         if self._network is not None:
             raise RuntimeError("register_fleet: the traffic network is already built; register before activation")
         for agv in fleet.vehicles:
@@ -234,10 +253,15 @@ class ReservationController:
         self._fleets.append(fleet)
 
     def place(self, agv: AGV, node: Node) -> None:
-        """Hold `node` and every zone and corridor containing it (a corridor without orientation) for `agv`.
+        """Hold `node` and every zone and corridor containing it for `agv`.
 
-        Raises `RuntimeError`, naming the resource and its capacity, when one of them is full, and `ValueError` when the
-        AGV's type has no length.
+        Args:
+            agv: The vehicle placed.
+            node: The node it stands on.
+
+        Raises:
+            RuntimeError: The node, a zone or a corridor is full; the error names it and its capacity.
+            ValueError: The vehicle's type has no length.
         """
         extent(agv)
         network = self.network
@@ -256,18 +280,35 @@ class ReservationController:
         self._scan()
 
     def next_claim(self, agv: AGV, route: Sequence[Node], index: int) -> Claim:
-        """The claim that starts at leg `index` of `route` (spec §7.2)."""
+        """The claim that starts at leg `index` of `route`.
+
+        Args:
+            agv: The travelling vehicle.
+            route: The nodes of its route.
+            index: The index of the leg the claim starts at.
+
+        Returns:
+            The resources the vehicle needs to go on from there.
+        """
         return self.network.claim(route, index)
 
     def request(self, agv: AGV, claim: Claim, hooks: WaitHooks) -> ClaimRequest:
-        """Ask for `claim` on behalf of `agv`; the returned request's event succeeds with ``Granted`` at the grant.
+        """Ask for `claim` on behalf of `agv`.
 
-        What the AGV already holds is dropped from the claim, except a corridor or a segment held in another direction
-        (spec §7.2), which is claimed again; if nothing is left the request is granted at once. An item named twice
-        counts once. ``priority_fn`` is read here, once; it must be a pure function of the model's state, and how many
-        times the controller calls it is not specified (the admissibility test of a claim reads it too). Raises
-        `RuntimeError` when the AGV already has a pending request and `ValueError` when its type has no length; the
-        queue is then unchanged.
+        What the vehicle already holds is dropped from the claim, except a corridor or a segment held in another
+        direction, which is claimed again. If nothing is left the request is granted at once.
+
+        Args:
+            agv: The travelling vehicle.
+            claim: The resources it asks for.
+            hooks: What the controller calls while the vehicle waits.
+
+        Returns:
+            The request; its event succeeds with ``Granted`` at the grant.
+
+        Raises:
+            RuntimeError: The vehicle already has a pending request. The queue is unchanged.
+            ValueError: The vehicle's type has no length. The queue is unchanged.
         """
         extent(agv)
         if agv in self._pending:
@@ -288,11 +329,14 @@ class ReservationController:
         return request
 
     def stopped(self, request: ClaimRequest) -> None:
-        """Open the wait of `request`, whose AGV is now at rest; nothing happens unless the request is still pending.
+        """Open the wait of `request`, whose vehicle is now at rest.
 
-        Emits ``traffic.wait_started``, asks idle blockers to make way (spec §7.10), runs deadlock detection (§7.8),
-        which fails the run for a deadlock that no resolution breaks, and, when the wait is still open, asks the policy
-        how it reacts (§7.9). Then the waits with no review left are checked (:meth:`_check_asleep`).
+        Emits ``traffic.wait_started``, asks idle blockers to make way, and runs deadlock detection, which fails the
+        run for a deadlock that no reaction breaks. When the wait is still open, the policy is asked how the vehicle
+        reacts. Nothing happens unless the request is still pending.
+
+        Args:
+            request: The pending request of the vehicle that stopped.
         """
         self._stop(request)
         self._check_asleep()
@@ -312,8 +356,8 @@ class ReservationController:
         waiting.node = node.id
         blockers = self._blocking(waiting)
         needed = self.ledger.needed(agv, request.claim)
-        agv._open_wait(waiting.since, waiting.node, needed, blockers)  # vehicle state, observed or not (map §6.2)
-        counted = count_traffic("waits", (agv,))  # the fleet's counter, observed or not (map §6.6)
+        agv._open_wait(waiting.since, waiting.node, needed, blockers)  # vehicle state, observed or not
+        counted = count_traffic("waits", (agv,))  # the fleet's counter, observed or not
         env = self._env
         if env.wants(TrafficWaitStarted):
             env.emit(
@@ -335,17 +379,15 @@ class ReservationController:
             self._schedule(waiting, kept.review_after)
 
     def idle(self, agv: AGV) -> None:
-        """`agv` has just come to rest without a travel where it stands, ``IDLE``, or its run stalled (spec §7.1,
-        §7.10): ask it to make way for the open waits it blocks when it is idle.
+        """Ask the idle `agv` to make way for the open waits it blocks.
 
-        The waits are taken in request order. An idle AGV's fleet is asked once (``make_way``: a ``Fleet`` passes the
-        call to its coordinator and refuses without one), with the policy's ``make_way_target`` for the first wait and
-        the AGVs of all of them as the concerned ones; a stalled AGV is not asked, and neither is the fleet when the
-        target is ``StayIdle()`` (design §5.4). When the AGV does not move (it has no fleet, the policy answered
-        ``StayIdle()``, the fleet refused, or it is stalled) each of those waits is checked for the stuck condition
-        (spec §7.9) now, with its blockers recomputed, since a sleeping wait has no review left to report it. This is
-        not a review: ``on_blocked`` is not called, no review is counted and no timer is scheduled. Then the waits with
-        no review left are checked (:meth:`_check_asleep`), whether or not the AGV blocks a wait.
+        The coordinator calls it for a vehicle that has become idle (the fleet does, when it has no coordinator), and
+        the travel executor when a vehicle's run stalls. An idle vehicle's fleet is asked once, with the policy's
+        ``make_way_target`` for the first wait in request order. When the vehicle does not move, each of those waits
+        is checked for the stuck condition now.
+
+        Args:
+            agv: The vehicle that came to rest.
         """
         self._idle(agv)
         self._check_asleep()
@@ -378,8 +420,10 @@ class ReservationController:
         ]
 
     def withdraw(self, request: ClaimRequest) -> None:
-        """Cancel `request` if it is still pending; an open wait ends with ``interrupted``. Then the waits with no
-        review left are checked (:meth:`_check_asleep`): a withdrawn claim may have gated one.
+        """Cancel `request` if it is still pending; an open wait ends with ``interrupted``.
+
+        Args:
+            request: The request to cancel.
         """
         self._withdraw(request)
         self._check_asleep()
@@ -396,27 +440,39 @@ class ReservationController:
     def release(self, agv: AGV, resources: Collection[Resource]) -> None:
         """Free the given resources that `agv` holds, and each zone or corridor whose last held member goes with them.
 
-        Resources the AGV does not hold are ignored, and so is a zone or corridor of which the AGV keeps a member. Three
-        containers stay (spec §7.5): one held ahead of entry (no member held), one named by the AGV's pending claim,
-        and a corridor left onto a port the AGV still holds, which then goes with that port. Each release is told to
-        the environment's coordinator (``Coordinator.released``, W68), as is every release of a retain and the end of a
-        both-directions state (:meth:`cleared`).
+        Resources the vehicle does not hold are ignored, and so is a zone or corridor of which it keeps a member.
+        Three containers stay: one held ahead of entry, one named by the vehicle's pending claim, and a corridor left
+        onto a port the vehicle still holds, which then goes with that port. Each release is told to the
+        environment's coordinator (``Coordinator.released``).
+
+        Args:
+            agv: The vehicle that holds them.
+            resources: The nodes and segments to free.
         """
         self._drop(agv, self.ledger.releasing(agv, resources, self._named(agv)))
 
     def retain(self, agv: AGV, resources: Collection[Resource]) -> None:
-        """Free everything `agv` holds except `resources`, the zones and corridors containing one of them, those its
-        pending claim names, and a corridor with an exit record whose port is kept, unless the AGV rests on that port
-        and its capacity is above 1: the travel ends there (spec §7.5)."""
+        """Free everything `agv` holds except `resources`.
+
+        Also kept are the zones and corridors containing one of them, those its pending claim names, and a corridor
+        with an exit record whose port is kept, unless the vehicle rests on that port and its capacity is above 1.
+
+        Args:
+            agv: The vehicle.
+            resources: The nodes and segments it keeps.
+        """
         self._drop(agv, self.ledger.retaining(agv, resources, self._named(agv)))
 
     def cleared(self, agv: AGV, resources: Collection[Resource]) -> None:
-        """The body of `agv`, as it arrived, no longer lies on `resources`, which it still holds (spec §7.1): end the
-        both-directions state of those that have it (§7.2); the others are ignored and nothing is released.
+        """End the both-directions state of the resources the body of `agv` no longer lies on.
 
-        Only when the state made a pending claim inadmissible at this instant does the end count as a change for the
-        reviews, as a release does (it wakes a sleeping wait, §7.9), and is the queue scanned (§7.4); an end that
-        blocked no pending claim changes nothing else.
+        The vehicle still holds them and nothing is released; resources without that state are ignored. The end
+        counts as a change for the waiting vehicles only when the state made a pending claim inadmissible at this
+        instant.
+
+        Args:
+            agv: The vehicle that arrived.
+            resources: The resources its body has left.
         """
         ledger = self.ledger
         ending = {resource for resource in resources if agv in ledger.both_directions(resource)}
@@ -449,7 +505,7 @@ class ReservationController:
         earlier: Iterable[_Pending],
         among: Collection[AGV] | None = None,
     ) -> Iterator[tuple[_Pending, ClaimItem]]:
-        """The earlier pending claims whose fairness gate (spec §7.4) holds the claim of `items` by `agv`, each with the
+        """The earlier pending claims whose fairness gate holds the claim of `items` by `agv`, each with the
         item it is gated on.
 
         A claim is gated on a segment or corridor ``r`` it names, and that its AGV does not hold, when an earlier,
@@ -513,13 +569,13 @@ class ReservationController:
                 self._take(agv, items)
                 waiting.request.event.succeed(Granted())
                 granted = True
-        for waiting in self._queue:  # dormant waits are reviewed once the network has changed (spec §7.9)
+        for waiting in self._queue:  # dormant waits are reviewed once the network has changed
             if waiting.dormant is not None and waiting.seen != self._changes:
                 delay, waiting.dormant = waiting.dormant, None
                 waiting.seen = self._changes  # the wake-up consumes the change
                 self._schedule(waiting, delay)
 
-    # Waits, reviews and deadlocks (spec §7.8-§7.10)
+    # Waits, reviews and deadlocks
 
     def _blocking(self, waiting: _Pending) -> tuple[Blocker, ...]:
         """The blockers of a pending claim: the AGVs whose holdings make one of its resources inadmissible, by the
@@ -553,8 +609,8 @@ class ReservationController:
         )
 
     def _make_way(self, wait: TrafficWait) -> None:
-        """Ask each idle blocker of a fleet to move out of the way, once (spec §7.10); a blocker for which the policy
-        answers ``StayIdle()`` is not asked, as if its fleet refused (design §5.4)."""
+        """Ask each idle blocker of a fleet to move out of the way, once; a blocker for which the policy
+        answers ``StayIdle()`` is not asked, as if its fleet refused."""
         view = self.view
         for blocker in wait.blockers:
             agv = blocker.agv
@@ -567,7 +623,7 @@ class ReservationController:
             agv.fleet.make_way(agv, target, concerned=concerned)
 
     def _react(self, waiting: _Pending, wait: TrafficWait) -> KeepWaiting | None:
-        """Try the reactions of ``on_blocked`` in order (spec §7.9): None when one was staged, otherwise the
+        """Try the reactions of ``on_blocked`` in order: None when one was staged, otherwise the
         ``KeepWaiting`` that ended the sequence (``KeepWaiting()`` when it ran out)."""
         for reaction in self._policy.on_blocked(wait, self.view):
             if isinstance(reaction, KeepWaiting):
@@ -611,11 +667,10 @@ class ReservationController:
         self._check_asleep()
 
     def _review(self, waiting: _Pending) -> None:
-        """A review: make way and ``on_blocked`` again, with the blockers recomputed before and after the make-way step
-        (spec §7.9).
+        """A review: make way and ``on_blocked`` again, with the blockers recomputed before and after the make-way step.
 
         When it keeps waiting with a delay, the next review is scheduled if a grant or release happened since the
-        previous review (or the opening, or the wake-up); otherwise the wait is dormant until the next one (T23).
+        previous review (or the opening, or the wake-up); otherwise the wait is dormant until the next one.
         """
         waiting.timer = None
         if self._pending.get(waiting.agv) is not waiting:  # the wait ended meanwhile
@@ -638,7 +693,7 @@ class ReservationController:
         self._report_stuck(waiting, wait.blockers)
 
     def _report_stuck(self, waiting: _Pending, blockers: tuple[Blocker, ...]) -> None:
-        """Emit ``traffic.wait_stuck`` and log a warning, once per wait, when the wait is stuck (spec §7.9); then do
+        """Emit ``traffic.wait_stuck`` and log a warning, once per wait, when the wait is stuck; then do
         the same, at once, for the open waits behind it.
 
         A wait behind a reported one may be stuck now and have no review left to report it (it sleeps), so each report
@@ -667,7 +722,7 @@ class ReservationController:
             return False
         waiting.stuck = True
         agv = waiting.agv
-        counted = count_traffic("stuck_waits", (agv,))  # the fleet's counter, observed or not (map §6.6)
+        counted = count_traffic("stuck_waits", (agv,))  # the fleet's counter, observed or not
         env = self._env
         if env.wants(TrafficWaitStuck):
             env.emit(
@@ -682,7 +737,7 @@ class ReservationController:
         return True
 
     def _check_asleep(self) -> None:
-        """Report the waits with no review left that are stuck (spec §7.9, "Waits with no review left").
+        """Report the waits with no review left that are stuck ("Waits with no review left").
 
         Called once at the end of each controller entry that is not a plain grant or release (:meth:`stopped`,
         :meth:`withdraw`, :meth:`idle` and a review on its timer), which covers a wait that opens, a pending claim that
@@ -745,7 +800,7 @@ class ReservationController:
 
     @staticmethod
     def _at_rest(blocker: Blocker) -> str | None:
-        """How the stuck rule of spec §7.9 sees `blocker`: ``STALLED`` for an AGV whose motion is stalled, else its
+        """How the stuck rule sees `blocker`: ``STALLED`` for an AGV whose motion is stalled, else its
         disposition name when it is idle or waiting; None when it moves or serves."""
         motion = blocker.agv.motion
         if motion is not None and motion.get("stalled"):
@@ -785,11 +840,11 @@ class ReservationController:
 
     def _end_wait(self, waiting: _Pending, reason: str) -> None:
         """Close the open wait of a claim that left the queue: drop its review, emit ``traffic.wait_ended`` and give the
-        vehicle back the state it waited in (``TRAFFIC_WAIT`` ends with the wait, design §5.7)."""
+        vehicle back the state it waited in (``TRAFFIC_WAIT`` ends with the wait)."""
         if not waiting.stopped:
             return
         timer = waiting.timer
-        if timer is not None:  # no timer survives its wait (T23)
+        if timer is not None:  # no timer survives its wait
             waiting.timer = None
             self._env.unschedule(timer)
         agv = waiting.agv
@@ -801,7 +856,7 @@ class ReservationController:
         agv._leave_traffic_wait()  # the vehicle is back in its travel state at once, not when its travel resumes
 
     def _reduce(self, waiters: list[_Pending], *, gates: bool) -> list[_Pending]:
-        """The waiters that cannot proceed even if every AGV outside them released everything (spec §7.8).
+        """The waiters that cannot proceed even if every AGV outside them released everything.
 
         Repeatedly removes a waiter whose claim is admissible given only the holdings of the remaining ones (and,
         with `gates`, not gated by an earlier remaining claim); the queue order is kept.
@@ -824,7 +879,7 @@ class ReservationController:
         return remaining
 
     def _detect(self) -> None:
-        """Deadlock detection and resolution among the stopped waiters (spec §7.8).
+        """Deadlock detection and resolution among the stopped waiters.
 
         Gating claims among the remainder of the reduction with gates are marked yielding and the queue is rescanned,
         without an event. A non-empty ``D`` goes to the policy; after a staged attempt and its rescan the reduction
@@ -848,7 +903,7 @@ class ReservationController:
             deadlocked = self._reduce([waiting for waiting in self._queue if waiting.stopped], gates=False)
 
     def _resolve(self, deadlocked: list[_Pending]) -> None:
-        """Stage the first attempt of ``on_deadlock`` that succeeds and rescan (spec §7.8); when none does, emit
+        """Stage the first attempt of ``on_deadlock`` that succeeds and rescan; when none does, emit
         ``traffic.deadlock`` with the action ``unresolved`` and fail the run (:meth:`_unresolved`)."""
         env = self._env
         ids = tuple(sorted(waiting.agv.id for waiting in deadlocked))
@@ -862,14 +917,14 @@ class ReservationController:
             tried[agv.id] = None
             action = self._attempt(waiting, reaction, "deadlock")
             if action is not None:
-                # each fleet's counter, observed or not (map §6.6), in the order of `ids`
+                # each fleet's counter, observed or not, in the order of `ids`
                 counted = count_traffic("deadlocks", sorted(members, key=lambda member: member.id))
                 if env.wants(TrafficDeadlock):
                     deltas = counter_deltas(Deltas.build(), "deadlocks", counted).done()
                     env.emit(TrafficDeadlock(agvs=ids, victim=agv.id, action=action, deltas=deltas))
                 self._scan()
                 return
-        # each fleet's counter, observed or not (map §6.6), in the order of `ids`
+        # each fleet's counter, observed or not, in the order of `ids`
         counted = count_traffic("deadlocks", sorted(members, key=lambda member: member.id))
         if env.wants(TrafficDeadlock):
             deltas = counter_deltas(Deltas.build(), "deadlocks", counted).done()
@@ -878,8 +933,8 @@ class ReservationController:
         self._unresolved(deadlocked, tuple(tried))
 
     def _unresolved(self, deadlocked: list[_Pending], tried: tuple[str, ...]) -> NoReturn:
-        """Fail the run with ``RunFailure(deadlock)`` for the deadlocked set `deadlocked` that no attempt broke (design
-        §5.7): the diagnosis names its vehicles, what each holds and what its claim still needs, in vehicle id order,
+        """Fail the run with ``RunFailure(deadlock)`` for the deadlocked set `deadlocked` that no attempt broke: the
+        diagnosis names its vehicles, what each holds and what its claim still needs, in vehicle id order,
         and the vehicles whose attempts were tried (``detail["victims_tried"]``, in the order first tried). Nothing is
         released."""
         env, ledger = self._env, self.ledger

@@ -1,4 +1,4 @@
-"""Facilities placed at the node they serve (studio map spec §6.3, §6.5)."""
+"""Facilities placed at the node they serve."""
 
 from __future__ import annotations
 
@@ -302,8 +302,8 @@ def test_node_ids_need_their_node_in_the_network():
 
 
 def test_a_bundle_of_0_18_0_with_a_warehouse_bound_to_its_nodes_is_refused_naming_the_kind():
-    """Review Focus 4 (W12, W13), finding I11: a layout bundle saved by 0.18.0, whose targets carry a ``warehouse``
-    with ``node_ids``, is refused by 0.19.0 with a ``LayoutError`` of code ``legacy-warehouse`` that says what it is
+    """A layout bundle saved by 0.18.0, whose targets carry a ``warehouse``
+    with ``node_ids``, is refused with a ``LayoutError`` of code ``legacy-warehouse`` that says what it is
     and what reads it, not a ``KeyError``; the target is the one a buffer has today with 0.18.0's kind. ``node_ids`` on
     any other kind is refused as invalid."""
     env = Environment(seed=1)
@@ -313,8 +313,9 @@ def test_a_bundle_of_0_18_0_with_a_warehouse_bound_to_its_nodes_is_refused_namin
     data = env.layout.prepare().bundle.to_dict()
     assert LayoutBundle.from_dict(data)["targets"]["Store"]["node_ids"] == ("Y",)
     legacy = (
-        "a target of kind 'warehouse' was written by simulatte 0.18.0; this version does not read it (0.19.0 "
-        "replaced warehouses with buffers). simulatte 0.18.0 reads it, and Studio opens a trace that holds it"
+        "a target of kind 'warehouse' was written by an older version of simulatte; this version does not read it. "
+        "Studio opens a trace that holds it; run the model again with this version, which places buffers where the "
+        "older one placed warehouses"
     )
     data["targets"]["Store"]["kind"] = "warehouse"
     with pytest.raises(LayoutError) as refused:
@@ -325,7 +326,11 @@ def test_a_bundle_of_0_18_0_with_a_warehouse_bound_to_its_nodes_is_refused_namin
         TargetMetadata("warehouse", node_ids=("Y",))
     assert str(refused.value) == legacy
     data["targets"]["Store"]["kind"] = "server"
-    with pytest.raises(LayoutError, match="node_ids requires a buffer, parking_area or charging_station") as other:
+    with pytest.raises(
+        LayoutError,
+        match="node_ids requires a buffer, parking_area, charging_station, stand, rack, staging_area, dock or "
+        "production_line target",
+    ) as other:
         LayoutBundle.from_dict(data)
     assert "got a target of kind 'server'" in str(other.value)
     assert [diagnostic.code for diagnostic in other.value.diagnostics] == ["invalid-layout"]
@@ -484,7 +489,7 @@ def test_the_corridor_and_the_advanced_example_give_the_positions_of_the_map_fix
     assert placed(corridor, "Siding") == (45.0, 6.0)
     assert dict(corridor["resolved"]["placements"]["Siding"]["footprint"])["width"] == 3.0
     advanced = example_bundle("intralogistics_advanced", plot=False)
-    expected = {  # a buffer on each bay its missions use (plan 1c, Task 16)
+    expected = {  # a buffer on each bay its missions use
         "Receiving": (20.0, 31.5),
         "Bulk Storage": (18.5, 0.0),
         "Bulk Storage In": (111.5, 30.0),

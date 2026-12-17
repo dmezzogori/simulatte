@@ -4,7 +4,7 @@ import { renderOverview } from "../src/overview-panel";
 import { loadFrame } from "../../../packages/scene/test/fixtures";
 import { FakeElement, html, install } from "./fake-dom";
 
-// The Overview panel's Yard and Orders sections (W100) as the panel writes them, in the fake DOM: their summary, one
+// The Overview panel's Yard and Orders sections as the panel writes them, in the fake DOM: their summary, one
 // plain line per truck or order, and, when the list is capped, "N more not shown." without the filter's hint (the
 // filter narrows vehicles, not these lists).
 

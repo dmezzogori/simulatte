@@ -1,197 +1,153 @@
-# Events & traces API
+# Events and traces
 
-The observable core of Simulatte: events and the bus, entities, deterministic randomness, the semantic digest, provenance, traces and KPI collectors. For a conceptual tour see the [Events, traces and KPIs guide](../guides/events-and-traces.md).
+This page lists what makes a run observable and reproducible: events and the bus, entities, random streams, the
+digest, the run manifest and traces. Use it to look up how to subscribe to events, declare an event or an
+entity of your own, and record or read a trace.
 
-The stable entry points are also exported from the top-level package: `Environment`, `Runner`, `Provenance`, `TraceRecorder`, `Trace`, `KPI`, `Collector`, `Event`, `DomainEvent` and `ObserverEvent`.
+[Events and KPIs](../observe/events-and-kpis.md) explains the model, and
+[Record and replay a trace](../observe/traces.md) the trace file. The
+[event catalogue](../reference/events.md) lists every event with its fields.
 
 ## Events
 
-Typed events, state deltas and the event bus (`simulatte.events`). Subscribe with `env.bus.subscribe(handler, types)`; emit with `env.emit` behind an `env.wants` guard. The [Events, traces and KPIs guide](../guides/events-and-traces.md) explains the model.
+Every state change is a typed event. Subscribe with `env.bus.subscribe(handler, types)`; emit with `env.emit`
+behind an `env.wants` guard.
 
 ::: simulatte.events.Event
-    options:
-      heading_level: 3
-      members: false
 
 ::: simulatte.events.DomainEvent
-    options:
-      heading_level: 3
-      members: false
 
 ::: simulatte.events.ObserverEvent
-    options:
-      heading_level: 3
-      members: false
 
 ::: simulatte.events.event_type
-    options:
-      heading_level: 3
-      members: false
 
 ::: simulatte.events.EventBus
-    options:
-      heading_level: 3
-      members: null
-      filters: ["!^_"]
 
 ::: simulatte.events.Subscription
-    options:
-      heading_level: 3
-      members: null
-      filters: ["!^_"]
 
 ::: simulatte.events.Deltas
-    options:
-      heading_level: 3
-      members: false
 
 ::: simulatte.events.DeltaBuilder
-    options:
-      heading_level: 3
-      members: false
+
+::: simulatte.events.apply_deltas
+
+::: simulatte.events.Catalog
+
+::: simulatte.events.CatalogEntry
+
+::: simulatte.events.FieldInfo
+
+::: simulatte.events.CATALOG
+
+
+## Built-in events
+
+The events of the core and of a shop floor. The events of a fleet are on
+[Metrics and events](intralogistics/metrics-and-events.md#events).
+
+::: simulatte.events.RunFailed
+
+::: simulatte.events.LogEvent
 
 ::: simulatte.events.KpiSample
-    options:
-      heading_level: 3
-      members: false
+
+::: simulatte.entities.EntityCreated
+
+::: simulatte.entities.EntityRetired
+
+::: simulatte.shopfloor.ShopFloorEntered
+
+::: simulatte.shopfloor.OperationStarted
+
+::: simulatte.shopfloor.OperationCompleted
+
+::: simulatte.shopfloor.ShopFloorWipUpdated
+
+::: simulatte.shopfloor.JobFinished
+
+::: simulatte.server.JobQueued
+
+::: simulatte.server.JobGranted
+
+::: simulatte.server.JobQueueLeft
+
+::: simulatte.server.JobReleased
+
+::: simulatte.server.ServerQueueReordered
+
+::: simulatte.server.ServerWorkCredited
+
+::: simulatte.psp.PspEntered
+
+::: simulatte.psp.PspExited
+
+::: simulatte.policies.PolicyDecision
+
 
 ## Entities
 
-Components that appear in events are entities with an id and a declared state schema (`simulatte.entities`); `env.entities` is the registry.
+A component that appears in events is an entity: it has an id and a declared state. `env.entities` is the
+registry.
 
 ::: simulatte.entities.Entity
-    options:
-      heading_level: 3
-      members: false
 
 ::: simulatte.entities.EntityRegistry
-    options:
-      heading_level: 3
-      members: null
-      filters: ["!^_"]
 
 ::: simulatte.entities.StateSchema
-    options:
-      heading_level: 3
-      members: false
 
 ::: simulatte.entities.FieldSpec
-    options:
-      heading_level: 3
-      members: false
 
 ::: simulatte.entities.base_kinds
-    options:
-      heading_level: 3
-      members: false
 
-## Randomness
 
-Named RNG streams and sampler binding (`simulatte.rng`); see `Environment.rng` and `Environment.bind`.
+## Random streams
+
+Each component draws from a named stream derived from the environment's seed. See `Environment.rng` and
+`Environment.bind`.
 
 ::: simulatte.rng.derive_seed
-    options:
-      heading_level: 3
-      members: false
 
 ::: simulatte.rng.SamplerDescription
-    options:
-      heading_level: 3
-      members: false
 
-## Digest and provenance
 
-The semantic digest, the fingerprint of a run and the run manifest.
+## Digest and manifest
+
+The digest is a hash of what a run did; two runs with the same digest took the same decisions. The manifest
+records what a run was made of.
 
 ::: simulatte.digest.SemanticDigest
-    options:
-      heading_level: 3
-      members: false
 
 ::: simulatte.digest.Fingerprint
-    options:
-      heading_level: 3
-      members: false
 
 ::: simulatte.provenance.Provenance
-    options:
-      heading_level: 3
-      members: false
 
 ::: simulatte.provenance.RunManifest
-    options:
-      heading_level: 3
-      members: null
-      filters: ["!^_"]
+
 
 ## Traces
 
-`TraceRecorder` writes a run to a trace file and `Trace` reads, seeks and verifies it (`simulatte.trace`).
+`TraceRecorder` writes a run to a file and `Trace` reads, seeks and verifies it.
 
 ::: simulatte.trace.TraceRecorder
-    options:
-      heading_level: 3
-      members: null
-      filters: ["!^_"]
 
 ::: simulatte.trace.ChunkLimits
-    options:
-      heading_level: 3
-      members: false
 
 ::: simulatte.trace.Trace
-    options:
-      heading_level: 3
-      members: null
-      filters: ["!^_"]
 
 ::: simulatte.trace.ReaderLimits
-    options:
-      heading_level: 3
-      members: false
 
 ::: simulatte.trace.TraceEvent
-    options:
-      heading_level: 3
-      members: false
 
 ::: simulatte.trace.ChunkInfo
-    options:
-      heading_level: 3
-      members: false
 
 ::: simulatte.trace.TraceCorrupted
+
+::: simulatte.trace.RecordType
     options:
-      heading_level: 3
-      members: false
+      show_if_no_docstring: true
 
-## KPIs and collectors
+::: simulatte.trace.Cursor
 
-KPI declarations, the `Collector` base class and observation windows (`simulatte.kpi`). The built-in collectors are documented under [Core](core.md#collectors) and [Intralogistics](intralogistics.md#metrics).
+::: simulatte.trace.KpiPoint
 
-::: simulatte.kpi.KPI
-    options:
-      heading_level: 3
-      members: false
-
-::: simulatte.kpi.Collector
-    options:
-      heading_level: 3
-      members: null
-      filters: ["!^_"]
-
-::: simulatte.kpi.Window
-    options:
-      heading_level: 3
-      members: false
-
-::: simulatte.kpi.TimeWeighted
-    options:
-      heading_level: 3
-      members: null
-      filters: ["!^_"]
-
-::: simulatte.kpi.observation_window
-    options:
-      heading_level: 3
-      members: false
+::: simulatte.trace.Outcome

@@ -1,23 +1,24 @@
-"""SR-01, SR-02 and SR-03A with the named reference policies (plan 4, Task 57; companion §16; design W85, W86, W88;
-P4-D15, P4-D16, P4-D18; the acceptance record's "Scenario runs").
+"""The small reference plant (``sr01_config()``), the small plant with batteries (``sr02_config()``) and the
+transverse plant (``sr03a_config()``) with the named reference policies.
 
 Every run uses ``plant_controller`` with registry names only (``named_controller(config,
-area_assignment="AssignAtRelease")``: SR-01's names, and ``ThresholdThenFull`` for SR-02's active battery; each run's
-values were derived by hand or measured under ``AssignAtRelease``, which these pinned runs name explicitly, W96) and
+area_assignment="AssignAtRelease")``: the reference set's names, and ``ThresholdThenFull`` for an active battery) and
 ``builtin_demand(composer=FixedComposer())``, with ``PlantInvariants`` after every event (and so, under
-``congestion``, plan 3's lane checks and W72's aisle check). The
-missions slots of SR-02 and SR-03A are Task 56's recording subclasses (``Checked``, ``CheckedC``), which decide as the
-registry's classes do and record each question.
+``congestion``, the checks of one vehicle per staging row and per rack aisle). Each run's values were derived by hand
+or measured under ``AssignAtRelease``, so these pinned runs name it. The missions slots of the last two plants are the
+recording subclasses of ``test_reference_missions`` (``Checked``, ``CheckedC``), which decide as the registry's
+classes do and record each question.
 
-- AC-55: SR-01's order 1 against the chronology derived by hand with W88's reservation
-  (``fixtures/sr01_order1_named_chronology.json``; the acceptance record's "SR-01 order 1 chronology with named
-  policies, reading R (reservation)"), by plan 3's comparison with rack positions compared by (rack, vertical, level)
-  (P4-D15); order 1's KPIs from a second run to :data:`KPI_HORIZON`.
-- SR-02 to its horizon: AC-48's facts again, and the first A mission confirmed at ``A-1``'s ``charging.left``.
-- AC-53: SR-03A (seed 20261129) under ``WaitOnly`` with an order every 300 s.
-- The SR-02 and AC-53 runs, made with the recording slots, have the digests of the names-only runs (:data:`DIGESTS`).
-- R-05: the digests of the three runs pinned and equal with and without a recorder and every collector, and in fresh
-  processes with different ``PYTHONHASHSEED``; a fourth run with drawn demand equal across processes, not pinned (W53).
+- The small reference plant's order 1 against the chronology derived by hand for the named policies
+  (``fixtures/sr01_order1_named_chronology.json``), by the comparison of ``test_chronology`` with rack positions
+  compared by (rack, vertical, level); order 1's KPIs from a second run to :data:`KPI_HORIZON`.
+- The small plant with batteries to its horizon: every vehicle charges before any mission, and the first A mission is
+  confirmed at ``A-1``'s ``charging.left``.
+- The transverse plant (seed 20261129) under ``WaitOnly`` with an order every 300 s.
+- The last two runs, made with the recording slots, have the digests of the names-only runs (:data:`DIGESTS`).
+- Observers change nothing: the digests of the three runs are pinned and equal with and without a recorder and every
+  collector, and in fresh processes with different ``PYTHONHASHSEED``; a fourth run with drawn demand is equal across
+  processes and not pinned, since drawn demand is not guaranteed equal across platforms.
 """
 
 from __future__ import annotations
@@ -80,7 +81,7 @@ from tests.intralogistics.plant.test_chronology import (
     expected_kpis,
 )
 from tests.intralogistics.plant.test_determinism import streams
-from tests.intralogistics.plant.test_generator import ac31_config
+from tests.intralogistics.plant.test_generator import automatic_profiles_config
 from tests.intralogistics.plant.test_reference_missions import Checked, CheckedC
 from tests.intralogistics.plant.test_sr01 import STEPS, Recorded, run_sr01
 
@@ -89,37 +90,39 @@ FIXTURE = Path(__file__).parent / "fixtures" / "sr01_order1_named_chronology.jso
 
 
 def sr03a_d_config() -> PlantConfig:
-    """SR-03A with an order every 300 s (Task 57, amended 2026-12-07): ``sr03a_config()`` with
-    ``demand.order_interarrival_time`` constant 300 s, under which the built-in generator issues eleven orders, from 300
-    to 3300 s (``sr03a_config()`` inherits SR-01's 600 s)."""
+    """The transverse plant with an order every 300 s: ``sr03a_config()`` with ``demand.order_interarrival_time``
+    constant 300 s, under which the built-in generator issues eleven orders, from 300 to 3300 s (``sr03a_config()``
+    itself has the small reference plant's 600 s)."""
     return sr03a_config().replace("demand.order_interarrival_time", Dist.constant(300))
 
 
 def drawn_config() -> PlantConfig:
-    """The plant of ``examples/plant_reference.py`` as the stage's amendment names it (AC-31's plant,
-    ``test_generator.ac31_config``): SR-01 with 12 SKUs, code shares 0.2, 0.3, 0.5, pallet shares 0.5, 0.3, 0.2, four
+    """The plant of ``examples/plant_reference.py`` (``test_generator.automatic_profiles_config``): the small
+    reference plant with 12 SKUs, code shares 0.2, 0.3, 0.5, pallet shares 0.5, 0.3, 0.2, four
     profiles, degrees 1 to 2, simplified mode at 45 %, ``Q`` 6, interarrival exponential(600), its profiles constructed
-    and calibrated (``prepare_demand``). Its lead time is SR-01's constant 1200 s, equal to ``k``."""
-    return prepare_demand(ac31_config()).config
+    and calibrated (``prepare_demand``). Its lead time is the small reference plant's constant 1200 s, equal to
+    ``k``."""
+    return prepare_demand(automatic_profiles_config()).config
 
 
 SCENARIOS: dict[str, tuple[Callable[[], PlantConfig], Callable[[], DemandFactory]]] = {
-    "SR-01": (sr01_config, lambda: builtin_demand(composer=FixedComposer())),
-    "SR-02": (sr02_config, lambda: builtin_demand(composer=FixedComposer())),
-    "SR-03A": (sr03a_d_config, lambda: builtin_demand(composer=FixedComposer())),
+    "sr01": (sr01_config, lambda: builtin_demand(composer=FixedComposer())),
+    "sr02": (sr02_config, lambda: builtin_demand(composer=FixedComposer())),
+    "sr03a": (sr03a_d_config, lambda: builtin_demand(composer=FixedComposer())),
     "drawn": (drawn_config, builtin_demand),
 }
-"""The four runs of R-05 (Task 57): SR-01, SR-02 and SR-03A with their fixed demand, and SR-01 with drawn demand
-(:func:`drawn_config`), each with the named policies."""
+"""The four runs whose digests are compared: the small reference plant, the small plant with batteries and the
+transverse plant with their fixed demand, and the small reference plant with drawn demand (:func:`drawn_config`), each
+with the named policies."""
 
 DIGESTS = {
-    "SR-01": "a388e35ec485b8a6fa5dbf759cec18532f704fab478b6faa8d38b1ddd9b5be59",
-    "SR-02": "b8a35b0094523c586ffc8d2c5fda5819c1f3a3470cb8f6e68b09c855f83b6bc3",
-    "SR-03A": "5e8ce30e1ede667a78487a75eff7ac249f3205a1181166ea351b2994f6d91fac",
+    "sr01": "a388e35ec485b8a6fa5dbf759cec18532f704fab478b6faa8d38b1ddd9b5be59",
+    "sr02": "b8a35b0094523c586ffc8d2c5fda5819c1f3a3470cb8f6e68b09c855f83b6bc3",
+    "sr03a": "5e8ce30e1ede667a78487a75eff7ac249f3205a1181166ea351b2994f6d91fac",
 }
-"""The digests of the three fixed-demand runs with the named policies, taken on CPython 3.14, again after W100's
-recorded yard and orders (R-05: equal on every supported interpreter). The drawn run's is not pinned: its demand is
-drawn (W53)."""
+"""The digests of the three fixed-demand runs with the named policies, equal on every supported interpreter. They
+cover the coordinator's recorded yard and orders. The drawn run's is not pinned: drawn demand is not guaranteed equal
+across platforms."""
 
 
 @dataclass
@@ -148,11 +151,10 @@ def run_named(
     before: Callable[[Named], None] | None = None,
 ) -> Named:
     """The scenario `name` of :data:`SCENARIOS` with `controller` (by default ``named_controller(config,
-    area_assignment="AssignAtRelease")``, W96) and its
-    demand, to its horizon within :data:`STEPS`; ``PlantInvariants`` after every event unless `invariants` is false;
-    with `trace` a full trace recorded there and closed, with `kpis` the plant's KPIs attached, with `digest` the
-    semantic digest enabled; with `record` every event and confirmed mission kept; `before` is called with the run
-    before it starts."""
+    area_assignment="AssignAtRelease")``) and its demand, to its horizon within :data:`STEPS`; ``PlantInvariants`` after
+    every event unless `invariants` is false; with `trace` a full trace recorded there and closed, with `kpis` the
+    plant's KPIs attached, with `digest` the semantic digest enabled; with `record` every event and confirmed mission
+    kept; `before` is called with the run before it starts."""
     config_of, demand_of = SCENARIOS[name]
     config = config_of()
     env = plant_environment(config)
@@ -196,12 +198,12 @@ def concluded(found: Named | Recorded) -> Counter[tuple[str, str]]:
     return Counter((m.agv.id, mission_type(m.origin)) for m in found.missions.values() if m.concluded_at is not None)
 
 
-# --- AC-55 ------------------------------------------------------------------------------------------------------------
+# --- order 1 of the small reference plant against its chronology derived by hand ------------------------------------
 
 
 def named_sr01(*, until: float | None = None) -> Recorded:
-    """SR-01 by ``run_sr01`` with its named policies and the built-in demand with ``FixedComposer``, the plant's KPIs
-    attached, to 3600 s or, with `until`, to `until` as the observation's end."""
+    """The small reference plant by ``run_sr01`` with its named policies and the built-in demand with ``FixedComposer``,
+    the plant's KPIs attached, to 3600 s or, with `until`, to `until` as the observation's end."""
     config = sr01_config()
     if until is not None:
         config = config.replace("run.observation_duration", until)
@@ -213,15 +215,16 @@ def named_sr01(*, until: float | None = None) -> Recorded:
     )
 
 
-def test_ac55_sr01_order_1_with_named_policies() -> None:
-    """AC-55 with named policies (§16.1, §17; P4-D15, P4-D16, P4-D18, W86, W88): SR-01 with ``SR01_POLICIES`` and
-    ``builtin_demand(composer=FixedComposer())``, the plant's KPIs attached, run to 3600 with ``PlantInvariants``,
-    against the chronology of order 1 derived by hand under W88's reservation, before any run of the named policies.
+def test_sr01_order_1_follows_its_hand_derived_chronology_with_named_policies() -> None:
+    """The small reference plant with ``SR01_POLICIES`` and ``builtin_demand(composer=FixedComposer())``, the plant's
+    KPIs attached, run to 3600 with ``PlantInvariants``, against the chronology of order 1 derived by hand, without the
+    plant's code, for the named policies. A difference is a defect of the code or of the derivation: it is explained,
+    never absorbed by updating the fixture.
 
     - By ``test_chronology.compare``: each of its 165 events once, at the derived instant within 1e-9 s and in the
       derived order within each instant (no ``unordered`` pair; the three ``assumed_order`` groups first); the missions
       with the derived vehicles, pallets, positions and (A, B) ids, rack positions compared by (rack, vertical, level)
-      (P4-D15: ``RandomNearestSlot`` draws the side of ``W0:0``, which the derivation fixed to the smaller index); the
+      (``RandomNearestSlot`` draws the side of ``W0:0``, which the derivation fixed to the smaller index); the
       counts (no traffic, stuck, operational or lane wait). Each mission starts on its derived node, B2 to B6 where
       ``B-1``'s interrupted rest move comes to rest.
     - Orders 1 and 2 complete in the run to 3600; order 1's lateness, yard wait, dock stay and C missions' mean time
@@ -230,8 +233,8 @@ def test_ac55_sr01_order_1_with_named_policies() -> None:
       ``mission-24``, ``-27``, ``-30``, ``-32``, ``-34``, ``-35`` (from 0); order 2's last B mission confirmed at
       1541.598 and concluded at 1596.549 by ``B-1``; order 3's six A missions confirmed at 1805, 1831.9, 1855.1, 1879.2,
       1904.2 and 1930.1; order 3 assigned ``area-0.0`` at 2023.3, where its first B mission is confirmed.
-    - A second run of the same set-up to 2400.5 s (``O_W`` is order 1 alone) gives order 1's KPIs of the chronology,
-      as plan 3's AC-55 test reads them."""
+    - A second run of the same set-up to 2400.5 s (order 1 alone has its deadline in the window) gives order 1's KPIs
+      of the chronology, as ``test_chronology`` reads them."""
     found = named_sr01()
     plant, env = found.plant, found.plant.env
     assert env.now == plant.horizon == 3600.0 and env.failure is None
@@ -243,7 +246,8 @@ def test_ac55_sr01_order_1_with_named_policies() -> None:
         f"mission-{n}" for n in (24, 27, 30, 32, 34, 35)
     ]
     # each mission starts on its derived node: for B2 to B6 the node on which B-1's interrupted rest move comes to rest
-    # (the derivation's assumptions 19 and 20); a vehicle that has not moved yet is on its parking node, P<interface>
+    # a vehicle that has not moved yet is on its parking node,
+    # P<interface>
     node: dict[str, str] = {}
     starts: dict[str, str] = {}
     for event in found.events:
@@ -274,18 +278,19 @@ def test_ac55_sr01_order_1_with_named_policies() -> None:
     assert_window_kpis(named_sr01(until=KPI_HORIZON), expected)
 
 
-# --- SR-02 ------------------------------------------------------------------------------------------------------------
+# --- the small plant with batteries -----------------------------------------------------------------------------------
 
 
 def test_sr02_runs_to_its_horizon_with_named_policies() -> None:
-    """SR-02 (§16.2) with the named policies (``ThresholdThenFull`` charging) and the built-in demand with
-    ``FixedComposer`` runs to 3600 with ``PlantInvariants`` and no failure. AC-48's facts hold again: at 0 every vehicle
-    is idle at the threshold (0.20) and is sent to the station of its interface (the charging slot's only decisions at
-    0); its parking place is freed when it leaves the parking node; it arrives after 11 m, at 13.0, with 0.1989 kWh,
-    charges 801.1 s to 814.1 and takes no mission before its ``charging.left``, which frees the station's place when it
-    leaves the station's node. Review Focus 4 (P4-D8): the A mission of order 1's first pallet (ready at 605) is
-    confirmed at the instant of ``A-1``'s ``charging.left``, 814.1, at a question of the missions slot with
-    ``PLACE_FREED`` raised. Orders 1 to 3 complete, at SR-01's instants."""
+    """The small plant with batteries with the named policies (``ThresholdThenFull`` charging) and the built-in demand
+    with ``FixedComposer`` runs to 3600 with ``PlantInvariants`` and no failure. Every vehicle charges before any
+    mission: at 0 every vehicle is idle at the threshold (0.20) and is sent to the station of its interface (the
+    charging slot's only decisions at 0); its parking place is freed when it leaves the parking node; it arrives after
+    11 m, at 13.0, with 0.1989 kWh, charges 801.1 s to 814.1 and takes no mission before its ``charging.left``, which
+    frees the station's place when it leaves the station's node. A charged vehicle is free for a mission when it leaves
+    its station: the A mission of order 1's first pallet (ready at 605) is confirmed at the instant of ``A-1``'s
+    ``charging.left``, 814.1, at a question of the missions slot with ``PLACE_FREED`` raised. Orders 1 to 3 complete, at
+    the instants of the small reference plant."""
     config = sr02_config()
     ab = Checked()
     levels: dict[str, float] = {}
@@ -301,10 +306,10 @@ def test_sr02_runs_to_its_horizon_with_named_policies() -> None:
         found.plant.env.bus.subscribe(started, (ChargingStarted,))
 
     controller = named_controller(config, area_assignment="AssignAtRelease", missions_ab=ab, missions_c=CheckedC())
-    found = run_named("SR-02", controller=controller, before=watch, digest=True)
+    found = run_named("sr02", controller=controller, before=watch, digest=True)
     ran_to_the_horizon(found)
-    # the recording slots decide as the registry's: the run is the names-only run of R-05, digest for digest
-    assert found.plant.env.fingerprint().digest == DIGESTS["SR-02"]
+    # the recording slots decide as the registry's: the run is the names-only run, digest for digest
+    assert found.plant.env.fingerprint().digest == DIGESTS["sr02"]
     plant, events = found.plant, found.events
     vehicles = {agv.id: interface for interface in ("A", "B", "C") for agv in plant.fleets[interface].vehicles}
     assert sorted(vehicles) == ["A-1", "B-1", "C-1"]
@@ -336,7 +341,7 @@ def test_sr02_runs_to_its_horizon_with_named_policies() -> None:
         assert confirmed and all(e.seq > left_station.seq for e in confirmed)
     assert all(not isinstance(e, MissionConfirmed) or e.t > 814.0 for e in events)
 
-    # Review Focus 4: the first A mission at A-1's charging.left, through PLACE_FREED
+    # the first A mission at A-1's charging.left, through PLACE_FREED
     (left_a,) = [float(e.t) for e in events if isinstance(e, ChargingLeft) and e.agv == "A-1"]
     first = next(e for e in events if isinstance(e, MissionConfirmed) and e.agv == "A-1")
     assert (first.origin, first.pallet) == ("stand-L1/0", "pallet-0")
@@ -350,26 +355,26 @@ def test_sr02_runs_to_its_horizon_with_named_policies() -> None:
     assert Counter(e.agv for e in events if isinstance(e, ChargingStarted)) == Counter(dict.fromkeys(vehicles, 1))
 
 
-# --- AC-53 ------------------------------------------------------------------------------------------------------------
+# --- the transverse plant with an order every 300 s -------------------------------------------------------------------
 
 
-def test_ac53_sr03a_d_with_named_policies() -> None:
-    """AC-53 (§16.3; W72, W85, P4-D16, F-34): SR-03A, seed 20261129, with the named policies under ``WaitOnly``, the
-    aisle zones of G-38 and its two-lane end aisles, and an order every 300 s (eleven orders, 300 to 3300 s), runs to
-    3600 with ``PlantInvariants`` after every event and no failure. Each of ``AB-1`` to ``AB-4`` concludes at least one
-    A and one B mission; at most one vehicle is in each row and in each aisle zone at every event (the invariants'
-    lane and aisle checks); no ``traffic.wait_started`` names a lane zone among its resources (F-34); no answer of the
-    missions slots names a held aisle or a held row."""
+def test_sr03a_with_an_order_every_300_s_runs_with_named_policies() -> None:
+    """The transverse plant, seed 20261129, with the named policies under ``WaitOnly``, each rack aisle one zone of
+    capacity 1 and the end aisles two-lane, and an order every 300 s (eleven orders, 300 to 3300 s), runs to 3600 with
+    ``PlantInvariants`` after every event and no failure. Each of ``AB-1`` to ``AB-4`` concludes at least one A and one
+    B mission; at most one vehicle is in each row and in each aisle zone at every event (the invariants' lane and aisle
+    checks); no ``traffic.wait_started`` names a lane zone among its resources (no vehicle waits for a row); no answer
+    of the missions slots names a held aisle or a held row."""
     config = sr03a_d_config()
     ab, c = Checked(), CheckedC()
     found = run_named(
-        "SR-03A",
+        "sr03a",
         controller=named_controller(config, area_assignment="AssignAtRelease", missions_ab=ab, missions_c=c),
         digest=True,
     )
     ran_to_the_horizon(found)
-    # the recording slots decide as the registry's: the run is the names-only run of R-05, digest for digest
-    assert found.plant.env.fingerprint().digest == DIGESTS["SR-03A"]
+    # the recording slots decide as the registry's: the run is the names-only run, digest for digest
+    assert found.plant.env.fingerprint().digest == DIGESTS["sr03a"]
     assert found.invariants is not None and found.invariants.lanes
     plant = found.plant
     assert [order.release for order in plant.orders()] == [300.0 * n for n in range(1, 12)]
@@ -381,7 +386,7 @@ def test_ac53_sr03a_d_with_named_policies() -> None:
     assert ab.broken == [] and c.broken == []
 
 
-# --- R-05 -------------------------------------------------------------------------------------------------------------
+# --- observers and the hash seed change nothing -----------------------------------------------------------------------
 
 
 def bare(name: str) -> tuple[str, str, dict[str, Any]]:
@@ -401,12 +406,12 @@ def digests(names: list[str]) -> dict[str, str]:
 
 
 @pytest.mark.parametrize("name", sorted(SCENARIOS))
-def test_r05_a_subscriber_changes_nothing(name: str, tmp_path: Path) -> None:
-    """R-05 (design §9): the scenario `name` with the named policies, run twice to 3600 within a cap of steps: with a
+def test_a_subscriber_changes_nothing(name: str, tmp_path: Path) -> None:
+    """The scenario `name` with the named policies, run twice to 3600 within a cap of steps: with a
     full trace recorder, every collector of the plant (``attach_kpis``) and ``PlantInvariants``; and with the digest as
     its only subscriber. Both have the same digest, demand trace hash and state of every named stream; the trace
-    records that digest. For SR-01, SR-02 and SR-03A, whose demand is fixed, the digest is the pinned one; the drawn
-    run's is not pinned (W53)."""
+    records that digest. For the three runs whose demand is fixed the digest is the pinned one; the drawn run's is not
+    pinned."""
     path = tmp_path / f"{name}.simtrace"
     traced = run_named(name, trace=path, kpis=True)
     ran_to_the_horizon(traced)
@@ -428,10 +433,10 @@ print(json.dumps(digests(sys.argv[1:])))
 
 @pytest.mark.timeout(60)  # measured: at most 2.1 s; two subprocesses of at most 20 s each and the run here
 @pytest.mark.parametrize("name", sorted(SCENARIOS))
-def test_r05_the_digest_is_equal_across_hash_seeds(name: str) -> None:
-    """R-05 (design §9, W53): the scenario `name` with the named policies, run in two fresh processes with
+def test_the_digest_is_equal_across_hash_seeds(name: str) -> None:
+    """The scenario `name` with the named policies, run in two fresh processes with
     ``PYTHONHASHSEED`` 0 and 1, gives the digest of this process's run; for the three runs of fixed demand it is the
-    pinned one. The drawn run's digest holds on this platform only (its demand is drawn; W91) and is not pinned."""
+    pinned one. The drawn run's digest holds on this platform only (its demand is drawn) and is not pinned."""
     found = []
     for hash_seed in ("0", "1"):
         completed = subprocess.run(

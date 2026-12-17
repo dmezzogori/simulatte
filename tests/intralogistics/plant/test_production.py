@@ -1,4 +1,5 @@
-"""Production by batches on lines (companion P-01 to P-08, C-06; design §6.3, W50; plan 3b Task 40; acceptance AC-12).
+"""Production by batches on lines: an order is released ``k`` before its appointment, each (order, SKU) pair is one
+batch on one line, and a line makes its next pallet when the previous one is picked up.
 
 The A pick-ups of these tests are made by a scripted process that calls ``fleet.assign`` on the generic layer; nothing
 else of the plant's decides.
@@ -54,7 +55,7 @@ from tests.intralogistics.traffic_support import FullReplay
 
 STEPS = 100_000
 SEED = 9950000
-"""The first of the seeds of the plant tests of plan 3b (each fresh test takes the next)."""
+"""The first of the seeds of the plant tests (each fresh test takes the next)."""
 
 TRACED = (OrderIssued, OrderReleased, BatchAssigned, ProductionStarted, ProductionFinished, BatchCompleted)
 
@@ -64,12 +65,13 @@ def approx(value: float) -> Any:
 
 
 def two_lines(seed: int = SEED, **overrides: Any) -> PlantConfig:
-    """SR-01 with two production lines and the given seed (the other counts of SR-01 hold)."""
+    """The small reference plant with two production lines and the given seed (its other counts hold)."""
     return sr01_config().with_overrides({"production.N_lines": 2, "run.seed": seed, **overrides})
 
 
 def order_of(sequence: int, issue: float, composition: Sequence[tuple[str, int]], appointment: float) -> Order:
-    """An order issued at `issue`, due at `appointment` (release ``appointment - 1200``), with SR-01's other times."""
+    """An order issued at `issue`, due at `appointment` (release ``appointment - 1200``), with the small reference
+    plant's other times."""
     return Order(
         sequence=sequence,
         issue=issue,
@@ -163,11 +165,11 @@ def run_to(plant: Plant, until: float) -> None:
     checked_run(plant, steps=STEPS, until=until)()
 
 
-# --- AC-12 ---------------------------------------------------------------------------------------------------------
+# --- batches and lines ---------------------------------------------------------------------------------------------
 
 
 def lines_by_the_rule(plant: Plant, recorder: Recorder) -> list[str]:
-    """The line of each ``batch.assigned`` computed from the stream ``plant.line_choice`` alone (P-04): the lines free
+    """The line of each ``batch.assigned`` computed from the stream ``plant.line_choice`` alone: the lines free
     at that point of the event sequence, sorted by index, and ``floor(u x n_free)`` of the next ``random()``."""
     rng = random.Random(derive_seed(plant.env.seed, "plant.line_choice"))
     free = [line.id for line in plant.lines]
@@ -182,9 +184,10 @@ def lines_by_the_rule(plant: Plant, recorder: Recorder) -> list[str]:
     return chosen
 
 
-def test_ac12_batches_and_lines() -> None:
-    """P-01 to P-05, P-07: two lines; O1 = [(S1, 3), (S2, 1)] is released at its issue, O2 = [(S2, 2), (S1, 1)] ten
-    seconds later, while both lines are busy."""
+def test_batches_take_lines_in_order_and_one_pallet_follows_each_pick_up() -> None:
+    """Two lines; O1 = [(S1, 3), (S2, 1)] is released at its issue, O2 = [(S2, 2), (S1, 1)] ten seconds later, while
+    both lines are busy. S1 is one batch on one line, each pallet made after the pick-up of the one before; S1's batch
+    is assigned before S2's; O2's first batch is assigned once every batch of O1 is assigned and a line is free."""
     config = two_lines()
     orders = [
         order_of(1, 600.0, (("S1", 3), ("S2", 1)), 1800.0),  # release 600 = issue
@@ -204,7 +207,7 @@ def test_ac12_batches_and_lines() -> None:
         ("order-1/S2", "order-1", "S2", 1),
         ("order-2/S2", "order-2", "S2", 2),
         ("order-2/S1", "order-2", "S1", 1),
-    ]  # the first order by (appointment, sequence), its batches in composition order, never re-sorted (P-01, P-03)
+    ]  # the first order by (appointment, sequence), its batches in composition order, never re-sorted
     first, second = assigned[0], assigned[1]
     assert first.t == second.t == 600.0
     events = recorder.events
@@ -249,7 +252,7 @@ def test_ac12_batches_and_lines() -> None:
 
 
 def test_the_line_state_follows_the_batch() -> None:
-    """P-02, P-05: free, producing, awaiting pick-up, producing the next pallet, awaiting, free; the recorded state
+    """A line's state: free, producing, awaiting pick-up, producing the next pallet, awaiting, free; the recorded state
     ``batch``, ``since`` and ``until`` change with the four events only."""
     config = sr01_config().replace("run.seed", SEED + 1)
     plant = plant_of(config, orders_of(config, (600.0, (("S1", 2),))))
@@ -292,11 +295,11 @@ def test_the_line_state_follows_the_batch() -> None:
     assert plant.coordinator.batches()[0].state == "completed" and plant.coordinator.batches()[0].picked == 2
 
 
-# --- Review Focus 1 ------------------------------------------------------------------------------------------------
+# --- the lines drawn do not depend on the order of the events of an instant ----------------------------------------
 
 
 def focus_run(reverse: bool, release_first: bool) -> tuple[list[tuple[str, str]], list[str], Plant, Recorder]:
-    """Review Focus 1: two lines freed by the end-of-pick-up hooks of their stands, in either order, at 700, the instant
+    """Two lines freed by the end-of-pick-up hooks of their stands, in either order, at 700, the instant
     order 2 is released (``1900 - 1200``), which is processed before the two frees (`release_first`) or after them. The
     hooks are called by a scripted process after the pallets are removed from the stands. Returns the line of each
     batch, the lines in the order they were freed, the plant and its recorder."""
@@ -329,12 +332,14 @@ def focus_run(reverse: bool, release_first: bool) -> tuple[list[tuple[str, str]]
 
 
 def test_line_draws_do_not_depend_on_event_order() -> None:
-    """P3-D2: two lines freed by two pick-ups ending at one instant, processed in either order, while an order is
+    """Production assigns batches once per settle pass, after the instant's physical updates, not at each event: two
+    lines freed by two pick-ups ending at one instant, processed in either order, while an order is
     released at that instant, before or after the frees: each batch gets the same line in the four runs, as the stream
     gives it, and an assignment made at each event (eager) would not.
 
     The frees are the stands' end-of-pick-up hooks called in turn by a scripted process, not pick-ups by two vehicles
-    that end at the same float instant, which the routes of SR-01's one-vehicle fleets cannot give."""
+    that end at the same float instant, which the routes of the small reference plant's one-vehicle fleets cannot
+    give."""
     runs = {
         (reverse, release_first): focus_run(reverse, release_first)
         for reverse in (False, True)
@@ -361,11 +366,11 @@ def test_line_draws_do_not_depend_on_event_order() -> None:
     assert reference[2:] != eager_forward or reference[2:] != eager_backward
 
 
-# --- P-01, the release ---------------------------------------------------------------------------------------------
+# --- the release ---------------------------------------------------------------------------------------------------
 
 
 def test_a_release_equal_to_the_issue_releases_at_the_issue() -> None:
-    """P-01: ``order.released`` follows ``order.issued`` at the same instant when ``appointment - k`` is the issue, and
+    """``order.released`` follows ``order.issued`` at the same instant when ``appointment - k`` is the issue, and
     comes at ``appointment - k`` when that is later; each raises ``ORDER_RELEASED`` with the order as subject."""
     config = two_lines(SEED + 3)
     orders = [order_of(1, 600.0, (("S1", 1),), 1800.0), order_of(2, 700.0, (("S1", 1),), 2900.0)]  # releases 600, 1700
@@ -401,7 +406,7 @@ def test_a_release_equal_to_the_issue_releases_at_the_issue() -> None:
 
 
 def test_orders_are_served_by_appointment_then_sequence() -> None:
-    """P-01, P-03: releasable orders are served in order of appointment, ties by sequence number, whatever their
+    """Releasable orders are served in order of appointment, ties by sequence number, whatever their
     sequence: while order 1's long batch holds the only line, orders 2 (due at 1900), 3 and 4 (both due at 1850) wait;
     when the line is freed the batches follow in the order 3, 4, 2."""
     config = sr01_config().replace("run.seed", SEED + 4)
@@ -427,12 +432,12 @@ def test_orders_are_served_by_appointment_then_sequence() -> None:
     assert first.t == later.t and later.t > 700.0  # all three were released before the line was freed
 
 
-# --- P-04, the draw ------------------------------------------------------------------------------------------------
+# --- the draw of the line ------------------------------------------------------------------------------------------
 
 
 def test_one_draw_per_batch_also_with_one_free_line() -> None:
-    """P3-D12: SR-01 has one line, so each of its batches has one free line; the stream is still drawn once per batch
-    and the draw does not change the line. The stream is the only one the plant draws in this part."""
+    """The small reference plant has one line, so each of its batches has one free line; the stream is still drawn once
+    per batch and the draw does not change the line. The stream is the only one the plant draws in this part."""
     config = sr01_config().replace("run.seed", SEED + 6)
     plant = plant_of(config, orders_of(config, SR01_ROWS[0], SR01_ROWS[1]))
     recorder = Recorder(plant)
@@ -453,7 +458,7 @@ def test_one_draw_per_batch_also_with_one_free_line() -> None:
 
 
 def test_the_free_lines_are_counted_by_index() -> None:
-    """P-04: with three lines, ``free[floor(u x n_free)]`` among the free lines sorted by index: the first three batches
+    """With three lines, ``free[floor(u x n_free)]`` among the free lines sorted by index: the first three batches
     of an order go to the lines the stream picks from three, then two, then one free line."""
     config = sr01_config().with_overrides(
         {"production.N_lines": 3, "run.seed": SEED + 7, "docks.N_docks": 2, "docks.staging_areas_by_dock": 1}
@@ -470,11 +475,11 @@ def test_the_free_lines_are_counted_by_index() -> None:
     assert assigned[0].line == chosen and assigned[1].line == names[math.floor(second * 2)]
 
 
-# --- P-05, P-06, P-08 ----------------------------------------------------------------------------------------------
+# --- a line waits for its pick-up; the end of the run ----------------------------------------------------------------
 
 
 def test_a_line_waits_for_its_pallet_and_nothing_is_created_in_advance() -> None:
-    """P-05, P-08, C-06: with no pick-up, the line creates one pallet and waits with it for the rest of the run; no
+    """With no pick-up, the line creates one pallet and waits with it for the rest of the run; no
     second pallet is made in advance, no other batch is assigned, and production commits nothing."""
     config = sr01_config().replace("run.seed", SEED + 8)
     plant = plant_of(config, orders_of(config, *SR01_ROWS[:3]))
@@ -493,7 +498,7 @@ def test_a_line_waits_for_its_pallet_and_nothing_is_created_in_advance() -> None
 
 
 def test_the_end_of_the_run_leaves_the_timers_open() -> None:
-    """P-08: a pallet whose production ends after the horizon is not created; the line is producing, its ``until``
+    """A pallet whose production ends after the horizon is not created; the line is producing, its ``until``
     after the horizon, and the batch is assigned."""
     config = sr01_config().replace("run.seed", SEED + 9)
     plant = plant_of(config, orders_of(config, (3598.0, (("S1", 1),))))
@@ -534,9 +539,9 @@ def test_a_pallet_put_on_a_stand_by_user_code_is_not_the_productions() -> None:
 # --- FullReplay, the invariants, the bundle ------------------------------------------------------------------------
 
 
-def test_production_line_replays_through_sr01s_production() -> None:
+def test_production_line_replays_through_the_small_plants_production() -> None:
     """The deltas of the four events rebuild the state of every entity, ``production_line`` included, after every event
-    of SR-01's first order (both from the first event and from the initial state)."""
+    of the small reference plant's first order (both from the first event and from the initial state)."""
     config = sr01_config().replace("run.seed", SEED + 12)
     plant = plant_of(config, orders_of(config, SR01_ROWS[0]), replay=True)
     replay = FullReplay(plant.env, from_snapshot=True)  # a second reader, from the entities of the built plant
@@ -554,8 +559,8 @@ def test_production_line_replays_through_sr01s_production() -> None:
 
 
 def test_the_bundle_has_the_production_line() -> None:
-    """The bundle of SR-01 with its production line is schema 1.2 and ``layered-v3``; the target ``line-L1`` is a
-    ``production_line`` at the node ``L1``, placed beside it (the stand's placement moves with it)."""
+    """The bundle of the small reference plant with its production line is schema 1.2 and ``layered-v3``; the target
+    ``line-L1`` is a ``production_line`` at the node ``L1``, placed beside it (the stand's placement moves with it)."""
     config = sr01_config()
     plant = plant_of(config, [])
     plant.env.activate()
@@ -637,12 +642,13 @@ def rng_calls() -> dict[str, list[str]]:
 
 
 def test_the_streams_are_drawn_in_three_modules_only() -> None:
-    """Global Constraints: ``.rng(`` is called in ``production.py`` (``"plant.line_choice"`` only), ``demand.py`` (the
-    demand streams) and ``builder.py`` (``"policy." + ...``, Task 41) of the plant package, and nowhere else."""
+    """The plant draws from named streams in three places: ``.rng(`` is called in ``production.py``
+    (``"plant.line_choice"`` only), ``demand.py`` (the demand streams) and ``builder.py`` (``"policy." + ...``) of the
+    plant package, and nowhere else."""
     found = rng_calls()
     assert found.get("production.py") == ["'plant.line_choice'"]
     assert found.get("demand.py") == ["'demand.' + name"]
-    assert found.get("builder.py") == ["'policy.' + name"]  # each slot's own stream (R-02)
+    assert found.get("builder.py") == ["'policy.' + name"]  # each slot's own stream
     others = {module: arguments for module, arguments in found.items() if module not in RNG_MODULES}
     assert others == {}  # every other module of the package calls none
     sources = [path for path in PLANT_DIR.glob("*.py") if '"plant.line_choice"' in path.read_text(encoding="utf-8")]

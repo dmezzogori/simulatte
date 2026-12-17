@@ -1,6 +1,6 @@
-"""Built-in production collectors on the event bus (spec §12.3, D52).
+"""Built-in production collectors on the event bus.
 
-They replace the old collector protocols of ``ShopFloor`` and ``Server``:
+The collectors of a shop floor and its servers:
 
 - :class:`EMACollector`: exponential moving averages of job results (``ema_*``); every ``ShopFloor`` attaches one
   as ``shopfloor.metrics`` unless built with ``default_metrics=False``.
@@ -9,11 +9,11 @@ They replace the old collector protocols of ``ShopFloor`` and ``Server``:
 - :class:`CurrentWorkloadCollector`: remaining processing work over time (``wip_ts``).
 - :class:`ServerTimeSeries`: queue length and utilization of one server (``qt``, ``ut``) with ``plot_qt`` and
   ``plot_ut``.
-- :class:`ShopFloorKPIs`: window-aware KPIs (spec §12.1-§12.2) of a shop floor.
+- :class:`ShopFloorKPIs`: window-aware KPIs of a shop floor.
 
 Each collector is bound to its owner (the shop floor or the server, its scope), takes only the events of that
 owner, and is attached with ``collector.attach(env)``; ``env.collectors`` lists the attached ones. Collectors are
-observers (spec §13): they read simulation objects only through pure getters, never schedule SimPy events and
+observers: they read simulation objects only through pure getters, never schedule SimPy events and
 never draw random numbers, so attaching them leaves the run unchanged.
 """
 
@@ -66,11 +66,20 @@ class EMACollector(Collector):
     :meth:`~simulatte.environment.Environment.fingerprint`; :class:`ShopFloorKPIs` has the windowed results.
 
     Example:
-        A shop floor attaches one by default::
+        A shop floor attaches one by default, as ``shop_floor.metrics``; ``ShopFloor(ema_alpha=...)`` sets its
+        ``alpha``::
 
-            shop_floor = ShopFloor(env=env, ema_alpha=0.05)
+            from simulatte import Environment
+            from simulatte.builders import build_immediate_release_system
+
+            env = Environment(seed=1)
+            _, servers, shop_floor, router, _ = build_immediate_release_system(env=env)
             env.run(until=1000)
             print(shop_floor.metrics.ema_makespan)
+
+    Args:
+        shopfloor: The shop floor whose events the collector takes.
+        alpha: The smoothing factor of the averages, in ``(0, 1]``.
     """
 
     subscribes: ClassVar = (JobFinished,)
@@ -91,6 +100,11 @@ class EMACollector(Collector):
         self.ema_total_queue_time: float = 0.0
 
     def on_event(self, event: JobFinished) -> None:  # ty: ignore[incompatible-method-override]  # subscribes to it only
+        """Update the averages from an event of this shop floor; the environment calls it.
+
+        Args:
+            event: The event.
+        """
         if event.shopfloor != self._scope_id:
             return
         job: ProductionJob = self._entities.get(event.job)  # ty: ignore[invalid-assignment]  # a job id
@@ -124,11 +138,20 @@ class ShopFloorTimeSeries(Collector):
     - ``lateness_ts``: lateness of each job at its completion.
 
     Example:
-        ::
+        Plotting needs the ``plot`` extra (matplotlib)::
 
+            from simulatte import Environment
+            from simulatte.builders import build_immediate_release_system
+            from simulatte.collectors import ShopFloorTimeSeries
+
+            env = Environment(seed=1)
+            _, servers, shop_floor, router, _ = build_immediate_release_system(env=env)
             series = ShopFloorTimeSeries(shop_floor).attach(env)
             env.run(until=1000)
             series.plot_wip()
+
+    Args:
+        shopfloor: The shop floor whose events the collector takes.
     """
 
     subscribes: ClassVar = (ShopFloorEntered, ShopFloorWipUpdated, JobFinished)
@@ -143,6 +166,11 @@ class ShopFloorTimeSeries(Collector):
         self.lateness_ts: list[tuple[float, float]] = []
 
     def on_event(self, event: Event) -> None:
+        """Record the series' points from an event of this shop floor; the environment calls it.
+
+        Args:
+            event: The event.
+        """
         shopfloor = self._shopfloor
         now = event.t
         if isinstance(event, ShopFloorWipUpdated):
@@ -232,7 +260,10 @@ class CurrentWorkloadCollector(Collector):
     :class:`ShopFloorTimeSeries` ``wip_ts``, the values do not depend on the WIP strategy.
 
     The work drops when the operation completes, not when the server is released: an after-operation hook that
-    holds the server does not keep completed work in the total (spec §12.3). The sums are exactly rounded.
+    holds the server does not keep completed work in the total. The sums are exactly rounded.
+
+    Args:
+        shopfloor: The shop floor whose events the collector takes.
     """
 
     subscribes: ClassVar = (ShopFloorEntered, OperationCompleted, JobFinished)
@@ -245,6 +276,11 @@ class CurrentWorkloadCollector(Collector):
         self._jobs: set[str] = set()  # ids of this shop floor's unfinished jobs
 
     def on_event(self, event: Event) -> None:
+        """Update the remaining work from an event of this shop floor; the environment calls it.
+
+        Args:
+            event: The event.
+        """
         work = self._work
         if isinstance(event, OperationCompleted):
             if event.job not in self._jobs:  # an operation of another shop floor's job
@@ -275,6 +311,9 @@ class ServerTimeSeries(Collector):
       waiting.
     - ``ut``: ``(time, busy slots / capacity)``, starting with the value when the collector is created, then one
       point per change (a request granted or released).
+
+    Args:
+        server: The server whose events the collector takes.
     """
 
     subscribes: ClassVar = (JobQueued, JobGranted, JobQueueLeft, JobReleased)
@@ -291,6 +330,11 @@ class ServerTimeSeries(Collector):
         return server.count / server.capacity
 
     def on_event(self, event: Event) -> None:
+        """Update the queue length and utilization from an event of this server; the environment calls it.
+
+        Args:
+            event: The event.
+        """
         now = event.t
         if not isinstance(event, JobReleased):  # the queue changed
             qt = self.qt
@@ -354,7 +398,7 @@ def _time_weighted_kpi(name: str, unit: str, description: str) -> KPI:
 
 
 class ShopFloorKPIs(Collector):
-    """Window-aware KPIs of a shop floor (spec §12.1-§12.3), keyed ``"<shop floor id>/<name>"``.
+    """Window-aware KPIs of a shop floor, keyed ``"<shop floor id>/<name>"``.
 
     Job KPIs are means over the jobs completed in the observation window (completion at or after the warm-up);
     jobs still on the shop floor at the end are excluded:
@@ -375,6 +419,9 @@ class ShopFloorKPIs(Collector):
 
     A KPI without observations, or over an empty window, is left out of :meth:`scalars`. Attach the collector
     before the run: the time-weighted signals start from the state at activation.
+
+    Args:
+        shopfloor: The shop floor whose events the collector takes.
     """
 
     kpis: ClassVar = (
@@ -413,12 +460,18 @@ class ShopFloorKPIs(Collector):
         return self._server_ids
 
     def on_activate(self) -> None:
+        """Start the time-weighted signals from the shop floor's state at the start of the window."""
         start = self.window.start
         shopfloor = self._shopfloor
         self._busy = TimeWeighted(start, sum(server.count for server in shopfloor.servers))
         self._jobs = TimeWeighted(start, len(shopfloor.jobs))
 
     def on_event(self, event: Event) -> None:
+        """Update the KPIs from an event of this shop floor; the environment calls it.
+
+        Args:
+            event: The event.
+        """
         if isinstance(event, (JobGranted, JobReleased)):
             busy = self._busy
             if busy is not None and event.server in self._servers():
@@ -438,6 +491,12 @@ class ShopFloorKPIs(Collector):
                 self._completed += 1
 
     def scalar_values(self) -> Mapping[str, float | None]:
+        """Compute ``throughput``, ``utilization`` and ``jobs_in_system`` over the window.
+
+        Returns:
+            The three values by KPI name; None for one that has no value (an empty window, no capacity, or
+            not activated).
+        """
         window = self.window
         length = window.length
         busy, jobs = self._busy, self._jobs

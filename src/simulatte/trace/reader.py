@@ -1,8 +1,8 @@
-"""Trace reader: :class:`Trace` (spec §11.1, §11.3).
+"""Trace reader: :class:`Trace`.
 
 :meth:`Trace.open` reads the header, the initial state, the chunk index and the footer of a trace file. When
 the file ends with a valid trailer, the index comes from the footer and chunks are read only when a cursor
-needs them; otherwise the reader scans every record. Damage follows the rules of spec §11.1: a short or
+needs them; otherwise the reader scans every record. Damage is read by these rules: a short or
 CRC-failing record with no valid record anywhere after it is an incomplete tail (:attr:`Trace.truncated`) and
 is ignored, a failing record followed by valid records raises :class:`TraceCorrupted`, and a chunk is visible
 only once the ``INDEX`` record that commits it follows it. :class:`ReaderLimits` bounds what an untrusted
@@ -60,7 +60,7 @@ _T = TypeVar("_T")
 
 @dataclass(frozen=True, slots=True)
 class ReaderLimits:
-    """Bounds enforced while reading a trace (spec §11.1); raise them for trusted local files.
+    """Bounds enforced while reading a trace; raise them for trusted local files.
 
     `max_record` bounds the payload of any record, `max_chunk` the decompressed size of a chunk, `max_depth`
     the nesting of decoded values and `max_len` the length of any decoded array or map.
@@ -188,6 +188,10 @@ class Trace:
     """A trace file opened for reading; create it with :meth:`open`.
 
     The reader keeps the file closed between calls and reads chunks on demand, caching the last few.
+
+    Args:
+        path: The trace file.
+        limits: The limits of what the reader accepts.
     """
 
     def __init__(self, path: str | Path, limits: ReaderLimits) -> None:
@@ -215,8 +219,16 @@ class Trace:
     def open(cls, path: str | Path, *, limits: ReaderLimits | None = None) -> Trace:
         """Open the trace at `path`.
 
-        Raises :class:`TraceCorrupted` for damaged or inconsistent files and files above `limits`, and
-        `ValueError` for a format version or required feature this reader does not support.
+        Args:
+            path: The trace file.
+            limits: The limits of what the reader accepts; the defaults when None.
+
+        Returns:
+            The open trace.
+
+        Raises:
+            TraceCorrupted: The file is damaged, inconsistent or above `limits`.
+            ValueError: The file has a format version or a required feature this reader does not support.
         """
         return cls(path, ReaderLimits() if limits is None else limits)
 
@@ -378,8 +390,9 @@ class Trace:
         except _MALFORMED as exc:
             if any(getattr(found, "code", None) == "legacy-warehouse" for found in getattr(exc, "diagnostics", ())):
                 raise TraceCorrupted(
-                    "the trace was written by simulatte 0.18.0 with a warehouse in its layout; this version does not "
-                    "read it (0.19.0 replaced warehouses with buffers). Studio or simulatte 0.18.0 opens it"
+                    "the trace was written by an older version of simulatte, with a warehouse in its layout; this "
+                    "version does not read it. Studio opens it; run the model again with this version, which records "
+                    "buffers where the older one recorded warehouses"
                 ) from exc
             raise TraceCorrupted(f"malformed header or initial record: {exc!r}") from exc
         unknown = required - set(REQUIRED_FEATURES)
@@ -591,10 +604,15 @@ class Trace:
         return self._kpi_series_display
 
     def observer_events(self, *, prelude: bool = False) -> Iterator[TraceEvent]:
-        """Recorded observer events, separate from the domain replay/digest stream.
+        """The recorded observer events, which are separate from the domain events that replay and the digest read.
 
-        Prelude events are available only with ``prelude=True``. Records are decoded
-        one at a time; no observer history is retained by the reader.
+        Records are decoded one at a time; the reader keeps no history.
+
+        Args:
+            prelude: Whether to include the events recorded before activation.
+
+        Yields:
+            The events, in recorded order.
         """
         seen_initial = False
         epoch = 0
@@ -655,17 +673,27 @@ class Trace:
                 pos = next_pos
 
     def inspect_events(self) -> Iterator[TraceEvent]:
-        """Merge simulation domain and observer history, without duplicating KPI samples."""
+        """The domain events and the observer events merged in order, without duplicating KPI samples.
+
+        Yields:
+            The events.
+        """
         return heapq.merge(self.events(), self.observer_events(), key=lambda event: (event.t, event.seq))
 
     def kpis(self) -> dict[str, float]:
-        """The KPI scalars of the ``KPI`` records, later records overriding earlier ones."""
+        """The KPI scalars recorded in the trace.
+
+        Returns:
+            The scalars keyed ``"<scope id>/<kpi name>"``; a later record overrides an earlier one.
+        """
         return dict(self._kpis)
 
     def kpi_series(self) -> dict[str, list[KpiPoint]]:
-        """The KPI samples of the ``KPI`` records: for each ``"<scope id>/<kpi>"``, ``(cursor, value)`` pairs.
+        """The KPI samples recorded in the trace.
 
-        The cursor ``(t, seq)`` of a sample orders it among the domain events; samples are in emission order.
+        Returns:
+            For each ``"<scope id>/<kpi>"``, its ``(cursor, value)`` pairs in emission order. The cursor ``(t, seq)`` of
+            a sample orders it among the domain events.
         """
         return {key: list(points) for key, points in self._kpi_series.items()}
 
@@ -674,10 +702,17 @@ class Trace:
     # -------------------------------------------------------------------------
 
     def state_at(self, cursor: Cursor) -> State:
-        """The replay state after every domain event at or before `cursor`.
+        """The state after every domain event at or before `cursor`.
 
-        Raises `ValueError` for a cursor outside :attr:`cursor_range` and :class:`TraceCorrupted` if the chunk
-        it needs is damaged.
+        Args:
+            cursor: A ``(t, seq)`` pair inside :attr:`cursor_range`.
+
+        Returns:
+            The state of every entity at that point.
+
+        Raises:
+            ValueError: The cursor is outside :attr:`cursor_range`.
+            TraceCorrupted: The chunk the state needs is damaged.
         """
         at = _as_cursor(cursor)
         bounds = self.cursor_range
@@ -695,10 +730,16 @@ class Trace:
         return state
 
     def events(self, start: Cursor | None = None, end: Cursor | None = None) -> Iterator[TraceEvent]:
-        """The recorded domain events with ``start < (t, seq) <= end``, in order.
+        """The recorded domain events with ``start < (t, seq) <= end``.
 
-        These are exactly the events that lead from ``state_at(start)`` to ``state_at(end)``; a missing bound
-        is open.
+        These are exactly the events that lead from ``state_at(start)`` to ``state_at(end)``.
+
+        Args:
+            start: The cursor after which events are given; None for the beginning.
+            end: The cursor up to which events are given; None for the end.
+
+        Yields:
+            The events, in order.
         """
         low = None if start is None else _as_cursor(start)
         high = None if end is None else _as_cursor(end)
@@ -777,13 +818,14 @@ class Trace:
         return self._layout
 
     def check(self) -> None:
-        """Validate the whole container; raise :class:`TraceCorrupted` at the first problem.
+        """Validate the whole file.
 
-        Every record's CRC is checked and every visible chunk is decompressed and decoded within the limits;
-        the INDEX records must agree with the footer index, and each chunk's start snapshot must equal the
-        initial state with the deltas of all earlier chunks applied, value for value by canonical encoding (ruling
-        R31: NaN equals NaN, -0.0 differs from 0.0). An incomplete tail is not a problem: it is reported by
-        :attr:`truncated`.
+        Every record's checksum is checked and every chunk is decompressed and decoded within the limits. The index
+        records must agree with the footer, and each chunk's start snapshot must equal the initial state with the
+        deltas of all earlier chunks applied. An incomplete tail is not a problem: :attr:`truncated` reports it.
+
+        Raises:
+            TraceCorrupted: At the first problem found.
         """
         if self._layout is not None and self._layout.reusable:
             try:
@@ -814,8 +856,9 @@ class Trace:
     def verify(self) -> bool | Literal["not_verifiable"]:
         """Recompute the semantic digest from the initial state and the events and compare it with the footer.
 
-        Returns ``"not_verifiable"`` for ``kpi`` traces, which hold no events, and for traces without a footer
-        digest.
+        Returns:
+            Whether the digests are equal, or ``"not_verifiable"`` for a ``kpi`` trace, which holds no events, and for a
+            trace without a footer digest.
         """
         stored = self.fingerprint
         if self._level != "full" or stored is None or stored.digest is None:
@@ -898,7 +941,7 @@ def _wire_cursor(value: Any) -> Cursor:
 
 
 def _wire_time(value: Any) -> float:
-    """A time read from the file: a number that is not NaN (ruling R35); `TypeError` otherwise."""
+    """A time read from the file: a number that is not NaN; `TypeError` otherwise."""
     t = _wire_real(value)
     if t != t:
         raise TypeError("a time is NaN")

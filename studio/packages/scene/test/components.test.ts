@@ -7,7 +7,7 @@ import { loadFrame } from "./fixtures";
 
 /**
  * The frame of examples/intralogistics_components.py at 1340 s: a stand, a rack, a staging area and a dock with its
- * truck, three fleets under a reservation controller. The map model holds them (plan 5, Task 63): a stand, a rack, a
+ * truck, three fleets under a reservation controller. The map model holds them: a stand, a rack, a
  * staging area and a dock are items, and the truck is the shape of its dock. The map draws them as sprites (Tasks 64
  * and 65); the projection still lists a plain glyph for each, which the viewer uses only where no sprite is drawn
  * (a registered renderer, a trace without a map), and a truck, which is never placed, has none on the map.
@@ -90,7 +90,7 @@ describe("components", () => {
       "Staging",
     ]);
     const line = (id: string) => panel.facilities.find((l) => l.id === id)!.text;
-    // the lines of the new kinds (Task 66); this frame holds the state of the stand of a line, whose own entity is `Line output`
+    // the lines of the new kinds; this frame holds the state of the stand of a line, whose own entity is `Line output`
     expect(line("Rack")).toBe("Rack · 23 / 24 occupied · 1 reserved · 1 leaving");
     expect(line("Staging")).toBe("Staging · 1 / 12 occupied · 2 reserved · 1 leaving");
     expect(line("Dock")).toBe("Dock · truck-1 4 / 6 loaded · C-1 inside");

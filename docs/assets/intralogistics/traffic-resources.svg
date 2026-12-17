@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 270" width="780" height="270" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker></defs><rect width="780" height="270" rx="8" fill="#f8fafc"/>
+<rect x="34" y="160" width="162" height="72" rx="10" fill="#fde68a"/>
+<text x="115.0" y="252" text-anchor="middle" fill="#64748b">dead-end branch</text>
+<rect x="364" y="160" width="162" height="72" rx="10" fill="#bfdbfe"/>
+<text x="445.0" y="252" text-anchor="middle" fill="#64748b">corridor</text>
+<line x1="60" y1="190" x2="170" y2="190" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+<line x1="170" y1="190" x2="280" y2="190" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+<line x1="280" y1="190" x2="390" y2="190" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+<line x1="390" y1="190" x2="500" y2="190" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+<line x1="500" y1="190" x2="610" y2="190" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+<line x1="610" y1="190" x2="720" y2="190" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+<line x1="280" y1="190" x2="280" y2="80" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+<circle cx="60" cy="190" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/><text x="60" y="212" text-anchor="middle" fill="#0f172a">BAY</text>
+<circle cx="170" cy="190" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/><text x="170" y="212" text-anchor="middle" fill="#0f172a">X</text>
+<circle cx="280" cy="190" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/><text x="280" y="212" text-anchor="middle" fill="#0f172a">J</text>
+<circle cx="390" cy="190" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/><text x="390" y="212" text-anchor="middle" fill="#0f172a">C1</text>
+<circle cx="500" cy="190" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/><text x="500" y="212" text-anchor="middle" fill="#0f172a">C2</text>
+<circle cx="610" cy="190" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/><text x="610" y="212" text-anchor="middle" fill="#0f172a">K</text>
+<circle cx="720" cy="190" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/><text x="720" y="212" text-anchor="middle" fill="#0f172a">OUT</text>
+<circle cx="280" cy="80" r="6" fill="#fff" stroke="#0f172a" stroke-width="2"/><text x="280" y="68" text-anchor="middle" fill="#0f172a">PARK</text>
+<text x="296" y="84" text-anchor="start" fill="#64748b">capacity 2</text>
+<text x="610" y="176" text-anchor="middle" fill="#64748b">capacity 2</text>
+<text x="292" y="176" text-anchor="start" fill="#64748b">root</text>
+</svg>

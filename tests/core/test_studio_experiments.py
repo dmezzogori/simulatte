@@ -1,4 +1,4 @@
-"""Studio experiment, comparison, replay and worker protocol over the real coordinator (design 7)."""
+"""Studio experiment, comparison, replay and worker protocol over the real coordinator."""
 
 import asyncio
 import json
@@ -209,7 +209,7 @@ def test_define_start_progress_compare_results_and_lifecycle(tmp_path, monkeypat
                 served = client.get(trace["url"], headers=headers)
                 assert served.status_code == 200 and len(served.content) == trace["length"]
                 adjusted = socket.send("comparison.get", {"run_id": run_id, "bonferroni": True, "level": 0.9})
-                # The same definition on unchanged inputs is the same run (D103), restartable by id.
+                # The same definition on unchanged inputs is the same run, restartable by id.
                 again = socket.send("experiment.start", {"run_id": run_id})
                 assert again["ok"] and again["run_id"] == run_id and again["status"] == "completed"
                 assert socket.send("experiment.start", {"path": "sweep.experiment.json", "workers": "local"})["error"][

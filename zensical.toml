@@ -5,76 +5,220 @@ repo_url = "https://github.com/dmezzogori/simulatte"
 edit_uri = "edit/main/docs/"
 docs_dir = "docs"
 site_dir = "site"
-extra_css = ["assets/stylesheets/pyodide-run.css", "assets/stylesheets/version-badge.css"]
+extra_css = [
+  "assets/stylesheets/pyodide-run.css",
+  "assets/stylesheets/tables.css",
+  "assets/stylesheets/version-badge.css",
+]
 extra_javascript = ["assets/javascripts/pyodide-run.js"]
 
+# The sections are those of the documentation's site map (.claude/skills/simulatte-docs/references/site-map.md).
 nav = [
-  { "Introduction" = [
-    { "Overview" = "index.md" },
+  { "Home" = "index.md" },
+  { "Get started" = [
     { "Installation" = "introduction/installation.md" },
-    { "Running on PyPy" = "running-on-pypy.md" },
-    { "Basic Usage" = "introduction/basic-usage.md" },
-    { "Core Concepts & Architecture" = "introduction/architecture.md" },
+    { "Quickstart" = "introduction/quickstart.md" },
+    { "Concepts" = "introduction/concepts.md" },
   ]},
-  { "Guides" = [
-    { "Overview" = "guides/index.md" },
-    { "Production Planning & Control" = "guides/production-planning.md" },
-    { "Intralogistics" = "guides/intralogistics.md" },
-    { "Pallets, Positions & Missions" = "guides/pallets-and-missions.md" },
-    { "Decision Slots & the Coordinator" = "guides/decisions.md" },
-    { "The Plant Warehouse Model" = "guides/plant.md" },
-    { "Events, Traces & KPIs" = "guides/events-and-traces.md" },
-    { "Layouts & Networks" = "guides/layout.md" },
-    { "The Studio map" = "guides/studio-map.md" },
-    { "Experiments & Comparisons" = "guides/experiments.md" },
-    { "Remote Workers" = "guides/remote-workers.md" },
-    { "Reinforcement Learning" = "guides/reinforcement-learning.md" },
+  { "Production control" = [
+    { "Overview" = "guides/production-planning.md" },
+    { "Tutorials" = [
+      { "Build a shop by hand" = "tutorials/basic-manufacturing-system.md" },
+      { "Release control and dispatching" = "tutorials/release-control-and-dispatching.md" },
+      { "Extend the shop floor" = "tutorials/shopfloor-extensibility.md" },
+      { "Comparing release policies" = "tutorials/comparing-release-policies.md" },
+      { "Many seeds with Runner" = "tutorials/multi-run-experiments.md" },
+    ]},
+    { "How-to" = [
+      { "Write a release rule" = "production/write-a-release-rule.md" },
+    ]},
+    { "Galleries" = [
+      { "Overview" = "examples/index.md" },
+      { "Benchmark shops" = "examples/benchmark-shops.md" },
+      { "Dispatching: stateless rules" = "examples/dispatching-stateless.md" },
+      { "Dispatching: parameterized rules" = "examples/dispatching-parameterized.md" },
+      { "Dispatching: FOCUS" = "examples/dispatching-focus.md" },
+      { "Release: workload control" = "examples/release-workload.md" },
+      { "Release: WIP cap" = "examples/release-wip.md" },
+      { "Release: triggers and starvation avoidance" = "examples/release-triggers.md" },
+    ]},
+    { "Reference" = "production/reference.md" },
     { "Troubleshooting" = "guides/troubleshooting.md" },
   ]},
-  { "Tutorials" = [
-    { "Overview" = "tutorials/index.md" },
-    { "Basic manufacturing system" = "tutorials/basic-manufacturing-system.md" },
-    { "Release control and dispatching" = "tutorials/release-control-and-dispatching.md" },
-    { "ShopFloor extensibility" = "tutorials/shopfloor-extensibility.md" },
-    { "Multi-run experiments" = "tutorials/multi-run-experiments.md" },
-    { "Logging" = "tutorials/logging.md" },
-    { "Gymnasium wrapper (RL)" = "tutorials/gymnasium-wrapper.md" },
-    { "Comparing release policies" = "tutorials/comparing-release-policies.md" },
-    { "Building an AGV system" = "tutorials/building-an-agv-system.md" },
-    { "The plant warehouse" = "tutorials/plant-warehouse.md" },
+  { "Intralogistics" = [
+    { "Overview" = [
+      { "Intralogistics" = "intralogistics/index.md" },
+    ]},
+    { "Tutorial" = [
+      { "1. A network and two buffers" = "intralogistics/tutorial/network-and-buffers.md" },
+      { "2. A fleet and dispatch" = "intralogistics/tutorial/fleet-and-dispatch.md" },
+      { "3. Parking and a rest slot" = "intralogistics/tutorial/parking-and-rest.md" },
+      { "4. Your own dispatch slot" = "intralogistics/tutorial/your-own-dispatch-slot.md" },
+      { "5. Charging" = "intralogistics/tutorial/charging.md" },
+      { "6. Traffic control" = "intralogistics/tutorial/traffic-control.md" },
+      { "7. KPIs and a recording" = "intralogistics/tutorial/kpis-and-recording.md" },
+    ]},
+    { "How-to" = [
+      { "Declare a network and place facilities" = "intralogistics/how-to/declare-a-network.md" },
+      { "Write a decision slot" = "intralogistics/how-to/write-a-decision-slot.md" },
+      { "Use the holders" = "intralogistics/how-to/use-the-holders.md" },
+      { "Add charging" = "intralogistics/how-to/add-charging.md" },
+      { "Enable traffic control" = "intralogistics/how-to/enable-traffic-control.md" },
+      { "Choose a router" = "intralogistics/how-to/choose-a-router.md" },
+      { "Read fleet and traffic KPIs" = "intralogistics/how-to/read-fleet-and-traffic-kpis.md" },
+      { "Diagnose a RunFailure" = "intralogistics/how-to/diagnose-a-run-failure.md" },
+    ]},
+    { "Explanation" = [
+      { "Pallets, holders and missions" = "intralogistics/explanation/pallets-holders-missions.md" },
+      { "The decision round" = "intralogistics/explanation/decision-round.md" },
+      { "The traffic model" = "intralogistics/explanation/traffic.md" },
+      { "Layouts and networks" = "intralogistics/explanation/layouts.md" },
+    ]},
+    { "Reference" = [
+      { "The view's queries" = "intralogistics/reference/view.md" },
+      { "Triggers, decisions and rule names" = "intralogistics/reference/decisions-and-rules.md" },
+      { "Fleet commands and mission states" = "intralogistics/reference/fleet-and-missions.md" },
+      { "Holders" = "intralogistics/reference/holders.md" },
+      { "Traffic control" = "intralogistics/reference/traffic.md" },
+      { "Routers" = "intralogistics/reference/routing.md" },
+      { "Fleet and traffic KPIs" = "intralogistics/reference/kpis.md" },
+      { "Recorded state" = "intralogistics/reference/recorded-state.md" },
+      { "Network declarations" = "intralogistics/reference/network-declarations.md" },
+      { "Placement rules" = "intralogistics/reference/placement.md" },
+      { "Layout files, stages and diagnostics" = "intralogistics/reference/layout-files.md" },
+      { "Known limits" = "intralogistics/reference/known-limits.md" },
+    ]},
+    { "Examples" = [
+      { "Overview" = "intralogistics/examples/index.md" },
+      { "Simple" = "intralogistics/examples/simple.md" },
+      { "Intermediate" = "intralogistics/examples/intermediate.md" },
+      { "Advanced" = "intralogistics/examples/advanced.md" },
+      { "Traffic" = "intralogistics/examples/traffic.md" },
+      { "Components" = "intralogistics/examples/components.md" },
+    ]},
   ]},
-  { "Examples" = [
-    { "Overview" = "examples/index.md" },
-    { "Benchmark shop environments" = "examples/benchmark-shops.md" },
-    { "Dispatching — stateless rules" = "examples/dispatching-stateless.md" },
-    { "Dispatching — parameterized rules" = "examples/dispatching-parameterized.md" },
-    { "Dispatching — system-state (FOCUS)" = "examples/dispatching-focus.md" },
-    { "Release — workload control" = "examples/release-workload.md" },
-    { "Release — WIP cap" = "examples/release-wip.md" },
-    { "Release — triggers & starvation" = "examples/release-triggers.md" },
-    { "Intralogistics" = "examples/intralogistics.md" },
+  { "Plant warehouse" = [
+    { "Overview" = "plant/index.md" },
+    { "Tutorial" = "plant/tutorial.md" },
+    { "How-to" = [
+      { "Write a decision slot" = "plant/how-to/write-a-decision-slot.md" },
+      { "Size a plant" = "plant/how-to/size-a-plant.md" },
+      { "Your own demand and demand traces" = "plant/how-to/demand-and-traces.md" },
+      { "Batteries and charging" = "plant/how-to/batteries-and-charging.md" },
+      { "Run a plant experiment" = "plant/how-to/run-an-experiment.md" },
+      { "Detect a standstill" = "plant/how-to/detect-a-standstill.md" },
+    ]},
+    { "Explanation" = [
+      { "Traffic and deadlocks in the plant" = "plant/explanation/traffic.md" },
+    ]},
+    { "Reference" = [
+      { "Configuration" = "plant/reference/configuration.md" },
+      { "Building and running a plant" = "plant/reference/building-a-plant.md" },
+      { "Sizing" = "plant/reference/sizing.md" },
+      { "Geometry and node ids" = "plant/reference/geometry.md" },
+      { "Fixed rules" = "plant/reference/fixed-rules.md" },
+      { "Slots and triggers" = "plant/reference/slots.md" },
+      { "The plant view" = "plant/reference/view.md" },
+      { "Reference policies" = "plant/reference/policies.md" },
+      { "Demand" = "plant/reference/demand.md" },
+      { "Demand profiles" = "plant/reference/profiles.md" },
+      { "KPIs" = "plant/reference/kpis.md" },
+      { "Recorded state" = "plant/reference/recorded-state.md" },
+      { "Failures" = "plant/reference/failures.md" },
+      { "Reference plants" = "plant/reference/reference-plants.md" },
+      { "Known limits" = "plant/reference/known-limits.md" },
+    ]},
+    { "Examples" = [
+      { "Overview" = "plant/examples/index.md" },
+      { "A plant in one short script" = "plant/examples/plant-mini.md" },
+      { "Demand drawn from profiles" = "plant/examples/plant-reference.md" },
+      { "One policy of your own, replayed demand" = "plant/examples/plant-user-policy.md" },
+      { "A policy of your own in every slot" = "plant/examples/plant-warehouse.md" },
+      { "A realistic plant" = "plant/examples/plant-realistic.md" },
+    ]},
   ]},
-  { "API Reference" = [
-    { "Overview" = "api/index.md" },
-    { "Core" = "api/core.md" },
-    { "Release Policies" = "api/release-policies.md" },
-    { "Dispatching Rules" = "api/dispatching-rules.md" },
-    { "Intralogistics" = "api/intralogistics.md" },
-    { "Layout" = "api/layout.md" },
-    { "Events & Traces" = "api/events-and-traces.md" },
-    { "Utilities" = "api/utilities.md" },
-    { "Experimental" = "api/experimental.md" },
+  { "Observe and experiment" = [
+    { "How-to" = [
+      { "Events and KPIs" = "observe/events-and-kpis.md" },
+      { "Record and replay a trace" = "observe/traces.md" },
+      { "Logging" = "observe/logging.md" },
+      { "Experiments and comparisons" = "observe/experiments.md" },
+      { "Remote workers" = "observe/remote-workers.md" },
+      { "Writing components that emit events" = "observe/emitting-events.md" },
+    ]},
+    { "Explanation" = [
+      { "Reproducibility" = "observe/reproducibility.md" },
+    ]},
+    { "Reference" = [
+      { "KPI declarations and collectors" = "observe/kpi-reference.md" },
+      { "Experiment files and results" = "observe/experiment-reference.md" },
+    ]},
   ]},
-  { "Development" = [
-    { "Contributing" = "development/contributing.md" },
-    { "Studio" = "development/studio.md" },
-    { "Agent Skill" = "development/agent-skill.md" },
+  { "Studio" = [
+    { "Quickstart" = "studio/index.md" },
+    { "Reading the map" = "studio/reading-the-map.md" },
+    { "Running a model" = "studio/running-a-model.md" },
+    { "Models and runs" = "studio/model-reference.md" },
+    { "Experiments and comparisons" = "studio/experiments.md" },
+    { "Exporting" = "studio/exporting.md" },
+    { "Map sizes and positions" = "studio/map-sizes-and-positions.md" },
+  ]},
+  { "Reference" = [
+    { "API" = [
+      { "Overview" = "api/index.md" },
+      { "Core" = "api/core.md" },
+      { "KPIs and collectors" = "api/kpis-and-collectors.md" },
+      { "Events and traces" = "api/events-and-traces.md" },
+      { "Release policies" = "api/release-policies.md" },
+      { "Dispatching rules" = "api/dispatching-rules.md" },
+      { "Builders and utilities" = "api/utilities.md" },
+      { "Experiments and statistics" = "api/experiments.md" },
+      { "Execution" = "api/execution.md" },
+      { "Layout" = "api/layout.md" },
+      { "Intralogistics" = [
+        { "Overview" = "api/intralogistics.md" },
+        { "Fleet and missions" = "api/intralogistics/fleet-and-missions.md" },
+        { "Holders" = "api/intralogistics/holders.md" },
+        { "Coordinator and decisions" = "api/intralogistics/coordinator-and-decisions.md" },
+        { "Traffic" = "api/intralogistics/traffic.md" },
+        { "Routing" = "api/intralogistics/routing.md" },
+        { "Metrics and events" = "api/intralogistics/metrics-and-events.md" },
+      ]},
+      { "Plant warehouse" = [
+        { "Overview" = "api/plant/index.md" },
+        { "Configuration" = "api/plant/configuration.md" },
+        { "Sizing" = "api/plant/sizing.md" },
+        { "Geometry and network" = "api/plant/geometry.md" },
+        { "Building a plant" = "api/plant/building.md" },
+        { "Controller, slots and view" = "api/plant/slots-and-view.md" },
+        { "Reference policies" = "api/plant/policies.md" },
+        { "Demand" = "api/plant/demand.md" },
+        { "Profiles and calibration" = "api/plant/profiles.md" },
+        { "KPIs and events" = "api/plant/kpis-and-events.md" },
+      ]},
+      { "Experimental" = "api/experimental.md" },
+    ]},
+    { "Event catalogue" = "reference/events.md" },
+    { "Command line" = "reference/cli.md" },
+  ]},
+  { "Project" = [
+    { "Upgrading" = "development/upgrading.md" },
     { "Changelog" = "development/changelog.md" },
+    { "Running on Windows" = "running-on-windows.md" },
+    { "Running on PyPy" = "running-on-pypy.md" },
+    { "Agent skills" = "development/agent-skill.md" },
+    { "Reinforcement learning (experimental)" = "guides/reinforcement-learning.md" },
+    { "Contributing" = "development/contributing.md" },
+    { "Studio development" = "development/studio.md" },
   ]},
 ]
 
 [project.extra.analytics]
 provider = "custom"
+
+[project.markdown_extensions.admonition]
+
+[project.markdown_extensions."pymdownx.details"]
 
 [project.markdown_extensions."pymdownx.highlight"]
 use_pygments = true
@@ -91,15 +235,30 @@ enabled = true
 paths = ["src"]
 
 [project.plugins.mkdocstrings.handlers.python.options]
+# Renders the Sphinx roles of the docstrings (:class:`...`, :meth:`...`) as links or code.
+extensions = ["scripts/docs/griffe_roles.py"]
+# The API pages show every public member that has a docstring. `members` is left unset on purpose: unset, the
+# filters apply; `true` would show private names too, and `false` hides the members.
+docstring_style = "google"
+# A "Returns:" or "Yields:" section is one value described over several lines, not one value per line.
+docstring_options = { returns_multiple_items = false }
+docstring_section_style = "table"
+filters = ["!^_"]
+merge_init_into_class = true
+members_order = "source"
+show_if_no_docstring = false
+show_bases = true
 show_source = false
 show_root_heading = true
-show_root_full_path = false
+show_root_full_path = true
 show_root_toc_entry = true
 show_signature = true
 separate_signature = true
 show_signature_annotations = true
-heading_level = 2
-members = false
+signature_crossrefs = true
+show_symbol_type_heading = true
+show_symbol_type_toc = true
+heading_level = 3
 
 [project.theme]
 custom_dir = "overrides"

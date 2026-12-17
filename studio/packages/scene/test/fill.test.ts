@@ -130,7 +130,7 @@ function touchedBy(events: readonly TraceEvent[], from: Cursor, to: Cursor, kind
   return touched;
 }
 
-describe("the fill cache across a replay (Review Focus 1)", () => {
+describe("the fill cache across a replay", () => {
   it("shows at every cursor what a fresh Projector shows, and recomputes only what changed", async () => {
     const bytes = readFileSync(
       new URL("../../../../tests/fixtures/traces/generated/example_components.simtrace", import.meta.url),

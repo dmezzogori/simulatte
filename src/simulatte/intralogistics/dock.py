@@ -1,10 +1,9 @@
-"""The dock and the truck: a place for one truck, and a holder of positions loaded from its node (design §5.2, W38).
+"""The dock and the truck: a place for one truck, and a holder of positions loaded from its node.
 
 A truck has ``capacity`` positions, all served from its dock's node and without geometry of their own. A drop-off into
-it is a service in phases (W46): the vehicle travels in along half the bed with the pallet, drops it (the vehicle's base
+it is a service in phases: the vehicle travels in along half the bed with the pallet, drops it (the vehicle's base
 time), and travels out along half the bed as the ``LEAVING`` phase. One vehicle is inside at a time, from the start of
-the service to the end of the last phase. The truck keeps the pallets dropped into it until it departs with them
-(companion T-04 to T-07).
+the service to the end of the last phase. The truck keeps the pallets dropped into it until it departs with them.
 """
 
 from __future__ import annotations
@@ -48,11 +47,21 @@ def _real(value: object) -> bool:
 class Dock(Entity, kind="dock"):
     """A place for one truck, with the node at which a vehicle enters the truck.
 
-    `length` and `width` (metres, the truck bed's) are the bed the vehicle travels along, half of it in and half of it
-    out, and draw the dock's outline in the layout: along the direction away from the network from the node (§6.3 of the
-    Studio map design) by `length`, across `width` centred on that line. The dock's node is a service node, though the
-    trucks arrive after activation. Its recorded state holds the truck now at the dock (``truck``, a truck id or null)
-    and the constants ``length`` and ``width``.
+    The dock's node is a service node, though the trucks arrive after activation. Its recorded state holds the truck
+    now at the dock (``truck``, a truck id or null) and the constants ``length`` and ``width``.
+
+    Args:
+        env: The environment, not yet activated.
+        name: The id of the dock.
+        node: The handle of the node at which a vehicle enters the truck.
+        length: The length of the truck bed in metres. A vehicle travels half of it in and half of it out. With `width`
+            it draws the dock's outline in the layout, from the node away from the network.
+        width: The width of the truck bed in metres.
+        label: Optional display label; defaults to the id.
+
+    Raises:
+        RuntimeError: The environment is already activated.
+        ValueError: `length` or `width` is not finite and positive.
     """
 
     state_schema: ClassVar[StateSchema] = StateSchema(
@@ -103,11 +112,19 @@ class Dock(Entity, kind="dock"):
         return self._truck
 
     def service_nodes(self) -> frozenset[Node]:
-        """The dock's node, whether or not a truck is there: the fleet reads it once, at activation."""
+        """The dock's node, whether or not a truck is there: the fleet reads it once, at activation.
+
+        Returns:
+            The dock's node.
+        """
         return frozenset((self.node,))
 
     def snapshot(self) -> dict[str, Any]:
-        """Current entity state: the truck at the dock and the constants of the bed."""
+        """Current entity state: the truck at the dock and the constants of the bed.
+
+        Returns:
+            The state, a mapping from field name to value, as events and traces record it.
+        """
         truck = self._truck
         return {
             "truck": None if truck is None else truck.id,
@@ -122,21 +139,33 @@ class Dock(Entity, kind="dock"):
 
 
 class Truck(Holder, Entity, kind="truck"):
-    """A holder of `capacity` positions (at least 1), all served from the node of its `dock` and without geometry.
+    """A holder of positions that are all served from the node of its dock.
 
-    Created, the truck arrives at the dock (``truck.arrived``, trigger ``TRUCK_ARRIVED``); a dock holds one truck
-    (``ValueError`` otherwise). A drop-off into it is exclusive, one vehicle inside at a time (:attr:`inside`): the
-    vehicle travels in along half the bed with its pallet (phase ``travel_in``, loaded), drops it off, and travels out
-    (phase ``travel_out``, unloaded, the mission state ``LEAVING``). Each phase takes the time to cover half the dock's
-    ``length`` at the vehicle's speed with that load, at the vehicle's battery level when the service starts (a share of
-    the battery's capacity, 1.0 without a battery): the ``v_max`` of the type's speed profile when it has ``limits``,
-    else ``travel_time`` of the profile; a speed or a time that is not positive and finite raises ``ValueError`` naming
-    the type. An emptied battery fails the run as ``battery_depleted`` before the level is read. Nothing is picked up
-    from a truck (rule ``no_pick_up``). :meth:`depart` removes its pallets and retires it.
+    Created, the truck arrives at the dock (``truck.arrived``, trigger ``TRUCK_ARRIVED``). A truck may be created
+    after activation.
+
+    A drop-off into it is exclusive, one vehicle inside at a time (:attr:`inside`). The vehicle travels in along half
+    the bed with its pallet (phase ``travel_in``), drops it off, and travels out unloaded (phase ``travel_out``, the
+    mission state ``LEAVING``). Each phase takes the time to cover half the dock's ``length`` at the vehicle's speed
+    with that load, at its battery level when the service starts: the ``v_max`` of the type's speed profile when it
+    has ``limits``, else the profile's ``travel_time``. An emptied battery fails the run as ``battery_depleted``.
+
+    Nothing is picked up from a truck (rule ``no_pick_up``). :meth:`depart` removes its pallets and retires it.
 
     Its recorded state maps position ids to the pallet, the SKU, the mission reserving the position and the mission
     taking its pallet (``pallets``, ``skus``, ``reserved``, ``exits``) and holds ``inside`` (the vehicle inside, or
-    null; set and cleared by the service events) and the constants ``capacity`` and ``dock``.
+    null) and the constants ``capacity`` and ``dock``.
+
+    Args:
+        env: The environment.
+        dock: The dock the truck arrives at, which holds no truck.
+        capacity: The number of positions, at least 1.
+        name: The id of the truck; generated when not given.
+        label: Optional display label; defaults to the id.
+
+    Raises:
+        ValueError: `capacity` is not an int of at least 1, `dock` is not a dock of this environment, or the dock holds
+            a truck already.
     """
 
     state_schema: ClassVar[StateSchema] = StateSchema(
@@ -191,12 +220,34 @@ class Truck(Holder, Entity, kind="truck"):
     # Services
 
     def check_reachable(self, position: Position, agv: AGV, operation: Operation) -> str | None:
-        """``no_pick_up`` for a pick-up: a truck is only loaded."""
+        """Whether `agv` can serve `position`.
+
+        Args:
+            position: A position of the truck.
+            agv: The vehicle that serves it.
+            operation: ``"pick_up"`` or ``"drop_off"``.
+
+        Returns:
+            ``"no_pick_up"`` for a pick-up, since a truck is only loaded; else None.
+        """
         return "no_pick_up" if operation == "pick_up" else None
 
     def service(self, position: Position, pallet: Pallet, agv: AGV, operation: Operation) -> Service:
-        """The travel in, loaded, along half the bed, before the vehicle's base time, and the travel out, unloaded, as
-        the leave phase, each at the vehicle's battery level now."""
+        """The phases of a drop-off: the travel in, loaded, before the vehicle's base time, and the travel out,
+        unloaded, after it.
+
+        Args:
+            position: A position of the truck.
+            pallet: The pallet dropped off.
+            agv: The vehicle that serves it.
+            operation: ``"pick_up"`` or ``"drop_off"``.
+
+        Returns:
+            The service; each phase covers half the bed at the vehicle's battery level now.
+
+        Raises:
+            ValueError: The operation is a pick-up, or the type's speed or travel time is not positive and finite.
+        """
         self._drop_off_only(operation)
         agv_type = agv.agv_type
         level = self._level(agv)
@@ -209,12 +260,29 @@ class Truck(Holder, Entity, kind="truck"):
     def service_time(
         self, agv_type: AGVType, position: Position, operation: Operation, *, load_weight: float = 0.0
     ) -> float:
-        """The travel in with `load_weight` plus the travel out, at a full battery; without the vehicle's base time."""
+        """The travel in with `load_weight` plus the travel out, at a full battery, without the vehicle's base time.
+
+        Args:
+            agv_type: The type of the vehicle.
+            position: A position of the truck.
+            operation: ``"pick_up"`` or ``"drop_off"``.
+            load_weight: The weight the vehicle carries in.
+
+        Returns:
+            The time.
+        """
         self._drop_off_only(operation)
         return self._bed_time(agv_type, load_weight, 1.0) + self._bed_time(agv_type, 0.0, 1.0)
 
     def service_lock(self, position: Position) -> simpy.Resource:
-        """The truck's lock, shared by every position: one vehicle inside at a time."""
+        """The truck's lock: one vehicle inside at a time.
+
+        Args:
+            position: A position of the truck.
+
+        Returns:
+            The resource, shared by every position.
+        """
         return self._lock
 
     def _drop_off_only(self, operation: Operation) -> None:
@@ -227,7 +295,7 @@ class Truck(Holder, Entity, kind="truck"):
 
         As the travel executor reads the level before a run: a battery that is empty fails the run with
         ``battery_depleted`` (the idle power drained since the level was last accounted overdraws it, or the level is
-        exactly 0, design W8), and otherwise the idle power is accounted first, so that the profile reads the level
+        exactly 0), and otherwise the idle power is accounted first, so that the profile reads the level
         the vehicle has."""
         agv._fail_if_emptied(moving=True)
         agv.accrue_idle_power()
@@ -276,13 +344,17 @@ class Truck(Holder, Entity, kind="truck"):
     # Departure
 
     def depart(self) -> tuple[Pallet, ...]:
-        """The truck leaves the dock with its pallets, which are returned in index order.
+        """The truck leaves the dock with its pallets.
 
-        ``ValueError``, changing nothing, naming the mission when a position is reserved (or has an exit reservation),
-        the vehicle when one is inside, or the request when a pallet of the truck has an open transport request, and for
-        a truck that left already. Otherwise emits ``pallet.removed`` for each pallet in index order, then
-        ``truck.departed``, frees the dock and retires the truck (``entity.retired``); the fleet then refuses its
-        positions (``holder_retired``).
+        Emits ``pallet.removed`` for each pallet in index order, then ``truck.departed``, frees the dock and retires
+        the truck (``entity.retired``). The fleet then refuses its positions (``holder_retired``).
+
+        Returns:
+            The pallets it leaves with, in index order.
+
+        Raises:
+            ValueError: With nothing changed: a mission has a reservation on a position (the error names the mission), a
+                vehicle is inside, a pallet of the truck has an open transport request, or the truck left already.
         """
         env = self.env
         if not env.entities.is_live(self):
@@ -317,7 +389,11 @@ class Truck(Holder, Entity, kind="truck"):
 
     def snapshot(self) -> dict[str, Any]:
         """Current entity state: for each occupied or reserved position its pallet, SKU and missions, the vehicle
-        inside, and the constants of the truck."""
+        inside, and the constants of the truck.
+
+        Returns:
+            The state, a mapping from field name to value, as events and traces record it.
+        """
         pallets: dict[str, str] = {}
         skus: dict[str, str] = {}
         reserved: dict[str, str] = {}
@@ -349,7 +425,7 @@ class Truck(Holder, Entity, kind="truck"):
 
 
 def _outline(dock: Dock, nodes: Mapping[str, tuple[str, ...]], geometry: NetworkGeometry) -> Outline:
-    """The dock's box from its node away from the network (§6.3): along the direction of the facility rule from 0 to the
+    """The dock's box from its node away from the network: along the direction of the facility rule from 0 to the
     bed's length, across from half the bed's width to the right of it to half to the left."""
     (node_id,) = nodes["node"]
     origin = geometry.positions[node_id]

@@ -1,7 +1,7 @@
-"""Demand profiles, their composer and their summaries (companion D-20 to D-23, D-30 to D-33; plan 4, Task 52).
+"""Demand profiles, their composer and their summaries.
 
-Probabilities and shares are compared with X-06's absolute and relative tolerance of 1e-12. The composer's test
-compares draws with expected values only through tolerances, so it holds on any interpreter (W53).
+Probabilities and shares are compared with the plant's absolute and relative tolerance of 1e-12. The composer's test
+compares draws with expected values only through tolerances, so it holds on any interpreter.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ X06 = {"abs": 1e-12, "rel": 1e-12}
 
 
 def close(value: float, expected: float) -> bool:
-    """X-06: within 1e-12 absolute or relative."""
+    """Within 1e-12 absolute or relative."""
     return math.isclose(value, expected, abs_tol=1e-12, rel_tol=1e-12)
 
 
@@ -84,7 +84,7 @@ class Scripted(random.Random):
         return self.values.pop(0)
 
 
-# --- profiles (D-20) --------------------------------------------------------------------------------------------------
+# --- profiles ---------------------------------------------------------------------------------------------------------
 
 
 def test_a_profile_normalises_its_weights_in_floats() -> None:
@@ -98,7 +98,7 @@ def test_a_profile_needs_its_concentration() -> None:
         Profile.from_spec(ProfileSpec("P1", ("S1",), (Decimal(1),), Decimal(1)), 1)
 
 
-# --- the expected summaries in closed form (D-30, D-32) ---------------------------------------------------------------
+# --- the expected summaries in closed form ----------------------------------------------------------------------------
 
 
 def test_uniform_profile_in_closed_form() -> None:
@@ -122,8 +122,8 @@ def test_uniform_profile_in_closed_form() -> None:
 
 
 def test_one_pallet_and_singletons_are_mono() -> None:
-    """D-53: with Q = 1, or with every active profile of one SKU, P(mono) is 1 exactly, even when the probabilities
-    sum to 1 only within X-06's tolerance."""
+    """With Q = 1, or with every active profile of one SKU, P(mono) is 1 exactly, even when the probabilities sum to 1
+    only within the tolerance."""
     mixed = profiles_of(
         spec("P1", ("S1", "S2"), (1, 3), "0.5", "0.7"),
         spec("P2", ("S2", "S3", "S4"), (1, 1, 1), "0.5000000000001", "5"),
@@ -140,9 +140,9 @@ def test_one_pallet_and_singletons_are_mono() -> None:
 
 
 def test_zero_and_one_weights_exactly() -> None:
-    """D-30, D-32: ``p_zs = 0`` gives presence 0 and ``p_zs = 1`` presence 1, both exactly; a SKU in no active profile
+    """``p_zs = 0`` gives presence 0 and ``p_zs = 1`` presence 1, both exactly; a SKU in no active profile
     (here only in a profile of probability 0, and one in none) keeps its place and class with share and presence 0,
-    an undefined mean and a D-32 notice."""
+    an undefined mean and a notice."""
     profiles = profiles_of(
         spec("P1", ("S1",), (2,), 1, "0.5"),
         spec("P2", ("S0", "S1"), (1, 1), 0, "4"),
@@ -158,8 +158,8 @@ def test_zero_and_one_weights_exactly() -> None:
     assert summary.mono_share == 1.0
     assert summary.class_shares == {"A": 1.0, "B": 0.0, "C": 0.0}
     assert [(n.path, n.rule, n.severity) for n in summary.notices] == [
-        ("demand.skus.0", "D-32", "notice"),
-        ("demand.skus.2", "D-32", "notice"),
+        ("demand.skus.0", "absent_sku", "notice"),
+        ("demand.skus.2", "absent_sku", "notice"),
     ]
     assert "S0" in summary.notices[0].constraint and "S4" in summary.notices[1].constraint
 
@@ -194,7 +194,7 @@ def test_a_profile_sku_outside_the_master_data_is_refused() -> None:
 
 
 def test_mono_decreases_between_its_limits() -> None:
-    """D-52: with alpha_z = sigma x b_z, P(mono) strictly decreases in sigma = 10^k for k = -6 ... 6 and stays
+    """With alpha_z = sigma x b_z, P(mono) strictly decreases in sigma = 10^k for k = -6 ... 6 and stays
     strictly between its limit sum_z w_z sum_i p_zi^Q and 1."""
     specs = (
         spec("P1", ("1", "2", "3", "4"), (0.4, 0.3, 0.2, 0.1), "0.5"),
@@ -215,10 +215,10 @@ def test_mono_decreases_between_its_limits() -> None:
         assert all(limit < v < 1.0 for v in values), (Q, limit, values)
 
 
-# --- the exact shares for the sizer (D-33) ----------------------------------------------------------------------------
+# --- the exact shares for the sizer -----------------------------------------------------------------------------------
 
 
-def test_d33_shares_are_exact() -> None:
+def test_the_sizers_shares_are_exact() -> None:
     specs = (
         spec("P1", ("S1", "S2"), (2, 1), "0.6"),
         spec("P2", ("S2", "S3", "S4"), (1, 1, 2), "0.4"),
@@ -242,9 +242,9 @@ def test_d33_shares_are_exact() -> None:
     assert DemandSummary.from_config(config, pallet_shares=shares).t_prod == Fraction(31, 5)
 
 
-def test_d33_probabilities_within_tolerance_are_normalised_exactly() -> None:
-    """Probabilities that sum to 1 within X-06 are normalised exactly, so the shares sum to 1 exactly; a profile of
-    probability 0 gives its SKUs share 0."""
+def test_the_sizers_shares_normalise_probabilities_within_tolerance_exactly() -> None:
+    """Probabilities that sum to 1 within the tolerance are normalised exactly, so the shares sum to 1 exactly; a
+    profile of probability 0 gives its SKUs share 0."""
     shares = exact_shares(
         (
             spec("P1", ("S1",), (1,), "0.5"),
@@ -257,7 +257,7 @@ def test_d33_probabilities_within_tolerance_are_normalised_exactly() -> None:
     assert shares["S1"] == Fraction(5, 10) / Fraction("1.0000000000001")
 
 
-# --- the composer (D-21, D-22) ----------------------------------------------------------------------------------------
+# --- the composer -----------------------------------------------------------------------------------------------------
 
 COMPOSER_SPECS = (
     spec("P1", ("1", "2", "3", "4"), (0.4, 0.3, 0.2, 0.1), "0.5", "0.05"),
@@ -334,8 +334,8 @@ def test_a_profile_of_one_sku_draws_once_per_order() -> None:
 
 
 def test_the_composer_takes_the_last_active_profile_above_the_total() -> None:
-    """D-22: z is the first profile with u < c_z; when rounding leaves u above the total, the last profile with
-    w_z > 0."""
+    """The profile drawn, z, is the first profile with u < c_z; when rounding leaves u above the total, the last profile
+    with w_z > 0."""
     profiles = profiles_of(
         spec("P1", ("S1",), (1,), "0.5"),
         spec("P2", ("S2",), (1,), "0.4999999999999"),
@@ -347,8 +347,9 @@ def test_the_composer_takes_the_last_active_profile_above_the_total() -> None:
     assert composer.compose(Scripted(0.5)) == (2, (("S2", 3),))
 
 
-def test_the_composer_draws_in_the_order_of_d22() -> None:
-    """D-22 step by step, against the same draws made by hand from a stream of the same seed."""
+def test_the_composer_draws_profile_then_shares_then_quantities() -> None:
+    """The composer's draws step by step (the profile, the gamma variates of the shares in log space, the sequential
+    binomials of the quantities), against the same draws made by hand from a stream of the same seed."""
     profiles = profiles_of(spec("P1", ("S1", "S2", "S3"), (2, 1, 1), 1, "1.5"))
     rng = random.Random(COMPOSER_SEED + 2)
     mirror = random.Random(COMPOSER_SEED + 2)
@@ -385,7 +386,7 @@ def test_the_composer_needs_an_active_profile() -> None:
         ProfileComposer(profiles_of(spec("P1", ("S1",), (1,), 0)), 2)
 
 
-# --- observed summaries (D-31, D-32) ----------------------------------------------------------------------------------
+# --- observed summaries -----------------------------------------------------------------------------------------------
 
 
 def test_observed_summary_counts_the_orders() -> None:
@@ -409,7 +410,7 @@ def test_observed_summary_counts_the_orders() -> None:
     assert summary.mono_share == pytest.approx(1 / 3, **X06)
     assert summary.class_shares == pytest.approx({"A": 5 / 18, "B": 13 / 18}, **X06)
     [notice] = summary.notices
-    assert (notice.path, notice.rule, notice.severity) == ("demand.skus.2", "D-32", "notice")
+    assert (notice.path, notice.rule, notice.severity) == ("demand.skus.2", "absent_sku", "notice")
     assert "S3" in notice.constraint
 
 
@@ -419,7 +420,7 @@ def test_observed_summary_skips_zero_quantities() -> None:
     assert summary.skus[1].count == 0
 
 
-def test_d33_needs_a_positive_probability() -> None:
+def test_the_sizers_shares_need_a_positive_probability() -> None:
     with pytest.raises(ValueError, match="positive sum"):
         exact_shares((spec("P1", ("S1",), (1,), 0),))
 

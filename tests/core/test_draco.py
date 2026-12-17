@@ -126,7 +126,7 @@ def test_draco_count_wip_zero_when_empty() -> None:
 
 
 def test_draco_count_wip_uses_count_not_workload() -> None:
-    """Spec §3.1: W = Σ(|Q_j| + |H_j|), in job units — not workload."""
+    """The WIP is W = Σ(|Q_j| + |H_j|), in job units, not workload."""
     env = Environment()
     sf = ShopFloor(env=env)
     s1 = Server(env=env, capacity=1, shopfloor=sf)
@@ -668,8 +668,7 @@ def test_draco_queue_winner_is_force_flagged() -> None:
     # blocker stands in for the job that just completed at s1.
     draco.decide_next_job(blocker, s1)
 
-    # Queue winner is force-flagged (it was NOT under the old PSP-only design)
-    # and no PSP release happened.
+    # Queue winner is force-flagged, although no PSP release happened.
     assert draco._forced_at_server.get(s1) is queued
     assert draco.priority_policy(queued, s1) == float("-inf")
     assert psp_relaxed in psp
@@ -817,7 +816,7 @@ def test_draco_priority_policy_memoizes_ctx_across_unchanged_state(monkeypatch: 
     rebuilds on either fingerprint dimension: the job-set or ``now``.
 
     sort_queue calls priority_policy once per queued request within a single
-    synchronous pass (state frozen). Each call no longer rebuilds the context:
+    synchronous pass (state frozen). A call does not rebuild the context each time:
     identical state -> one build reused across servers; a state change -> a
     rebuild. (build_context is shop-wide / server-agnostic.)
     """

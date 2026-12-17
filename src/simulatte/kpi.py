@@ -1,4 +1,4 @@
-"""KPI declarations, scoped collectors and observation windows (spec §12, global C1.8).
+"""KPI declarations, scoped collectors and observation windows.
 
 A :class:`KPI` declares a result: its name, unit, kind (a ``series`` of samples, an end-of-run ``scalar``,
 or both) and its estimand (observation unit, cohort, aggregation, clipping at the window, censoring,
@@ -12,8 +12,8 @@ and ends where the run stopped: ``[warmup, horizon)`` after ``run(until=horizon)
 a run to exhaustion, ``T_end`` being the time of the last processed event. Time-weighted KPIs use
 :class:`TimeWeighted`, which clips a piecewise-constant signal to the window and divides by its length.
 
-Collectors are observers (spec §13): they read simulation objects only through pure getters and never
-schedule SimPy events or draw from ``env.rng``. Float sums are exactly rounded (D58).
+Collectors are observers: they read simulation objects only through pure getters and never
+schedule SimPy events or draw from ``env.rng``. Float sums are exactly rounded.
 """
 
 from __future__ import annotations
@@ -52,26 +52,29 @@ _MISSING = object()
 
 @dataclass(frozen=True, slots=True)
 class KPI:
-    """Declaration of a KPI and its estimand (global C1.8).
+    """Declaration of a KPI and its estimand.
 
-    - `name`: unique within its collector; no ``/`` or NUL (results are keyed ``"<scope id>/<name>"``).
-    - `unit`: unit of the value, for example ``"time"`` or ``"jobs"``.
-    - `kind`: ``("scalar",)``, ``("series",)`` or both; a series is sampled with :meth:`Collector.sample`, a
-      scalar is returned by :meth:`Collector.scalars`.
-    - `observation`: the observation unit, for example ``"job"``, ``"operation"`` or ``"time_weighted"``.
-    - `cohort`: which observations count (:meth:`Collector.observe`): ``"completed_in_window"`` (completed at
-      or after the warm-up), ``"arrived_in_window"`` (arrived at or after the warm-up) or ``"all"``.
-    - `aggregation`: how observations become the scalar; :meth:`Collector.observe` supports ``"mean"``,
-      ``"sum"``, ``"count"``, ``"min"`` and ``"max"``, other values are computed by the collector.
-    - `clip`: ``"window"`` when intervals crossing the window boundaries are clipped, else ``"none"``.
-    - `censoring`: whether entities still in the system at the end are ``"exclude"``-d or ``"include"``-d.
-    - `ema_reset`: whether an exponential moving average restarts at the warm-up.
-    - `empty`: the scalar when there is no observation; None leaves the scalar out of the results.
-    - `description`: free text.
-    - `interpolation`: series display rule, ``"previous"`` (default), ``"linear"`` or ``"none"``.
-      Exact-event inspection always uses recorded eligible samples, never a future linear bracket.
-    - `missing`: ``"gap"`` (default) breaks at non-finite samples; ``"hold"`` uses the preceding finite value.
-      These presentation settings do not change recorded values or scalar estimands.
+    The presentation settings (`interpolation`, `missing`) do not change recorded values or scalar estimands.
+
+    Args:
+        name: Unique within its collector; no ``/`` or NUL, since results are keyed ``"<scope id>/<name>"``.
+        unit: Unit of the value, for example ``"time"`` or ``"jobs"``.
+        kind: ``("scalar",)``, ``("series",)`` or both. A series is sampled with :meth:`Collector.sample`, a scalar is
+            returned by :meth:`Collector.scalars`.
+        observation: The observation unit, for example ``"job"``, ``"operation"`` or ``"time_weighted"``.
+        cohort: Which observations count (:meth:`Collector.observe`): ``"completed_in_window"`` (completed at or after
+            the warm-up), ``"arrived_in_window"`` (arrived at or after the warm-up) or ``"all"``.
+        aggregation: How observations become the scalar. :meth:`Collector.observe` supports ``"mean"``, ``"sum"``,
+            ``"count"``, ``"min"`` and ``"max"``; other values are computed by the collector.
+        clip: ``"window"`` when intervals crossing the window boundaries are clipped, else ``"none"``.
+        censoring: Whether entities still in the system at the end are excluded (``"exclude"``) or included
+            (``"include"``).
+        ema_reset: Whether an exponential moving average restarts at the warm-up.
+        empty: The scalar when there is no observation; None leaves the scalar out of the results.
+        description: Free text.
+        interpolation: How a series is drawn between samples: ``"previous"`` (default), ``"linear"`` or ``"none"``.
+        missing: ``"gap"`` (default) breaks a drawn series at non-finite samples; ``"hold"`` uses the preceding finite
+            value.
     """
 
     name: str
@@ -132,11 +135,17 @@ class Window:
 
 
 def observation_window(env: Environment) -> Window:
-    """The observation window of `env` as of now (global C1.8).
+    """The observation window of `env` as of now.
 
     It starts at the warm-up. After ``run(until=horizon)`` it is ``[warmup, horizon)``, matching SimPy, which
     does not process events scheduled at the horizon; otherwise (exhaustion, a run in progress, no run yet) it
     is ``[warmup, now]``. A run shorter than the warm-up gives the empty window ``[warmup, warmup)``.
+
+    Args:
+        env: The environment.
+
+    Returns:
+        The window.
     """
     start = env.warmup
     now = wire_float(env.now)
@@ -152,7 +161,7 @@ def observation_window(env: Environment) -> Window:
 
 
 class _ExactSum:
-    """Running sum, exactly rounded like :func:`math.fsum` (D58), in a few partials instead of every term.
+    """Running sum, exactly rounded like :func:`math.fsum`, in a few partials instead of every term.
 
     Non-finite terms are summed apart and added at the end, so the sum is ``inf``, ``-inf`` or ``NaN`` as with
     plain float addition. Unlike :func:`math.fsum`, which raises `ValueError` for ``inf + -inf``, the sum is then
@@ -238,7 +247,7 @@ class TimeWeighted:
     accumulated, so `start` is the left edge of the window. The warm-up, which is that edge, is fixed only at
     activation (:meth:`Environment.configure_kpis` may be called after a collector is built), so collectors
     create their accumulators in :meth:`Collector.on_activate` with ``self.window.start``. Updates before
-    `start` only set the value carried into the window. Integrals are exactly rounded sums (D58).
+    `start` only set the value carried into the window. Integrals are exactly rounded sums.
     """
 
     __slots__ = ("_integral", "_last", "_t", "_value", "start")
@@ -256,7 +265,15 @@ class TimeWeighted:
         return self._value
 
     def update(self, t: float, value: float) -> None:
-        """The signal takes `value` from time `t` on; `t` must not precede the previous update."""
+        """Set the signal to `value` from time `t` on.
+
+        Args:
+            t: The time of the change; it must not precede the previous update.
+            value: The new value.
+
+        Raises:
+            ValueError: `t` precedes the previous update.
+        """
         if t < self._last:
             raise ValueError(f"update at {t} precedes the previous update at {self._last}")
         self._last = t
@@ -268,8 +285,16 @@ class TimeWeighted:
     def mean(self, window_start: float, window_end: float) -> float | None:
         """The mean over ``[window_start, window_end)``, the current value holding after the last update.
 
-        `window_start` must be the accumulator's `start` and `window_end` must not precede the last update.
-        Returns None for an empty window. Raises `ValueError` for a window it cannot compute.
+        Args:
+            window_start: The start of the window; it must be the accumulator's `start`.
+            window_end: The end of the window; it must not precede the last update.
+
+        Returns:
+            The time-weighted mean, or None for an empty window.
+
+        Raises:
+            ValueError: `window_start` differs from `start`, or `window_end` precedes `window_start` or the last
+                update.
         """
         if window_start != self.start:
             raise ValueError(f"window_start {window_start} differs from the accumulator start {self.start}")
@@ -290,7 +315,7 @@ class TimeWeighted:
 
 
 class Collector:
-    """Base class of KPI collectors (spec §12.1), bound to an owner entity, its `scope`.
+    """Base class of KPI collectors, bound to an owner entity, its `scope`.
 
     Subclasses declare :attr:`kpis` and :attr:`subscribes`, implement :meth:`on_event`, record observations
     with :meth:`observe` and series samples with :meth:`sample`, and expose further results as attributes.
@@ -303,6 +328,9 @@ class Collector:
     When :attr:`scope_field` names a payload field (``"shopfloor"``, ``"fleet"``, ``"server"``), events whose
     field holds another entity's id are not delivered; events without the field are, and the collector
     filters them itself.
+
+    Args:
+        scope: The entity the collector measures: a shop floor, a server, a fleet.
     """
 
     kpis: ClassVar[tuple[KPI, ...]] = ()
@@ -334,11 +362,19 @@ class Collector:
         return env
 
     def attach(self, env: Environment) -> Self:
-        """Subscribe to :attr:`subscribes`, register with `env` and return the collector.
+        """Subscribe to :attr:`subscribes` and register with `env`. Attach before the run starts.
 
-        Raises `RuntimeError` when already attached, `ValueError` when the scope is not a live entity of `env`,
-        when two KPIs share a name, or when another collector of `env` already produces a KPI of this scope
-        with the same name, and `TypeError` for a declaration that is not a :class:`KPI`.
+        Args:
+            env: The environment of the collector's scope.
+
+        Returns:
+            The collector itself, so that construction and attachment chain.
+
+        Raises:
+            RuntimeError: The collector is already attached.
+            ValueError: The scope is not a live entity of `env`, two KPIs share a name, or another collector of `env`
+                already produces a KPI of this scope with the same name.
+            TypeError: A declaration is not a :class:`KPI`.
         """
         if self._env is not None:
             raise RuntimeError(f"{type(self).__name__} is already attached")
@@ -382,7 +418,11 @@ class Collector:
         return deliver
 
     def on_event(self, event: Event) -> None:
-        """Handle a subscribed event of this scope; the default ignores it."""
+        """Handle a subscribed event of this scope; the default ignores it.
+
+        Args:
+            event: The event.
+        """
 
     def on_activate(self) -> None:
         """Build window-dependent state; the default does nothing.
@@ -401,8 +441,14 @@ class Collector:
     def sample(self, kpi: str, value: float) -> None:
         """Emit a ``kpi.sample`` of the series `kpi` with `value` at the current time.
 
-        Built only when someone listens to :class:`~simulatte.events.KpiSample`. Raises `ValueError` when
-        `kpi` is not a declared series.
+        The event is built only when someone listens to :class:`~simulatte.events.KpiSample`.
+
+        Args:
+            kpi: The name of a declared series.
+            value: The sample.
+
+        Raises:
+            ValueError: `kpi` is not a declared series.
         """
         env = self.env
         if kpi not in self._series:
@@ -413,10 +459,17 @@ class Collector:
     def observe(self, kpi: str, value: float, *, arrived: float | None = None) -> None:
         """Record an observation of the scalar `kpi` made now, if it belongs to the KPI's cohort.
 
-        ``completed_in_window`` keeps observations made at or after the warm-up, ``arrived_in_window`` those
-        whose `arrived` time is at or after it, ``all`` every one. Raises `ValueError` when `kpi` is not a
-        declared scalar, when its aggregation is not one :meth:`observe` supports, or when `arrived` is
-        missing for an arrival cohort.
+        ``completed_in_window`` keeps observations made at or after the warm-up, ``arrived_in_window`` those whose
+        `arrived` time is at or after it, ``all`` every one.
+
+        Args:
+            kpi: The name of a declared scalar.
+            value: The observation.
+            arrived: When the observed entity arrived; required for an arrival cohort.
+
+        Raises:
+            ValueError: `kpi` is not a declared scalar, its aggregation is not one this method supports, or `arrived` is
+                missing for an arrival cohort.
         """
         env = self.env
         aggregate = self._aggregates.get(kpi)
@@ -442,17 +495,25 @@ class Collector:
         aggregate.add(float(value))
 
     def scalar_values(self) -> Mapping[str, float | None]:
-        """Scalars the collector computes itself, by KPI name (None: no observation); the default has none.
+        """Scalars the collector computes itself; the default has none.
 
         They take precedence over the aggregation of :meth:`observe` for the same KPI.
+
+        Returns:
+            The values by KPI name; None for a KPI with no observation.
         """
         return {}
 
     def scalars(self) -> dict[str, float]:
-        """The scalar KPIs keyed ``"<scope id>/<kpi name>"``, in declaration order.
+        """The scalar KPIs of the collector.
 
-        A KPI without observations takes its `empty` value, and is left out when that is None. Raises
-        `ValueError` when :meth:`scalar_values` names a KPI that is not a declared scalar.
+        A KPI without observations takes its `empty` value, and is left out when that is None.
+
+        Returns:
+            The values keyed ``"<scope id>/<kpi name>"``, in declaration order.
+
+        Raises:
+            ValueError: :meth:`scalar_values` names a KPI that is not a declared scalar.
         """
         _ = self.env  # raises when not attached
         computed = self.scalar_values()

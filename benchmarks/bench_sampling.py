@@ -1,4 +1,4 @@
-"""Sampling cost: a router-only workload in the installed simulatte version (spec §14, T14).
+"""Sampling cost: a router-only workload in the installed simulatte version.
 
 A ``Scenario.pure_job_shop`` router (10 servers, utilization 0.9, the builder's default distributions) generates
 exactly ``--jobs`` jobs into a sink that only counts them, so no job is processed: the run measures job generation,

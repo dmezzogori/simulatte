@@ -7,17 +7,15 @@ lattice on a two-way spur of one node: sites of four bays along the border (thre
 buffer (two sources, whose pallets leave the site, and two sinks, which take the pallets in), eight parking areas and
 six charging stations inside. Transfers between sites arrive as a seeded Poisson stream: each is a transport request of
 one pallet from a source of one site to a sink of another, the bays of a site taken in turn. The coordinator's slots are
-those of 0.18.0's defaults: ``NearestIdle``, ``StayInPlace`` and ``ThresholdThenFull`` at 0.2. The network is declared
+stock ones: ``NearestIdle``, ``StayInPlace`` and ``ThresholdThenFull`` at 0.2. The network is declared
 once, through ``env.layout.set_network(Explicit(...))``.
 
-``rate`` is transfers (orders) per AGV per hour. The default, 11, is the largest rate that seed 1's fleet sustained
-under reservation control less one step, measured on the 0.18.0 world of warehouses and orders: in 8-hour runs (seed 1,
-``cross_every`` 1) the pending queue stayed at or below 20 at the end of every simulated hour at rates 10 to 12 and
-reached 325 at the end of the fourth hour, and 684 at the end, at rate 13 (rate 12 was run on seed 1 only). At 11, seeds
-1 to 3 kept up for 8 hours, and seed 1's fleet is busy 0.73 of the time under reservation control (0.73 to 0.78 over
-seeds 1 to 5) and 0.43 in free flow (the utilization the runner prints, which counts empty trips to parking and chargers
-and traffic waits as busy). ``cross_every`` spaces the cross-aisles: 1 makes every column one, 7 only every seventh (and
-the last), which leaves long aisles between them.
+``rate`` is transfers per AGV per hour. The default, 11, is one step below the largest rate the fleet sustains under
+reservation control: in 8-hour runs with ``cross_every`` 1 the queue of open requests stays at or below 20 at the end of
+every simulated hour at rates 10 to 12, and at rate 13 it grows through the run, past 600. At 11 the fleet is busy about
+three quarters of the time under reservation control and 0.43 in free flow (the utilization the runner prints, which
+counts empty trips to parking and chargers and traffic waits as busy). ``cross_every`` spaces the cross-aisles: 1 makes
+every column one, 7 only every seventh (and the last), which leaves long aisles between them.
 
 Command line (run from the repository root)::
 
@@ -30,7 +28,7 @@ have passed (checked after each slice, and enforced by an alarm inside a slice w
 is interrupted (exit status 2). ``--battery`` sets the battery capacity (default 10,000). With ``--digest`` the
 fingerprint of the run so far is printed after every slice and at the end, so one run cut short gives the fingerprint
 at each slice it completed.
-It is a measurement, not a CI gate (spec P9); ``tests/intralogistics/test_large_fleet_benchmark.py`` runs a
+It is a measurement, not a CI gate; ``tests/intralogistics/test_large_fleet_benchmark.py`` runs a
 few simulated minutes of a small world for the code path.
 """
 
@@ -501,7 +499,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     break
         except OutOfBudget:
             cut = alarm_cut()
-        except RunFailure as error:  # the run fails (design §5.7): its kind and diagnosis are printed below
+        except RunFailure as error:  # the run fails: its kind and diagnosis are printed below
             failure = error
             cut = f"run failed at simulated {env.now:.1f} s: {error}"  # the message starts with the kind
         except KeyboardInterrupt:

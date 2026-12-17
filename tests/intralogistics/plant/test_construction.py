@@ -1,8 +1,9 @@
-"""Automatic construction of demand profiles from three SKU classes (companion D-40 to D-49; plan 4's P4-D7, Task 53).
+"""Automatic construction of demand profiles from three SKU classes: the count of each class from the code shares,
+each SKU's class, rank and target share of the pallets, then the drawn supports and weights of the profiles.
 
-Class counts, classes, ranks and targets are exact and pinned. The drawn supports and weights are never pinned (W53):
-the tests check their properties, compare a construction with another of the same seed in this interpreter, and find
-the seeds of the two failures of a draw by a search at run time.
+Class counts, classes, ranks and targets are exact and pinned. The drawn supports and weights are never pinned (a
+seed's draws are not guaranteed equal across platforms): the tests check their properties, compare a construction with
+another of the same seed in this interpreter, and find the seeds of the two failures of a draw by a search at run time.
 """
 
 from __future__ import annotations
@@ -47,7 +48,8 @@ def automatic(
     attempts: int | None = None,
     split: str | None = None,
 ) -> PlantConfig:
-    """SR-01's plant with automatic profiles over ``sku_count`` SKUs ``1`` ... ``n`` (or the given records)."""
+    """The small reference plant with automatic profiles over ``sku_count`` SKUs ``1`` ... ``n`` (or the given
+    records)."""
     composition = Profiles(
         profile_count=profile_count,
         profile_mode="automatic",
@@ -85,7 +87,7 @@ def failure(config: PlantConfig) -> ConfigError:
 
 def search(config_of: Callable[[int], PlantConfig], first: int, rule: str) -> tuple[int, ConfigError]:
     """The first seed from ``first`` (at most 100) whose construction fails with ``rule``: found at run time, so that
-    no seed is tied to one platform's draws (W53, W91)."""
+    no seed is tied to one platform's draws."""
     for seed in range(first, first + 100):
         try:
             construct_profiles(config_of(seed))
@@ -116,7 +118,8 @@ class Counting(random.Random):
 
 
 def counting(monkeypatch: pytest.MonkeyPatch) -> list[Counting]:
-    """Replace D-44's stream by a ``Counting`` stream of the same seed; the streams made are appended to the list."""
+    """Replace the construction's stream by a ``Counting`` stream of the same seed; the streams made are appended to the
+    list."""
     made: list[Counting] = []
 
     def stream(seed: int) -> random.Random:
@@ -130,16 +133,18 @@ def counting(monkeypatch: pytest.MonkeyPatch) -> list[Counting]:
 
 def no_draw(monkeypatch: pytest.MonkeyPatch) -> None:
     def stream(seed: int) -> random.Random:
-        raise AssertionError("D-44's stream was made")
+        raise AssertionError("the construction's stream was made")
 
     monkeypatch.setattr(construction, "_stream", stream)
 
 
-# --- AC-27 -----------------------------------------------------------------------------------------------------------
+# --- class counts, targets and their failures ------------------------------------------------------------------------
 
 
-def test_ac27_class_counts_and_their_failures(monkeypatch: pytest.MonkeyPatch) -> None:
-    """AC-27 (D-40 to D-43, D-47)."""
+def test_class_counts_and_their_failures(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Seven SKUs with code shares 0.2, 0.3, 0.5 are 1, 2 and 4 of classes A, B and C, with exact target shares; a
+    class with a pallet share and no SKU is an error found before any draw; a class whose smallest target is not above
+    the next class's largest gets a notice."""
     shares = {"A": Decimal("0.2"), "B": Decimal("0.3"), "C": Decimal("0.5")}
     assert class_counts(7, shares) == {"A": 1, "B": 2, "C": 4}
     built = construct_profiles(automatic())
@@ -160,7 +165,7 @@ def test_ac27_class_counts_and_their_failures(monkeypatch: pytest.MonkeyPatch) -
 
     no_draw(monkeypatch)
     error = failure(automatic(3, ("0.1", "0.3", "0.6"), ("0.2", "0.3", "0.5"), profile_count=2))
-    assert rules(error) == ["D-41"]
+    assert rules(error) == ["empty_class"]
     (problem,) = error.problems
     assert isinstance(problem, Problem)
     assert problem.severity == "error"
@@ -175,7 +180,7 @@ def test_ac27_class_counts_and_their_failures(monkeypatch: pytest.MonkeyPatch) -
 
     overlap = construct_profiles(automatic(pallet=("0.2", "0.5", "0.3")))
     (notice,) = overlap.notices
-    assert notice.rule == "D-47"
+    assert notice.rule == "class_share_order"
     assert notice.severity == "notice"
     assert "class A" in notice.constraint and "class B" in notice.constraint
     assert "minimum target share 0.2" in notice.constraint
@@ -183,7 +188,7 @@ def test_ac27_class_counts_and_their_failures(monkeypatch: pytest.MonkeyPatch) -
     assert len(overlap.profiles) == 3
 
 
-# --- D-40 to D-43 ----------------------------------------------------------------------------------------------------
+# --- class counts, target shares and classes -------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -193,7 +198,7 @@ def test_ac27_class_counts_and_their_failures(monkeypatch: pytest.MonkeyPatch) -
         (10, ("0.1", "0.1", "0.1"), 7),  # 1 each: 7 left for 3 classes
     ],
 )
-def test_d40_refuses_code_shares_that_do_not_sum_to_one(n: int, shares: Sequence[str], left: int) -> None:
+def test_class_counts_refuse_code_shares_that_do_not_sum_to_one(n: int, shares: Sequence[str], left: int) -> None:
     with pytest.raises(ValueError, match=f"leave {left} SKUs after rounding down"):
         class_counts(n, dict(zip("ABC", shares, strict=True)))
 
@@ -209,12 +214,15 @@ def test_d40_refuses_code_shares_that_do_not_sum_to_one(n: int, shares: Sequence
         (10, ("0", "0", "1"), (0, 0, 10)),
     ],
 )
-def test_d40_rounding_and_its_ties(n: int, shares: Sequence[str | Fraction], counts: tuple[int, int, int]) -> None:
-    """D-40: rounded down, the rest one each in decreasing dropped fraction, ties in the order A, B, C, exactly."""
+def test_class_counts_round_down_and_break_ties_in_class_order(
+    n: int, shares: Sequence[str | Fraction], counts: tuple[int, int, int]
+) -> None:
+    """The count of a class is its share of the SKUs rounded down, the rest one each in decreasing dropped fraction,
+    ties in the order A, B, C, exactly."""
     assert class_counts(n, dict(zip("ABC", shares, strict=True))) == dict(zip("ABC", counts, strict=True))
 
 
-def test_d42_ratio_one_gives_equal_shares_and_a_single_sku_its_class_share() -> None:
+def test_ratio_one_gives_equal_shares_and_a_single_sku_its_class_share() -> None:
     targets = target_shares(ids(7), {"A": 1, "B": 2, "C": 4}, {"A": "0.5", "B": "0.3", "C": "0.2"}, 1)
     assert targets == {"1": F("1/2"), "2": F("3/20"), "3": F("3/20"), **{s: F("1/20") for s in ("4", "5", "6", "7")}}
     built = construct_profiles(automatic(ratio="1"))
@@ -228,12 +236,13 @@ def test_target_shares_needs_one_class_per_sku() -> None:
 
 
 def test_a_class_of_pallet_share_zero_stays_inactive() -> None:
-    """D-42, D-32: the four C SKUs have target 0, enter no support and get one D-32 notice each; no D-47 notice."""
+    """The four C SKUs have target 0, enter no support and get one notice of an inactive SKU each; no notice of
+    overlapping classes."""
     built = construct_profiles(automatic(pallet=("0.6", "0.4", "0")))
     inactive = ["4", "5", "6", "7"]
     assert all(sku not in spec.skus for spec in built.profiles for sku in inactive)
     assert [(n.rule, n.path, n.severity) for n in built.notices] == [
-        ("D-32", f"demand.skus.{int(sku) - 1}", "notice") for sku in inactive
+        ("absent_sku", f"demand.skus.{int(sku) - 1}", "notice") for sku in inactive
     ]
     assert {sku: built.record.targets[sku] for sku in inactive} == dict.fromkeys(inactive, "0")
     assert set(built.record.degrees) == {"1", "2", "3"}
@@ -241,7 +250,8 @@ def test_a_class_of_pallet_share_zero_stays_inactive() -> None:
 
 
 def test_classes_given_in_the_master_data(monkeypatch: pytest.MonkeyPatch) -> None:
-    """P4-D7: a given class equal to D-43's is accepted; another is an error naming both, and nothing is reassigned."""
+    """A class given in the master data and equal to the computed one is accepted; another is an error naming both, and
+    nothing is reassigned."""
     agreeing = tuple(SkuRecord(s, sku_class=c) for s, c in zip(ids(7), "ABBCCCC", strict=True))
     built = construct_profiles(automatic(skus=agreeing))
     assert dict(built.record.classes) == dict(zip(ids(7), "ABBCCCC", strict=True))
@@ -250,14 +260,14 @@ def test_classes_given_in_the_master_data(monkeypatch: pytest.MonkeyPatch) -> No
     records = tuple(SkuRecord(s, sku_class="C" if s == "2" else None) for s in ids(7))
     error = failure(automatic(skus=records))
     (problem,) = error.problems
-    assert (problem.rule, problem.path, problem.value) == ("D-43", "demand.skus.1.sku_class", "'C'")
+    assert (problem.rule, problem.path, problem.value) == ("class_mismatch", "demand.skus.1.sku_class", "'C'")
     assert "given class C" in problem.constraint
     assert "makes it class B" in problem.constraint
     assert "nothing is reassigned" in problem.constraint
 
 
 def test_classes_and_ranks_by_master_order_never_by_id_text() -> None:
-    """D-43: ids are compared by the master order, never as text."""
+    """Ids are compared by the master order, never as text."""
     records = tuple(SkuRecord(s) for s in ("10", "9", "x", "2", "1", "b", "a"))
     built = construct_profiles(automatic(skus=records))
     assert dict(built.record.classes) == dict(zip(("10", "9", "x", "2", "1", "b", "a"), "ABBCCCC", strict=True))
@@ -267,29 +277,33 @@ def test_classes_and_ranks_by_master_order_never_by_id_text() -> None:
         assert positions == sorted(positions)
 
 
-# --- D-44 ------------------------------------------------------------------------------------------------------------
+# --- the draw of the supports ----------------------------------------------------------------------------------------
 
 
-def test_d44_preconditions_are_listed_before_any_draw(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_preconditions_of_the_draw_are_listed_before_any_draw(monkeypatch: pytest.MonkeyPatch) -> None:
     no_draw(monkeypatch)
-    # No active SKU: A has a pallet share and no SKU (D-41), and C, which has every SKU, has pallet share 0.
+    # No active SKU: A has a pallet share and no SKU, and C, which has every SKU, has pallet share 0.
     error = failure(automatic(3, ("0", "0", "1"), ("1", "0", "0"), profile_count=2))
-    assert rules(error) == ["D-41", "D-44"]
+    assert rules(error) == ["empty_class", "profile_supports"]
     assert error.problems[1].path == "demand.composition.pallet_shares"
     assert "no SKU is active" in error.problems[1].constraint
     # Two active SKUs (A's) with at most 2 profiles each cannot fill 5 profiles.
     error = failure(automatic(4, ("0.5", "0.5", "0"), ("1", "0", "0"), profile_count=5, lo=1, hi=2))
     (problem,) = error.problems
-    assert (problem.rule, problem.path, problem.value) == ("D-44", "demand.composition.profiles_per_sku_max", "2")
+    assert (problem.rule, problem.path, problem.value) == (
+        "profile_supports",
+        "demand.composition.profiles_per_sku_max",
+        "2",
+    )
     assert "2 active SKUs x profiles_per_sku_max 2 = 4 is less than profile_count 5" in problem.constraint
     # Every problem found before a draw is listed at once.
     records = tuple(SkuRecord(s, sku_class="A") for s in ids(3))
     error = failure(automatic(skus=records, code=("0", "0", "1"), pallet=("1", "0", "0"), profile_count=2))
-    assert rules(error) == ["D-41", "D-43", "D-43", "D-43", "D-44"]
+    assert rules(error) == ["empty_class", "class_mismatch", "class_mismatch", "class_mismatch", "profile_supports"]
 
 
-def test_d44_attempts_exhausted(monkeypatch: pytest.MonkeyPatch) -> None:
-    """D-44: three SKUs of one profile each over three profiles leave one empty with probability 7/9; with
+def test_the_attempts_of_the_draw_exhausted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Three SKUs of one profile each over three profiles leave one empty with probability 7/9; with
     ``max_profile_attempts`` 1 the first seed that does fails naming one attempt, after one attempt's draws (three
     ``sample`` calls on its stream: no attempt beyond the limit)."""
     made = counting(monkeypatch)
@@ -297,7 +311,7 @@ def test_d44_attempts_exhausted(monkeypatch: pytest.MonkeyPatch) -> None:
     def config_of(seed: int) -> PlantConfig:
         return automatic(3, ("1", "0", "0"), ("1", "0", "0"), profile_count=3, lo=1, hi=1, seed=seed, attempts=1)
 
-    seed, error = search(config_of, 9960610, "D-44")
+    seed, error = search(config_of, 9960610, "profile_supports")
     assert made[-1].calls == {"randint": 0, "sample": 3, "gammavariate": 0}
     (problem,) = error.problems
     assert (problem.path, problem.value) == ("demand.composition.max_profile_attempts", "1")
@@ -306,10 +320,10 @@ def test_d44_attempts_exhausted(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "not a proof that no construction exists" in problem.constraint
 
 
-def test_d44_the_stream_is_kept_across_attempts(monkeypatch: pytest.MonkeyPatch) -> None:
-    """D-44: one stream for every attempt, ``sample`` once per active SKU and attempt; ``min == max`` draws no
+def test_the_stream_is_kept_across_attempts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One stream for every attempt, ``sample`` once per active SKU and attempt; ``min == max`` draws no
     ``randint``. The seed is the first from 9960710 whose construction needs two attempts or more (each attempt fails
-    with probability 7/9), found at run time (W53)."""
+    with probability 7/9), found at run time."""
     made = counting(monkeypatch)
     for seed in range(9960710, 9960800):
         made.clear()
@@ -335,16 +349,16 @@ def test_d44_the_stream_is_kept_across_attempts(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_the_stream_is_derived_from_profile_seed() -> None:
-    """D-44: the stream's seed is ``derive_seed(profile_seed, "demand.profiles")``."""
+    """The stream's seed is ``derive_seed(profile_seed, "demand.profiles")``."""
     rng = construction._stream(SEED)
     assert rng.random() == random.Random(derive_seed(SEED, "demand.profiles")).random()
 
 
-# --- D-45 ------------------------------------------------------------------------------------------------------------
+# --- the split of a SKU's share among its profiles -------------------------------------------------------------------
 
 
-def test_d45_numerical_zero() -> None:
-    """D-45: with ``share_split_concentration`` 0.001 a gamma draw underflows to 0; the construction fails naming the
+def test_a_split_that_underflows_to_zero_fails() -> None:
+    """With ``share_split_concentration`` 0.001 a gamma draw underflows to 0; the construction fails naming the
     SKU and the profile rather than deactivate the SKU."""
 
     def config_of(seed: int) -> PlantConfig:
@@ -352,7 +366,7 @@ def test_d45_numerical_zero() -> None:
             2, ("0.5", "0.5", "0"), ("0.5", "0.5", "0"), profile_count=2, lo=2, hi=2, seed=seed, split="0.001"
         )
 
-    seed, error = search(config_of, 9960650, "D-45")
+    seed, error = search(config_of, 9960650, "profile_weights")
     (problem,) = error.problems
     assert (problem.path, problem.value) == ("demand.composition.share_split_concentration", "0.001")
     assert "the SKU '1'" in problem.constraint or "the SKU '2'" in problem.constraint
@@ -362,7 +376,7 @@ def test_d45_numerical_zero() -> None:
 
 
 def test_supports_weights_and_probabilities() -> None:
-    """D-45, D-46: ids P1 ... PZ, supports in master order without duplicates, no concentration, weights normalised
+    """Ids P1 ... PZ, supports in master order without duplicates, no concentration, weights normalised
     in each profile, and ``sum_z w_z x p_zi`` equal to the target ``p_i`` within 1e-12 for every SKU."""
     config = automatic(12, profile_count=4, lo=1, hi=3)
     built = construct_profiles(config)
@@ -392,28 +406,28 @@ def test_supports_weights_and_probabilities() -> None:
     )
 
 
-def test_d45_x06_the_probabilities_must_sum_to_one(monkeypatch: pytest.MonkeyPatch) -> None:
-    """D-45, X-06: on a configuration that does not validate, pallet shares 0.5, 0.3, 0.1 give targets and so
-    probabilities that sum to 0.9; the construction fails with one D-45 problem after its draws."""
+def test_the_probabilities_of_the_profiles_must_sum_to_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    """On a configuration that does not validate, pallet shares 0.5, 0.3, 0.1 give targets and so probabilities that
+    sum to 0.9; the construction fails with one problem after its draws."""
     config = automatic(pallet=("0.5", "0.3", "0.1"))
-    assert [p.rule for p in validate(config)] == ["X-06"]
+    assert [p.rule for p in validate(config)] == ["shares_sum"]
     made = counting(monkeypatch)
     error = failure(config)
     assert len(made) == 1
     (problem,) = error.problems
     assert (problem.rule, problem.path, problem.value) == (
-        "D-45",
+        "profile_weights",
         "demand.composition.pallet_shares",
         "A 0.5, B 0.3, C 0.1",
     )
     assert "the probabilities w_z of the profiles" in problem.constraint
     (total,) = re.findall(r"sum to (\S+), not to 1", problem.constraint)
-    assert float(total) == pytest.approx(0.9, abs=1e-12)  # the float sum depends on the draws (W53)
-    assert "not to 1 within the tolerance 1e-12 of X-06" in problem.constraint
+    assert float(total) == pytest.approx(0.9, abs=1e-12)  # the float sum depends on the draws
+    assert "not to 1 within the tolerance 1e-12; nothing is rebalanced" in problem.constraint
 
 
 def test_weights_are_the_decimal_text_of_the_floats() -> None:
-    """S-02: a saved weight or probability is ``Decimal(repr(x))`` of a float, so it reads back to that float."""
+    """A saved weight or probability is ``Decimal(repr(x))`` of a float, so it reads back to that float."""
     built = construct_profiles(automatic())
     for spec in built.profiles:
         for number in (*spec.weights, spec.probability):
@@ -424,8 +438,8 @@ def test_weights_are_the_decimal_text_of_the_floats() -> None:
 
 
 def test_the_record() -> None:
-    """D-49: master order, classes and ranks, the initial targets, the requested and effective code shares, the
-    degrees, the attempts and the seed."""
+    """The construction record: master order, classes and ranks, the initial targets, the requested and effective code
+    shares, the degrees, the attempts and the seed."""
     built = construct_profiles(automatic())
     record = built.record
     assert dict(record.classes) == dict(zip(ids(7), "ABBCCCC", strict=True))
@@ -449,7 +463,7 @@ def test_the_record() -> None:
 
 
 def test_ranking_by_decreasing_target_ties_in_master_order() -> None:
-    """D-47: the ranking is by decreasing target share; equal shares keep the master order."""
+    """The ranking is by decreasing target share; equal shares keep the master order."""
     built = construct_profiles(automatic(pallet=("0.2", "0.5", "0.3")))
     assert [(s, c) for s, c, _ in built.ranking] == [
         ("2", "B"),
@@ -471,8 +485,8 @@ def test_ranking_by_decreasing_target_ties_in_master_order() -> None:
     ]
 
 
-def test_d47_notices_for_each_pair_ties_included() -> None:
-    """D-47: a notice for each of A-B, B-C and A-C, in that order, where the preceding class's minimum is not greater
+def test_overlapping_classes_get_a_notice_for_each_pair_ties_included() -> None:
+    """A notice for each of A-B, B-C and A-C, in that order, where the preceding class's minimum is not greater
     than the following class's maximum, ties included; an empty class is in no pair."""
     built = construct_profiles(automatic(6, ("0.5", "0", "0.5"), ("0.2", "0", "0.8"), ratio="1"))
     # A: three SKUs of 1/15; C: three of 4/15. B is empty: only A-C.
@@ -496,7 +510,7 @@ def test_d47_notices_for_each_pair_ties_included() -> None:
 
 
 def test_same_seed_same_construction_and_another_seed_draws_again() -> None:
-    """Within one interpreter a seed gives one construction (W53, W91: nothing is compared across platforms)."""
+    """Within one interpreter a seed gives one construction (nothing is compared across platforms)."""
     first = construct_profiles(automatic(12, profile_count=4, lo=1, hi=3))
     assert construct_profiles(automatic(12, profile_count=4, lo=1, hi=3)) == first
     others = {
@@ -506,7 +520,7 @@ def test_same_seed_same_construction_and_another_seed_draws_again() -> None:
 
 
 def test_profile_count_may_exceed_the_skus() -> None:
-    """D-44: ``profile_count <= sku_count`` is not required."""
+    """``profile_count <= sku_count`` is not required."""
     built = construct_profiles(automatic(2, ("0.5", "0.5", "0"), ("0.5", "0.5", "0"), profile_count=3, lo=2, hi=3))
     assert len(built.profiles) == 3
     assert isinstance(built, Construction)

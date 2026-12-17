@@ -1,8 +1,8 @@
-"""The plant's KPIs over the observation window (companion M-01 to M-15, R-05, R-08, AC-18, AC-19, AC-34; design §6.6;
-plan 3c Task 46; W82, W92, W101).
+"""The plant's KPIs over the observation window: what is clipped to the window and how, the denominators of the means
+and shares, the window of a run that fails, and the measures that show a standstill.
 
-The values of SR-01 are computed here from the run's events, independently of the collector: from the event payloads
-and the holders' id prefixes, never from the collector's tables.
+The values of the small reference plant's run are computed here from the run's events, independently of the collector:
+from the event payloads and the holders' id prefixes, never from the collector's tables.
 """
 
 from __future__ import annotations
@@ -117,11 +117,11 @@ def peak(changes: list[tuple[float, float]], start: float, end: float) -> float:
 
 
 def overlap(a: float, b: float, start: float, end: float) -> float:
-    """The part of ``[a, b)`` in ``[start, end)`` (M-01)."""
+    """The part of ``[a, b)`` in ``[start, end)``: a duration is clipped to the window."""
     return max(0.0, min(b, end) - max(a, start))
 
 
-# --- AC-19: a scripted window ----------------------------------------------------------------------------------------
+# --- A scripted window -----------------------------------------------------------------------------------------------
 
 
 def empty_plant(config: PlantConfig) -> Plant:
@@ -141,8 +141,8 @@ def emitting(env: Any, script: list[tuple[float, DomainEvent]]) -> Iterator[simp
         env.emit(event)
 
 
-def test_ac19_clipping_and_separate_denominators() -> None:
-    """AC-19, M-01 to M-06, M-08: warm-up 10 and observation 10, so W = [10, 20). A script emits the plant's order,
+def test_durations_are_clipped_and_each_mean_has_its_own_denominator() -> None:
+    """Warm-up 10 and observation 10, so W = [10, 20). A script emits the plant's order,
     truck and area events (the collector reads each event alone): dock stays [5, 15) (order Z, whose truck has no yard
     event) and [15, 25) (order X) give clipped occupations 5 and 5, ``dock_utilization`` 1.0 with one dock, one
     complete stay of 10 and one open stay clipped to 5, apart; order X, deadline 12, incomplete, has the minimum delay
@@ -197,7 +197,7 @@ def test_ac19_clipping_and_separate_denominators() -> None:
         "orders_due": 2.0,
         "orders_due_completed": 1.0,
         "orders_incomplete": 1.0,
-        "orders_completed": 2.0,  # M-15: Y at 17 and Z at 15 (Z's deadline of 9 is outside O_W)
+        "orders_completed": 2.0,  # Y at 17 and Z at 15 (Z's deadline of 9 is outside O_W)
         "incomplete_share": 0.5,
         "lateness_mean": 3.0,
         "lateness_max": 3.0,
@@ -238,10 +238,11 @@ def test_ac19_clipping_and_separate_denominators() -> None:
 
 
 def test_the_window_boundaries() -> None:
-    """M-01, M-02: W = [10, 20). Events at ``t_0`` are inside: order F, due at 10, completes at 10 (lateness 0), a truck
-    leaves at 10 (its stay of 7 counted) and another enters at 10 (its yard wait of 4 counted). Order D, due at ``t_0``,
-    is in ``O_W`` and overdue by 10. An event at ``t_1`` is not processed: D's completion scheduled at 20 does not
-    happen, and order E, due at 20, is outside ``O_W`` and not past its deadline."""
+    """The window is closed at its start and open at its end: W = [10, 20). Events at ``t_0`` are inside: order F, due
+    at 10, completes at 10 (lateness 0), a truck leaves at 10 (its stay of 7 counted) and another enters at 10 (its yard
+    wait of 4 counted). Order D, due at ``t_0``, is in ``O_W`` and overdue by 10. An event at ``t_1`` is not processed:
+    D's completion scheduled at 20 does not happen, and order E, due at 20, is outside ``O_W`` and not past its
+    deadline."""
     config = sr01_config().with_overrides({"run.warm_up": 10, "run.observation_duration": 10, "run.seed": SEED + 5})
     plant = empty_plant(config)
     env = plant.env
@@ -269,7 +270,7 @@ def test_the_window_boundaries() -> None:
     expected = {
         "orders_due": 2.0,
         "orders_due_completed": 1.0,
-        "orders_completed": 1.0,  # M-15: F at 10; D's completion at 20 is not processed
+        "orders_completed": 1.0,  # F at 10; D's completion at 20 is not processed
         "incomplete_share": 0.5,
         "lateness_mean": 0.0,
         "late_share": 0.0,
@@ -289,14 +290,14 @@ def test_the_window_boundaries() -> None:
     assert {name: kpis[name] for name in expected} == {name: approx(value) for name, value in expected.items()}
 
 
-def test_r08_a_failure_inside_the_window() -> None:
-    """R-08, M-01, M-02, M-10: SR-02 with ``E_max`` 0.005 and a warm-up of 5 fails ``battery_depleted`` at 13, inside
+def test_a_failure_inside_the_window_closes_it_at_the_failure() -> None:
+    """``sr02_config()`` with ``E_max`` 0.005 and a warm-up of 5 fails ``battery_depleted`` at 13, inside
     the window, which becomes [5, 13] with the effective duration 8. ``observed_duration`` is 8.0 and
     ``planned_duration`` stays 3600. Orders issued by a script are due at 10, 13 (at ``t_stop``) and 20 (between
     ``t_stop`` and ``t_1``): ``O_W`` holds the first two, the third is censored at ``t_stop``; the order due at 10 is
     overdue by 3, the one due at 13 is not past its deadline. Each fleet's ``time_*`` shares are its vehicle's times in
     [5, 13] over 8 s, from the events, and sum to 1.0. Three orders the script does not issue complete at 4, 9 and 13:
-    ``orders_completed`` counts the last two (M-15: a completion before ``t_0`` is outside, one at ``t_stop``
+    ``orders_completed`` counts the last two (a completion before ``t_0`` is outside, one at ``t_stop``
     is inside the closed window)."""
     config = sr02_config().with_overrides({"energy.E_max": 0.005, "run.warm_up": 5, "run.seed": SEED + 6})
     env = plant_environment(config)
@@ -315,7 +316,7 @@ def test_r08_a_failure_inside_the_window() -> None:
         )
         for n, deadline in ((1, 10.0), (2, 13.0), (3, 20.0))
     ]
-    # M-15: orders completed at 4 (before t_0, not counted), at 9 and at t_stop itself (the closed window, M-01)
+    # orders completed at 4 (before t_0, not counted), at 9 and at t_stop itself (the closed window)
     script += [
         (t, OrderCompleted(order=f"order-{n}", loading_end=t, truck=f"truck-order-{n}"))
         for n, t in ((8, 4.0), (9, 9.0), (10, 13.0))
@@ -340,8 +341,8 @@ def test_r08_a_failure_inside_the_window() -> None:
         "backlog_not_past_deadline": 2.0,
         "operational_occupancy": 0.0,
         "rack_free_mean": 24.0,
-        "traffic_wait_open_max": 0.0,  # W82: no wait open at the failure
-        "time_since_last_mission": 8.0,  # W82: no mission concluded, so from t_0 to t_stop
+        "traffic_wait_open_max": 0.0,  # no wait open at the failure
+        "time_since_last_mission": 8.0,  # no mission concluded, so from t_0 to t_stop
     }
     assert {name: kpis[name] for name in expected} == {name: approx(value) for name, value in expected.items()}
     assert "lateness_mean" not in kpis
@@ -356,14 +357,15 @@ def test_r08_a_failure_inside_the_window() -> None:
         assert math.fsum(shares.values()) == pytest.approx(1.0, abs=1e-12)
 
 
-def test_w82_the_oldest_open_wait_and_the_time_since_the_last_mission() -> None:
-    """W82, M-13: W = [10, 20). A script emits the traffic waits and missions of the plant's vehicles (the collector
-    reads each event alone). A-1 waits from 4, before ``t_0``, to the end: clipped, its age is 10, not 16. B-1 waits
-    from 12 to 15 and again from 16 to the end (age 4); C-1's wait from 1 to 3 ended before the window. So the oldest
-    open wait is 10. A C mission concluded at 8, before ``t_0``, and another at 14: the time since the last mission is
+def test_the_oldest_open_wait_and_the_time_since_the_last_mission() -> None:
+    """The two measures of a standstill: W = [10, 20). A script emits the traffic waits and missions of the plant's
+    vehicles (the collector reads each event alone). A-1 waits from 4, before ``t_0``, to the end: clipped, its age is
+    10, not 16. B-1 waits from 12 to 15 and again from 16 to the end (age 4); C-1's wait from 1 to 3 ended before the
+    window. So the oldest open wait is 10. A C mission concluded at 8, before ``t_0``, and another at 14: the time since
+    the last mission is
     6. In a second run no vehicle of the plant waits at the end (A-1's wait ends at 19; a wait of a vehicle outside the
     plant from 5 is ignored) and the only mission concluded at 8: the oldest open wait is 0 and the time since the last
-    mission runs from the window's start, 10. In a third run the script fails the run at 17 (R-08, W = [10, 17]) with
+    mission runs from the window's start, 10. In a third run the script fails the run at 17 (W = [10, 17]) with
     B-1 waiting since 12 and a mission concluded at 14: both are measured at the failure's instant, 5 and 3."""
     config = sr01_config().with_overrides({"run.warm_up": 10, "run.observation_duration": 10})
 
@@ -427,13 +429,14 @@ def test_w82_the_oldest_open_wait_and_the_time_since_the_last_mission() -> None:
     assert [kpis[name] for name in measured] == [7.0, 5.0, 3.0]
 
 
-def test_w92_the_lines_wait_for_a_pick_up() -> None:
-    """W92: W = [10, 20) in SR-01 with two lines. A script emits the pallets created on the lines' stands and the
-    ``pallet.moved`` that takes each onto a vehicle (the collector reads each event alone). Line 1's pallet created at
-    4, before ``t_0``, is picked up at 13: clipped, it waits 3, not 9; its next pallet, created at 15, is still on the
-    stand at the end and waits 5. Line 2's pallet from 1 to 3 waited before the window; its next from 11 to 12 waits
+def test_the_lines_wait_for_a_pick_up() -> None:
+    """``pickup_wait_share``: W = [10, 20) in the small reference plant with two lines. A script emits the pallets
+    created on the lines' stands and the ``pallet.moved`` that takes each onto a vehicle (the collector reads each event
+    alone). Line 1's pallet created at 4, before ``t_0``, is picked up at 13: clipped, it waits 3, not 9; its next
+    pallet, created at 15, is still on the stand at the end and waits 5. Line 2's pallet from 1 to 3 waited before the
+    window; its next from 11 to 12 waits
     1. So the shares are 8 / 10 and 1 / 10, and ``pickup_wait_share`` is their mean. A pallet created in a rack and
-    moved onto a vehicle counts nowhere. In a second run the script fails the run at 17 (R-08, W = [10, 17]) with
+    moved onto a vehicle counts nowhere. In a second run the script fails the run at 17 (W = [10, 17]) with
     line 1's second pallet still waiting: it waits 2 up to the failure, so line 1's share is 5 / 7, line 2's 1 / 7."""
     config = sr01_config().with_overrides({"run.warm_up": 10, "run.observation_duration": 10, "production.N_lines": 2})
 
@@ -486,23 +489,23 @@ def test_w92_the_lines_wait_for_a_pick_up() -> None:
     assert [kpis[name] for name in shares] == [approx(5 / 7), approx(1 / 7), approx(3 / 7)]
 
 
-# --- AC-34 and Review Focus 3 and 5----------------------------------------------------------------------------------
+# --- Empty windows, and KPIs attached too late -----------------------------------------------------------------------
 
 
-def test_ac34_no_order_due() -> None:
-    """AC-34, M-01 to M-03, R-08, Review Focus 3. A run with no order in ``O_W`` (SR-01 from 1500 to 2400: order 1 is
-    due at 2400, at ``t_1``, outside the window as §16.1 says of order 3 in the full run; orders 2 and 3 later):
+def test_no_order_due_and_a_failure_before_the_window() -> None:
+    """A run with no order in ``O_W`` (the small reference plant from 1500 to 2400: order 1 is due at 2400, at
+    ``t_1``, outside the window; orders 2 and 3 later):
     ``orders_due`` 0 and the other order counts 0 though order 1 completed in the window, the lateness, share and
-    overdue means absent, the backlog orders 2 and 3, not past their deadlines. A run failing before ``t_0`` (SR-02
-    with ``E_max`` 0.005 and a warm-up of 100: each vehicle empties its battery on the way to its station,
-    ``battery_depleted`` at 13): ``observed_duration`` absent, ``planned_duration`` kept, every count 0 and nothing
-    else; ``FleetKPIs`` and ``TrafficKPIs`` report nothing over the empty window."""
+    overdue means absent, the backlog orders 2 and 3, not past their deadlines. A run failing before ``t_0``
+    (``sr02_config()`` with ``E_max`` 0.005 and a warm-up of 100: each vehicle empties its battery on the way to its
+    station, ``battery_depleted`` at 13): ``observed_duration`` absent, ``planned_duration`` kept, every count 0 and
+    nothing else; ``FleetKPIs`` and ``TrafficKPIs`` report nothing over the empty window."""
     plant, _ = sr01_run(attach=True)
     kpis = plant_kpis(plant)
     counts = ("orders_due", "orders_due_completed", "orders_incomplete", "overdue_count", "backlog_past_deadline")
     assert [kpis[name] for name in counts] == [0.0] * 5 and kpis["backlog_not_past_deadline"] == 2.0
     assert plant.orders()[0].loading_end == approx(2052.3)
-    assert kpis["orders_completed"] == 1.0  # M-15: order 1 completed in the window, whatever its deadline
+    assert kpis["orders_completed"] == 1.0  # order 1 completed in the window, whatever its deadline
     absent = ("incomplete_share", "lateness_mean", "lateness_max", "late_share", "overdue_delay_mean")
     assert not set(absent) & set(kpis) and "overdue_delay_max" not in kpis
 
@@ -525,7 +528,7 @@ def test_ac34_no_order_due() -> None:
 
 
 def test_kpis_attached_after_activation_are_refused() -> None:
-    """Review Focus 5: ``attach_kpis`` after activation raises ``RuntimeError`` naming it and attaches nothing, rather
+    """``attach_kpis`` after activation raises ``RuntimeError`` naming it and attaches nothing, rather
     than KPIs that miss the start of the window; ``PlantKPIs.attach`` refuses alike. Before activation a second call
     raises (its KPIs are already produced) and attaches nothing more; so does a first call when one fleet's
     ``FleetKPIs`` is already attached, though its clash comes after the plant's and fleet A's collectors."""
@@ -556,18 +559,20 @@ def test_kpis_attached_after_activation_are_refused() -> None:
     assert late.env.collectors == ()
 
 
-# --- SR-01 from 1500 to 2400: values from the events -----------------------------------------------------------------
+# --- The small reference plant from 1500 to 2400: values from the events ---------------------------------------------
 
 
 def sr01_window_config() -> PlantConfig:
-    """SR-01 with a warm-up of 1500 and an observation of 900: W = [1500, 2400), in which order 1's truck is loaded."""
+    """``sr01_config()`` with a warm-up of 1500 and an observation of 900: W = [1500, 2400), in which order 1's truck is
+    loaded."""
     return sr01_config().with_overrides({"run.warm_up": 1500, "run.observation_duration": 900})
 
 
 @functools.cache
 def sr01_run(*, attach: bool) -> tuple[Plant, list[DomainEvent]]:
-    """SR-01 with ``test_controller`` (the aisle rule on) and its fixed demand from 1500 to 2400, the digest enabled
-    and ``PlantInvariants`` after every event, with or without ``attach_kpis``, and its events; run once per process."""
+    """The small reference plant with ``test_controller`` (the aisle rule on) and its fixed demand from 1500 to 2400,
+    the digest enabled and ``PlantInvariants`` after every event, with or without ``attach_kpis``, and its events; run
+    once per process."""
     config = sr01_window_config()
     env = plant_environment(config)
     plant = build_plant(
@@ -606,7 +611,7 @@ def _kind(origin: str) -> str:
 
 def missions_of(events: list[DomainEvent]) -> dict[str, _Run]:
     """The missions of `events`, with their distances from the moves' recorded ``motion`` and the service phases by
-    name: the truck's ``travel_in`` loaded and its ``travel_out`` unloaded, as the dock defines them (T-06)."""
+    name: the truck's ``travel_in`` loaded and its ``travel_out`` unloaded, as the dock defines them."""
     runs: dict[str, _Run] = {}
     current: dict[str, str] = {}
     moves: dict[str, AgvMoveStarted] = {}
@@ -656,8 +661,8 @@ def in_progress(run: _Run, end: float) -> list[tuple[float, float]]:
 
 
 def expected_values(plant: Plant, events: list[DomainEvent]) -> dict[str, float]:
-    """The values of the KPIs checked on SR-01, from `events` alone (and the plant's counts of slots, docks, areas and
-    vehicles)."""
+    """The values of the KPIs checked on the small reference plant, from `events` alone (and the plant's counts of
+    slots, docks, areas and vehicles)."""
     start, end = plant.env.warmup, float(plant.env.now)
     length = end - start
     values: dict[str, float] = {}
@@ -695,7 +700,7 @@ def expected_values(plant: Plant, events: list[DomainEvent]) -> dict[str, float]
             is_assigned[e.area] = float(isinstance(e, OrderAssigned))
             assigned[e.area].append((e.t, is_assigned[e.area]))
             empty[e.area].append((e.t, float(is_assigned[e.area] == 1.0 and counts[e.area] == 0)))
-    values["orders_completed"] = float(  # M-15: by the loading end, whatever the deadline
+    values["orders_completed"] = float(  # by the loading end, whatever the deadline
         sum(isinstance(e, OrderCompleted) and start <= e.loading_end < end for e in events)
     )
     slots = sum(len(rack.positions) for rack in plant.racks)
@@ -716,7 +721,7 @@ def expected_values(plant: Plant, events: list[DomainEvent]) -> dict[str, float]
         values[f"{area.id}:assigned_share"] = integral(assigned[area.id], start, end) / length
         values[f"{area.id}:assigned_empty_share"] = integral(empty[area.id], start, end) / length
     values["staging_pallets_mean"] = math.fsum(pallets)
-    waits = []  # W92: the time a finished pallet stands on its line's stand
+    waits = []  # the time a finished pallet stands on its line's stand
     for line in plant.lines:
         waits.append(integral(stand_changes[line.stand.id], start, end) / length)
         values[f"{line.id}:pickup_wait_share"] = waits[-1]
@@ -732,7 +737,7 @@ def expected_values(plant: Plant, events: list[DomainEvent]) -> dict[str, float]
             values[f"{t}_active_time_mean"] = mean(lambda r: r.concluded - r.starts[0])
             values[f"{t}_loaded_distance_mean"] = mean(lambda r: math.fsum(r.loaded))
             values[f"{t}_unloaded_distance_mean"] = mean(lambda r: math.fsum(r.unloaded))
-            values[f"{t}_service_time_mean"] = mean(  # the vehicle in SERVICE, less the travel in the truck (M-10)
+            values[f"{t}_service_time_mean"] = mean(  # the vehicle in SERVICE, less the travel in the truck
                 lambda r: math.fsum(
                     [
                         *(
@@ -765,7 +770,7 @@ def expected_values(plant: Plant, events: list[DomainEvent]) -> dict[str, float]
     vehicles = sum(len(fleet.vehicles) for fleet in plant.fleets.values())
     values["operational_occupancy"] = math.fsum(occupied) / (vehicles * length)
     values["productive_activity"] = math.fsum(productive) / (vehicles * length)
-    waiting: dict[str, float] = {}  # M-13: the waits open at the end, by vehicle
+    waiting: dict[str, float] = {}  # the waits open at the end, by vehicle
     for e in events:
         if isinstance(e, TrafficWaitStarted):
             waiting[e.agv] = e.t
@@ -778,9 +783,9 @@ def expected_values(plant: Plant, events: list[DomainEvent]) -> dict[str, float]
 
 
 def fleets_time_service_includes_the_bed(plant: Plant, events: list[DomainEvent]) -> bool:
-    """Whether plan 1's ``FleetKPIs`` of fleet C counts the truck's bed in ``time_service``: the vehicle stays in
-    ``SERVICE`` through a service's phases, a deviation of the generic layer from M-10 left open (the acceptance
-    record's Decisions, Task 46)."""
+    """Whether the ``FleetKPIs`` of fleet C counts the truck's bed in ``time_service``: the vehicle stays in ``SERVICE``
+    through a service's phases, so the generic collector counts the bed travel that ``PlantKPIs`` leaves out of its
+    service times."""
     start, end = plant.env.warmup, float(plant.env.now)
     service = math.fsum(overlap(a, b, start, end) for a, b, s in states_of(events, "C-1", end) if s == "SERVICE")
     bed = math.fsum(e.duration for e in events if isinstance(e, ServicePhase) and e.distance)
@@ -789,31 +794,31 @@ def fleets_time_service_includes_the_bed(plant: Plant, events: list[DomainEvent]
 
 
 def test_sr01_kpis_equal_the_values_of_the_events() -> None:
-    """M-04 to M-11, R-05 on SR-01 with ``test_controller`` from 1500 to 2400. Every rack and staging KPI, every
+    """The small reference plant with ``test_controller`` from 1500 to 2400. Every rack and staging KPI, every
     mission count and mean and the occupancies equal the values computed here from the run's events (the distances
     from the moves' recorded motion and the service phases, not from the network). Six A, ten B and six C missions
     concluded in the window, none open at its end; each C mission's loaded distance holds its ``travel_in`` and its
-    unloaded distance its ``travel_out`` (T-06), and its service time leaves both out (M-10: 8 s, the pick-up and the
-    drop-off), while plan 1's ``FleetKPIs`` counts them in ``time_service``. Order 1's truck stayed from 1800 to
+    unloaded distance its ``travel_out``, and its service time leaves both out (8 s, the pick-up and the
+    drop-off), while ``FleetKPIs`` counts them in ``time_service``. Order 1's truck stayed from 1800 to
     2052.3. Fleet A's rest moves are outside its operational occupancy, which is below its utilization; with no wait in
-    a mission (W77's aisle rule on) each fleet's occupancy equals its productive activity. The ``time_*`` shares of
-    each fleet sum to 1.0. Attaching the KPIs changes neither the digest nor any stream's state."""
+    a mission (the policies' aisle rule on) each fleet's occupancy equals its productive activity. The ``time_*`` shares
+    of each fleet sum to 1.0. Attaching the KPIs changes neither the digest nor any stream's state."""
     plant, events = sr01_run(attach=True)
     kpis = plant_kpis(plant)
     expected = expected_values(plant, events)
     assert {name: kpis.get(name) for name in expected} == {name: approx(value) for name, value in expected.items()}
     assert [kpis[f"{t}_missions"] for t in "abc"] == [6.0, 10.0, 6.0]
     assert [kpis[f"{t}_open_missions"] for t in "abc"] == [0.0] * 3 and "c_open_partial_mean" not in kpis
-    assert 0.0 < kpis["line-L1:pickup_wait_share"] == kpis["pickup_wait_share"] < 1.0  # W92: one line
-    # W82: a run that does not stand still: no wait open at the end, the last mission concluded 36 s before it
+    assert 0.0 < kpis["line-L1:pickup_wait_share"] == kpis["pickup_wait_share"] < 1.0  # one line
+    # a run that does not stand still: no wait open at the end, the last mission concluded 36 s before it
     assert kpis["traffic_wait_open_max"] == 0.0 and 0.0 < kpis["time_since_last_mission"] < 900.0
     phases = [e for e in events if isinstance(e, ServicePhase) and e.distance and e.t >= 1500.0]
     assert sorted({e.phase for e in phases}) == ["travel_in", "travel_out"] and len(phases) == 12
     c_runs = [r for r in missions_of(events).values() if r.kind == "c" and r.concluded is not None]
     assert len(c_runs) == 6 and all(sorted(r.bed) == ["travel_in", "travel_out"] for r in c_runs)
-    for r in c_runs:  # T-06: the bed once per pallet, the travel in loaded and the travel out unloaded
+    for r in c_runs:  # the bed once per pallet, the travel in loaded and the travel out unloaded
         assert r.bed["travel_in"][0] in r.loaded and r.bed["travel_out"][0] in r.unloaded
-    # M-10: the travel in the truck is not service: every mission's service is its pick-up and drop-off, 4 s each
+    # the travel in the truck is not service: every mission's service is its pick-up and drop-off, 4 s each
     assert [kpis[f"{t}_service_time_mean"] for t in "abc"] == [approx(8.0)] * 3
     assert fleets_time_service_includes_the_bed(plant, events)
     assert (kpis["dock_stay_count"], kpis["dock_stay_mean"]) == (1.0, approx(2052.3 - 1800.0))
@@ -857,12 +862,12 @@ class GiveUpOnce:
 
 
 def give_up_run(horizon: float, *, revoke: bool = False) -> tuple[Plant, list[DomainEvent]]:
-    """SR-01 to `horizon` with one order of one S1 pallet, a stocked S1 pallet in rack W0's first slot and a script:
-    A-1 takes the order's pallet from the stand to the rack's far end; when it has the pallet on board, B-1 is sent
-    for the stocked pallet to the order's drop position. A-1, loaded, holds the aisle's zone when B-1 reaches it, so
-    B-1's unloaded travel waits, gives up (``GiveUpOnce``), stands out the retry delay in ``TRAFFIC_WAIT``, starts its
-    mission again, waits again, and concludes. With `revoke` the script revokes the mission 1 s into the retry
-    delay."""
+    """The small reference plant to `horizon` with one order of one S1 pallet, a stocked S1 pallet in rack W0's first
+    slot and a script: A-1 takes the order's pallet from the stand to the rack's far end; when it has the pallet on
+    board, B-1 is sent for the stocked pallet to the order's drop position. A-1, loaded, holds the aisle's zone when B-1
+    reaches it, so B-1's unloaded travel waits, gives up (``GiveUpOnce``), stands out the retry delay in
+    ``TRAFFIC_WAIT``, starts its mission again, waits again, and concludes. With `revoke` the script revokes the mission
+    1 s into the retry delay."""
     config = sr01_config().with_overrides({"run.observation_duration": horizon, "run.seed": SEED + 3})
     plant = plant_with(config, [timed_order(1, 600.0, (("S1", 1),))], missions_ab=IdleSlot(), traffic=GiveUpOnce())
     env = plant.env
@@ -896,8 +901,8 @@ def give_up_run(horizon: float, *, revoke: bool = False) -> tuple[Plant, list[Do
 
 
 def test_a_mission_that_gave_up_counts_from_its_first_start() -> None:
-    """M-09, M-11 (the acceptance record's Decisions, Task 46): B-1's mission starts, gives up, stands out its retry
-    delay in ``TRAFFIC_WAIT`` (P3-D10), starts again (a second ``mission.started``) and concludes. Its active time runs
+    """B-1's mission starts, gives up, stands out its retry
+    delay in ``TRAFFIC_WAIT``, starts again (a second ``mission.started``) and concludes. Its active time runs
     from its first start, its waits and retry delay included, and so does B's operational occupancy; B's productive
     activity leaves out the delay and the waits. With the horizon inside the retry delay the mission is open, its
     partial time clipped from its first start, and B is occupied though no mission is in progress. A mission revoked
@@ -937,7 +942,7 @@ def test_a_mission_that_gave_up_counts_from_its_first_start() -> None:
     assert kpis["B:productive_activity"] == approx((gave_up - first) / 760.0)
 
 
-# --- AC-18: open activities at the horizon ---------------------------------------------------------------------------
+# --- Open activities at the horizon ----------------------------------------------------------------------------------
 
 
 class ChargeBAndC:
@@ -959,9 +964,10 @@ class ChargeBAndC:
         return None
 
 
-def ac18_run(duration: float, probe: float | None = None) -> tuple[Plant, list[DomainEvent], list[float]]:
-    """SR-02 to `duration` with ``ChargeBAndC`` and the fixed demand of §16.1, KPIs attached, and the instants at which
-    a process that sleeps until `probe` (the horizon by default) ran: an event scheduled at that instant."""
+def open_activities_run(duration: float, probe: float | None = None) -> tuple[Plant, list[DomainEvent], list[float]]:
+    """``sr02_config()`` to `duration` with ``ChargeBAndC`` and the fixed demand of ``SR01_ROWS``, KPIs attached, and
+    the instants at which a process that sleeps until `probe` (the horizon by default) ran: an event scheduled at that
+    instant."""
     config = sr02_config().with_overrides({"run.observation_duration": duration, "run.seed": SEED + 4})
     env = plant_environment(config)
     built: list[Plant] = []
@@ -984,14 +990,14 @@ def ac18_run(duration: float, probe: float | None = None) -> tuple[Plant, list[D
     return plant, events, fired
 
 
-def test_ac18_open_activities_at_the_horizon() -> None:
-    """AC-18, R-03, M-01, M-09, M-10. A first run of SR-02 to 900, B and C charging from 13.0 to 814.1, finds the first
+def test_open_activities_at_the_horizon_are_clipped_not_completed() -> None:
+    """A first run of the small plant with batteries to 900, B and C charging from 13.0 to 814.1, finds the first
     instant at which an A mission and a production are in progress during the charges (the middle of their overlap).
     A second run ends there: none of the three activities completes, no event at the horizon is processed (a process
     scheduled to run exactly at the horizon does not run, where the same process runs in the first run, whose horizon
     lies beyond it), the A mission is in ``a_open_missions`` with its time clipped from its start, and the charges'
     time is in ``time_charging`` of fleets B and C up to the horizon."""
-    _, events, _ = ac18_run(900.0)
+    _, events, _ = open_activities_run(900.0)
     charges = [(e.t, e.agv) for e in events if isinstance(e, ChargingStarted)]
     assert sorted(agv for _, agv in charges) == ["B-1", "C-1"] and {t for t, _ in charges} == {13.0}
     charged = min(e.t for e in events if isinstance(e, ChargingEnded))
@@ -1005,9 +1011,9 @@ def test_ac18_open_activities_at_the_horizon() -> None:
     )
     assert 13.0 < instant < charged
 
-    _, _, control = ac18_run(900.0, probe=instant)
+    _, _, control = open_activities_run(900.0, probe=instant)
     assert control == [instant]  # an event scheduled at that instant is processed when the horizon lies beyond it
-    plant, events, fired = ac18_run(instant)
+    plant, events, fired = open_activities_run(instant)
     env = plant.env
     assert env.now == plant.horizon == instant and max(e.t for e in events) < instant
     assert fired == []  # the same event, scheduled at the horizon, is not processed
@@ -1025,12 +1031,12 @@ def test_ac18_open_activities_at_the_horizon() -> None:
         assert fleets[f"fleet-{key}/time_charging"] == approx((instant - 13.0) / instant)
 
 
-# --- W82: a standstill made visible ----------------------------------------------------------------------------------
+# --- A standstill made visible ---------------------------------------------------------------------------------------
 
 
-def test_w82_a_stuck_wait_open_to_the_horizon() -> None:
-    """W82, M-13 (finding I6 of the review of stage 5): a standstill of SR-01 made by a script, like the third
-    residual of W71 that ``test_backbones`` pins in a world of its own. A-1 rests on ``B:base-``, the one place on the
+def test_a_stuck_wait_open_to_the_horizon() -> None:
+    """A standstill of the small reference plant made by a script, like the three vehicles beside the aisle that
+    ``test_backbones`` pins in a world of its own. A-1 rests on ``B:base-``, the one place on the
     way out of fleet B's parking (not a service node), and the slots decide nothing. At 200 B-1 is sent to rest on
     ``B:4``: it waits on ``B:park`` for ``B:base-`` behind A-1, idle, which ``WaitOnly`` never moves. The wait is
     reported stuck once and stays open to the horizon, 600; the run does not fail. The oldest open wait is the horizon
@@ -1064,8 +1070,8 @@ def test_w82_a_stuck_wait_open_to_the_horizon() -> None:
     assert env.fingerprint().kpis["fleet-B/stuck_waits"] == 1.0
 
 
-def test_w82_free_flow_with_stay_in_place_stops_the_plant() -> None:
-    """W82, M-13, the review's first hour, D10: SR-01 under free flow with the stock ``StayInPlace`` as rest slot and
+def test_free_flow_with_stay_in_place_stops_the_plant() -> None:
+    """The small reference plant under free flow with the stock ``StayInPlace`` as rest slot and
     the aisle rule on. A-1 rests in the aisle after each storage, so the aisle is held for B-1 for good: 24 A missions
     fill the rack, no B or C mission is given, no order completes, and the run neither fails nor waits. The time since
     the last mission is the horizon less the last A mission's conclusion, over 900 s; no wait is open (free flow)."""

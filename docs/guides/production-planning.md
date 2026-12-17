@@ -1,31 +1,136 @@
-# Production Planning & Control
+# Production control
 
-Simulatte's production planning layer models a job-shop manufacturing system: jobs arrive stochastically, wait in a pre-shop pool until a release policy admits them, then flow through a sequence of servers whose queues are re-ordered by a dispatching rule before every scheduling decision. This separation between arrival, release, and dispatching lets you benchmark different WIP-control and priority strategies on the same simulated shopfloor.
+Simulatte's production model is a job shop: jobs arrive at random, each with a routing through some of the
+machines and a due date, and wait in queues for the machines they need. Two controls decide how the shop
+performs. A release policy holds arriving jobs in a pool and decides when each enters the shop floor. A
+dispatching rule decides which job of a queue a machine takes next.
 
-## Core concepts
+This page says what the model contains, runs a small comparison, and lists the release policies and dispatching
+rules of the library. The model is for you if you study order release, workload control or dispatching, or need
+a shop as the source and destination of the pallets of an [intralogistics](../intralogistics/index.md) model.
 
-### Jobs & routing
+You need Simulatte [installed](../introduction/installation.md). The [Quickstart](../introduction/quickstart.md)
+runs a first shop.
 
-A `ProductionJob` is the fundamental unit of work. Each job carries a server sequence (its routing), a processing time per operation, and an absolute due date. Due dates are specified as simulation-clock time (`env.now + offset` at creation), not as relative offsets. The job records timestamps at each routing step for makespan and lateness analysis.
+## The flow of a job
 
-### Servers & queues
+```mermaid
+graph LR
+    R["Router"] --> P["Pre-shop pool"]
+    P -->|release policy| F["Shop floor"]
+    R -.->|no pool| F
+    F --> Q["Queue"]
+    Q -->|dispatching rule| M["Machine"]
+    M -->|next operation| Q
+```
 
-A `Server` extends SimPy's `PriorityResource`. It can process one or more jobs concurrently (set by `capacity`) and tracks queue length and utilization rate. Queue sorting is dynamic: before every dispatch, `Server.sort_queue` re-evaluates the priority policy for every waiting job and re-orders the queue accordingly. You can record and visualise queue and utilisation history by attaching a `ServerTimeSeries` collector (`plot_qt()` and `plot_ut()`).
+- The **router** creates jobs. It draws the time between arrivals, the product of each job, its routing, its
+  processing times and its due date.
+- The **pre-shop pool** holds the jobs that have arrived and are not yet released. The API calls it `psp`. A
+  shop without a pool sends every job to the floor at once.
+- The **release policy** takes jobs from the pool: on a clock, when a machine runs out of work, or when the load
+  of the machines allows it.
+- The **shop floor** moves a released job through its routing. At each machine the job queues, is processed, and
+  goes to the next.
+- The **dispatching rule** orders each queue again every time a machine chooses its next job.
 
-### Pre-shop pool & release control
+A `Scenario` describes the shop and its demand, and a builder makes all of these from it for one release policy.
 
-The `PreShopPool` is a pure buffer queue — it holds jobs that have arrived but have not yet been admitted to the shopfloor. Available policies include workload-based rules (LumsCor, SLAR, SlarLimit), non-hierarchical WIP control (DRACO, using wip_target and loop_target), a constant-WIP cap (ConWIP), and workload-controlled continuous release (ContinuousRelease). Policy classes and builders wire their own callbacks and trigger processes during construction; the lower-level trigger functions remain available for custom compositions. See the [Release Policies API](../api/release-policies.md) for the full reference.
+## A small example
 
-### Dispatching
+This program runs the library's default shop, six machines at 90 % utilization, twice with the same seed: once
+with no pool and once under the release policy SLAR.
 
-Once a job is on the shopfloor and waiting at a server, a dispatching rule determines its priority relative to other waiting jobs. Rules range from stateless (SPT — shortest processing time, EDD — earliest due date, FCFS — first come first served) to parameterised (ATC — apparent tardiness cost, slack-based rules) to system-state rules (Focus, which uses real-time shopfloor data). A priority policy is a plain callable `(job, server) -> float` that you pass at construction — no subclassing required. See the [Dispatching Rules API](../api/dispatching-rules.md) for the full catalogue.
+```python { .run }
+from simulatte import Environment
+from simulatte.builders import build_immediate_release_system, build_slar_system
+from simulatte.collectors import ShopFloorKPIs
+from simulatte.scenario import Scenario
 
-### WIP & metrics
 
-The ShopFloor uses a pluggable WIPStrategy. Its default EMA collector (`shopfloor.metrics`) exposes ema_makespan, ema_tardy_jobs, ema_early_jobs, ema_in_window_jobs, ema_time_in_psp, ema_time_in_shopfloor, and ema_total_queue_time. Other collectors in `simulatte.collectors` listen to the simulation's events: time-series collectors provide throughput, WIP and remaining-work histories, and `ShopFloorKPIs` computes window-aware KPIs after a warm-up.
+def run(build, **parameters):
+    with Environment(seed=42) as env:
+        env.configure_kpis(warmup=500)
+        system = build(env=env, scenario=Scenario(), **parameters)
+        kpis = ShopFloorKPIs(system.shop_floor).attach(env)
+        env.run(until=5000)
+        return kpis.scalars()
+
+
+for name, kpis in {
+    "immediate release": run(build_immediate_release_system),
+    "SLAR": run(build_slar_system, allowance_factor=3.0),
+}.items():
+    jobs = kpis["shopfloor/jobs_in_system"]
+    makespan = kpis["shopfloor/makespan"]
+    tardy = kpis["shopfloor/tardy_fraction"]
+    print(f"{name:<18} jobs on the floor {jobs:5.1f}   makespan {makespan:5.1f}   tardy {tardy:.1%}")
+```
+
+```text
+immediate release  jobs on the floor  30.5   makespan  19.9   tardy 11.3%
+SLAR               jobs on the floor  16.0   makespan  18.9   tardy 3.6%
+```
+
+Both runs face the same jobs, since the seed fixes the arrivals. Under SLAR the floor holds fewer jobs and fewer
+of them are completed after their due date; the makespan counts the wait in the pool.
+
+## Release policies
+
+Each policy has a builder in `simulatte.builders` and a class in `simulatte.policies`.
+
+| Policy | Builder | Releases a job |
+|---|---|---|
+| Immediate release | `build_immediate_release_system` | on arrival; there is no pool |
+| [LUMS COR](../production/reference.md#lums-cor) | `build_lumscor_system` | at a periodic check, while the load of its machines stays under a norm |
+| [SLAR](../production/reference.md#slar) | `build_slar_system` | when a machine runs out of work, or the job is urgent |
+| [SLAR-Limit](../production/reference.md#slar-limit) | `build_slar_limit_system` | as SLAR, with a load norm on urgent jobs |
+| [Continuous release](../production/reference.md#continuous-release) | `build_continuous_release_system` | at any completion, while the load stays under a norm |
+| [ConWIP](../production/reference.md#conwip) | `build_conwip_system` | while the floor holds fewer jobs than a cap |
+| [DRACO](../production/reference.md#draco) | `build_draco_system` | when it wins the machine's next choice, taken over the queue and the pool together |
+
+You can also write a release rule as a function, as
+[Release control and dispatching](../tutorials/release-control-and-dispatching.md) does.
+
+## Dispatching rules
+
+A dispatching rule is a function of a job and a server; the lowest value is served first. The rules of
+`simulatte.dispatching_rules`:
+
+| Family | Rules |
+|---|---|
+| Processing time and order of arrival | `shortest_processing_time`, `first_come_first_served` |
+| Due date | `earliest_due_date`, `operational_due_date`, `modified_operational_due_date` |
+| Slack | `critical_ratio`, `planned_slack_time`, `slack_per_remaining_operation` |
+| Load of the next machine | `work_in_next_queue` |
+| Tardiness cost | `apparent_tardiness_cost`, `cost_over_time` |
+| Composite | `raghu_rajendran` |
+| State of the whole shop | `Focus` |
+
+[Dispatching rules](../production/reference.md#dispatching-rules) says what each serves first and how a rule of
+your own must behave.
 
 ## Where to go next
 
-- [Tutorials](../tutorials/index.md): copy/paste-friendly walkthroughs covering the core building blocks, release control, dispatching, and multi-run experiments.
-- [Examples](../examples/index.md): runnable end-to-end scripts for Draco release and Focus dispatching.
-- [Core API](../api/core.md): full reference for `ShopFloor`, `Server`, `ProductionJob`, `PreShopPool`, `Router`, and `Runner`.
+**Tutorials**, a series that grows one shop:
+
+1. [Build a shop by hand](../tutorials/basic-manufacturing-system.md): machines, jobs and a router, without a
+   builder.
+2. [Release control and dispatching](../tutorials/release-control-and-dispatching.md): a pool, a release rule
+   and a dispatching rule of your own.
+3. [Extend the shop floor](../tutorials/shopfloor-extensibility.md): setup times, callbacks and a KPI of your
+   own.
+4. [Comparing release policies](../tutorials/comparing-release-policies.md): the library's policies on one shop.
+5. [Many seeds with Runner](../tutorials/multi-run-experiments.md): replications and an interval on a
+   difference.
+
+**How-to**: [Write a release rule](../production/write-a-release-rule.md) of your own on a shop that a builder
+makes.
+
+**Galleries**: [runnable comparisons](../examples/index.md) of every policy and rule on one shop.
+
+**Reference**: [Production control reference](../production/reference.md) for scenarios, builders, policies,
+rules, hooks and collectors, and [Troubleshooting](troubleshooting.md) for the mistakes that are easy to make.
+
+To record a shop and watch it, see the [Studio quickstart](../studio/index.md). To compare configurations over
+replications with stored results, see [Experiments and comparisons](../observe/experiments.md).

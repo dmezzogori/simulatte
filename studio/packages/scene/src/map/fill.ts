@@ -19,7 +19,7 @@ export function positionIndex(holder: string, position: string, capacity: number
 /** The most slots of a vertical that a `Uint16Array` count holds. */
 const MAX_PER_VERTICAL = 65535;
 
-/** What a fill was computed from: its maps are replaced, never edited, when a position changes (P3). */
+/** What a fill was computed from: its maps are replaced, never edited, when a position changes. */
 interface Entry {
   pallets: unknown;
   reserved: unknown;
@@ -32,7 +32,7 @@ interface Entry {
 }
 
 /**
- * The fill of every holder, cached by entity id (P3). An entry is kept while the `pallets`, `reserved`, `exits`,
+ * The fill of every holder, cached by entity id. An entry is kept while the `pallets`, `reserved`, `exits`,
  * `skus` and `capacity` of the entity are the objects (or values) it was computed from: the trace's delta reader
  * replaces a map on every change, and the incremental replay keeps untouched entities by reference, so the objects of
  * a holder that did not change are the same ones. A seek, or a forward step into another chunk, gives new objects and
@@ -89,7 +89,7 @@ export class HolderFills {
 
   /**
    * The occupied slots of each vertical of a rack (`verticals` of them, `sides` and `levels` per vertical, the slot
-   * index `(vertical * sides + side) * levels + level`), over all its levels and sides (P4). All zero without a fill,
+   * index `(vertical * sides + side) * levels + level`), over all its levels and sides. All zero without a fill,
    * and for a vertical of more than 65,535 slots.
    */
   rack(id: string, fields: Fields, sides: number, levels: number, verticals: number): Uint16Array {

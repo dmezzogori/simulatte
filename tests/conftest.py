@@ -62,7 +62,7 @@ def check_bundles(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatc
     """Check every layout bundle the code builds, as the reader checks a saved one.
 
     Preparation does not build the bundle and the bundle does not validate itself: it is built on first read from data
-    that preparation validated (spec §9 of ``specs/2026-11-23-layout-only-models-design.md``). In the tests, every
+    that preparation validated. In the tests, every
     bundle built on a read, and at the end of the test the bundle of every layout the test prepared (built again,
     without caching it on the result), must pass the checks of ``LayoutBundle.from_dict`` (every field), be equal to
     the bundle read back, and carry the hashes of its data (``LayoutBundle.check``). The auto layer that preparation

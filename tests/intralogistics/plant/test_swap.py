@@ -1,19 +1,20 @@
-"""The parking and station swap, a known limit under ``WaitOnly`` (W84; the review of stage 5, finding T2).
+"""The parking and station swap, a known limit under ``WaitOnly``.
 
-SR-01 with two vehicles in fleet B and the battery active, the stock rest slot ``NearestParking`` and charging slot
-``ThresholdThenFull`` of the test controller, and no orders. At 1 s B-2 is sent to charge at the station ``SB``; it ends
-the charge at 115.1 s and ``NearestParking`` sends it from ``SB`` to the parking area ``PB`` (towards ``B:charge``,
-``B:base+``, ``B:0``, ``B:base-``, ``B:park``). At that instant, or a little later, B-1 is sent from ``PB`` to ``SB``
-(``B:park``, ``B:base-``, ``B:0``, ``B:base+``, ``B:charge``). Both go through ``B:0`` and the two branches of interface
-B's backbone, each a dead end of one place that the vehicle claims whole: B-1 on ``B:base-`` asks for the stub of B-2
-and B-2 on ``B:base+`` for the stub of B-1, and neither moves. The second place of ``B:0`` is never used. The geometry
-is every plant's (G-35), so every plant with an active battery and two vehicles in a fleet has the swap, at a low rate
-per charge (1 of the 30 runs of SR-04 with a battery of 0.1 kWh over two days; SR-02 has one vehicle a fleet and cannot
-show it). The generic claim rule for a dead-end branch does not change in 0.19.0, so the swap is a known limit,
-resolved under ``StandardTrafficPolicy``.
+The small reference plant (``sr01_config()``) with two vehicles in fleet B and the battery active, the stock rest slot
+``NearestParking`` and charging slot ``ThresholdThenFull`` of the test controller, and no orders. At 1 s B-2 is sent to
+charge at the station ``SB``; it ends the charge at 115.1 s and ``NearestParking`` sends it from ``SB`` to the parking
+area ``PB`` (towards ``B:charge``, ``B:base+``, ``B:0``, ``B:base-``, ``B:park``). At that instant, or a little later,
+B-1 is sent from ``PB`` to ``SB`` (``B:park``, ``B:base-``, ``B:0``, ``B:base+``, ``B:charge``). Both go through ``B:0``
+and the two branches of interface B's backbone, each a dead end of one place that the vehicle claims whole: B-1 on
+``B:base-`` asks for the stub of B-2 and B-2 on ``B:base+`` for the stub of B-1, and neither moves. The second place of
+``B:0`` is never used. Every plant has this geometry (one parking area and one station per interface, each on a branch
+of the interface's backbone), so every plant with an active battery and two vehicles in a fleet has the swap, at a low
+rate per charge: about 1 run in 30 of the load plant (``sr04_config()``) with a battery of 0.1 kWh over two days
+(``benchmarks/plant_deadlock_survey.py --family sr04-battery``). A plant with one vehicle a fleet cannot show it. The
+generic layer lets a vehicle claim a dead-end branch whole, so the swap is a known limit, resolved under
+``StandardTrafficPolicy``.
 
-The instant (123.1 s), the vehicles and the nodes they hold and ask for are those the review states; the requested
-resources are given here with the segments between nodes, which the review left out.
+The requested resources are pinned with the segments between the nodes.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""Reproducible SP2 fixtures and preparation measurements (core dependencies only).
+"""Reproducible layout fixtures and measurements of layout preparation (core dependencies only).
 
 Run with an explicitly chosen installed interpreter, e.g.:
   python benchmarks/layout_acceptance.py fixture --rotation 90

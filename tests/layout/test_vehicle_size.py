@@ -1,4 +1,4 @@
-"""A vehicle's size in its placement and in the bundle (studio map spec §6.1, §6.5)."""
+"""A vehicle's size in its placement and in the bundle."""
 
 from __future__ import annotations
 
@@ -54,8 +54,8 @@ def hash_triple(bundle):
 
 @pytest.fixture
 def unbound(monkeypatch):
-    """Facilities without ``node_ids`` (Task 12): the simple system is then a model with no new field, whose bundle
-    is the one the code before the vehicle size saved."""
+    """Facilities without ``node_ids``: the simple system is then a model with no field that needs ``layered-v2``,
+    whose bundle is a ``layered-v1`` one."""
     monkeypatch.setattr(Layout, "_bound_nodes", lambda self, refs: None)
 
 
@@ -215,10 +215,8 @@ PINNED_UNSIZED = (
 PINNED_UNSIZED_BUNDLE = "6dd17dd2f2ce01d7a7f29c10b3cf5a3fd4c2d3117a5b515961feeacb34a024e6"
 PINNED_UNSIZED_RERESOLVED = "65b07e11612f4a12523b5685eced76485059179c573961d49de0d01df2dea6ff"
 # The PINNED_UNSIZED values hold for the simple system with its facilities' node_ids withheld (fixture `unbound`).
-# With them, since Task 12, it is layered-v2 with the PINNED_BOUND hashes; withheld, the code of Task 12 gives the
-# values above. The simple-system values were those of its two warehouses (physical hashes d501def0... and caa6cfd9...,
-# bundle 8c7638d7..., reresolved 7f7516f7...) until its two warehouses became buffers (plan 1c, Task 15): the kind is
-# ``buffer`` and each target has the one node of its buffer.
+# With them it is layered-v2 with the PINNED_BOUND hashes. Each of its two buffers has a target of kind ``buffer``
+# with the one node of its buffer.
 PINNED_BOUND = (
     "8ecc26d16dc6bc13ba49f5eb3365456ff7d12d179d15d23534b75e92af7e0c6a",
     "55f59063d2ddc93be8a3c8acc45428fab6f844c04704794f6a967d9650149032",
@@ -249,12 +247,9 @@ def test_facilities_bound_to_nodes_without_a_vehicle_length_give_layered_v2():
     assert hash_triple(bundle) == PINNED_BOUND
 
 
-def test_a_bundle_saved_before_the_size_reresolves_as_it_did(unbound):
-    # Before the change a model with sized vehicles saved the very bundle of the same model without a length (its
-    # sha256 was PINNED_UNSIZED_BUNDLE for both), so this is the bundle of the model with its sizes withheld, saved
-    # under layered-v1. It is pinned for the model with
-    # buffers (plan 1c, Task 15), which no code before the size could save: a pin of the layered-v1 path, not a saved
-    # release. Since Task 12 the model's facilities carry node_ids; withheld, it is that bundle again.
+def test_a_layered_v1_bundle_without_sizes_keeps_its_reresolution(unbound):
+    # A bundle as a version without vehicle sizes and node_ids saved it: the simple system with both withheld, under
+    # layered-v1. It pins the layered-v1 path of the re-resolution; it is not a file saved by a release.
     saved = LayoutBundle.from_dict(json.loads(json.dumps(simple().to_dict())))
     assert sha(saved.to_dict()) == PINNED_UNSIZED_BUNDLE
     patch = {"schema_version": "1.0", "placements": {"WH-A": {"kind": "buffer", "visual": {"label": "Alpha"}}}}

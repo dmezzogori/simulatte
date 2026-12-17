@@ -1,10 +1,10 @@
-"""Idle AGVs (spec §7.9 standard search, §7.10): make-way moves, rest moves off service nodes and parking places.
+"""Idle AGVs: the standard search, make-way moves, rest moves off service nodes and parking places.
 
 Every world runs :class:`FullReplay` over every event and, with a ``ReservationController``, :class:`TrafficInvariants`.
 Worlds with missions are built by :func:`mission_world`: buffers, parking areas and charging stations on named nodes,
-one fleet under one coordinator, and an order a transport request opened by :meth:`MissionWorld.order`; worlds that
-only drive travels use ``world`` of ``traffic_support``. The move off a service node that 0.18.0 called clearing is
-the rest slot's (``StayInPlace``, reason ``rest``).
+one fleet under one coordinator, and an order a transport request opened by :meth:`MissionWorld.order`; worlds that only
+drive travels use ``world`` of ``traffic_support``. The move off a service node is the rest slot's (``StayInPlace``,
+reason ``rest``).
 """
 
 from __future__ import annotations
@@ -147,8 +147,8 @@ class Unreachable(ShortestDistanceRouter):
 
 class GivesUpFirst(FreeFlowController):
     """Ends the first travel of a vehicle without a load with ``GaveUp`` at once (a move may give up, with no delay);
-    every other travel is granted. On the new layer a travel without a route that validation accepted is an error
-    (W42), so a move that fails is one that gives up."""
+    every other travel is granted. A travel without a route that validation accepted is an error, so a move that fails
+    is one that gives up."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -166,7 +166,7 @@ class GivesUpFirst(FreeFlowController):
 
 @dataclass
 class Order:
-    """An order of 0.18.0: a request to carry a pallet from the source `origin` to `destination`, opened at `at`."""
+    """An order: a request to carry a pallet from the source `origin` to `destination`, opened at `at`."""
 
     origin: Buffer
     destination: Buffer
@@ -252,14 +252,13 @@ def mission_world(
     charging: Any = None,
 ) -> MissionWorld:
     """An activated world with missions: a source buffer of ``SKU_A`` (capacity 4, pick time 1.0) for each entry of
-    `sources` and a sink buffer (capacity 4, put time 1.0) for each entry of `sinks` (name to node id), as the
-    warehouses of 0.18.0 had four slots and pick and put times of 1.0; parking areas and charging stations by name to
-    ``(node id, size)``; one fleet with the AGVs under a coordinator that dispatches with ``NearestIdle`` and rests with
-    `rest` (None: no rest slot, so a vehicle may stay on a service node, as 0.18.0's coordinator did when told not to
-    clear service nodes) and charges with `charging`. `traffic` builds the traffic controller from the environment and
-    the graph handle (default a `controller_type` with `controller_options`, or ``FreeFlowController`` without
-    `reserve`). `battery` sets the level of some AGVs before the replay starts. `shape` declares the graph on the
-    environment's layout; ``MissionWorld.nodes`` holds the canonical nodes of the resolved network."""
+    `sources` and a sink buffer (capacity 4, put time 1.0) for each entry of `sinks` (name to node id); parking areas
+    and charging stations by name to ``(node id, size)``; one fleet with the AGVs under a coordinator that dispatches
+    with ``NearestIdle`` and rests with `rest` (None: no rest slot, so a vehicle may stay on a service node) and charges
+    with `charging`. `traffic` builds the traffic controller from the environment and the graph handle (default a
+    `controller_type` with `controller_options`, or ``FreeFlowController`` without `reserve`). `battery` sets the level
+    of some AGVs before the replay starts. `shape` declares the graph on the environment's layout;
+    ``MissionWorld.nodes`` holds the canonical nodes of the resolved network."""
     env = Environment(debug=True)
     declared = shape(env)
     if traffic is not None:
@@ -363,7 +362,7 @@ def test_an_idle_blocker_makes_way_and_goes_idle_again() -> None:
     assert [(e.t, e.state) for e in w.of(AgvStateChanged, agv="A")] == [(0, "UNLOADED_TRAVEL"), (_arrival(w), "IDLE")]
     assert (a.state, a.current_node) == (AGVState.IDLE, w.nodes["PARK"])
     assert w.outcomes == {"B": TravelOutcome.ARRIVED}
-    # the round of A's arrival is the only one with A raised idle, and it sees A idle (the hooks of 0.18.0 are gone)
+    # the round of A's arrival is the only one with A raised idle, and it sees A idle
     assert asked.seen == [(_arrival(w), "A", AGVState.IDLE)]
     assert [e.reason for e in w.of(AgvRouted, agv="B")] == ["travel"]
     (started,) = w.of(TrafficWaitStarted)
@@ -407,7 +406,7 @@ def test_make_way_takes_the_given_target() -> None:
 
 
 def test_a_make_way_move_that_fails_ends_idle_where_it_stands() -> None:
-    """The move fails at once, its first claim given up (W42: a travel without a route is an error); A is idle where
+    """The move fails at once, its first claim given up (a travel without a route is an error); A is idle where
     it stood, raised idle once."""
     asked = Asked()
     m = mission_world(t_layout, {"A": "C1"}, traffic=lambda env, graph: GivesUpFirst())
@@ -450,9 +449,9 @@ def test_an_agv_that_becomes_idle_on_a_blocking_node_makes_way() -> None:
 
 @pytest.mark.parametrize("make_way", [True, False])
 def test_an_agv_idle_on_a_roomy_exit_port_of_a_corridor_does_not_block_the_opposite_traffic(make_way: bool) -> None:
-    """A leaves the corridor onto J2 (capacity 2) and idles there. A port of capacity above 1 keeps no exit record
-    (spec §7.5): the corridor goes with A's last member, so B, coming from the other end, passes J2 and the corridor
-    without waiting, and A is not asked to move."""
+    """A leaves the corridor onto J2 (capacity 2) and idles there. A port of capacity above 1 keeps no exit record: the
+    corridor goes with A's last member, so B, coming from the other end, passes J2 and the corridor without waiting, and
+    A is not asked to move."""
     w = world(
         lambda env: two_junction_corridor(env, capacities={"J2": 2}),
         {"A": "J1", "B": "x2"},
@@ -532,8 +531,8 @@ def test_an_agv_leaves_the_delivery_bay_under_reservation() -> None:
 
 
 def test_the_rest_move_off_the_bay_is_decided_at_the_instant_of_the_delivery() -> None:
-    """The idle hooks of 0.18.0 are gone (design §5.8): the rest slot decides the move off the bay in the round of the
-    instant the mission concludes, and the vehicle is idle again, for good, on FAR."""
+    """The rest slot decides the move off the bay in the round of the instant the mission concludes, and the vehicle is
+    idle again, for good, on FAR."""
     m = mission_world(lane, {"A": "S"}, sources={"WH-S": "S"}, sinks={"WH-D": "D"}, rest=StayInPlace())
     m.order("WH-S", "WH-D")
     m.env.run()
@@ -573,8 +572,8 @@ def test_a_repositioning_target_prevents_clearing() -> None:
 
 
 def test_a_rest_slot_that_leaves_the_agv_on_the_delivery_bay_fails_the_run() -> None:
-    """No vehicle rests on a service node (design §5.4, W56): a rest slot that names the bay A stands on, from which
-    the standard search finds a node, leaves it there, and the round fails the run."""
+    """No vehicle rests on a service node: a rest slot that names the bay A stands on, from which the standard search
+    finds a node, leaves it there, and the round fails the run."""
     slot = Always()
     m = mission_world(lane, {"A": "S"}, sources={"WH-S": "S"}, sinks={"WH-D": "D"}, rest=slot)
     slot.node = m.nodes["D"]
@@ -672,7 +671,7 @@ def test_repositioning_reserves_the_place_at_the_decision_and_releases_it_at_dep
 
 
 def test_a_repositioning_travel_that_does_not_arrive_gives_the_slot_back() -> None:
-    """The rest move to the parking area gives up at its first claim (W42: a travel without a route is an error) and
+    """The rest move to the parking area gives up at its first claim (a travel without a route is an error) and
     ends on D, where it started: the place reserved at the decision is released (``stopped``)."""
     m = mission_world(
         lane,
@@ -694,7 +693,7 @@ def test_a_repositioning_travel_that_does_not_arrive_gives_the_slot_back() -> No
 
 
 def _interrupt_with_a_mission(m: MissionWorld, after: float) -> None:
-    """When A's rest move to END has reserved its place, wait `after`, then assign A a new mission (W47): the move is
+    """When A's rest move to END has reserved its place, wait `after`, then assign A a new mission: the move is
     interrupted where A can stop."""
     a = m.agvs["A"]
 
@@ -716,7 +715,7 @@ def test_an_interrupted_idle_move_gives_the_slot_back_even_if_it_ends_on_the_tar
 ) -> None:
     """With a rest-to-rest profile (no limits) the interrupt takes effect at the end of the arc: in the first arc (D to
     FAR) that is short of END, the parking node; in the second (FAR to END) the AGV comes to rest on the parking node.
-    The interrupt is a mission assigned to A on its rest move (W47), which releases the reservation at once, so A
+    The interrupt is a mission assigned to A on its rest move, which releases the reservation at once, so A
     keeps no place in either case. (A kinematic vehicle passes a node at speed: see the test below.)"""
     slot = Always()
     m = mission_world(
@@ -745,9 +744,9 @@ def test_an_interrupted_idle_move_of_a_kinematic_vehicle_gives_the_slot_back_eve
 ) -> None:
     """The parking node END lies beyond FAR and F2 (15 m, then 7.5 m each). Interrupted in the first arc, the vehicle
     passes FAR at speed and rests at F2, the first node a braking distance (1.40625 m) beyond it; interrupted in the
-    second arc it passes F2 at speed and rests at END (spec §8.3). The interrupt is a mission assigned to A on its
-    rest move (W47), which releases the reservation at once, also when A comes to rest on END. Where the move comes to
-    rest, A holds that node only and has no pending claim (0.18.0's ``TestInterruptSafety``, at mission level)."""
+    second arc it passes F2 at speed and rests at END. The interrupt is a mission assigned to A on its rest move, which
+    releases the reservation at once, also when A comes to rest on END. Where the move comes to rest, A holds that node
+    only and has no pending claim."""
     slot = Always()
     m = mission_world(
         lambda env: build(
@@ -834,7 +833,7 @@ class Via(ShortestDistanceRouter):
 def test_a_step_aside_through_the_goal_keeps_the_parking_slot_of_the_goal() -> None:
     """A rests from S to the parking node G, with a place reserved, as the rest slots send it. X, serving on X1, blocks
     the way; A is sent aside to T along S, Y, G, T, departs from G (the host is told, as for every node a vehicle
-    leaves), comes back to G and arrives: the place is still its own (spec §7.10)."""
+    leaves), comes back to G and arrives: the place is still its own."""
     policy = StepAsideTo(None)
     m = mission_world(
         lambda env: build(
@@ -867,7 +866,7 @@ def test_a_step_aside_through_the_goal_keeps_the_parking_slot_of_the_goal() -> N
     assert [(reason, origin, destination) for reason, origin, destination in m.routed("A")] == [
         ("rest", "S", "G"),
         ("step_aside", "S", "T"),
-        ("travel", "T", "G"),  # the way back after a step aside is routed with reason travel, as in 0.18.0
+        ("travel", "T", "G"),  # the way back after a step aside is routed with reason travel
     ]
     assert a.current_node is nodes["G"]
     assert parked(m, "P") == ["A"] and m.areas["P"].available == 0
@@ -985,7 +984,7 @@ def ring_with_a_tail(env: Environment) -> Declared:
 def test_standard_target_for_an_idle_agv_skips_a_branch_root_unless_it_is_a_parking_node(
     others: dict[str, str], parking: tuple[str, int] | None, expected: str
 ) -> None:
-    """spec §7.9: an idle AGV does not rest on the root of a dead-end branch unless on a parking node; members of the
+    """An idle AGV does not rest on the root of a dead-end branch unless on a parking node; members of the
     branch are valid targets."""
     m = mission_world(ring_with_a_tail, {"A": "A0", **others}, parking={"P": parking} if parking else None)
     nodes = m.nodes
@@ -996,7 +995,7 @@ def test_standard_target_for_an_idle_agv_skips_a_branch_root_unless_it_is_a_park
     assert standard_target(m.fleet.executor, agv, idle=True) is nodes[expected]
 
 
-# --- the make-way fallback (spec §7.9) ----------------------------------------------------------------------------
+# --- the make-way fallback ----------------------------------------------------------------------------------------
 
 
 def charger_fork(env: Environment) -> Declared:
@@ -1201,7 +1200,7 @@ def test_transit_through_full_charging_node(bypass: bool, level: float) -> None:
         assert m.events(AgvRouted, agv="X") == []  # X found no node to go to
 
 
-# --- fix round 1 ---------------------------------------------------------------------------------------------------
+# --- zones, chains --------------------------------------------------------------------------------------------------
 
 
 def fork(env: Environment) -> Declared:
@@ -1254,17 +1253,17 @@ def test_an_idle_agv_is_not_shuttled_between_two_waits() -> None:
     w.env.run()  # returns: nothing keeps the simulation going
     a = w.agvs["A"]
     # W1's wait opens before W2 has asked, so A may make one move, to R2. There W2's claim names the node it stands on
-    # and R1 is named by W1's: it finds nothing, stays, and is not sent back (before the fix: 101 moves).
+    # and R1 is named by W1's: it finds nothing, stays, and is not sent back.
     assert len(w.of(AgvRouted, agv="A")) <= 1
     assert a.state is AGVState.IDLE
     assert w.of(TrafficWaitStuck) == []  # the leaves are held by AGVs that serve: not at rest
 
 
 def test_an_idle_agv_is_not_shuttled_between_two_zones() -> None:
-    """The reviewer's shuttle: the line ``P1, A1, A, B, B1, P2`` with the zones ``{A1, A}`` and ``{B, B1}`` of capacity
-    2, AGVs serving on A1 and B1, X idle on A, and W1, W2 travelling to A1 and B1. Each arrival of X fills the zone a
-    waiter needs; the claims name the zone, not the node X would land on (before the fix: 101 make-way moves until the
-    battery was empty)."""
+    """The line ``P1, A1, A, B, B1, P2`` with the zones ``{A1, A}`` and ``{B, B1}`` of capacity 2, AGVs serving on A1
+    and B1, X idle on A, and W1, W2 travelling to A1 and B1. Each arrival of X fills the zone a waiter needs; the claims
+    name the zone, not the node X would land on (sent to it, X would shuttle between the zones until its battery is
+    empty)."""
     zones = {"Z1": {"members": ["A1", "A"], "capacity": 2}, "Z2": {"members": ["B", "B1"], "capacity": 2}}
     w = world(
         lambda env: build(
@@ -1292,8 +1291,8 @@ def test_an_idle_agv_is_not_shuttled_between_two_zones() -> None:
 
 
 def test_an_agv_does_not_make_way_back_within_a_chain_of_moves_until_its_next_mission() -> None:
-    """spec §7.10: X made way from A to B, where it blocks W2's wait: the chain goes on, and a move back to A is
-    refused although A is free and reachable. A mission ends the chain."""
+    """X made way from A to B, where it blocks W2's wait: the chain goes on, and a move back to A is refused although A
+    is free and reachable. A mission ends the chain."""
     zones = {"Z1": {"members": ["A1", "A"], "capacity": 2}, "Z2": {"members": ["B", "B1"], "capacity": 2}}
     m = mission_world(
         lambda env: build(
@@ -1326,7 +1325,7 @@ def test_an_agv_does_not_make_way_back_within_a_chain_of_moves_until_its_next_mi
 
 
 def test_a_chain_of_make_way_moves_ends_where_the_agv_blocks_no_wait() -> None:
-    """spec §7.10: A made way from M to SIDE and blocks no wait there; the chain ends, and M is a target again."""
+    """A made way from M to SIDE and blocks no wait there; the chain ends, and M is a target again."""
     m = mission_world(lane, {"A": "M"})
     a = m.agvs["A"]
     assert m.fleet.make_way(a, m.nodes["SIDE"]) is True
@@ -1341,12 +1340,11 @@ def test_a_chain_of_make_way_moves_ends_where_the_agv_blocks_no_wait() -> None:
 
 
 def test_a_chain_of_make_way_moves_cut_short_by_giving_up_ends() -> None:
-    """spec §7.10, §8.4: the reduced stress seed 2241 of part B (a comb of 2 m arcs, vehicles 8 m long, a profile
-    without limits). A1 waits at N1 for N2, A3 (making way) waits at N4 for N3, and A2, idle and without an order,
-    stands between them. Each make-way move of A2 goes one arc towards the bay behind the other group, stops in a
-    deadlock and gives up, which a travel without an order always does: A2 is idle again on a node it made way from.
-    It is not asked to start another move from there in the same chain, so the moves are bounded, both waits are
-    reported stuck behind A2, and the run returns."""
+    """A reduced random world (a comb of 2 m arcs, vehicles 8 m long, a profile without limits). A1 waits at N1 for N2,
+    A3 (making way) waits at N4 for N3, and A2, idle and without an order, stands between them. Each make-way move of A2
+    goes one arc towards the bay behind the other group, stops in a deadlock and gives up, which a travel without an
+    order always does: A2 is idle again on a node it made way from. It is not asked to start another move from there in
+    the same chain, so the moves are bounded, both waits are reported stuck behind A2, and the run returns."""
     w = world(
         lambda env: build(
             env,
@@ -1369,7 +1367,7 @@ def test_a_chain_of_make_way_moves_cut_short_by_giving_up_ends() -> None:
 
     w.env.process(travel("A1", "N5"))
     w.env.process(travel("A2", "B5"))
-    w.env.run()  # returns: before the rule the moves went on, one per second, for ever
+    w.env.run()  # returns: without the rule the moves would go on, one per second, for ever
     assert w.env.now == 68.0
     moves = [(e.agv, e.origin, e.destination) for e in w.of(AgvRouted) if e.reason == "make_way"]
     assert len(moves) == 4
@@ -1383,11 +1381,10 @@ def test_a_chain_of_make_way_moves_cut_short_by_giving_up_ends() -> None:
 
 
 def test_a_spare_agv_keeps_making_way_on_a_ring() -> None:
-    """The reviewer's spare AGV: a ring of six nodes with three bays, one AGV of one fleet carrying 60 transfers and an
-    idle AGV of a second fleet under the same coordinator and controller, which makes way again and again. Each chain
-    ends where it blocks no wait, so it is never left without a target: every request's mission concludes and no stuck
-    wait is open at the end. The spare's type is compatible with no pallet, so the requests go to the working fleet,
-    as 0.18.0's orders went to the fleet they were submitted to."""
+    """A ring of six nodes with three bays, one AGV of one fleet carrying 60 transfers and an idle AGV of a second fleet
+    under the same coordinator and controller, which makes way again and again. Each chain ends where it blocks no wait,
+    so it is never left without a target: every request's mission concludes and no stuck wait is open at the end. The
+    spare's type is compatible with no pallet, so the requests go to the working fleet."""
     import random
 
     env = Environment(debug=True)
@@ -1527,8 +1524,7 @@ class Requests(ShortestDistanceRouter):
 
 def test_the_step_aside_search_and_its_move_ask_the_router_alike() -> None:
     """A, on an unloaded travel, is sent aside by the standard search: the search and the staged move ask with the
-    same purpose and load weight (spec §7.9). (0.18.0 gave A cargo on a travel not loaded in name, as the charging
-    diversion did; that case is removed with the diversion, design §5.8.)"""
+    same purpose and load weight."""
     m = mission_world(
         lambda env: build(
             env,
@@ -1742,7 +1738,7 @@ def test_idle_for_an_agv_without_a_fleet_reports_the_stuck_wait() -> None:
     assert (stuck.agv, stuck.t) == ("B", 1.0)
 
 
-# --- fix round 2: a make-way move that fails at once is not repeated at the same instant --------------------------
+# --- a make-way move that fails at once is not repeated at the same instant ---------------------------------------
 
 
 def run_bounded(m: MissionWorld, steps: int = 5000) -> int:
@@ -1784,8 +1780,8 @@ def test_make_way_refuses_a_target_the_router_cannot_reach(caplog: pytest.LogCap
 
 
 def test_a_make_way_move_that_ends_at_once_is_not_repeated_at_the_same_instant() -> None:
-    """A move that fails at once, where it started: on the new layer a travel without a route is an error (W42), so
-    the move that fails is one that gives up at its first claim (it was routed before it gave up)."""
+    """A move that fails at once, where it started: a travel without a route is an error, so the move that fails is one
+    that gives up at its first claim (it was routed before it gave up)."""
     m = mission_world(fork, {"A": "S"}, traffic=lambda env, graph: GivesUpFirst())
     a, sl = m.agvs["A"], m.nodes["SL"]
     assert m.fleet.make_way(a, sl) is True
@@ -1801,7 +1797,7 @@ def test_a_make_way_move_that_ends_at_once_is_not_repeated_at_the_same_instant()
     assert make_way_times(m, "A") == [0.0, 2.0]
 
 
-# --- final review: a node inside a full zone is not a free rest (spec §7.9) -----------------------------------------
+# --- a node inside a full zone is not a free rest --------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(("capacity", "hold_back", "expected"), [(1, True, "P"), (1, False, "P"), (2, True, "Q")])
@@ -1841,11 +1837,10 @@ class Steady:
 
 
 def test_make_way_moves_into_a_full_zone_do_not_go_on_for_ever() -> None:
-    """spec §7.9, §7.10: the control reviewer's random world 206, written out. Three AGVs with vehicles 3 m long on arcs
-    of 1 to 4 m, a node c02 of capacity 2 inside the zone Z0 of capacity 1 with hold-back, few nodes where an idle AGV
-    may rest. Before the rule every order completed by about 588 s and then the idle AGVs made way to c02 and around
-    the ring for ever (4,650 make-way moves in 20,000 s): the mover stopped at the hold-back leg, the AGV resting on c02
-    was asked to make way, and so on. With the rule the run returns."""
+    """A random world written out. Three AGVs with vehicles 3 m long on arcs of 1 to 4 m, a node c02 of capacity 2
+    inside the zone Z0 of capacity 1 with hold-back, few nodes where an idle AGV may rest. Were a node inside a full
+    zone a free rest, the idle AGVs would make way to c02 and around the ring for ever once the orders are completed:
+    the mover stops at the hold-back leg, the AGV resting on c02 is asked to make way, and so on. The run returns."""
     points = [
         ("g0_0", 0.0, 0.0),
         ("g0_1", 0.0, 4.0),
@@ -1898,9 +1893,8 @@ def test_make_way_moves_into_a_full_zone_do_not_go_on_for_ever() -> None:
     skus = [SKU(id="s0", weight=1.0, volume=0.1), SKU(id="s1", weight=5.0, volume=0.1)]
     pick = {"W0": 4.087572233010311, "W1": 3.620136737085658, "W2": 2.8339490391814226}
     put = {"W0": 2.1525753034549364, "W1": 3.8710510403947316, "W2": 2.142061978885512}
-    # the bays the orders of 0.18.0 used: a source on each output bay picked at, a sink on each input bay delivered to;
-    # the two bays no order used, c04 (an output bay of W0) and s10 (an input bay of W2), are sinks too, so that the
-    # service nodes are 0.18.0's
+    # a source on each output bay picked at, a sink on each input bay delivered to; the two bays no order uses, c04
+    # (an output bay of W0) and s10 (an input bay of W2), are sinks too, so that they are service nodes
     sources = {
         node: Buffer(
             env=env, name=f"{site}-OUT-{node}", node=declared.ref(node), capacity=4, source=skus, pick_time=pick[site]
@@ -1942,8 +1936,7 @@ def test_make_way_moves_into_a_full_zone_do_not_go_on_for_ever() -> None:
     coordinator = Coordinator(
         env=env, fleets=[fleet], controller=Controller(dispatch=NearestIdle(), rest=NearestParking())
     )
-    # (time, SKU, origin bay, destination bay): the orders of 0.18.0 (their quantities moved no time), each from the
-    # bay it picked at to the bay it delivered to in that run
+    # (time, SKU, origin bay, destination bay): the orders, each from the bay it picks at to the bay it delivers to
     plan = [
         (33.358343711731784, 1, "s08", "s13"),
         (45.123767045916495, 0, "s08", "g1_1"),
@@ -1980,12 +1973,12 @@ def test_make_way_moves_into_a_full_zone_do_not_go_on_for_ever() -> None:
     PalletInvariants(env)
     env.run(until=5000.0)
     last = replay.events[-1].t
-    assert last < 600.0  # before the rule the moves went on to the end, more than a thousand of them
+    assert last < 600.0  # without the rule the moves would go on to the end, more than a thousand of them
     assert coordinator.requests == ()
     assert all(r.mission is not None and r.mission.state is MissionState.CONCLUDED for r in requests)
     assert len(requests) == len(plan)
-    # 0.18.0 made 23 make-way moves; one of them, agv-c's from the charger node c01 to s07 at 252.989, is a rest move
-    # now: the rest slot moves a vehicle at rest on a service node in the round, before the round's end passes it to
-    # the traffic controller, which in 0.18.0 asked it to make way (0.18.0 cleared a service node only after a mission)
+    # 22 make-way moves and one rest move, agv-c's from the charger node c01 to s07 at 252.989: the rest slot moves a
+    # vehicle at rest on a service node in the round, before the round's end passes it to the traffic controller,
+    # which would ask it to make way
     assert len([e for e in replay.of(AgvRouted) if e.reason == "make_way"]) == 22
     assert controller._queue == []  # no wait is left open

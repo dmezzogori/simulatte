@@ -80,15 +80,14 @@ class TestRepr:
         assert "ParkingArea" in r
 
 
-# ── Parking after a mission, chosen by route cost (spec §10.4) ─────────────────────────────────────────────────────
+# ── Parking after a mission, chosen by route cost ──────────────────────────────────────────────────────────────────
 
 
 @pytest.mark.parametrize("fast", [False, True])
 def test_nearest_parking_ranks_areas_by_the_fleets_router(agv_type: AGVType, fast: bool) -> None:
     """One transfer between two buffers on ``S``, then the vehicle parks: area ``P-slow`` is 10 m away behind a 0.5 m/s
     limit (20 s), ``P-fast`` 15 m away (7.5 s at 2 m/s): the default router's cost sends it to ``P-slow``, the fastest
-    one's to ``P-fast`` (0.18.0 ``test_nearest_parking_ranks_areas_by_the_fleets_router``; the recorded repositioning
-    context is gone with the strategy, §5.8)."""
+    one's to ``P-fast``."""
     env = Environment()
     s, p, q = Node("S", 0.0, 0.0), Node("P", 10.0, 0.0), Node("Q", 0.0, 15.0)
     world = declare(env, LayoutGraph([s, p, q], [Arc(s, p, speed_limit=0.5), Arc(s, q)]))

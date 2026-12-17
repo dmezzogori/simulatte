@@ -2,6 +2,30 @@
 
 All notable changes to Simulatte are documented here.
 
+## Unreleased
+
+### Changed (breaking)
+
+- Every `Problem.rule` of the plant is a plain name (`invalid_value`, `high_utilization`, ...), also in the
+  bracketed label of `str(problem)` and of `ConfigError`. The plant's configuration reference lists them and the
+  upgrading note maps the old values.
+- Messages of the plant, of the fleet and of lane zones, and the plant's KPI descriptions, state their rule in words
+  and carry no identifier. The messages for a file written by an older version say so and what to do.
+- The plant benchmarks name their scenarios `sr01`, `sr02`, `sr03a-constant` and `sr04`; `--sr04-observation` is
+  `--load-observation` and `--policy as-first-worded` is `--policy no-aisle-reservation`. The Studio bench reads
+  `STUDIO_BENCH_TIMEOUT_MS`.
+
+### Removed (breaking)
+
+- `PLANT_RULE_IDS` and the `rule_id` key of the inputs of a plant diagnosis: the rule name is the identifier.
+
+### Documentation
+
+- The site is rewritten as user documentation in nine sections (Get started, Production control, Intralogistics,
+  Plant warehouse, Observe and experiment, Studio, Reference, Project), with a Studio section with screenshots, an
+  API reference that shows members, and reference pages that state the rules of the plant and of the fleet layer.
+  Old addresses redirect.
+
 ## 0.19.0 — 2026-12-12
 
 The intralogistics package moves individual pallets with missions, and every decision of the fleet is taken by a slot
@@ -140,7 +164,7 @@ minimum Python is 3.12.
   `order.staged` and `order.loaded` (a pallet dropped off in an order's staging area, and into its truck), and
   `request.opened` and `request.closed` touch the `requests` of both coordinator kinds. An entity class with a kind of its own
   takes the touches declared for the kinds of the classes it derives from (`simulatte.entities.base_kinds`), so a
-  `Coordinator` subclass of its own kind opens and closes requests in debug mode (W109); the catalog is unchanged.
+  `Coordinator` subclass of its own kind opens and closes requests in debug mode; the catalog is unchanged.
 - **`build_simple_system`** returns a `SimpleSystem` (`coordinator`, `fleet`, `agvs`, `source`, `sink`,
   `charging_station`, `parking_area`, `graph`) built on two buffers; `system.transfer(sku)` opens a request and raises
   `ValueError` naming the SKU and the source when the source has no pallet of it left.
@@ -155,7 +179,7 @@ minimum Python is 3.12.
   as pallets are loaded, and a cab at the dock's closed end; an empty dock is its bracket alone. The Overview has a line and the click detail a description for each of them,
   and a selection relates the vehicles whose mission starts or ends at one of a holder's positions. A frame budget for
   100 vehicles and 2,000 rack slots is measured (about 6 ms at the 95th percentile of the scene's work, against 16.7 ms).
-  A recorded frame of the reference plant (SR-01) is a fixture and a compared screenshot; a rack whose verticals stand
+  A recorded frame of the small reference plant (`sr01_config()`) is a fixture and a compared screenshot; a rack whose verticals stand
   closer than its bay, as the plant's do, has its cells meet halfway between them. The experiment's table of missing
   replications shows a failed replication's kind, instant and diagnosis, and the message a replication in error ended
   with. The map's texts are placed so that they do not overlap: facility names, counts and node ids give way to one
@@ -191,22 +215,22 @@ minimum Python is 3.12.
   (given, default or computed), read from and written to JSON (schema `simulatte.plant-config`, numbers as decimal
   text; a hand-edited dependent default, `skus`, `parking_capacity`, `aspect_ratio` or `mono_sku_percentage`, is
   recomputed unless its entry of `origins` is removed); `validate` lists every problem with its rule id, and warns of a
-  transverse warehouse under congestion with `cross_aisle_capacity` 1 (G-36); `size(demand, targets, base)` computes
-  the counts and `k` the configuration leaves out in exact fractions, reports every intermediate value, and warns (S-42,
-  never an error; `sizing.UTILIZATION_WARNING_THRESHOLD`, 0.85) for each nominal utilisation at or above 0.85 that the
+  transverse warehouse under congestion with `cross_aisle_capacity` 1; `size(demand, targets, base)` computes
+  the counts and `k` the configuration leaves out in exact fractions, reports every intermediate value, and warns
+  (never an error; `sizing.UTILIZATION_WARNING_THRESHOLD`, 0.85) for each nominal utilisation at or above 0.85 that the
   formulas guarantee neither punctuality nor the absence of queues, as a plant sized with 0.90 for its docks and 0.98 for
-  fleet C was late under the named policies (W99). The staging areas counted from the release (`staging`, the
-  `AssignAtRelease` assumption) are reported and not warned: the value is 1.246 in SR-01 by design and 2.2255 in the
+  fleet C was late under the named policies. The staging areas counted from the release (`staging`, the
+  `AssignAtRelease` assumption) are reported and not warned: the value is 1.246 in the small reference plant by design and 2.2255 in the
   realistic example as first written (an order every 600 s, `k` of 4 hours, counts chosen by hand), which had 1 late
   order of 707 under `AssignAtRelease` on five seeds of a day (2.2713 in the example as it now stands). Two utilisations are
   added and warned, each warning saying what it assumes: the staging areas from the retrieval start
   (`staging_from_retrieval`, a lower bound of the time an area is held; `AssignAtRetrievalStart` holds one longer, from
-  its own `T_B(q)`, 1.47 to 1.93 times the sizer's `T_B` in SR-01, SR-04 and the realistic example,
+  its own `T_B(q)`, 1.47 to 1.93 times the sizer's `T_B` in the small reference plant, the load plant and the realistic example,
   plus its margin, one more `T_B(q)` in the reference set)
   and the rack aisles (`aisles`, one active mission per aisle as the named missions policies keep). The realistic
   example as first written with `k` left to the sizer, whose rack of 120 slots has two aisles and which completed 59 of
   138 orders due in a day on seed 101, 56 late, is at 2.471 on its aisles and warned, that example as given at 0.959
-  (W107; the example as it now stands is at 0.657, and at 2.06 with `k` left to the sizer);
+  (the example as it now stands is at 0.657, and at 2.06 with `k` left to the sizer);
   `plant_geometry` and `plant_network` give the geometry and the network by one procedure for both orientations (node ids with `:`,
   two-lane backbones, each staging row a lane zone and each rack aisle one capacity-1 hold-back zone with no corridor
   over it, every aisle node a service node). `build_plant(env, config, controller=, demand=)` runs a preflight that
@@ -215,7 +239,7 @@ minimum Python is 3.12.
   plant coordinator (the entity kind `plant_coordinator`, id `coordinator`, which records the open `requests`, the
   trucks in the `yard` with their arrivals, the open `orders` with their state, appointment, area, dock, truck and the
   pallets `staged` and `loaded` so far, and the counts `completed` and `completed_late`, so that a trace shows the yard and
-  the orders at any instant, W100; only what has happened is recorded, never a truck's arrival before it
+  the orders at any instant; only what has happened is recorded, never a truck's arrival before it
   happens), and returns a `Plant`; it uses the environment's seed, and `plant_environment(config)` makes an
   environment with the configuration's seed and warm-up. The plant applies the fixed rules (production of each batch on a
   free line chosen at random, the columns of a staging area, the yard and the dock's admission in the order of
@@ -227,18 +251,18 @@ minimum Python is 3.12.
   its diagnosis (a storage or retrieval helper's refused answer is shown as the ids it answered). A policy reads only the view's listed queries and the documented fields of what they return; the
   environment, other attributes reached through them and state-changing calls outside an answer are outside the
   benchmark, and the links of the plant's racks, staging areas and line stands, of a fleet and of the plant's rules to
-  the coordinator or the production are private (W80); `forbidden_reads(source)` lists the direct forms of the reads
-  W80 forbids in the text of a policy module (an attribute `env` or `coordinator`, another object's private attribute,
+  the coordinator or the production are private; `forbidden_reads(source)` lists the direct forms of the reads
+  this forbids in the text of a policy module (an attribute `env` or `coordinator`, another object's private attribute,
   a `getattr` by a computed name), the check the suite holds the reference policies to. Demand is a factory (`DemandGenerator`, `DemandContext`, `check_order`; a violation is a `DemandError`,
   which is not a `RunFailure`; the times are checked as a generator computes them, `appointment >= issue + k`, so
   that `issue + L` with `L = k` always passes) or a `DemandTrace`, a canonical JSON Lines file whose SHA-256 identifies it, which a run
   writes as it issues orders (under `env.artifacts_dir`) and another run replays with no generator. `Plant.attach_kpis()`
   attaches `PlantKPIs` (orders and lateness, with `orders_completed`, a plain count of the orders completed in
-  the window beside `orders_due_completed`, which counts the orders whose deadline is in it (W101, W108), yard waits and dock stays, throughput, utilisation of docks, racks and
+  the window beside `orders_due_completed`, which counts the orders whose deadline is in it, yard waits and dock stays, throughput, utilisation of docks, racks and
   staging areas, missions by type, occupancy of the fleets, the time each production line waits for a pick-up as a share
-  of the window, `<line id>:pickup_wait_share`, and their mean over the lines, `pickup_wait_share` (W92), and, to show a
+  of the window, `<line id>:pickup_wait_share`, and their mean over the lines, `pickup_wait_share`, and, to show a
   plant that stopped, the age of the oldest traffic wait open at the window's end and the time since the last mission
-  concluded, W82) with `FleetKPIs` and
+  concluded) with `FleetKPIs` and
   `TrafficKPIs` of each fleet; a run that fails reports its KPIs over the window up to the failure, and an experiment
   counts it apart by kind and keeps it out of every mean. A run that stands still to its horizon is not a failure in this
   release: the guide shows how to find such replications and exclude them before averaging. Events: `order.*`, `batch.*`, `production.*`, `column.*`, `area.freed`, `commitment.*`, `truck.yard_arrived`,
@@ -247,12 +271,12 @@ minimum Python is 3.12.
   queues vehicles for one rack aisle or staging row meets that limit (the view answers `row_of`, `vehicle_row` and
   `held_rows` beside `aisle_of`, `vehicle_aisle` and `held_aisles`, a vehicle counted by the node its motion goes to,
   and the example's and the guide's policies keep one active mission per row, for fleet C as for fleet B, and per aisle:
-  without the row rule two C vehicles deadlock on the dock node of a dock with one staging area, W83); the parking and
+  without the row rule two C vehicles deadlock on the dock node of a dock with one staging area); the parking and
   station swap (two vehicles of one fleet with an active battery, one leaving its station to park while the other leaves
   the parking area to charge) deadlocks under `WaitOnly` at a low rate per charge and is resolved under
-  `StandardTrafficPolicy` (W84, pinned); a route that crosses a rack aisle can deadlock under `WaitOnly` with a vehicle
+  `StandardTrafficPolicy` (pinned by a test); a route that crosses a rack aisle can deadlock under `WaitOnly` with a vehicle
   waiting for that aisle (`aisle_crossing`: 2 of 266 congested `WaitOnly` worlds of the legality benchmark run with
-  `AssignAtRelease`, 3 of 30 two-day runs of SR-04 with four shared AB vehicles; no rule is added for it); the same
+  `AssignAtRelease`, 3 of 30 two-day runs of the load plant (`sr04_config()`) with four shared AB vehicles; no rule is added for it); the same
   1,000 worlds run with the area assignment drawn (456 draw `AssignAtRetrievalStart` as the reference set then had it, with no
   margin and the first free area) had 5
   `WaitOnly` deadlocks, none under `StandardTrafficPolicy` and none illegal, 4 of them under `AssignAtRetrievalStart`,
@@ -269,78 +293,78 @@ minimum Python is 3.12.
   profiles constructed from the shares of three SKU classes, the share of mono-SKU orders calibrated, and expected and
   observed summaries (`builtin_demand`, `prepare_demand`, `demand_shares`, `DemandReport`).
 - Custom composers for the built-in generator, with the arrival and truck-time draws unchanged when the composer changes.
-- A short form of the built-in demand and public reference configurations (W98). `Profiles.automatic(...)` is a composition
+- A short form of the built-in demand and public reference configurations. `Profiles.automatic(...)` is a composition
   in automatic mode with every value it needs given (four profiles, code shares 0.2, 0.3 and 0.5, pallet shares 0.5, 0.3 and
   0.2, `profile_seed` 9960710, each a keyword), written into the record with origin given; `Profiles(profile_mode=
   "automatic")` alone is refused as before; a keyword that is no field of `Profiles`, or `profile_mode`, raises `TypeError`
-  naming `Profiles.automatic()` (W109). `concentration_mode` defaults to `simplified`; `advanced` must be named, and
-  profiles of your own that give an `alpha` with no mode named are refused by validation (X-04), so that the default never
-  discards a concentration you gave. The companion's reference scenarios are importable: `sr01_config()`, `sr02_config()`,
+  naming `Profiles.automatic()`. `concentration_mode` defaults to `simplified`; `advanced` must be named, and
+  profiles of your own that give an `alpha` with no mode named are refused by validation, so that the default never
+  discards a concentration you gave. The reference plants are importable: `sr01_config()`, `sr02_config()`,
   `sr03a_config()`, `sr03b_config()` and `sr04_config()` return a new `PlantConfig` each (test data, not a recommended
   plant; none names a policy), and `FixedComposer` is the composer they name.
 - The built-in generator draws with the methods of `random.Random`: its demand for a seed was measured equal on CPython
   3.12 to 3.15 and PyPy 3.12 on one platform (macOS arm64) and differs between macOS and Linux in about one stream in 14
-  of 400 orders, from one order on, because `math.log` differs in the last place between their maths libraries (W91).
+  of 400 orders, from one order on, because `math.log` differs in the last place between their maths libraries.
   It is not guaranteed equal across platforms, and a change of interpreter version is not promised either. To compare
   runs across machines, record a demand trace and replay it, and name its hash (`sha256`, which `experiment results`
   lists for each replication) in a published comparison.
 - Named reference policies for every plant slot (`REFERENCE_POLICIES`, `policy`, `plant_controller`); no slot has a default.
-  - `WaitOnly` stays the reference traffic policy of SR-01 to SR-04; name `StandardTrafficPolicy` for larger fleets and
+  - `WaitOnly` stays the reference traffic policy of the reference plants; name `StandardTrafficPolicy` for larger fleets and
     for fleets that charge: over 943 measured runs, which ran `AssignAtRelease`, it failed none, where `WaitOnly` failed 38
     (four vehicles in each fleet, four shared AB vehicles, a small battery).
   - The order of service reserves, within one question, the aisles of a request passed over for the aisle rule against
-    younger requests (W88): under `AssignAtRelease` SR-01's single line waits about 77 % longer for a pick-up (1529.3 s
+    younger requests: under `AssignAtRelease` the single line of the small reference plant waits about 77 % longer for a pick-up (1529.3 s
     against 865.9 s over 50 runs; `coordinator/line-L1:pickup_wait_share` 0.425 against 0.241) while completing slightly more orders; it costs
-    nothing measurable on SR-04.
-  - `AssignAtRetrievalStart(margin_factor=1)`, the reference set's area assignment (W96, W103, W111; `AssignAtRelease`
+    nothing measurable on the load plant.
+  - `AssignAtRetrievalStart(margin_factor=1)`, the reference set's area assignment (`AssignAtRelease`
     stays named, so the registry holds eighteen names in nine slots). An order gets its area once `now >= max(release,
     appointment - (T_B(q) + margin_factor x T_B(q) + margin))`, evaluated left to right (`margin_factor` 1 and `margin` 0
     by default and by the registry's name), `T_B(q)` being a nominal estimate of fleet B's work for the order's pallets, so that the pallets wait in the
     rack and not in the staging areas: under `AssignAtRelease` the racks of a plant the sizer computed for a truckload never
-    held more than 6 of 96 pallets. The estimate is not a bound: with no margin (W96 as first built) SR-04's rack held a
+    held more than 6 of 96 pallets. The estimate is not a bound: with no margin (the policy as first built) the load plant's rack held a
     mean of 45.6, 47.2 and 45.8 pallets against 13.7, 14.7 and 15.2 over its three seeds, but about a quarter of its orders
     were staged after their appointment (201 of the 778 staged on its first seed; none late, its allowance being two
     hours), and where lateness is not zero it rose
     (the tutorial's experiment of ten replications: mean lateness 19.5, 16.9 and 16.8 s against 11.7, 10.0 and 10.2 s, and
     11.8, 11.0 and 10.7 s with the margin below, a rise not established: +0.08 s [-0.34, 0.51], +1.02 s [-1.19, 3.24]
-    and +0.53 s [-1.14, 2.20] paired by replication; in SR-03A
+    and +0.53 s [-1.14, 2.20] paired by replication; in the transverse plant (`sr03a_config()`)
     under random demand no rise is established: +0.13 ± 0.61 s of mean lateness over 200 paired seeds). So the reference
-    set has a margin of one more `T_B(q)` (W103): of the factors 0, 0.25, 0.5 and 1, measured against `AssignAtRelease`
+    set has a margin of one more `T_B(q)`: of the factors 0, 0.25, 0.5 and 1, measured against `AssignAtRelease`
     on ten seeds with the first free area (before the dock rule below, the factors below 1 not measured with it), 1 is
-    the smallest whose yard wait in SR-04 is within noise (+2.9 s [-2.8, 8.6], 95 % interval of the paired difference),
+    the smallest whose yard wait in the load plant is within noise (+2.9 s [-2.8, 8.6], 95 % interval of the paired difference),
     and it keeps a rack-stock gain there; `margin` in seconds adds to it. In the realistic plant no
     factor up to 3 was within noise, and the cause was the area chosen, not the margin: with the first free area by
     (dock, area), a late assignment finds many areas free and gives order after order to the lowest dock, whose trucks
     queue in the yard. So `AssignAtRetrievalStart` takes a free area of the dock with the fewest orders assigned and not
-    departed (W111; the new query `PlantView.dock_of(area)`); `AssignAtRelease`, which assigns at the release when the
-    areas are scarcer, keeps the first free area by ruling, though its use of SR-04's two docks is uneven and costs it
+    departed (the new query `PlantView.dock_of(area)`); `AssignAtRelease`, which assigns at the release when the
+    areas are scarcer, keeps the first free area by design, though its use of the load plant's two docks is uneven and costs it
     yard wait. At factor 1 with the dock rule, against `AssignAtRelease` on the same
     seeds (ten for the choice and ten others to confirm), the late share is the same and the mean yard wait shorter:
-    SR-04 by 28.7 and 34.3 s, the realistic plant by 12.9 s (interval [-7.1, 32.9], within noise) and 32.5 s; the rack
-    holds 25 % to 40 % more on average. W85's gate under it: SR-03A's survey failed 0 of 201 runs at constant demand and
-    0 of 200 under random demand; SR-04 to `t_1` ran to the end on its three seeds with no failure and no stuck wait
+    the load plant by 28.7 and 34.3 s, the realistic plant by 12.9 s (interval [-7.1, 32.9], within noise) and 32.5 s; the rack
+    holds 25 % to 40 % more on average. The acceptance runs under it: the transverse plant's survey failed 0 of 201 runs at constant demand and
+    0 of 200 under random demand; the load plant to `t_1` ran to the end on its three seeds with no failure and no stuck wait
     (with no margin there were 3 on the first seed), 8, 42 and 22 orders staged after their appointment against 8, 41
     and 21 under `AssignAtRelease`, and a mean yard wait of 37.0, 32.5 and 48.9 s against 51.5, 59.0 and 89.4 s.
     `benchmarks/plant_reference_table.py`, `plant_deadlock_survey.py`, `plant_load.py` and `plant_realistic_seeds.py`
-    take `AssignAtRetrievalStart:F` for that factor, and the reference table gives the rack stock. The hand-derived chronology of SR-01 and the pinned regressions name `AssignAtRelease`,
+    take `AssignAtRetrievalStart:F` for that factor, and the reference table gives the rack stock. The hand-derived chronology of the small reference plant and the pinned regressions name `AssignAtRelease`,
     figures measured before the policy are labelled as `AssignAtRelease`'s, and `plant_policy_safety.py`,
     `plant_deadlock_survey.py` and `plant_load.py` take `--area-assignment`.
-  - `EnergyAware` by its registry name takes a reserve that `build_plant` derives from the plant's network (W97), the
+  - `EnergyAware` by its registry name takes a reserve that `build_plant` derives from the plant's network, the
     energy of four travels between two charging decisions (a move, a mission's two travels, the way to a station), each
     bounded on the network, with the truck's bed: a mission given to a vehicle on a rest move is not seen by its check
     before a mission, and with the class's reserve of 0 it emptied a battery in 9 of the 278 legality worlds that drew
     it, against none with the derived reserve. A battery too small for that reserve is refused by `build_plant`
     (`ValueError`, whose message gives `E_max`, the bound's metres with D, W and the bed, and the least `E_max` that
-    passes, or the `until` to raise when that is the small term, each checked against the refusal's own test, W109). The
+    passes, or the `until` to raise when that is the small term, each checked against the refusal's own test). The
     threshold of refusal is not a size to run at, and the refusal says so: a derived reserve above half of `until` warns
-    with a `BatteryWarning`, before the build, that the battery is too small to run at (W105; in the realistic plant as first written, with an order every 600 s and a rack of
+    with a `BatteryWarning`, before the build, that the battery is too small to run at (in the realistic plant as first written, with an order every 600 s and a rack of
     seven aisles, 0.05 kWh, a reserve of 0.79, deadlocked under `StandardTrafficPolicy`). `EnergyAware()` given as an object keeps the reserve of 0; give it a reserve of your own when
     vehicles make rest or make-way moves between charges.
-- Plant examples and the plant tutorial (W94). `plant_mini.py` is a first plant that is copied and run as it stands: SR-01's
-  plant and orders, the reference set by name, three hours, recorded for Studio; the plant guide's first plant is the same
+- Plant examples and the plant tutorial. `plant_mini.py` is a first plant that is copied and run as it stands: the small
+  reference plant and its orders, the reference set by name, three hours, recorded for Studio; the plant guide's first plant is the same
   script and prints `orders_due_completed` beside `orders_completed`. `plant_reference.py` runs the built-in demand
   with named policies, `plant_user_policy.py` one slot of your own among named ones with a demand trace replayed, and
-  `plant_realistic.py` a plant of 1,080 rack slots with an active battery, sized from target utilisations (W104): the
+  `plant_realistic.py` a plant of 1,080 rack slots with an active battery, sized from target utilisations: the
   targets that gave the counts it once had by hand (0.7, 0.6 and 0.45 for fleets A, B and C, 0.5 for the docks), each
   one step of 0.05 lower, the lines' target 0.85, a rack of nine aisles (`aspect_ratio=4`, `search_radius=0`) and an
   order every 720 s, so that the sizer counts 4 lines, 6, 8 and 8 vehicles and 6 docks, with `k` of 5 hours given (left
@@ -356,40 +380,40 @@ minimum Python is 3.12.
   `--area-assignment NAME` and `--interarrival MEAN` run it with another area assignment or with more orders.
   `benchmarks/plant_realistic_compare.py` prints the examples page's tables from two `--json` files of those runs: each
   KPI of both and their difference paired by seed with its 95 % t interval (`simulatte.statistics.paired`).
-- A reference table of the named policies in the plant guide (W93): SR-01, SR-02, SR-03A-D and SR-04 on the three seeds of
-  the companion, under `AssignAtRelease` and under `AssignAtRetrievalStart` (W96; a column of each part, one pair of rows
+- A reference table of the named policies in the plant guide: the small reference plant, the one with batteries, the transverse
+  plant in four variants and the load plant, on three seeds, under `AssignAtRelease` and under `AssignAtRetrievalStart` (a column of each part, one pair of rows
   for each scenario and seed), with each run's demand trace `sha256`, platform and interpreter, the orders and lateness,
   the missions' times, the production line's wait for a pick-up, the fleets' utilisation, the traffic waits and deadlocks
   and the energy, printed by `benchmarks/plant_reference_table.py` (twenty-four runs in a fresh process each, at most three
-  at once, 268 s; SR-04 to 1,209,600 s, the companion's warm-up and a window of seven days, `--sr04-observation 2592000`
-  for its window; `--area-assignments` selects the policies) so that it can be regenerated.
+  at once, 268 s; the load plant to 1,209,600 s, its warm-up and a window of seven days, `--sr04-observation 2592000`
+  for the window of its configuration; `--area-assignments` selects the policies) so that it can be regenerated.
 - Known limits of this release, deferred to the one after it:
   - Studio's map draws a vehicle at rest like a moving one (the legend says so), and at true size covers the staging
     cells with node ids and chevrons, prints a line's `L1` inside its output square and sets a parking area's `P` on its
     corner (fitted to the window, the plant reads well).
   - Studio's results panel shows neither `failures_by_kind` nor `removed_by_failure`, and its "Missing pairs (n)" counts
     replications; the Events panel does not follow the cursor; every `simulatte studio` start runs the model again.
-  - A stuck wait that lasts to the horizon is not a `stalled` failure, and M6's triggers are not reviewed: no measured
-    criterion tells a stuck wait that would clear from one that would not (W82).
+  - A stuck wait that lasts to the horizon is not a `stalled` failure, and the triggers that would raise one are not reviewed: no measured
+    criterion tells a stuck wait that would clear from one that would not.
   - `benchmarks/layout_safety.py` reports 163 of 600 reservation runs of the generic random worlds in an unresolved
-    deadlock under `StandardTrafficPolicy`, as in plan 2; "resolved in every run" is the plant's result only.
-  - SR-04 is at its ceiling of service, so the named policies differ there on the line's wait for a pick-up, vehicle time
+    deadlock under `StandardTrafficPolicy`, as in the measurement made before the plant model; "resolved in every run" is the plant's result only.
+  - The load plant is at its ceiling of service, so the named policies differ there on the line's wait for a pick-up, vehicle time
     and yard wait and not on the orders completed; a loaded variant is not added.
-  - The `stood_still` label of `plant_deadlock_survey.py`, `plant_policy_safety.py` and `plant_load.py` follows W82's
+  - The `stood_still` label of `plant_deadlock_survey.py`, `plant_policy_safety.py` and `plant_load.py` follows the
     standstill rule as first written and labels demand lulls (71 of the 72 labelled runs of the survey); only the
     guide's filter and `plant_reference_table.py` use the amended rule.
   - The sizer's utilisations are nominal and a warning is a prompt, not a boundary: the rack aisles' value leaves out
     the B vehicle's way out of the aisle, the A vehicle's stay in it after its mission and the moves that cross an
-    aisle, and the staging areas' values take S-30's nominal `T_B` (W107).
+    aisle, and the staging areas' values take the sizer's nominal `T_B`.
   - `plant_reference_table.py` shows each run's demand trace hash and does not write the traces, so a user on another
-    platform cannot replay the table's demand; SR-04's drawn demand may differ there (W91).
+    platform cannot replay the table's demand; the load plant's drawn demand may differ there.
   - The reference policies' aisle rule counts a vehicle that stands on a cross-aisle node inside an aisle as out of it
     (`PlantView.vehicle_aisle` reads the node a motion goes to), so a second mission can be given into an aisle that is
     still occupied; it is the cause of the `aisle_crossing` deadlock of seed 9961320 under `WaitOnly`, and it predates
     the reference set. The first question of `AssignAtRetrievalStart` computes `T_B(q)` and takes about 2.5 s in the
     realistic plant; an instance that has been asked a question cannot be pickled, so build one for each run.
-  - `initial_charge=0.01` of a vehicle empties its battery at 13 s and is neither refused nor warned of; two of X-04's
-    messages do not name the cause well (a filled file whose origin is `default` with an `alpha` added by hand, and an
+  - `initial_charge=0.01` of a vehicle empties its battery at 13 s and is neither refused nor warned of; two messages of the
+    check on concentrations do not name the cause well (a filled file whose origin is `default` with an `alpha` added by hand, and an
     edited computed alpha).
   - Studio's map: a vehicle's label can lie over a truck's filled trailer, a late staging area is not marked at the
     fitted zoom, the yard is text and cannot be clicked, the Orders list is sorted by id, the legend does not show
@@ -403,7 +427,7 @@ minimum Python is 3.12.
     `Operation`, `create_pallet`, `remove_pallet`, `live_pallets` and `register_rules`) and 22 of
     `simulatte.intralogistics.plant` (its trigger, slot and trace constants such as `PERMITTED` and `REFERENCE_POLICIES`,
     and `BatchState`, `LineState`, `MissionType` and `NodeRole`).
-- **Windows (W95).** CI runs the intralogistics, layout and plant tests, the five plant examples as scripts and the docs'
+- **Windows.** CI runs the intralogistics, layout and plant tests, the five plant examples as scripts and the docs'
   runnable blocks on Windows with CPython 3.12, 3.14 and 3.15 (the lane `release-windows`, two parts, no coverage, a limit
   of 90 minutes, the longest part measured in the five runs that have the 3.12 jobs, 58 min 43 s, times 1.45). The installation page and the plant tutorial give the commands
   in PowerShell, with a table of what differs from the POSIX ones; a step of the lane in PowerShell runs the tutorial's
@@ -514,7 +538,7 @@ minimum Python is 3.12.
   the exception's text: `Missing.error`, `error` in `--json`, and an `errors:` section of the text output.
   `build_plant`'s message for a warm-up that differs from `run.warm_up` also says what to set in an experiment.
 - **`simulatte experiment results` shows each replication's artifacts by hash and reads a failed replication
-  plainly (W91).** Each entry of `replications` in `--json` carries `artifacts`, the SHA-256 of every file the
+  plainly.** Each entry of `replications` in `--json` carries `artifacts`, the SHA-256 of every file the
   replication published (`{"demand-trace.jsonl": "sha256:..."}`, the form of `DemandTrace.sha256`, so a plant's demand
   trace names the demand it faced), and `artifacts_total`; the text output lists the hashes by replication index with a
   line per artifact that says whether the configurations agree at each index. The text names the configuration of a
@@ -1342,7 +1366,7 @@ many APIs and, because RNG streams are now derived from the seed and entity name
   are unchanged.)
 - **Breaking:** `ProductionJob.planned_release_date` (and the values derived from it) is always a `float`; before, an
   integer routing time and allowance gave an `int`.
-- Numeric changes (D58): sums of floating-point values that feed events, dispatching priorities, arrival rates, due
+- Numeric changes: sums of floating-point values that feed events, dispatching priorities, arrival rates, due
   dates, planned release dates, samplers, fleet paths and loads, or KPIs use `math.fsum`. Results can differ from 0.12
   in the last bit; CPython (all versions) and PyPy now agree for the tested workloads.
 - `psp.remove(job=..., reason=...)`: release policies pass `released` or `postponed`; the job's location and the

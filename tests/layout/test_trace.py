@@ -119,7 +119,7 @@ def test_trace_layout_is_none_without_an_initial_record_or_without_a_layout_in_i
 
 
 def test_layout_metadata_of_an_environment_without_layout_code_and_default_limit(tmp_path):
-    """Every trace written by this version carries the layout (spec §5.8); traces of earlier versions without one
+    """Every trace written by this version carries the layout; traces of earlier versions without one
     stay readable (``tests/core/test_trace_reader.py``, frozen fixtures)."""
     assert inspect.signature(TraceRecorder).parameters["max_initial_bytes"].default == 64 << 20
     env = Environment()

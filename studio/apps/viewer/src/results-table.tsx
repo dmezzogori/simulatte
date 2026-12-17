@@ -8,7 +8,7 @@ const percent = (level: number) => String(Number((level * 100).toFixed(4)));
 const label = (pointwise: boolean, level: number, m: number, effective: number) => pointwise
   ? `pointwise ${percent(level)} % t intervals, no multiple-comparison correction`
   : `Bonferroni-adjusted (m = ${m}, effective level ${number(effective)})`;
-/** The interval family of the configuration table (D98). */
+/** The interval family of the configuration table. */
 export const intervalLabel = (report: ExperimentReport) => label(report.pointwise, report.level, report.m, report.effective_level);
 /** The interval family of the paired differences against the baseline. */
 export const pairedLabel = (report: ExperimentReport) =>
@@ -49,7 +49,7 @@ function ErrorMessage({value}: {value: unknown}) {
   return <details><summary>{summary}</summary><pre>{text}</pre></details>;
 }
 
-/** Configuration × KPI estimates with paired differences against a chosen baseline (design 5). */
+/** Configuration × KPI estimates with paired differences against a chosen baseline. */
 export function ResultsTable({report, options, onOptions, busy = false}: {report: ExperimentReport; options: ResultsOptions; onOptions(options: ResultsOptions): void; busy?: boolean}) {
   const [level, setLevel] = useState(String(options.level));
   const parsed = Number(level);

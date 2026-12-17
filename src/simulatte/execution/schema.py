@@ -38,10 +38,10 @@ def _texts(value: Any) -> bool:
 
 
 def _runtime(value: Any) -> FrozenMap:
-    """``kind: "uv"`` is a remote provisioning spec (design section 9); its fields are strict.
+    """``kind: "uv"`` is a remote provisioning spec; its fields are strict.
 
-    Every other mapping is the 0.16 runtime, kept as is so stored request ids do not
-    move; 0.16 traces (the conformance fixtures) carry their own ``kind`` values.
+    Every other mapping is kept as is, so the request ids stored by an older version do not
+    move; its traces carry their own ``kind`` values.
     """
     runtime = _mapping(value)
     if runtime.get("kind") != "uv":
@@ -182,7 +182,7 @@ def request_id(request: ExecutionRequest) -> str:
 
 
 def content_id(request: ExecutionRequest) -> str:
-    """Identity of what a request computes: equal requests at different revisions share it (D103)."""
+    """Identity of what a request computes: equal requests at different revisions share it."""
     body = request.to_dict()
     del body["layout_revision"]
     return canonical_hash("request-content-v1", body)

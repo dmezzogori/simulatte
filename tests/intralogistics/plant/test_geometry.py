@@ -1,5 +1,5 @@
-"""The plant's geometry, computed exactly from the configuration (companion G-01, G-10, G-11, G-20 to G-27, S-11, S-22;
-AC-33, AC-44, AC-52)."""
+"""The plant's geometry, computed exactly from the configuration: the staging grid, the warehouse's blocks, aisles and
+slots, the placement of lines, areas and docks, for the reference plants and for one procedure over every plant."""
 
 from __future__ import annotations
 
@@ -57,12 +57,12 @@ def assert_exact(g: PlantGeometry) -> None:
 
 
 def columns(start: Fraction, margin: Fraction, pitch: Fraction) -> tuple[Fraction, ...]:
-    """G-11's column centres, from the formula written out here."""
+    """The column centres of a staging area, from the formula written out here."""
     return tuple(start + margin + (c - F(1, 2)) * pitch for c in range(1, 12))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# The reference scenarios (§16.1, §16.3, §16.4)
+# The reference plants
 
 
 def test_sr01_geometry() -> None:
@@ -120,7 +120,7 @@ def shifted(value: Any, dy: Fraction) -> Any:
     return value + dy
 
 
-def test_ac52_sr03_static_values() -> None:
+def test_sr03_geometry_in_both_directions_of_centring() -> None:
     a = plant_geometry(sr03a_config())
     assert_exact(a)
     assert (a.l_x, a.l_y, a.X_warehouse, a.Y_warehouse) == (F(28, 5), F(29, 10), F(56, 5), F(24))
@@ -141,7 +141,7 @@ def test_ac52_sr03_static_values() -> None:
     assert [aisle.index for aisle in a.aisles] == [0, 1]
     verticals = (F(33, 5), F(15, 2), F(42, 5), F(78, 5), F(33, 2), F(87, 5))
     assert all(aisle.verticals == verticals for aisle in a.aisles)
-    # Blocks are counted from the top (G-21): the lower span is in block 1, the upper in block 0.
+    # Blocks are counted from the top: the lower span is in block 1, the upper in block 0.
     assert all(aisle.spans == ((0, 1), (1, 0)) for aisle in a.aisles)
     assert [aisle.ends for aisle in a.aisles] == [
         ((F(39, 5), F(3)), (F(39, 5), F(21))),
@@ -150,12 +150,12 @@ def test_ac52_sr03_static_values() -> None:
     assert (a.cross_aisles, a.end_aisles) == ((F(12),), (F(3), F(21)))
     assert (a.x_A, a.x_B, a.x_C) == (F(5, 2), F(187, 10), F(373, 10))
 
-    # SR-03B-S: nine docks, the other direction of centring.
+    # sr03b_config(): nine docks, the other direction of centring.
     b = plant_geometry(sr03b_config())
     assert_exact(b)
     assert (b.Y_docks, b.Y_layout, b.y_offset_warehouse, b.y_offset_docks) == (F(28), F(28), F(2), 0)
     assert b.lines == ((0, F(8)), (0, F(14)), (0, F(20)))
-    # Every warehouse y of SR-03A moves up by 2; its x values do not move.
+    # Every warehouse y of sr03a_config() moves up by 2; its x values do not move.
     two = F(2)
     assert b.warehouse == shifted(a.warehouse, two)
     assert b.cross_aisles == tuple(shifted(y, two) for y in a.cross_aisles)
@@ -196,7 +196,7 @@ def test_sr04_geometry() -> None:
     assert [(area.dock, area.index) for area in g.areas] == [(0, 0), (0, 1), (1, 0), (1, 1)]
     assert g.docks == ((F(577, 10), F(8)), (F(577, 10), F(72, 5)))
     assert (g.x_A, g.x_B, g.x_C) == (F(5, 2), F(183, 5), F(276, 5))
-    # Four aisles of ten spans of three verticals each (G-25), from the bottom.
+    # Four aisles of ten spans of three verticals each, from the bottom.
     assert [aisle.axis for aisle in g.aisles] == [F(14, 5), F(42, 5), F(14), F(98, 5)]
     assert all(len(aisle.verticals) == 30 for aisle in g.aisles)
     assert g.aisles[0].verticals[-1] == F(67, 2)
@@ -204,18 +204,18 @@ def test_sr04_geometry() -> None:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# AC-33: blocks, footprints and the search
+# Blocks, footprints and the sizer's search
 
 
 def with_blocks(layout: str, N: int, n: int) -> PlantConfig:
-    """SR-01 (longitudinal) or SR-03A (transverse) with ``N`` modules along the span direction and ``n`` cross
-    aisles."""
+    """``sr01_config()`` (longitudinal) or ``sr03a_config()`` (transverse) with ``N`` modules along the span direction
+    and ``n`` cross aisles."""
     if layout == "longitudinal":
         return sr01_config().with_overrides({"warehouse.N_x": N, "warehouse.n_cross_aisles": n})
     return sr03a_config().with_overrides({"warehouse.N_y": N, "warehouse.n_cross_aisles": n})
 
 
-def test_ac33_blocks_and_search() -> None:
+def test_blocks_between_cross_aisles_and_the_search_of_the_footprint() -> None:
     assert block_sizes(10, 2) == (4, 3, 3)
     assert block_sizes(5, 1) == (3, 2)
     assert block_sizes(9, 2) == (3, 3, 3)
@@ -242,7 +242,7 @@ def test_ac33_blocks_and_search() -> None:
     assert [b for _, b in spans] == [2] * 3 + [1] * 3 + [0] * 4
     assert [m for m, _ in spans] == list(range(10))
     # The top block, block 0, holds four modules; its last span ends with the block's upright below the upper end
-    # aisle, and its first slot lies s + side_clearance + pallet_front / 2 above the span's start (G-22, G-25).
+    # aisle, and its first slot lies s + side_clearance + pallet_front / 2 above the span's start.
     last_span_start = g.Y_warehouse - l_cross - s - g.l_y
     assert spans[-1] == (9, 0)
     assert g.aisles[0].verticals[-3] == last_span_start + s + F(1, 10) + F(4, 10)
@@ -253,9 +253,9 @@ def test_ac33_blocks_and_search() -> None:
         assert g.blocks == (3, 2)
         config = with_blocks(layout, 5, 1)
         w = config.warehouse
-        assert g.capacity == w.N_x * w.N_y * 2 * w.rack_span_positions * w.n_levels  # S-20
+        assert g.capacity == w.N_x * w.N_y * 2 * w.rack_span_positions * w.n_levels  # two sides per module
 
-    # The search of S-21 with radius 0 examines the floor and the ceiling of each estimate only (Task 35).
+    # The sizer's search of the footprint with radius 0 examines the floor and the ceiling of each estimate only.
     base = sr01_sizing_base()
     report = size(DemandSummary.from_config(base), Targets.from_config(base), base)
     values = report.values
@@ -269,7 +269,7 @@ def test_ac33_blocks_and_search() -> None:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# AC-44: pallet formats
+# Pallet formats
 
 
 def pallet(config: PlantConfig, side_1: float, side_2: float, front: float) -> PlantConfig:
@@ -279,7 +279,7 @@ def pallet(config: PlantConfig, side_1: float, side_2: float, front: float) -> P
 
 
 def staging_grid(g: PlantGeometry) -> list[tuple[Any, ...]]:
-    """Every staging coordinate relative to its area's footprint (G-11): the grid the pallet format sets."""
+    """Every staging coordinate relative to its area's footprint: the grid the pallet format sets."""
     return [
         (
             tuple(x - area.box.x0 for x in area.columns),
@@ -292,7 +292,7 @@ def staging_grid(g: PlantGeometry) -> list[tuple[Any, ...]]:
     ]
 
 
-def test_ac44_pallet_formats() -> None:
+def test_pallet_formats_set_the_staging_grid_and_the_rack() -> None:
     default = plant_geometry(sr01_config())
     assert (default.margin_x, default.margin_y) == (F(1, 5), 0)
 
@@ -305,9 +305,9 @@ def test_ac44_pallet_formats() -> None:
         for area in g.areas:
             assert area.columns == columns(g.area_start, F(13, 10), F(1))
             assert area.rows == tuple(area.box.y0 + F(3, 20) + (r - F(1, 2)) * F(7, 10) for r in (1, 2, 3))
-            # G-34: the connector from each access node to the nearest position.
+            # the connector from each access node to the nearest position
             assert area.columns[0] - area.access[0] == area.access[1] - area.columns[-1] == F(9, 5)
-        # Review Focus 4: each coordinate is the exact fraction, whose float is the nearest to it; the same formula
+        # each coordinate is the exact fraction, whose float is the nearest to it; the same formula
         # summed in floats lands elsewhere.
         assert g.areas[0].rows[1] == F(6, 5)
         assert float(g.areas[0].rows[1]) == 1.2 != 0.15 + (2 - 0.5) * 0.7
@@ -316,19 +316,19 @@ def test_ac44_pallet_formats() -> None:
 
     with pytest.raises(ConfigError) as caught:
         plant_geometry(pallet(sr01_config(), 0.9, 1.2, 0.9))
-    assert [p.rule for p in caught.value.problems] == ["G-10"]
+    assert [p.rule for p in caught.value.problems] == ["pallet_format"]
 
-    # pallet_front turns the pallet in the rack (l_x, the verticals) but not on the staging grid (AC-44).
+    # pallet_front turns the pallet in the rack (l_x, the verticals) but not on the staging grid.
     turned = plant_geometry(pallet(sr01_config(), 0.8, 1.2, 1.2))
     assert (turned.l_x, turned.pallet_depth) == (F(41, 10), F(4, 5)) != (default.l_x, default.pallet_depth)
     assert turned.aisles[0].verticals != default.aisles[0].verticals
     assert staging_grid(turned) == staging_grid(default)
     assert (turned.margin_x, turned.margin_y) == (default.margin_x, default.margin_y)
     assert [area.rows for area in turned.areas] == [area.rows for area in default.areas]
-    # The areas start after the warehouse (G-27), so they move with its length and nothing else.
+    # The areas start after the warehouse, so they move with its length and nothing else.
     assert turned.area_start - default.area_start == turned.X_warehouse - default.X_warehouse
 
-    # pallet_height changes the level heights only (S-22).
+    # pallet_height changes the level heights only.
     taller = plant_geometry(sr01_config().replace("warehouse.pallet_height", 2))
     assert taller.level_heights == (0, F(22, 10))
     assert dataclasses.replace(default, level_heights=taller.level_heights) == taller
@@ -359,11 +359,11 @@ def test_one_procedure_for_every_plant(layout: str, blocks: tuple[int, int], N_d
     assert_exact(g)
     w = WarehouseDimensions.from_config(config)
     longitudinal = layout == "longitudinal"
-    # G-21, G-23.
+    # the blocks, the cross aisles and the footprint
     assert g.blocks == block_sizes(N, n) and sum(g.blocks) == N and len(g.cross_aisles) == n
     assert (g.X_warehouse, g.Y_warehouse) == w.footprint(config.warehouse.N_x, config.warehouse.N_y)
     assert len(g.end_aisles) == (0 if longitudinal else 2)
-    # G-24, S-11, G-27: centring in both directions, and G-01: the origin at the bottom-left of everything.
+    # centring in both directions, and the origin at the bottom-left of everything
     assert g.Y_layout == max(g.Y_warehouse, g.Y_docks)
     assert min(g.y_offset_warehouse, g.y_offset_docks) == 0
     bottoms = [g.warehouse.y0, *(area.box.y0 for area in g.areas), *(y for _, y in g.lines + g.docks)]
@@ -397,7 +397,7 @@ def test_one_procedure_for_every_plant(layout: str, blocks: tuple[int, int], N_d
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Errors and the Global Constraints
+# Errors, and what the package's source may not contain
 
 
 def test_an_invalid_or_incomplete_configuration_raises_with_every_problem() -> None:
@@ -420,7 +420,7 @@ def test_the_package_exports_the_geometry() -> None:
 
 
 def test_geometry_calls_no_float_ceil_or_floor() -> None:
-    """Global Constraint: no ``float(``, ``math.ceil`` or ``math.floor`` in the geometry (S-02)."""
+    """No ``float(``, ``math.ceil`` or ``math.floor`` in the geometry: every length is an exact fraction."""
     tree = ast.parse(Path(geometry.__file__).read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
@@ -449,17 +449,18 @@ def _names(tree: ast.AST) -> set[str]:
     return found
 
 
-def test_no_plant_source_names_a_scenario() -> None:
-    """Global Constraint (AC-52, one procedure): no source file of the plant package contains ``SR-0``, except
-    ``scenarios.py``, which holds the public reference configurations since W98. No other module but ``__init__.py``,
-    which exports them, names that module, ``FixedComposer`` or an ``sr0...`` function, in any form of import or use
-    (read with ``ast``): no procedure reads a scenario."""
+def test_no_plant_source_names_a_reference_plant() -> None:
+    """One procedure builds every plant: no source file of the plant package names a reference plant, except
+    ``scenarios.py``, which holds the public reference configurations. No other module but ``__init__.py``, which
+    exports them, names that module, ``FixedComposer`` or an ``sr0...`` function, in any form of import or use (read
+    with ``ast``): no procedure reads a reference plant."""
     sources = sorted(Path(plant.__file__).parent.rglob("*.py"))
     assert Path(geometry.__file__) in sources
     data = Path(plant.__file__).with_name("scenarios.py")
     init = Path(plant.__file__).with_name("__init__.py")
     assert data in sources
-    assert [str(path) for path in sources if path != data and "SR-0" in path.read_text(encoding="utf-8")] == []
+    old_code = re.compile(r"\bSR-\d")  # the code a reference plant had before it had a name
+    assert [str(path) for path in sources if path != data and old_code.search(path.read_text(encoding="utf-8"))] == []
 
     def scenario_names(path: Path) -> set[str]:
         names = _names(ast.parse(path.read_text(encoding="utf-8")))

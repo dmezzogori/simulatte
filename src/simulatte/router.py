@@ -38,6 +38,7 @@ class Router(Entity, kind="router"):
     configured distributions.
 
     Jobs are routed based on system configuration:
+
     - **Push system** (psp=None): Jobs go directly to the ShopFloor
     - **Pull system** (psp set): Jobs queue in the PreShopPool until released
 
@@ -107,6 +108,12 @@ class Router(Entity, kind="router"):
             label: Optional display label; defaults to the id.
 
         Example:
+            >>> from simulatte import Environment
+            >>> from simulatte.distributions import Exponential
+            >>> from simulatte.router import Router
+            >>> from simulatte.scenario import Scenario
+            >>> env = Environment(seed=1)
+            >>> shop_floor, servers = Scenario().build_floor(env)
             >>> router = Router(
             ...     env=env,
             ...     shopfloor=shop_floor,
@@ -118,6 +125,7 @@ class Router(Entity, kind="router"):
             ...     sku_service_times={"F1": {s: 2.0 for s in servers}},
             ...     due_date_offset_distribution={"F1": 30.0},
             ... )
+            >>> env.run(until=100)
         """
         self.env = env
         self.shopfloor = shopfloor
@@ -158,7 +166,11 @@ class Router(Entity, kind="router"):
         self.env.process(self.generate_job())
 
     def snapshot(self) -> dict[str, Any]:
-        """Current entity state: the owning shop floor's id."""
+        """Current entity state: the owning shop floor's id.
+
+        Returns:
+            The state, a mapping from field name to value, as events and traces record it.
+        """
         return {"shopfloor": self.shopfloor.id, "label": self.label}
 
     def generate_job(self) -> Generator[Timeout, None, NoReturn]:

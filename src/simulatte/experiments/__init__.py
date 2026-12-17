@@ -1,4 +1,4 @@
-"""Experiments: configurations x replications of one prepared model (D92, D96).
+"""Experiments: configurations x replications of one prepared model.
 
 All APIs are unstable. Definitions are ``experiment-v1`` documents with the
 published schema ``schema/experiment-v1.schema.json``.

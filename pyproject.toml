@@ -144,7 +144,7 @@ exclude = [
 # Same as Black.
 line-length = 120
 
-# The floor is Python 3.12 from 0.19.0; PyPy 3.12 implements it. Python 3.12 syntax is
+# The floor is Python 3.12; PyPy 3.12 implements it. Python 3.12 syntax is
 # allowed in new code. UP040, UP046 and UP047 are ignored so that existing aliases and
 # generics keep their runtime form (a PEP 695 alias is a `TypeAliasType`, not the class
 # that an `isinstance` call or a dataclass field reads).

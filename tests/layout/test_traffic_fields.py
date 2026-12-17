@@ -1,4 +1,4 @@
-"""Layout schema 1.1: passing edges, block length and zones (spec §12)."""
+"""Layout schema 1.1: passing edges, block length and zones."""
 
 from __future__ import annotations
 
@@ -619,7 +619,7 @@ def arc_lengths(graph: LayoutGraph) -> dict[tuple[str, str], float]:
 
 @pytest.mark.parametrize(("block_length", "pieces"), [(3.3, 1), (1.1, 3)])
 def test_subdivide_and_block_length_build_the_same_network_on_a_3_3_pitch(block_length, pieces):
-    """spec §6.1, §12, §17: one rule for the number of pieces and one for their lengths. With 3.3 neither splits an arc
+    """One rule for the number of pieces and one for their lengths. With 3.3 neither splits an arc
     whose chord float noise makes 3.3000000000000007 (a bare ceiling made two pieces of it); with 1.1 every arc becomes
     three pieces of the parent's length over three, to the float, in both twins (before, the layout's pieces had the
     chords of their generated points)."""
@@ -660,7 +660,7 @@ def twin_node(graph: LayoutGraph, name: str) -> Node:
 
 
 def test_a_mission_runs_the_same_on_the_subdivided_graph_and_on_its_layout_twin():
-    """spec §17 (Layout): two AGVs 2 m long carry transfers both ways around a one-way ring of two rows on the 3.3 m
+    """Two AGVs 2 m long carry transfers both ways around a one-way ring of two rows on the 3.3 m
     pitch, split by 1.1, under ``ReservationController``; the twins give the same initial state and the same event
     stream."""
     ring = [*PITCH, *((f"Q{i}", x, 3.3) for i, (_, x, _) in enumerate(PITCH))]
@@ -986,7 +986,7 @@ def test_a_row_zone_holds_the_second_cart_with_and_without_block_length():
         layout = Layout.from_dict(env, {"schema_version": "1.1", "grid": {"dx": 10, "dy": 4}, "network": network})
         ReservationController(env=env, graph=layout.graph())
         at = lambda i, j: layout.node_at(Address({"kind": "lattice", "i": i, "j": j}))  # noqa: E731
-        shared = vehicle_type()  # one type to a fleet (W29)
+        shared = vehicle_type()  # one type to a fleet
         carts = {
             "c1": AGV(env=env, agv_type=shared, agv_id="c1", initial_node=at(0, 0)),
             "c2": AGV(env=env, agv_type=shared, agv_id="c2", initial_node=at(0, 1)),
@@ -1207,7 +1207,7 @@ def run_twin(env: Environment, handle: Any, start: Any, nodes: Any, controller: 
     for it, and both pass through the zone."""
     from simulatte.intralogistics.agv import AGVState
 
-    shared = vehicle_type()  # one type to a fleet (W29)
+    shared = vehicle_type()  # one type to a fleet
     carts = {
         name: AGV(env=env, agv_type=shared, agv_id=name, initial_node=start(at))
         for name, at in (("a1", "P"), ("a2", "M"))
@@ -1301,7 +1301,7 @@ def test_an_explicit_graph_and_its_layout_twin_produce_the_same_event_stream():
     assert math.isclose(env.now, lay_env.now)
 
 
-# --- explicit arc length (spec 5.2) -------------------------------------------------------------------------------
+# --- explicit arc length ------------------------------------------------------------------------------------------
 
 
 def chord_only_square() -> Layout:
@@ -1340,7 +1340,7 @@ PINNED_ALL_CHORD = {
 
 @pytest.mark.parametrize("name", sorted(PINNED_ALL_CHORD))
 def test_an_explicit_network_whose_arcs_are_all_chords_keeps_its_hashes_and_records_no_length(name):
-    """The values were read at the commit before the change: recording lengths adds nothing for chords."""
+    """The pinned values are those of a layout that records no length: recording lengths adds nothing for chords."""
     build, version, physical, full, layers = PINNED_ALL_CHORD[name]
     result = build().prepare()
     assert result.bundle.schema_version == version
@@ -1369,7 +1369,7 @@ def test_a_recorded_explicit_length_is_the_resolved_length_and_the_chord_stays_t
 
 @pytest.mark.parametrize("pitch", [3.3, 1.1])
 def test_explicit_keeps_the_lengths_of_a_subdivided_graph_to_the_float(pitch):
-    """spec 5.2: ``subdivide`` gives each piece the parent's length over the count, which is not its chord; declared
+    """``subdivide`` gives each piece the parent's length over the count, which is not its chord; declared
     through ``Explicit`` the layout resolves to the same lengths, float for float."""
     twin = pitch_graph().subdivide(pitch)
     layout = Layout(Environment())
@@ -1524,7 +1524,7 @@ def test_explicit_accepts_a_float_subclass_length_and_names_a_bad_one():
 
 
 def test_block_length_on_a_recorded_length_may_not_generate_coincident_nodes():
-    """A declared length far above the nodes' distance makes pieces whose points coincide: a chord of 0 (L16)."""
+    """A declared length far above the nodes' distance makes pieces whose points coincide: a chord of 0."""
     arcs = [{"source": "A", "target": "B", "direction": "both", "length": 20.0}]
     nodes = [("A", 1000.0, 0.0), ("B", 1000.0 + 1e-12, 0.0)]
     with pytest.raises(LayoutError, match=r"block_length 0\.5 .*explicit_arc"):
@@ -1537,7 +1537,7 @@ def test_block_length_on_a_recorded_length_may_not_generate_coincident_nodes():
     assert len(spread.graph.nodes) == 2 + 3  # distinct points: four pieces of 5.0
 
 
-# --- node capacities and zones declared with an explicit network (spec 5.2, L13) ------------------------------------
+# --- node capacities and zones declared with an explicit network ---------------------------------------------------
 
 
 def declared_network(graph: LayoutGraph, *, controller: dict[str, Any] | None = None, facilities=(), **declaration):
@@ -1684,7 +1684,7 @@ def test_a_zone_declared_on_the_network_derives_the_claims_of_the_same_zone_give
     hold_back, capacity, form
 ):
     """Node and pair members, in a five-node world: every leg claims the same resources as a `TrafficNetwork` built
-    directly with the runtime `Zone` (the controller builds its network from the declared zones only, L13)."""
+    directly with the runtime `Zone` (the controller builds its network from the declared zones only)."""
     graph, nodes = five_nodes()
     declared = {
         "z": {

@@ -1,4 +1,4 @@
-"""Trace fixtures for the TypeScript conformance reader (spec §11.4, T13).
+"""Trace fixtures for the TypeScript conformance reader.
 
 ``python tests/fixtures/traces/generate.py [--out DIR]`` writes the *generated* fixtures: for each name in
 :data:`SEEDS` a ``<name>.simtrace`` and a ``<name>.expected.json`` holding the canonical state at every chunk
@@ -121,7 +121,7 @@ def record(
         )
 
         def resolved():
-            assert env is not None  # every environment has a layout (spec §5.1)
+            assert env is not None  # every environment has a layout
             return ResolvedManifest(
                 runtime=request.runtime,
                 dependencies={"hash": "4" * 64},
@@ -156,7 +156,7 @@ def record_example(path: Path, example: str, *, max_events: int, seed: int) -> N
     limits = ChunkLimits(max_events=max_events, max_bytes=1 << 30, max_latency_s=3600.0)
 
     class Recorded(Environment):
-        def __init__(self) -> None:
+        def __init__(self, **_: Any) -> None:  # the script's own seed is replaced by `seed`
             super().__init__(seed=seed, provenance=PROVENANCE)
             TraceRecorder(self, path, chunk_limits=limits)
 

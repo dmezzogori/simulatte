@@ -1,4 +1,4 @@
-/** The Studio experiment form and its `experiment-v1` definition (design 4.1).
+/** The Studio experiment form and its `experiment-v1` definition.
  * Constraints come from the published JSON schema; the server validates the full
  * definition against the prepared model when `experiment.define` saves it. */
 import schema from '../../../../src/simulatte/experiments/schema/experiment-v1.schema.json';

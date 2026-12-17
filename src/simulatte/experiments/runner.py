@@ -1,4 +1,4 @@
-"""Run an experiment headlessly from a script (design 4.1), on the local coordinator."""
+"""Run an experiment headlessly from a script, on the local coordinator."""
 
 from __future__ import annotations
 
@@ -27,11 +27,23 @@ def run(
     *,
     slots: SlotConfig | None = None,
 ) -> dict[str, Any]:
-    """Prepare, expand and execute ``experiment`` to completion; returns ``Coordinator.wait_experiment``.
+    """Prepare, expand and execute `experiment` to completion on this machine's coordinator.
 
-    ``experiment`` is a definition or the path of an ``*.experiment.json`` file; the
-    project root defaults to the file's (or the working directory's) nearest
-    ``pyproject.toml``. ``timeout`` bounds the preparation and each replication.
+    The call returns when every replication has ended. Read the statistics of the run with
+    :class:`~simulatte.experiments.results.ExperimentReport`.
+
+    Args:
+        experiment: A definition, or the path of an ``*.experiment.json`` file.
+        project: The project root. Defaults to the nearest directory with a ``pyproject.toml``, from the file or the
+            working directory.
+        workers (Sequence[str] | None): Where to run: ``"local"`` and names of workers of ``workers.toml``. None
+            uses those the definition names, else the local slots.
+        timeout: The most seconds for the preparation and for each replication; None for no limit.
+        slots: The local slots; None for the default number.
+
+    Returns:
+        The final report: ``run_id``, ``status``, ``counts`` by replication state, and ``configurations`` with the
+        counts of each.
     """
     file = None if isinstance(experiment, Experiment) else Path(experiment)
     definition = experiment if isinstance(experiment, Experiment) else load_experiment(experiment)

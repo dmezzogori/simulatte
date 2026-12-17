@@ -1,4 +1,4 @@
-// The plant's yard and open orders (W100), read from its coordinator's recorded state. A plant recorded before W100,
+// The plant's yard and open orders, read from its coordinator's recorded state. A plant recorded by an older version,
 // and every other model, records neither: the map then has no `shipping`.
 import { naturalCompare, type MapModel } from "./model";
 import { finite, finiteTime, named, object, text, type Fields } from "./read";
@@ -56,7 +56,7 @@ export interface Shipping {
   completedLate: number | null;
 }
 
-/** The kinds of a coordinator: the generic one and, from W100, a plant's (a plant recorded before W100 has a `coordinator`). */
+/** The kinds of a coordinator: the generic one and a plant's (a plant recorded by an older version has a plain `coordinator`). */
 export const COORDINATORS: ReadonlySet<string> = new Set(["coordinator", "plant_coordinator"]);
 
 /**
@@ -92,7 +92,7 @@ function orderOf(id: string, v: unknown, time: number): OrderItem {
 
 /**
  * The yard and the open orders of the frame: those of the first coordinator, in natural order of id, that records a
- * `yard` list or an `orders` map (the plant's, W100); null when none does, as in any recording made before W100. A
+ * `yard` list or an `orders` map (the plant's); null when none does, as in a recording of an older version. A
  * time that is not finite is read as 0, as for the vehicles' waits. `coordinators` are the frame's coordinators in
  * natural order (`coordinatorsOf`).
  */

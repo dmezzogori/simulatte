@@ -1,16 +1,17 @@
 r"""A reference plant with one slot of your own, and a demand trace that makes the comparison fair.
 
-The plant and its demand are those of ``examples/plant_reference.py``: SR-01 with orders drawn from four automatic
-profiles over twelve SKUs, and the reference set of named policies in every slot. Here one slot, retrieval, is replaced
-by a policy written in this script, ``LowestLevelPallet``: of the pallets that a SKU has in the racks, the one on the
-lowest level, ties by the time it entered the warehouse. It reads the plant only through the view's queries.
+The plant and its demand are those of ``examples/plant_reference.py``: the small reference plant with orders drawn from
+four automatic profiles over twelve SKUs, and the reference set of named policies in every slot. Here one slot,
+retrieval, is replaced by a policy written in this script, ``LowestLevelPallet``: of the pallets that a SKU has in the
+racks, the one on the lowest level, ties by the time it entered the warehouse. It reads the plant only through the
+view's queries.
 
 1. The first run uses the registry's retrieval policy, ``FifoPallet``, and the built-in demand. The orders it issues are
    written to a demand trace.
 2. The second run uses ``LowestLevelPallet`` and replays that trace. It calls no generator, so its orders are the first
    run's orders, whatever the interpreter or the machine, and the two traces have the same hash. A difference between
    the two runs is the effect of the policy and of nothing in the demand.
-3. The KPIs of the two runs are printed side by side. The runs last three hours: in the first hour of SR-01 the racks
+3. The KPIs of the two runs are printed side by side. The runs last three hours: in the first hour the racks
    hold a pallet or two of each SKU and a retrieval policy has little to choose from.
 
 A policy that draws takes the stream that ``attach(rng)`` gives it. This one draws nothing. Both runs have the same
@@ -56,7 +57,7 @@ if TYPE_CHECKING:
 
 
 def vehicle(*, lifts: bool) -> VehicleConfig:
-    """A vehicle of 1 m/s with the service times of SR-01; fleets A and B lift at 0.5 m/s, fleet C does not."""
+    """A vehicle of 1 m/s with the small reference plant's service times; fleets A and B lift at 0.5 m/s, C does not."""
     lift = dict.fromkeys(("v_lift_loaded", "v_lift_unloaded", "v_descent_loaded", "v_descent_unloaded"), 0.5)
     return VehicleConfig(
         v_loaded=1,
@@ -72,7 +73,7 @@ def vehicle(*, lifts: bool) -> VehicleConfig:
 
 
 def reference_plant() -> PlantConfig:
-    """SR-01's plant (every count given by hand) with orders drawn from automatic profiles.
+    """The small reference plant (every count given by hand) with orders drawn from automatic profiles.
 
     Twelve SKUs named "1" to "12" are ranked by share and split into classes A, B and C, by the shares of the classes in
     the SKU codes (0.2, 0.3 and 0.5) and in the pallets (0.5, 0.3 and 0.2). Four profiles are built over them, each SKU
@@ -144,10 +145,10 @@ REFERENCE_SET = {
     "traffic": "WaitOnly",
     "routing": "ShortestDistanceRouter",
 }
-"""The reference set: one registry name for each slot SR-01 needs; charging is left out because its battery is
+"""The reference set: one registry name for each slot this plant needs; charging is left out because its battery is
 inactive. ``AssignAtRetrievalStart`` gives an order its staging area when its retrieval must start, so that its pallets
-wait in the rack until then; SR-01 as the companion lists it names ``AssignAtRelease``, which gives the area at the
-order's release."""
+wait in the rack until then. ``AssignAtRelease``, the other named policy of the slot, gives the area at the order's
+release."""
 
 
 def controller(**slots: object) -> PlantController:
@@ -198,7 +199,7 @@ def main() -> None:
     # The profiles are constructed and saved once. Three hours, not one: with five orders the stock of a SKU is a pallet
     # or two and no retrieval policy has a choice to make.
     config = prepare_demand(reference_plant()).config.replace("run.observation_duration", 10800)
-    print("SR-01, retrieval by FifoPallet and by LowestLevelPallet, one demand")
+    print("The small reference plant, retrieval by FifoPallet and by LowestLevelPallet, one demand")
     with tempfile.TemporaryDirectory() as directory:
         first, kpis, failure = run(config, controller(), builtin_demand())
         written = Path(directory) / "demand-trace.jsonl"

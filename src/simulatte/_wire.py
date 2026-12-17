@@ -17,7 +17,7 @@ builds keeps its keys sorted by the UTF-8 bytes of the escaped key and holds the
 packer. Encoding such values skips the per-item preparation; :func:`prepared` and :func:`prepared_op` give the
 hot paths (digest, recorder) packable values and fall back to the full preparation for anything else.
 
-No function here calls user code (spec §6.1): subclasses of ``str``, ``int``, ``float``, ``list``, ``tuple`` and
+No function here calls user code: subclasses of ``str``, ``int``, ``float``, ``list``, ``tuple`` and
 ``dict`` are read through the built-in methods of their base type, never through their own (possibly overridden)
 methods, and become values of the exact built-in type; other mappings are not wire values.
 """
@@ -110,7 +110,7 @@ def freeze(value: Any) -> Wire:
     sorted by the UTF-8 bytes of the escaped key), NaN becomes the normalized NaN; a canonical map is returned
     unchanged. Subclasses of the built-in types (enums, for example) become the exact built-in type, read without
     calling their own methods. Raises `TypeError` for anything that is not a wire value (including non-``str``
-    keys, ``bytes`` and other mappings, ``MappingProxyType`` included: it may wrap a user mapping, ruling R34) and
+    keys, ``bytes`` and other mappings, ``MappingProxyType`` included: it may wrap a user mapping) and
     `OverflowError` for integers outside +/-(2**53 - 1).
     """
     t = type(value)
@@ -172,7 +172,7 @@ def exact_int(value: int) -> int:
 def _builtin_items(value: Any, t: type) -> Any:
     """The items of a container through the built-in methods: a tuple for a ``list``/``tuple`` (or subclass), an
     iterable of key-value pairs for a ``dict`` (or subclass) or a :class:`FrozenMap`; None for anything else (a
-    ``MappingProxyType`` too: reading it would call the methods of the mapping it wraps, ruling R34)."""
+    ``MappingProxyType`` too: reading it would call the methods of the mapping it wraps)."""
     if issubclass(t, tuple):
         return tuple.__getitem__(value, slice(None))
     if issubclass(t, list):
@@ -185,11 +185,11 @@ def _builtin_items(value: Any, t: type) -> Any:
 
 
 def wire_float(value: object) -> float:
-    """`value` as a ``float`` for an event payload or state field, without calling user code (spec §6.1).
+    """`value` as a ``float`` for an event payload or state field, without calling user code.
 
-    The values converted without user code (ruling R34): ``float`` and ``int`` values, including instances of their
+    The values converted without user code: ``float`` and ``int`` values, including instances of their
     subclasses, through the built-in methods (a subclass's own ``__float__`` is user code and is never called);
-    ``fractions.Fraction`` and ``decimal.Decimal`` (exact types: the standard library is framework-safe, R32) and
+    ``fractions.Fraction`` and ``decimal.Decimal`` (exact types: the standard library is framework-safe) and
     NumPy scalar numbers (``numpy.number``, ``numpy.bool_``) whose ``__float__`` is NumPy's, with ``float()``, except
     ``timedelta64`` and complex scalars.
     Anything else is NaN: an int beyond the float range, a user class, a NumPy array (an object array would call
@@ -222,7 +222,7 @@ def wire_float_or_none(value: object) -> float | None:
 
 
 def wire_time(t: object) -> float:
-    """Simulation time `t` as the ``float`` digests and traces record (ruling R35), without calling user code.
+    """Simulation time `t` as the ``float`` digests and traces record, without calling user code.
 
     It converts the number types of :func:`wire_float` the same way; the result is finite or infinite, never NaN.
     Raises `TypeError` for a time of any other type (digests and traces require numeric simulation time) and
@@ -257,7 +257,7 @@ def _is_numpy_scalar(t: type) -> bool:
 
 
 def wire_equal(a: object, b: object) -> bool:
-    """Whether wire values `a` and `b` have the same canonical encoding (ruling R31, spec §6.2, §9.1).
+    """Whether wire values `a` and `b` have the same canonical encoding.
 
     This is the value equality of replay (``remove``/``move`` lookups, snapshot comparison), computed without
     encoding: ``bool`` is not ``int`` (``True`` differs from ``1``), ``int`` is not ``float`` (``1`` differs from

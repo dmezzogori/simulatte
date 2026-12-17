@@ -1,80 +1,101 @@
-# WIP-Cap Release Policies
+# Release: WIP cap
 
-This gallery compares two **WIP-cap pull** policies on a single seeded, multi-stage shop. Both hold arriving jobs in a Pre-Shop Pool (PSP) and meter them onto the floor to keep work-in-process near a target — but they enforce that cap very differently. This page is the featured home for **DRACO**.
+This gallery runs the two release policies that limit the number of jobs on the floor, ConWIP and DRACO, on one
+seed. After it you can build a shop under either and know why a cap on the number of jobs must be sized.
 
-The two policies:
+You need the [Production control](../guides/production-planning.md) overview. The program runs in your browser:
+press **Run**.
 
-- **ConWIP** — Constant Work-In-Process; a single shop-wide job-count cap. A job is released (earliest due date first) only while the floor holds fewer than `wip_cap` jobs; release is re-checked on every completion and arrival.
-- **DRACO** — non-hierarchical WIP control (Kasper, Land & Teunter 2023); merges release, authorisation, and dispatching into one per-server decision. On every completion at a server it scores all candidates in that server's queue and PSP by a weighted total impact and dispatches the winner, governing dispatching with FOCUS internally.
+## The policies
 
-See also: [Release Policies API](../api/release-policies.md)
+- **ConWIP**, `build_conwip_system(wip_cap=)`, keeps at most `wip_cap` jobs on the floor. It releases the job
+  with the earliest due date whenever the floor holds fewer.
+- **DRACO**, `build_draco_system(wip_target=, loop_target=)`, takes release and dispatching as one decision. When
+  a machine finishes an operation, it scores the jobs of its queue and the jobs of the pool that start on it,
+  and processes the best next. Its dispatching part is [FOCUS](dispatching-focus.md).
 
-## Comparison
+[Release policies](../production/reference.md#release-policies) states the rules and parameters of each.
+
+## The program
 
 ```python { .run }
-"""WIP-cap release policies compared on one seeded shop.
+"""The two release policies that limit the number of jobs on the floor, compared on one seed.
 
-ConWIP (constant WIP, EDD release) vs DRACO (non-hierarchical WIP control that
-merges release, authorisation, and dispatching). Both keep shop WIP near a
-target; DRACO additionally governs dispatching with FOCUS internally.
+ConWIP keeps at most a fixed number of jobs on the floor. DRACO takes release and dispatching as one decision
+for each machine. Every run has the same seed, so both policies face the same jobs.
 
-Run: uv run python examples/gallery_release_wip.py
+Run: python gallery_release_wip.py
 """
 
 from __future__ import annotations
 
+from simulatte import Environment
 from simulatte.builders import build_conwip_system, build_draco_system
-from simulatte.environment import Environment
+from simulatte.collectors import ShopFloorKPIs
 
 SEED = 42
-HORIZON = 800.0
+WARMUP = 200.0
+UNTIL = 1200.0
 
-SYSTEMS = {
-    "ConWIP": lambda env: build_conwip_system(env=env, wip_cap=18),
-    "DRACO": lambda env: build_draco_system(env=env, wip_target=8, loop_target=4),
+# Each row is a builder and the parameters of its policy.
+POLICIES = {
+    "ConWIP": (build_conwip_system, {"wip_cap": 18}),
+    "DRACO": (build_draco_system, {"wip_target": 8, "loop_target": 4}),
 }
 
 
-def run_system(builder) -> tuple[int, float, float, float]:
+def run(build, **parameters) -> dict[str, float]:
+    """Run the default shop under one policy and return its KPIs without the owner's prefix."""
     with Environment(seed=SEED) as env:
-        _psp, _servers, shop_floor, _router, _policy = builder(env)
-        env.run(until=HORIZON)
-        done = shop_floor.jobs_done
-        n = len(done)
-        avg_tis = shop_floor.average_time_in_system
-        tardiness = [max(0.0, j.lateness) for j in done]
-        mean_tard = sum(tardiness) / n if n else 0.0
-        pct_tardy = 100.0 * sum(1 for t in tardiness if t > 0) / n if n else 0.0
-        return n, avg_tis, mean_tard, pct_tardy
+        env.configure_kpis(warmup=WARMUP)
+        system = build(env=env, **parameters)
+        kpis = ShopFloorKPIs(system.shop_floor).attach(env)
+        env.run(until=UNTIL)
+        return {name.split("/")[1]: value for name, value in kpis.scalars().items()}
 
 
 def main() -> None:
-    print("WIP-cap release policies (seed=42)")
-    print(f"{'Policy':<8}{'Done':>6}{'AvgTIS':>9}{'MeanTard':>10}{'%Tardy':>8}")
-    for name, builder in SYSTEMS.items():
-        n, tis, mt, pt = run_system(builder)
-        print(f"{name:<8}{n:>6}{tis:>9.2f}{mt:>10.2f}{pt:>7.1f}%")
+    print(f"{'policy':<8}{'makespan':>9}{'tardy':>8}{'tardiness':>11}{'jobs on floor':>15}{'throughput':>12}")
+    for name, (build, parameters) in POLICIES.items():
+        k = run(build, **parameters)
+        print(
+            f"{name:<8}{k['makespan']:>9.2f}{k['tardy_fraction']:>8.1%}{k['tardiness']:>11.2f}"
+            f"{k['jobs_in_system']:>15.2f}{k['throughput']:>12.3f}"
+        )
 
 
 if __name__ == "__main__":
     main()
 ```
 
-**Run it:**
+To run it on your machine, download the script into your project:
 
 ```bash
-uv run python examples/gallery_release_wip.py
+curl -O https://raw.githubusercontent.com/dmezzogori/simulatte/main/examples/gallery_release_wip.py
+python gallery_release_wip.py
 ```
 
 ## Output
 
 ```text
-WIP-cap release policies (seed=42)
-Policy    Done   AvgTIS  MeanTard  %Tardy
-ConWIP    1105    12.60      6.71   62.0%
-DRACO     1164     7.84      0.21    1.3%
+policy   makespan   tardy  tardiness  jobs on floor  throughput
+ConWIP      48.82   83.4%      11.83          18.00       1.436
+DRACO       12.33    1.2%       0.18          11.40       1.488
 ```
 
-## Interpretation
+## Reading the output
 
-With `wip_cap=18`, ConWIP holds the floor at its cap for most of this run and a backlog of about 50 jobs builds in the pool: it completes 1105 jobs, 62.0% of them tardy, with a floor time of 12.60. DRACO completes 1164 jobs at 1.3% tardy with a shorter floor time (7.84) while keeping fewer jobs on the floor: by merging release, authorisation, and dispatching into one per-server score rather than enforcing a single global count, it keeps the right jobs moving and finishes essentially every arrival with near-zero tardiness. A ConWIP cap must be sized to the load: too tight a cap throttles throughput below the arrival rate, so the PSP backs up and most jobs turn tardy. In this run 18 is already on the tight side, and `wip_cap=8` is far worse. The contrast shows that *how* WIP is allocated and dispatched matters as much as the cap itself.
+The columns are KPIs of `ShopFloorKPIs`, measured after a warm-up of 200 time units. `makespan` is the mean
+time from a job's arrival to its completion, `tardy` the share of jobs completed after their due date, and
+`tardiness` the mean delay, counting zero for a job on time. `jobs on floor` is the mean number of jobs on the shop floor and `throughput`
+the number of jobs completed per time unit.
+
+- **ConWIP with a cap of 18 is too tight for this shop.** The floor stays at the cap and completes 1.44 jobs per
+  time unit, fewer than arrive, so the pool grows for the whole run: the makespan is 48.82 and 83.4 % of the
+  jobs are tardy.
+- **DRACO keeps 11.40 jobs on the floor with 1.2 % tardy** and a makespan of 12.33. It chooses which job to
+  release for each machine, where ConWIP counts jobs on the whole floor.
+
+A cap under what the load needs releases jobs more slowly than they arrive, so the pool grows and most jobs are
+late. Change `wip_cap` in the program to see both sides: a lower cap is far worse, a higher one approaches a
+shop with no pool.

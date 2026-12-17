@@ -1,5 +1,5 @@
 /**
- * Trace reader (spec §11.1, §11.3, §11.4): {@link openTrace} and {@link Trace}.
+ * Trace reader: {@link openTrace} and {@link Trace}.
  *
  * It reads the same files as the Python reader (`simulatte.trace.reader`) and follows its rules: the header, the
  * initial state, the chunk index and the footer are read when the trace is opened (the index comes from the footer
@@ -708,7 +708,7 @@ function real(value: unknown, what: string): number {
   return value;
 }
 
-/** A time read from the file: a number that is not NaN (ruling R35). */
+/** A time read from the file: a number that is not NaN. */
 function time(value: unknown, what: string): number {
   const t = real(value, what);
   if (Number.isNaN(t)) throw new TypeError(`${what} is NaN`);
