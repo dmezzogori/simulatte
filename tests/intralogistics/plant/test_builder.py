@@ -607,12 +607,14 @@ def backbone_meeting(**given: Any) -> tuple[float, list[Any]]:
 
 
 def test_a_passing_speed_slows_two_vehicles_that_meet_on_a_backbone() -> None:
-    """Two vehicles crossing on the two-lane backbone take the same time as long as the passing speed is absent, and
-    longer with 0.5 m/s: the moves on the arcs where they pass are recorded longer."""
+    """Two vehicles crossing on the two-lane backbone take the same time with no passing speed as with one at the
+    vehicles' speed of 1 m/s or above, and longer with 0.5 m/s: the moves on the arcs where they pass are recorded
+    longer."""
     free, free_moves = backbone_meeting()
     slowed, slowed_moves = backbone_meeting(**{"network.passing_speed": "0.5"})
     assert slowed > free
-    assert backbone_meeting(**{"network.passing_speed": "100"}) == (free, free_moves)
+    for off in ("1", "100"):
+        assert backbone_meeting(**{"network.passing_speed": off}) == (free, free_moves)
 
     def durations(moves: list[Any]) -> dict[tuple[str, str, str], float]:
         return {(m.agv, m.from_node, m.to_node): m.t_end - m.t for m in moves}
