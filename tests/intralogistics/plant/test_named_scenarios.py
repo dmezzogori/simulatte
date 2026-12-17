@@ -47,8 +47,6 @@ from simulatte.intralogistics.events import (
     MissionConfirmed,
     MissionStarted,
     ParkingLeft,
-    TrafficReleased,
-    TrafficReserved,
     TrafficWaitStarted,
 )
 from simulatte.intralogistics.mission import Mission
@@ -66,6 +64,7 @@ from simulatte.intralogistics.plant.control import PlantController
 from simulatte.intralogistics.plant.demand import DemandFactory
 from simulatte.trace import Trace, TraceRecorder
 from tests.intralogistics.plant.support import (
+    POINT_VEHICLES,
     FixedComposer,
     PlantInvariants,
     approx,
@@ -84,6 +83,7 @@ from tests.intralogistics.plant.test_chronology import (
 )
 from tests.intralogistics.plant.test_determinism import streams
 from tests.intralogistics.plant.test_generator import automatic_profiles_config
+from tests.intralogistics.plant.test_policy_legality import lane_wait
 from tests.intralogistics.plant.test_reference_missions import Checked, CheckedC
 from tests.intralogistics.plant.test_sr01 import STEPS, Recorded, run_sr01
 
@@ -365,16 +365,28 @@ def test_sr03a_with_an_order_every_300_s_runs_with_named_policies() -> None:
     capacity 1 and the end aisles two-lane, and an order every 300 s (eleven orders, 300 to 3300 s), runs to 3600 with
     ``PlantInvariants`` after every event and no failure. Each of ``AB-1`` to ``AB-4`` concludes at least one A and one
     B mission; at most one vehicle is in each row and in each aisle zone at every event (the invariants' lane and aisle
-    checks); no vehicle waits for a row: one ``traffic.wait_started`` names a lane zone, AB-1's on ``B:3`` at 2953.876
-    for ``B:2``, the junction of row 1, which AB-2's body holds on its way down backbone B, and that lane zone, claimed
-    with the leg onto its junction, is held by no vehicle; no answer of the missions slots names a held aisle or a held
-    row."""
+    checks); no vehicle waits for a row (``test_policy_legality.lane_wait``, read when each wait starts: no ``held``
+    or ``gated`` wait). One ``traffic.wait_started`` names a lane zone, a ``bundled`` one: AB-1 stands on ``B:3`` at
+    2953.876, behind AB-2 going down backbone B, and asks for the leg to ``B:2``, the junction of row 1, with the row's
+    zone; ``B:2`` has room, but the 0.8 m segment ``B:2~B:3``, which AB-2's body still covers, has no room for a
+    second extent of 2.5 m in the same direction. No answer of the missions slots names a held aisle or a held row."""
     config = sr03a_d_config()
     ab, c = Checked(), CheckedC()
+    zone_waits: list[tuple[str, float, str, str, tuple[str, ...]]] = []
+
+    def classify(run: Named) -> None:
+        def on(event: TrafficWaitStarted) -> None:
+            kind = lane_wait(run.plant, event)
+            if kind is not None:
+                zone_waits.append((kind, round(float(event.t), 3), event.agv, event.node, tuple(event.blockers)))
+
+        run.plant.env.bus.subscribe(on, (TrafficWaitStarted,))
+
     found = run_named(
         "sr03a",
         controller=named_controller(config, area_assignment="AssignAtRelease", missions_ab=ab, missions_c=c),
         digest=True,
+        before=classify,
     )
     ran_to_the_horizon(found)
     # the recording slots decide as the registry's: the run is the names-only run, digest for digest
@@ -385,17 +397,7 @@ def test_sr03a_with_an_order_every_300_s_runs_with_named_policies() -> None:
     done = concluded(found)
     for agv in ("AB-1", "AB-2", "AB-3", "AB-4"):
         assert done[(agv, "A")] >= 1 and done[(agv, "B")] >= 1, (agv, done)
-    holders: dict[str, set[str]] = {}
-    lane_waits = []
-    for e in found.events:
-        if isinstance(e, TrafficReserved | TrafficReleased):
-            for resource in e.resources:
-                held = holders.setdefault(resource, set())
-                (held.add if isinstance(e, TrafficReserved) else held.discard)(e.agv)
-        elif isinstance(e, TrafficWaitStarted) and any(r.startswith("lane:") for r in e.resources):
-            lanes = [r for r in e.resources if r.startswith("lane:")]
-            lane_waits.append((round(float(e.t), 3), e.agv, e.node, e.blockers, [holders.get(r, set()) for r in lanes]))
-    assert lane_waits == [(2953.876, "AB-1", "B:2", ("AB-2",), [set()])]
+    assert zone_waits == [("bundled", 2953.876, "AB-1", "B:2", ("AB-2",))]
     assert ab.broken == [] and c.broken == []
 
 
@@ -435,6 +437,25 @@ def test_a_subscriber_changes_nothing(name: str, tmp_path: Path) -> None:
         assert reference[0] == DIGESTS[name]
     trace = Trace.open(path)
     assert trace.fingerprint is not None and trace.fingerprint.digest == reference[0]
+
+
+POINT_DIGEST = "a388e35ec485b8a6fa5dbf759cec18532f704fab478b6faa8d38b1ddd9b5be59"
+"""The digest of the small reference plant with point vehicles that pass at no cost, with the named policies and its
+fixed demand."""
+
+
+def test_point_vehicles_give_the_small_plant_with_point_vehicles() -> None:
+    """The small reference plant with ``POINT_VEHICLES`` (length and gap 0, no width, no passing speed), the named
+    policies and its fixed demand, run to 3600, has the digest of the plant with point vehicles: the overrides restore
+    its results."""
+    config = sr01_config().with_overrides(POINT_VEHICLES)
+    env = plant_environment(config)
+    controller = named_controller(config, area_assignment="AssignAtRelease")
+    plant = build_plant(env, config, controller=controller, demand=builtin_demand(composer=FixedComposer()))
+    env.enable_digest()
+    steps = checked_run(plant, steps=STEPS)()
+    assert env.now == plant.horizon == 3600.0 and env.failure is None and steps < STEPS
+    assert env.fingerprint().digest == POINT_DIGEST
 
 
 _HASH_SEED_SCRIPT = """

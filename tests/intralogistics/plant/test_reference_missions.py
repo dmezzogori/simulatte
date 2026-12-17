@@ -178,7 +178,7 @@ class Run:
         return [event for event, kind in self.zone_waits if kind in ("held", "gated")]
 
     zone_waits: list[tuple[TrafficWaitStarted, str]] = field(default_factory=list)
-    """Every wait whose resources name a lane zone, with its kind (``held``, ``gated`` or ``bundled``)."""
+    """Every wait whose resources name a lane zone, with its kind (``held``, ``gated``, ``bundled`` or ``leaving``)."""
 
     def left(self, agv: str, prefix: str) -> list[float]:
         """The instants at which `agv` departs from a node of a zone whose id starts with `prefix` (``lane:`` or
@@ -1123,15 +1123,37 @@ def test_the_row_rule_under_shared_management() -> None:
     assert given == [(drop, "AB-1", a_mission.pallet)]  # before AB-4's ROW_LEFT only the A mission is given
 
 
+ROW_RULE_WAITS = {
+    ("three", "points"): {
+        "bundled": [
+            (1947.462, "C-3", "lane:SA0.0:1", "C:1", ("C-1", "C-2")),
+            (3246.341, "C-3", "lane:SA0.0:1", "C:1", ("C-1", "C-2")),
+        ]
+    },
+    ("three", "reference"): {
+        "leaving": [(2393.465, "C-1", "lane:SA0.0:2", "C:2", ("AB-2",))],
+        "bundled": [(2720.176, "AB-4", "lane:SA0.0:1", "B:2", ("AB-3",))],
+    },
+    ("two", "points"): {},
+    ("two", "reference"): {},
+}
+"""The waits naming a lane zone in each dock case, by kind, observed: instant, vehicle, lane zone, next node and
+blockers (the holder first)."""
+
+
+@pytest.mark.parametrize("vehicles", ["points", "reference"])
 @pytest.mark.parametrize("case", ["three", "two"])
-def test_the_row_rule_keeps_fleet_c_out_of_the_dock_deadlock(case: str) -> None:
-    """The two dock cases that ``test_rows.py`` pins as deadlocks without the row rule, run with the named policies
-    under ``WaitOnly``: the transverse plant with three vehicles a fleet and the orders of ``SEED_7144`` (fleet C
-    ordered by decreasing row, as ``ByAssignmentNearestVehicle`` orders it), and the plant's own fleets with the orders
-    of ``SEED_7125``. Neither fails (so no deadlock names a lane zone or ``D1``), no wait for a lane zone starts, and
-    every C answer keeps the row rule. In ``three`` C-3 twice waits on ``C:0`` for the junction ``C:1``, which C-1 and
-    C-2 hold on their way to rows 3 and 2: the wait names ``lane:SA0.0:1``, claimed with the leg onto its junction,
-    which no vehicle holds; it is not a wait for the row. The vehicles are points, as in ``test_rows.py``."""
+def test_the_row_rule_keeps_fleet_c_out_of_the_dock_deadlock(case: str, vehicles: str) -> None:
+    """The two dock cases that ``test_rows.py`` pins as deadlocks without the row rule (with point vehicles), run with
+    the named policies under ``WaitOnly``, with point vehicles and with the reference vehicle: the transverse plant
+    with three vehicles a fleet and the orders of ``SEED_7144`` (fleet C ordered by decreasing row, as
+    ``ByAssignmentNearestVehicle`` orders it), and the plant's own fleets with the orders of ``SEED_7125``. Neither
+    fails (so no deadlock names a lane zone or ``D1``), no wait for a row starts (``held`` or ``gated``), and every C
+    answer keeps the row rule. The waits naming a lane zone are those of :data:`ROW_RULE_WAITS`. In ``three`` with
+    point vehicles C-3 twice waits on ``C:0`` for the junction ``C:1``, which C-1 and C-2 hold on their way to rows 3
+    and 2: the wait names ``lane:SA0.0:1``, claimed with the leg onto its junction, which no vehicle holds
+    (``bundled``). With the reference vehicle C-1 waits at 2393.465 for row 2, which the policies see free since AB-2
+    left its access node at 2392.808, while AB-2's body holds its zone until 2396.308 (``leaving``)."""
     overrides: dict[str, Any] = {"run.warm_up": 0, "run.observation_duration": 3600}
     if case == "three":
         overrides |= {"fleets.N_A": 3, "fleets.N_B": 3, "fleets.N_C": 3, "run.seed": 7144}
@@ -1140,7 +1162,7 @@ def test_the_row_rule_keeps_fleet_c_out_of_the_dock_deadlock(case: str) -> None:
     else:
         overrides |= {"run.seed": 7125}
         orders = SEED_7125
-    config = sr03a_config().with_overrides({**POINT_VEHICLES, **overrides})
+    config = sr03a_config().with_overrides(overrides | (POINT_VEHICLES if vehicles == "points" else {}))
     run = named_run(config, orders)
     checked_run(run.plant, steps=STEPS)()
     assert run.plant.env.failure is None and run.plant.env.now == 3600.0
@@ -1148,9 +1170,11 @@ def test_the_row_rule_keeps_fleet_c_out_of_the_dock_deadlock(case: str) -> None:
     # 8 completed, observed in these runs; test_rows.py pins 8 for the same orders in its run to 3600 with the row rule
     # on (``RowRule`` in ``three``, ``NearestPallet(row_rule=True)`` in ``two``), after the deadlock without it
     assert sum(order.completed for order in run.plant.orders()) == 8
-    # observed in these runs
-    bundled = [(round(float(e.t), 3), e.agv, e.node) for e, kind in run.zone_waits if kind == "bundled"]
-    assert bundled == ([(1947.462, "C-3", "C:1"), (3246.341, "C-3", "C:1")] if case == "three" else [])
+    found: dict[str, list[tuple[float, str, str, str, tuple[str, ...]]]] = {}
+    for e, kind in run.zone_waits:
+        (lane,) = [r for r in e.resources if r.startswith("lane:")]
+        found.setdefault(kind, []).append((round(float(e.t), 3), e.agv, lane, e.node, tuple(e.blockers)))
+    assert found == ROW_RULE_WAITS[(case, vehicles)]
 
 
 class Unreachable:

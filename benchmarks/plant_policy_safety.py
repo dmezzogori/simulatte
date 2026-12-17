@@ -31,8 +31,9 @@ The script prints:
   controller that enforces occupancy, so only these show whether the policies keep one vehicle per staging row. The
   worlds under free flow are given apart (their traffic slot is drawn but not used);
 - the deadlocks and depletions by area assignment, charging and rest policy;
-- the waits for a row (``held``, ``gated``) and the waits for a junction whose claim names a free lane zone
-  (``bundled``);
+- the waits for a row (``held``, ``gated``), the waits for a junction whose claim names a free lane zone
+  (``bundled``) and the waits for a row whose last vehicle has its front out of it and only its body in the zone
+  (``leaving``), which are not waits for a row;
 - each deadlock with its diagnosis, the runs that stood still, and the seeds of the worlds cut and of those that
   raised.
 
@@ -154,7 +155,10 @@ def report(rows: list[dict[str, Any]], seeds: range) -> int:
     held = sum(wait.endswith("(held)") for row in runs for wait in row["lane_waits"])
     gated = sum(wait.endswith("(gated)") for row in runs for wait in row["lane_waits"])
     bundled = sum(row["bundled_waits"] for row in runs)
-    print(f"waits naming a lane zone: held {held}, gated {gated} (waits for a row); bundled {bundled}")
+    leaving = sum(row["leaving_waits"] for row in runs)
+    print(
+        f"waits naming a lane zone: held {held}, gated {gated} (waits for a row); bundled {bundled}; leaving {leaving}"
+    )
     active = [row for row in runs if "charging" in row["policies"]]
     print(f"battery active in {len(active)} worlds, depleted in {len(depleted)}")
     standard = [row for row in deadlocks if row["policies"]["traffic"] == "StandardTrafficPolicy"]

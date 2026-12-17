@@ -83,6 +83,7 @@ def test_plant_policy_safety_reports_an_illegal_world(capsys: pytest.CaptureFixt
             "time": 1.0,
             "lane_waits": ["1.0: AB-1, before entering B:4, waits for ['lane:SA0.0:1'] (gated)"],
             "bundled_waits": 2,
+            "leaving_waits": 3,
             "kpis": {},
             "policies": {"traffic": "WaitOnly", "rest": "NearestParking"},
             "drawn": {"congestion": True},
@@ -98,7 +99,7 @@ def test_plant_policy_safety_reports_an_illegal_world(capsys: pytest.CaptureFixt
     assert "seeds cut: 3" in out
     assert (
         "congestion on: 1 worlds" in out
-        and "waits naming a lane zone: held 0, gated 1 (waits for a row); bundled 2" in out
+        and "waits naming a lane zone: held 0, gated 1 (waits for a row); bundled 2; leaving 3" in out
     )
 
 
