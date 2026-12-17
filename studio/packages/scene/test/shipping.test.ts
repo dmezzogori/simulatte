@@ -351,12 +351,13 @@ function placed(
 }
 
 describe("the yard on the map", () => {
-  it("fitted, writes the count beyond the dock's closed end, clear of every text and footprint, without a mark", () => {
+  it("fitted, writes the count beyond the dock's closed end, clear of every text and footprint, with its mark", () => {
     const view = placed(loadFrame("plant-yard"));
-    expect(view.detail).toBe("symbol");
+    // the vehicles are 2 m long, so the fitted plant is drawn at true size, and the yard's text has its mark
+    expect(view.detail).toBe("true");
     const yard = view.texts.find((t) => t.key === YARD_KEY)!;
     expect(yard).toMatchObject({ kind: "yard", content: "yard · 2 trucks · 1 late", bold: false });
-    expect(yard.mark).toBeUndefined();
+    expect(yard.mark).toBeDefined();
     const dock = view.footprints.find((f) => f.id === "dock-D0")!.box;
     const box = view.rect(yard);
     // the dock's closed end is its right side: the text stands right of it, level with it

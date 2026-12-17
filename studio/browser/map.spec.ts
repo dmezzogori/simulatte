@@ -1,9 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
 import { existsSync } from "node:fs";
 
-// The map through the render harness (harness/, served on its own port by playwright.config.ts): thirteen canvases with
+// The map through the render harness (harness/, served on its own port by playwright.config.ts): fourteen canvases with
 // labels hidden (three of them pin the scene without a map and the sprites, four draw racks, staging areas, docks and
-// trucks, one the reference plant, one the plant's yard at true size), a frame recorded by an older version, then the
+// trucks, one the reference plant, one the plant's yard at true size, one two vehicles passing on a backbone), a frame recorded by an older version, then the
 // Overview panel and the click detail with hostile labels, and their updates in place. The harness sets
 // `document.title = "ready"` once the scene has drawn.
 const harness = "http://127.0.0.1:4174/";
@@ -54,6 +54,9 @@ const SHOTS: Shot[] = [
   // (pallet brown) and the cab (violet). With labels hidden the yard's text and its mark, and the amber of a count or
   // a truck serving a late order, are not drawn, so the amber is not among the colours.
   { name: "plant-yard-true", query: "frame=plant-yard&scale=30&x=44&y=2.8", colours: { pallet, truckViolet } },
+  // two vehicles under way in opposite directions on one two-lane arc of a backbone, at true size, each in the
+  // right-hand lane of its direction (the plant at 797 s)
+  { name: "plant-passing-true", query: "frame=plant-passing&scale=30&x=2.5&y=4.5", colours: { moving } },
 ];
 
 async function open(page: Page, query: string): Promise<string[]> {

@@ -64,6 +64,10 @@ const SHOTS = [
   { name: "plant-yard-true", frame: "plant-yard", scale: 30, x: 44, y: 2.8 },
   { name: "plant-yard-panel", frame: "plant-yard", panel: 1, width: 1640 },
   { name: "plant-yard-dock-detail", frame: "plant-yard", detail: "dock-D0", width: 1640 },
+  // the transverse plant at 797 s, two vehicles passing on the first backbone: whole and at the two vehicles (the
+  // backbone's arc runs from (2.5, 3) to (2.5, 6))
+  { name: "plant-passing-fit", frame: "plant-passing" },
+  { name: "plant-passing-true", frame: "plant-passing", scale: 30, x: 2.5, y: 4.5 },
   // the map's legend: beside the fitted plant as the viewer shows it (a panel that narrows the scene), beside the
   // plant with its yard at full height, and the click detail of the plant's rack at true size
   { name: "plant-legend-panel", frame: "plant", legend: "panel" },

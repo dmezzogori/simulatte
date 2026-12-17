@@ -119,16 +119,16 @@ const shownKeys = (view: ReturnType<typeof labelsOf>) => view.texts.map((t) => t
 describe("map labels on the plant", () => {
   it("fitted, the facility labels do not overlap one another or another facility", () => {
     const view = labelsOf("plant");
-    expect(view.detail).toBe("symbol");
+    expect(view.detail).toBe("true");
     expect(overlapping(view, ["name", "count"])).toEqual([]);
     expect(onOthers(view)).toEqual([]);
-    // every name shows; the counts that met a name or a footprint went beside their name. At the fitted scale (about
-    // 17.0 px/m, the fit keeping room for the widest yard text, `yard · 99 trucks · 99 late`) parking-A's count finds a
-    // place beside its name (at 15.4 px/m, with the wording `past appointment`, it found none and was hidden).
+    // every name shows. The vehicles are 2 m long, so the fitted plant (about 17.0 px/m, the fit keeping room for the
+    // widest yard text, `yard · 99 trucks · 99 late`) is drawn at true size, with the id of every node: the counts of
+    // parking-A and parking-B, which meet a node's id, are hidden, and the others went beside their name.
     const names = view.texts.filter((t) => t.kind === "name").map(owner);
     expect(names).toEqual(view.map.facilities.map((f) => f.id));
     const keys = shownKeys(view);
-    for (const id of ["area-0.0", "area-0.1", "parking-A", "parking-B", "parking-C", "station-A", "rack-W0", "dock-D0"])
+    for (const id of ["area-0.0", "area-0.1", "parking-C", "station-A", "rack-W0", "dock-D0"])
       expect(keys).toContain(`${id}:count`);
     const count = view.texts.find((t) => t.key === "area-0.1\u0000count")!,
       name = view.texts.find((t) => t.key === "area-0.1\u0000name")!;
@@ -401,15 +401,17 @@ describe("vehicle labels", () => {
     return found;
   }
 
-  it("on the plant fitted, C-1 at the dock's mouth reads beside it, clear of the dock, and B-1 clear of station-B", () => {
+  it("on the plant fitted, C-1 at the dock's mouth reads beside it, and B-1 clear of station-B", () => {
     const view = vehiclesOf("plant");
-    expect(collisions(view)).toEqual([]);
+    // C-1's body is 2 m long and stands on the dock's edge: no place of its label is clear of the dock, so it takes the
+    // first place clear of texts, on its line right of it, over the dock; nothing else collides
+    expect(collisions(view)).toEqual(["C-1 on dock-D0"]);
     const dock = view.footprints.find((f) => f.id === "dock-D0")!.box;
     const c1 = view.labelRect(view.label("C-1")),
       body = view.body("C-1");
-    // the vehicle stands on the dock's edge: its label is on its line, left of it and of the dock
+    expect(view.label("C-1").candidate).toBe(2);
     expect(body.right).toBeGreaterThan(dock.left);
-    expect(c1.right).toBeLessThanOrEqual(Math.min(body.left, dock.left));
+    expect(c1.left).toBeGreaterThanOrEqual(body.right);
     expect((c1.top + c1.bottom) / 2).toBeCloseTo((body.top + body.bottom) / 2);
     // B-1 rests in parking-B: its label stays in the area, clear of the "P" and of station-B's name below
     const b1 = view.labelRect(view.label("B-1"));
@@ -525,27 +527,25 @@ describe("vehicle labels", () => {
       held = runs.map(([name, id]) => sweep(name, id, true));
     const total = (r: { changes: number }[]) => r.reduce((sum, x) => sum + x.changes, 0),
       shortStays = (r: { short: number }[]) => r.reduce((sum, x) => sum + x.short, 0);
-    // measured: 30 changes without memory, 20 with; 7 stays shorter than 16 px without, 1 with (the plant's yard text,
-    // beyond its dock, is one of the texts C-1's label meets). The bound is on the count with memory, which is what
-    // the memory is for; the count without it only shows that the sweeps meet obstacles. (The fitted plant's scale
-    // follows the room the fit keeps for the yard's widest text, `yardReserve`: when it kept room for the text of the
-    // frame, `yard · 0 trucks`, the counts were 26 and 15, and 7 and 1; with the wording `past appointment`, 33 and 21,
-    // and 8 and 2.)
-    expect(total(without)).toBeGreaterThanOrEqual(20);
-    expect(total(held)).toBeLessThanOrEqual(21);
+    // measured: 9 changes without memory, 6 with; 2 stays shorter than 16 px without, 1 with. All of them are in the
+    // components sweep: the plant's two vehicles meet no obstacle along their sweeps at its true-size fit. The bound
+    // is on the count with memory, which is what the memory is for; the count without it only shows that the sweeps
+    // meet obstacles.
+    expect(total(without)).toBeGreaterThanOrEqual(9);
+    expect(total(held)).toBeLessThanOrEqual(7);
     expect(shortStays(held)).toBeLessThan(shortStays(without));
     expect(shortStays(held)).toBeLessThanOrEqual(2);
   });
 
   it("gives up a held place when it is blocked, and ignores one for a vehicle not held", () => {
     const view = vehiclesOf("plant");
-    // C-1's places: below meets the dock, above too, right too; left (3) is free. Held on 3, it stays; held on 0,
-    // which is blocked, it takes the rule's place
+    // C-1's places all meet the dock or its text: held on any of them, it takes the rule's place, the first clear of
+    // texts (2)
     const place = (held: Map<string, number>) =>
       vehicleLabels({ ...view.vehicleInput, held }, view.cache.field).find((t) => t.vehicle === "C-1")!.candidate;
-    expect(place(new Map())).toBe(3);
-    expect(place(new Map([["C-1", 3]]))).toBe(3);
-    expect(place(new Map([["C-1", 0]]))).toBe(3);
+    expect(place(new Map())).toBe(2);
+    expect(place(new Map([["C-1", 3]]))).toBe(2);
+    expect(place(new Map([["C-1", 0]]))).toBe(2);
     // B-1's rule place is right (2); held on left (3), which is free too, it keeps left
     const b1 = (held: Map<string, number>) =>
       vehicleLabels({ ...view.vehicleInput, held }, view.cache.field).find((t) => t.vehicle === "B-1")!.candidate;

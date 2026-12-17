@@ -132,7 +132,7 @@ longer match what the examples record.
 
 ### The screenshot comparison
 
-`studio/browser/map.spec.ts` compares thirteen harness shots with stored images, on Chromium on Linux only.
+`studio/browser/map.spec.ts` compares fourteen harness shots with stored images, on Chromium on Linux only.
 On the other browsers it checks that each shot holds the colours it must show. After an intended change to
 the drawing, make the stored images again as `studio/browser/README-baselines.md` describes.
 
