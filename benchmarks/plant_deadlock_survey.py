@@ -40,9 +40,9 @@ reservation of a rack aisle for the oldest request that was passed over, to meas
 
 The reference configurations carry vehicles with a body (length, width and gap) and a passing speed. With
 ``--point-vehicles`` every run applies ``POINT_VEHICLES`` of ``tests/intralogistics/plant/support.py`` to its
-configuration: vehicles of no length, gap or width that pass at no cost, as the plants' results were first published.
+configuration: vehicles of no length, gap or width that pass at no cost.
 The line of a run records it (``point_vehicles``), and the summary keeps the runs with and without apart. The option
-does not apply to ``swap``, whose vehicles are the test's own.
+is refused with ``--family swap``, which builds its own vehicles.
 
 Processes. Each run is one fresh worker process (a ``ProcessPoolExecutor`` with the ``spawn`` start method and
 ``max_tasks_per_child=1``), at most ``--jobs`` (4) at once, with a wall-clock limit per run (``--limit``, by default
@@ -1034,6 +1034,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.summary:
         rows = [json.loads(line) for path in args.summary for line in path.read_text().splitlines() if line.strip()]
         return summarize(rows)
+    if args.point_vehicles and args.family == "swap":
+        parser.error("--point-vehicles does not apply to --family swap: that family has its own vehicles")
     if args.trace and args.trace_dir is None:
         parser.error("--trace needs --trace-dir")
     if args.trace_dir is not None:

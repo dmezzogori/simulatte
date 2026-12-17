@@ -32,8 +32,8 @@ configuration and seed, so a pair of rows differs by the area assignment alone.
 
 The reference configurations carry vehicles with a body (length, width and gap) and a passing speed, and the runs use
 them. With ``--point-vehicles`` every run applies ``POINT_VEHICLES`` of ``tests/intralogistics/plant/support.py`` to its
-configuration: vehicles of no length, gap or width that pass at no cost, as the table was first published. The table
-does not say which it is; the runs' records (``--json``) do (``point_vehicles``).
+configuration: vehicles of no length, gap or width that pass at no cost. The table does not say which it is; the runs'
+records (``--json``) do (``point_vehicles``).
 
 The table is a pure function of the runs: no wall time, load or commit is in it (those go to standard error), so that
 two runs of the script on one machine print the same bytes, which ``--out`` writes to a file. It has three parts: the

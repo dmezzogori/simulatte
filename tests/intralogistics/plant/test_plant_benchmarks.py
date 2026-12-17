@@ -269,6 +269,16 @@ def test_the_survey_runs_with_point_vehicles_on_request(capsys: pytest.CaptureFi
     assert "REPEATED" not in out and out.count("family f (") == 2 and "point vehicles, invariants True" in out
 
 
+def test_the_survey_refuses_point_vehicles_for_the_swap_family(capsys: pytest.CaptureFixture[str]) -> None:
+    """The ``swap`` family builds its own vehicles, so ``--point-vehicles`` with it is an argument error, also when
+    other batches are asked for in the same command, and nothing runs."""
+    for extra in ([], ["--seeds", "20261129"]):
+        with pytest.raises(SystemExit) as raised:
+            plant_deadlock_survey.main(["--family", "swap", "--point-vehicles", *extra])
+        assert raised.value.code == 2
+        assert "has its own vehicles" in capsys.readouterr().err
+
+
 def _survey_args(point_vehicles: bool) -> argparse.Namespace:
     """The arguments of the survey's ``main`` for the first run of family ``sr01-fixed``, as ``specs_of`` reads them."""
     return argparse.Namespace(
