@@ -90,7 +90,7 @@ beyond the horizon in force before the grant.
 
 - New `fleets.<f>.vehicle_width`, a real at least 0, in metres, optional. It is passed to `AGVType.width` and is used
   for drawing only. Absent, the width stays half the length, as today. Under shared management A and B must agree on
-  it, as on the other vehicle fields.
+  it; a width given for one and absent for the other is a disagreement too, since the shared fleet takes A's.
 - The defaults of `vehicle_length` and `min_gap` stay 0.
 
 ### Reference plants
@@ -105,7 +105,8 @@ The five configurations change in place; there are no variants beside them.
 | `network.passing_speed` | 0.5 m/s |
 
 The same values go into the example scripts that build their own plant. Width 0.8 m is the pitch of the staging
-rows. Length plus gap is 2.5 m, below the 3.3 m from a row's junction to its first position.
+rows. Length plus gap is 2.5 m: below the 3.3 m from a row's junction to its first position, and exactly the 2.5 m from
+a line or a dock to its junction, so the vehicle clears that junction as it arrives, with no margin.
 
 The small plant should not change in time: no two of its vehicles share a backbone. This is an expectation to be
 tested event by event against the two hand-derived chronologies. If an event moves, its new time is derived by hand
@@ -113,8 +114,9 @@ from the rules; it is not copied from a run.
 
 ### Geometry limits
 
-- `validate` gives a warning, not an error, when a fleet's length plus gap exceeds the distance from a row's junction to
-  the row's first position on a side that fleet uses: the vehicle then holds the junction during its service.
+- `validate` gives a warning, not an error, when a fleet's length plus gap exceeds the distance from a service point that
+  fleet uses to its backbone junction: the first position of a row, a line (`d_1 / 2`) or a dock (`d_3 / 2`). The
+  vehicle then holds the junction during its service. Equal lengths give no warning.
 - The 1 m last legs (backbone bases, parking and station paths) are shorter than the reference vehicle. This stays a
   documented limit with no warning. The verification below must show that the reference plants do not stand still on it.
 - A vehicle that stops on a node of capacity above 1 releases everything behind it, so its body no longer holds floor
@@ -128,12 +130,19 @@ from the rules; it is not copied from a run.
 - With length, gap and passing speed set back to 0, 0 and `None`, the reference plants give the results published today.
 - The deadlock survey is run again under `WaitOnly` with the new values. The advice on choosing a traffic policy is
   corrected where the survey contradicts it.
+- The table of hashes of the reference configurations in the plant's tests changes for all five.
 - If a reference plant fails its acceptance, the work stops and the result goes to Davide. The vehicle or the plant is
   not adjusted to make it pass.
 
 Evidence so far: the small, transverse (an order every 300 s) and load (5 days) plants ran at 1.2, 2 and 3 m under
 both traffic policies, without a passing speed. All reached the horizon with no deadlock and every due order completed.
 Traffic waits under `WaitOnly` at 0 and 2 m: 0 and 0, 51 and 68, 915 and 1459.
+
+A throwaway prototype of the passing rule then ran all five plants with the values above, under `WaitOnly`, to their
+horizons: the load plant for 37 days on three seeds. Every run completed with no failure, stuck wait or standstill, and
+the load plant completed every due order. The small plant's events kept their times. The prototype ran without the
+invariants and without the deadlock survey, so the verification above is still to be done on the real
+implementation.
 
 ## Part 3: the map
 
@@ -150,7 +159,8 @@ travel: half a lane to the right of the line of nodes.
 - **Two vehicles at rest that would be drawn at the same point** of a node on a passing strip: they are drawn one lane
   apart across their heading, in natural id order. Vehicles with different headings on one node can still overlap
   in part; the page on reading the map says so.
-- Everything attached to the vehicle follows the drawn position: label, ring, wait line, trail and the clickable area.
+- Everything attached to the vehicle follows the drawn position: label, ring, wait line, the selected
+  vehicle's route ahead and the clickable area.
 - The model's position `x`, `y` is unchanged. At symbol level nothing changes.
 - It is derived from the recorded layout, so existing recordings show it too.
 
@@ -174,13 +184,15 @@ A vehicle with no length is still drawn 1 m by 1 m, as documented. The reference
 
 ## Left to the builder
 
-- How the decision travels from the grant to the trip, and how the per-arc cap enters the cached caps of a run.
+- How the decision travels from the grant to the trip, and how the per-arc cap enters the cached caps of a run. For a
+  profile without limits the arc's plan is computed today before the claim, so it must be computed again after a grant
+  that carries a cap.
 - Names of internal members, the split into commits, and which tests carry each check.
 - One branch and one pull request close both issues. The map part can be built independently of the other two.
 
 ## Calls to check
 
-1. `validate` only warns about a vehicle too long for a row's entrance.
+1. `validate` only warns about a vehicle so long that it blocks a junction while it works at a row, a line or a dock.
 2. The shift on the map changes at once at a node, with no easing.
 3. Two stopped vehicles that coincide are drawn one lane apart.
 4. If a reference plant fails with bodies, the work stops for a decision.
