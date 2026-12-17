@@ -45,11 +45,14 @@ function along(heading: number, strip: StaticStrip): boolean {
   return Math.min(d, Math.PI - d) <= PARALLEL;
 }
 
-/** The heading of the strip a vehicle at rest leaves along, from its place: the next leg of its route; else null. */
+/**
+ * The heading of the strip a vehicle at rest leaves along, from its place: the next leg of its route; else null. A node
+ * that the route visits more than once does not say which visit the vehicle is at, so it has no next leg.
+ */
 function leavingAlong(vehicle: LaneVehicle, lanes: Lanes): number | null {
   const nodes = vehicle.route?.nodes ?? [],
     i = routeIndex(vehicle);
-  if (i < 0 || i + 1 >= nodes.length) return null;
+  if (i < 0 || i + 1 >= nodes.length || nodes.indexOf(nodes[i]!) !== nodes.lastIndexOf(nodes[i]!)) return null;
   const strip = lanes.byId.get(stripId(nodes[i]!, nodes[i + 1]!));
   if (!strip) return null;
   const here = placeKey(vehicle);
@@ -115,7 +118,8 @@ export function lanePlaces(
     const heading = places.get(group[0]!.id)!.heading;
     group.forEach((vehicle, i) => {
       const own = places.get(vehicle.id)!;
-      places.set(vehicle.id, { ...rightOf(vehicle, heading, -half + (i * laneWidth) / (group.length - 1)), heading: own.heading });
+      const across = -half + (i * laneWidth) / (group.length - 1);
+      places.set(vehicle.id, { ...rightOf(vehicle, heading, across), heading: own.heading });
     });
   }
   return places;

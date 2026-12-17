@@ -84,6 +84,13 @@ describe("a vehicle at rest on a node of a passing strip", () => {
     expect(place.x).toBeCloseTo(-HALF, 12);
     expect(place.y).toBe(0.8);
   });
+  it("has no next leg when its node occurs twice in its route: the recorded heading decides", () => {
+    // C:4 is the first and the last node, so its first occurrence says nothing of where the vehicle is
+    const back = standing("A", { heading: -UP, route: route("C:4", "C:5", "C:4") });
+    expectPlace(drawn(back), -HALF, 0, -UP);
+    const across = standing("A", { heading: Math.PI, route: route("C:4", "C:5", "C:4") });
+    expect(drawn(across)).toEqual({ x: 0, y: 0, heading: Math.PI });
+  });
   it("is not moved across the strip with a next leg that is not on it, or without a route", () => {
     expect(drawn(standing("A", { heading: Math.PI, route: route("D0", "C:4", "D0") }))).toEqual({
       x: 0,

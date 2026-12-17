@@ -794,6 +794,27 @@ describe("vehicles in the lanes of a passing strip", () => {
     expect(agv2.drawn.y).toBeCloseTo(half, 12);
     expect(agv2.drawn.heading).toBeCloseTo(Math.PI, 12);
   });
+  it("follows the layout in the places it draws: the same for every frame of a layout, new when the nodes move", () => {
+    const projector = new Projector(frame.initialState ?? frame.state);
+    const drawnOf = (f: PreparedFrame) => projector.project(f).map!.vehicles.map((v) => [v.id, v.drawn] as const);
+    const first = drawnOf(frame);
+    expect(drawnOf({ ...frame })).toEqual(first);
+    expect(drawnOf(frame)).toEqual(first);
+    // every node and vehicle moves by the same amount: the strips are elsewhere, and the places go with them
+    const moved = structuredClone(frame);
+    const placements = (moved.layout as unknown as { resolved: { placements: Record<string, { position: number[] }> } })
+      .resolved.placements;
+    for (const placement of Object.values(placements)) placement.position = [placement.position[0]! + 10, placement.position[1]! + 5, placement.position[2]!];
+    const after = drawnOf(moved);
+    expect(after).not.toEqual(first);
+    first.forEach(([id, place], i) => {
+      expect(after[i]![0]).toBe(id);
+      expect(after[i]![1].x).toBeCloseTo(place.x + 10, 9);
+      expect(after[i]![1].y).toBeCloseTo(place.y + 5, 9);
+      expect(after[i]![1].heading).toBeCloseTo(place.heading, 12);
+    });
+    expect(drawnOf(frame)).toEqual(first);
+  });
   it("draws a vehicle off the passing strips where it is", () => {
     expect(vehicle(map, "AGV-3").drawn).toEqual({ x: vehicle(map, "AGV-3").x, y: vehicle(map, "AGV-3").y, heading: vehicle(map, "AGV-3").heading });
     const plain = mapOf("corridor-wait");

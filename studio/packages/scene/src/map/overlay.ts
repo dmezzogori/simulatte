@@ -82,11 +82,12 @@ export function ownerOf(model: MapModel, id: string): FacilityItem | null {
  * down) is added, so that the symbol drawn is centred; at true size a vehicle is centred where it is drawn.
  */
 export function focusPoint(model: MapModel, id: string, scale?: number): Point | null {
-  const item = model.vehicles.find((v) => v.id === id) ?? model.facilities.find((f) => f.id === id) ?? ownerOf(model, id);
+  const vehicle = model.vehicles.find((v) => v.id === id),
+    item = vehicle ?? model.facilities.find((f) => f.id === id) ?? ownerOf(model, id);
   if (!item) return null;
   if (scale === undefined) return { x: item.x, y: item.y };
   if (detailAt(model, scale) === "symbol") return { x: item.x + item.offset.x / scale, y: item.y - item.offset.y / scale };
-  return "drawn" in item ? { x: item.drawn.x, y: item.drawn.y } : { x: item.x, y: item.y };
+  return vehicle ? { x: vehicle.drawn.x, y: vehicle.drawn.y } : { x: item.x, y: item.y };
 }
 
 /**

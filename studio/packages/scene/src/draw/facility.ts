@@ -4,6 +4,7 @@ import {
   OUTLINED,
   SYMBOL_PX,
   naturalCompare,
+  placeKey,
   type Detail,
   type FacilityItem,
   type FacilityKind,
@@ -89,8 +90,6 @@ export function smallHalf(kind: FacilityKind): { hw: number; hh: number } | null
 /** The shown states of a vehicle standing at a parking area or charging station rather than passing it. */
 const AT_REST = new Set<Shown>(["idle", "charging", "resting", "working"]);
 
-const key = (p: Point): string => `${p.x.toFixed(6)}|${p.y.toFixed(6)}`;
-
 /** The nodes of the map a facility is bound to, in binding order. */
 export const boundNodes = (facility: FacilityItem, nodes: ReadonlyMap<string, MapNode>): MapNode[] =>
   facility.nodes.flatMap((id) => {
@@ -118,13 +117,13 @@ function groups(map: MapModel): Groups {
   const add = (index: Map<string, FacilityItem[]>, k: string, f: FacilityItem) =>
     (index.get(k) ?? index.set(k, []).get(k)!).push(f);
   for (const f of map.facilities) {
-    add(byKey, key(f), f);
+    add(byKey, placeKey(f), f);
     if (smallHalf(f.kind) && f.nodes[0] !== undefined) add(byNode, f.nodes[0], f);
   }
   for (const members of byNode.values()) members.sort((a, b) => naturalCompare(a.id, b.id));
   const texts = new Map<string, FacilityItem[]>();
   for (const f of map.facilities) {
-    const members = new Set(byKey.get(key(f)));
+    const members = new Set(byKey.get(placeKey(f)));
     if (smallHalf(f.kind) && f.nodes[0] !== undefined)
       for (const other of byNode.get(f.nodes[0])!) members.add(other);
     texts.set(f.id, [...members].sort((a, b) => a.offset.x - b.offset.x || naturalCompare(a.id, b.id)));
@@ -235,10 +234,10 @@ export function facilityBox(
     ({ x: cx, y: cy } = smallCentre(facility, map, nodes, scale));
     ({ hw, hh } = small);
   } else {
-    const here = facility.offset.x === 0 && facility.offset.y === 0 ? key(facility) : null;
+    const here = facility.offset.x === 0 && facility.offset.y === 0 ? placeKey(facility) : null;
     // only vehicles at rest there: one passing through or waiting to cross does not resize the symbol
     const spread = map.vehicles
-      .filter((v) => here !== null && AT_REST.has(v.shown) && key(v) === here)
+      .filter((v) => here !== null && AT_REST.has(v.shown) && placeKey(v) === here)
       .reduce((m, v) => Math.max(m, Math.abs(v.offset.x) + SYMBOL_PX.vehicle / 2 + HOLDER_PAD_PX), 0);
     if (spread > 0) {
       // the vehicles in a row across the node, the mark in a row above them
