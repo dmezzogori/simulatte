@@ -261,7 +261,7 @@ sizing still succeeds.
 | a count below its estimate | a count that `base` holds is below the sizer's nominal estimate; the count is kept |
 | `k` below `k_reference` | a given `k` is below the nominal time of one order |
 | a high utilisation | a nominal utilisation is 0.85 or more; one warning for each, with path `utilizations.<key>` |
-| validation's warning | the one warning of [validation](configuration.md#validation), carried into the report |
+| validation's warnings | every warning of the [validation](configuration.md#validation), carried into the report |
 
 The threshold is `sizing.UTILIZATION_WARNING_THRESHOLD`. Treat a utilisation warning as a reason to simulate the
 plant, or to lower the target utilisations so that the sizer adds capacity. It is not a boundary between plants

@@ -190,9 +190,10 @@ travel time without the pass, and the cap is passed as `speed_limit` to `travel_
 description. A profile of your own that ignores `speed_limit` therefore pays nothing, and one whose travel time
 includes acceleration pays only approximately the time above.
 
-Routers, route costs and travel estimates ignore passing, as they ignore waits, and so do the plant's sizer and
-energy reserves. A slowed crossing is recorded as any other move, with its real duration; no event or KPI counts
-passes. `Granted.passings` lists the passes of a grant, each a `Passing(segment, stretch, speed)`.
+No router, route cost or travel estimate anticipates a pass, as none anticipates a wait, and neither do the plant's
+sizer and energy reserves. `CongestionAwareRouter` sees past passes, as it sees past waits, only through the
+measured hold times of the resources, which a slowed crossing lengthens. A slowed crossing is recorded as any other
+move, with its real duration; no event or KPI counts passes. `Granted.passings` lists the passes of a grant, each a `Passing(segment, stretch, speed)`.
 
 ## Waits
 

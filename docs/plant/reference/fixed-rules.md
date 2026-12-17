@@ -293,9 +293,11 @@ route is the row's own path.
 **Passing.** On the two-lane arcs of the backbones and of the cross and end aisles, vehicles going opposite ways
 pass each other. With `network.passing_speed` set, a vehicle granted such an arc while a vehicle going the other
 way holds it crosses the arc more slowly; [Traffic control](../../intralogistics/reference/traffic.md#passing-speed)
-states the rule. A vehicle at rest on a two-lane node holds nothing behind it, so passing it costs nothing. Two
-point vehicles pass free; a point vehicle that meets one with a body costs a stretch of half the body's length
-plus gap, paid by the vehicle granted the arc second, whichever of the two it is. Routes, the sizer and the energy reserve of `EnergyAware` ignore passing.
+states the rule. A vehicle at rest on a two-lane node holds nothing behind it, so passing it costs nothing.
+
+Two point vehicles pass free. When a point vehicle meets one with a body, the slowed stretch is half the body's
+length plus gap, and the vehicle granted the arc second is the one slowed, whichever of the two it is. Routes, the
+sizer and the energy reserve of `EnergyAware` do not anticipate passing.
 
 **Reactions.** What a blocked vehicle does is decided by the traffic policy you choose; see
 [choosing a traffic policy](../explanation/traffic.md#choosing-a-traffic-policy). For every policy, a loaded

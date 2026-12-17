@@ -591,7 +591,7 @@ opposite direction carries a `Passing(segment, stretch, speed)` in `Granted.pass
 under the cap `L / (L/v + e (1/s - 1/v))`, `e = min(L, (E1 + E2) / 2)` (`E` = length + min_gap, `v` the arc's cap
 without it); decided at the grant, per segment, for that crossing only. A vehicle at rest on a node of capacity above 1
 holds nothing behind it and is passed free; two point vehicles pass free, a point and a body over half the body's
-extent (the vehicle granted second pays, whichever it is); routers and estimates ignore passing. A profile
+extent (the vehicle granted second pays, whichever it is); routers and estimates do not anticipate passing. A profile
 without kinematic limits gets the cap as `speed_limit`, so one that ignores `speed_limit` pays nothing. Node capacity: declared on the network, else the facilities on the node, else `node_capacity`. Fleets register before activation;
 every vehicle type needs `length`. Placing more AGVs on a node than its capacity raises `RuntimeError` at
 activation. Emits `traffic.reserved`, `traffic.released`, `traffic.wait_started`, `traffic.wait_ended`,

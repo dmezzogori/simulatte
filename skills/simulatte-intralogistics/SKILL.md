@@ -404,8 +404,8 @@ See `examples/intralogistics_components.py`.
   cannot, and deadlocks are detected and resolved by the policy. With a
   `passing_speed`, a vehicle granted a `passing=True` segment that an oncoming
   vehicle holds crosses it more slowly, for a stretch of the mean of the two
-  vehicles' length plus gap (`Granted.passings`); routers and estimates ignore
-  it; vehicles at rest on a node of capacity above 1 are passed free, and two
+  vehicles' length plus gap (`Granted.passings`); routers and estimates do not
+  anticipate it; vehicles at rest on a node of capacity above 1 are passed free, and two
   point vehicles too (a point and a body: half the body's extent, paid by the
   vehicle granted the segment second, whichever it is). Every `AGVType` needs a `length` (and
   optionally `min_gap`), or `register_fleet` raises `ValueError`. Build it before

@@ -11,7 +11,7 @@ All notable changes to Simulatte are documented here.
   under a lower speed cap, the one that covers a stretch of the mean of the two vehicles' length plus gap at the
   passing speed and the rest at its usual speed. The decision is taken at the grant and travels with it as
   `Granted.passings`, a tuple of the new `Passing(segment, stretch, speed)`. `None`, the default, changes nothing.
-  Routers, estimates, the sizer and energy reserves ignore passing.
+  Routers, estimates, the sizer and energy reserves do not anticipate passing.
 - **Bodies in the plant.** `network.passing_speed` (m/s, optional, off when absent, no default) and
   `fleets.<f>.vehicle_width` (m, optional, for drawing only; under shared management A and B must agree on it).
   `validate` gives two new warnings: `vehicle_blocks_junction`, for a fleet whose `vehicle_length + min_gap` is

@@ -67,7 +67,7 @@ and with a metre at least as long as a vehicle symbol).
 At true size a vehicle is drawn at `VehicleItem.drawn`, which `map/lanes.ts` derives from the layout: half a lane
 to the right on a two-lane strip, turned towards its next leg, or spread beside the vehicles at rest on the same
 node. Everything attached to a vehicle (label, ring, wait line, route, picking, focus) goes through
-`vehicleFrame`, so it follows the drawn place; the model's `x` and `y` are the recorded position.
+`vehicleFrame` or reads `drawn`, so it follows the drawn place; the model's `x` and `y` are the recorded position.
 
 The legend's swatches are drawn by the same functions on a 2D canvas, so a change to a sprite changes the
 legend with it.
