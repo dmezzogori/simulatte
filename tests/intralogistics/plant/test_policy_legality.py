@@ -277,12 +277,13 @@ def _out_of(agv: Any, row: set[str]) -> bool:
 
 def lane_wait(plant: Plant, event: TrafficWaitStarted) -> str | None:
     """What a ``traffic.wait_started`` is with respect to the rows, read when it starts: None when its resources
-    name no lane zone; when another vehicle holds one of them (the reservation controller's ledger), ``leaving`` if
-    every such holder has its front out of that row already and is not entering it (it stands on, or moves towards,
-    a node that is not the row's: only its body holds the zone), else ``held``; ``gated`` when one of its blockers
-    has an earlier pending claim on one of them (the controller's gate: the blockers are the holders, then the
-    vehicles whose earlier claims gate the wait); else ``bundled``, a wait for the junction leg that the zone is
-    claimed with, the zone free and asked for by no one before. ``held`` and ``gated`` are waits for a row, which the
+    name no lane zone; ``held`` when another vehicle holds one of them (the reservation controller's ledger) and has
+    its front in that row or is entering it; ``gated`` when one of its blockers has an earlier pending claim on one of
+    them (the controller's gate: the blockers are the holders, then the vehicles whose earlier claims gate the wait);
+    ``leaving`` when other vehicles hold them, each with its front out of that row already and not entering it (it
+    stands on, or moves towards, a node that is not the row's: only its body holds the zone), and no blocker asked
+    for them before; else ``bundled``, a wait for the junction leg that the zone is claimed with, the zone free and
+    asked for by no one before. ``held`` and ``gated`` are waits for a row, which the
     reference policies never make; a ``bundled`` or ``leaving`` one is not: the policies see a row free once the
     vehicle that used it has left its access node, while a vehicle with a body holds the zone until its body has
     cleared that node."""
@@ -300,14 +301,16 @@ def lane_wait(plant: Plant, event: TrafficWaitStarted) -> str | None:
     holders = {agv_id: held for agv_id, held in holders.items() if held}
     if holders:
         rows = {lane.zone.id: {node.id for node in lane.nodes} for area in plant.areas for lane in area.lanes()}
-        out = all(_out_of(vehicles[agv_id], set().union(*(rows[z] for z in held))) for agv_id, held in holders.items())
-        return "leaving" if out else "held"
+        if not all(
+            _out_of(vehicles[agv_id], set().union(*(rows[z] for z in held))) for agv_id, held in holders.items()
+        ):
+            return "held"
     pending = controller._pending  # type: ignore[attr-defined]  # the controller's pending claims, by vehicle
     for blocker in event.blockers:
         ahead = pending.get(vehicles.get(blocker))
         if ahead is not None and zones & {item.resource.id for item in ahead.request.claim.items}:
             return "gated"
-    return "bundled"
+    return "leaving" if holders else "bundled"
 
 
 def _lane_wait(plant: Plant, event: TrafficWaitStarted, outcome: Outcome) -> None:
@@ -553,3 +556,12 @@ def test_a_wait_for_a_row_only_the_body_of_its_last_vehicle_holds() -> None:
     two = {"C-1": ("lane:SA0.0:1",), "C-2": ("lane:SA0.0:1",)}
     where = {"C-1": {"node": "C:1"}, "C-2": {"node": "SA0.0:1.2"}}
     assert lane_wait(_plant(two, {}, where), wait) == "held"
+    # C-1 leaves the row, its body holds the zone, and C-2 asked for the zone before C-3: two vehicles were sent to
+    # one row, a wait for the row
+    gated = TrafficWaitStarted(
+        agv="C-3", node="C:1", resources=("lane:SA0.0:1", "C:0~C:1", "C:1"), blockers=("C-1", "C-2"), reason="occupied"
+    )
+    leaving_body = {"C-1": {"node": "C:1", "to": "C:0", "route": ("C:1", "C:0")}}
+    assert lane_wait(_plant(held, {"C-2": ("lane:SA0.0:1", "C:1")}, leaving_body), gated) == "gated"
+    # C-2's earlier claim on another zone does not gate it
+    assert lane_wait(_plant(held, {"C-2": ("lane:SA0.0:3",)}, leaving_body), gated) == "leaving"

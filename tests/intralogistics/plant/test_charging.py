@@ -31,9 +31,9 @@ from simulatte.intralogistics.events import (
     MissionConcluded,
     MissionConfirmed,
     MissionRevoked,
-    TrafficReleased,
     MissionStarted,
     ParkingLeft,
+    TrafficReleased,
 )
 from simulatte.intralogistics.lanes import lane_route
 from simulatte.intralogistics.mission import Mission

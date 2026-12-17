@@ -446,8 +446,8 @@ fixed demand."""
 
 def test_point_vehicles_give_the_small_plant_with_point_vehicles() -> None:
     """The small reference plant with ``POINT_VEHICLES`` (length and gap 0, no width, no passing speed), the named
-    policies and its fixed demand, run to 3600, has the digest of the plant with point vehicles: the overrides restore
-    its results."""
+    policies and its fixed demand, run to 3600, has the digest of the small plant with point vehicles,
+    :data:`POINT_DIGEST`."""
     config = sr01_config().with_overrides(POINT_VEHICLES)
     env = plant_environment(config)
     controller = named_controller(config, area_assignment="AssignAtRelease")
