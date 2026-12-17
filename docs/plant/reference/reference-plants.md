@@ -29,12 +29,34 @@ Each function returns a new `PlantConfig` with every count given. Change one lik
 - **Fixed compositions.** Every order has the same composition, made by `FixedComposer`, so build the plant with
   `demand=builtin_demand(composer=FixedComposer())`. To draw compositions from profiles instead, replace
   `demand` as [automatic profiles](profiles.md#automatic-profiles) shows.
-- **Point vehicles.** Every vehicle has a `vehicle_length` and a `min_gap` of 0.
+- **Vehicles with a body.** Every vehicle has a `vehicle_length` of 2.0 m, a `vehicle_width` of 0.8 m and a
+  `min_gap` of 0.5 m, and the network has a `passing_speed` of 0.5 m/s: a vehicle slows to it on an arc where it
+  passes an oncoming one. To run a plant with [point vehicles](#point-vehicles) instead, override them.
 - **The same vehicles.** Speeds of 1 m/s loaded and unloaded, accelerations of 0.5 m/s², pick-ups and drop-offs
   of 4 s, lifting and descent at 0.5 m/s.
 - **The default pallet and distances**: a pallet of 0.8 by 1.2 by 1.5 m, and 5 m for each of `d_1`, `d_2` and
   `d_3`.
 - **Congestion on**, with `node_capacity` 1.
+
+### Point vehicles
+
+A point vehicle has no length, gap or width, and two vehicles pass on a two-lane strip at no cost in time. Give a
+plant such vehicles by overriding the fleets' body and the passing speed:
+
+```python
+from simulatte.intralogistics.plant import sr01_config
+
+point_vehicles = {
+    **{f"fleets.{fleet}.{name}": 0 for fleet in "ABC" for name in ("vehicle_length", "min_gap")},
+    **{f"fleets.{fleet}.vehicle_width": None for fleet in "ABC"},
+    "network.passing_speed": None,
+}
+config = sr01_config().with_overrides(point_vehicles)
+```
+
+The benchmark scripts of [Checking an installation](#checking-an-installation) take the same overrides with
+`--point-vehicles`. The vehicles' body changes the traffic of the plants with several vehicles, so the results below
+are those of the plants with their bodies.
 
 ## Main figures
 
@@ -143,10 +165,10 @@ prints these figures among others, in two wider tables.
 | small | AssignAtRetrievalStart | 2 / 2 | 26.3 / 56.0 / 42.1 | 3.6 / 6 | 0 |
 | with batteries | AssignAtRelease | 2 / 2 | 26.1 / 56.8 / 42.1 | 1.6 / 6 | 0 |
 | with batteries | AssignAtRetrievalStart | 2 / 2 | 26.5 / 56.0 / 42.1 | 3.2 / 6 | 0 |
-| transverse | AssignAtRelease | 5 / 5 | 52.1 / 56.3 / 58.1 | 9.6 / 18 | 49 |
-| transverse | AssignAtRetrievalStart | 5 / 5 | 51.8 / 60.8 / 58.1 | 11.2 / 18 | 51 |
-| load | AssignAtRelease | 181 / 181 | 36.2 / 102.0 / 56.7 | 16.5 / 99 | 2823 |
-| load | AssignAtRetrievalStart | 181 / 181 | 36.2 / 101.5 / 56.7 | 21.4 / 103 | 2906 |
+| transverse | AssignAtRelease | 5 / 5 | 53.5 / 58.4 / 61.9 | 9.6 / 17 | 67 |
+| transverse | AssignAtRetrievalStart | 5 / 5 | 53.6 / 60.2 / 61.9 | 11.2 / 18 | 64 |
+| load | AssignAtRelease | 181 / 181 | 36.6 / 102.5 / 60.6 | 16.7 / 101 | 4706 |
+| load | AssignAtRetrievalStart | 181 / 181 | 36.7 / 102.2 / 60.6 | 21.6 / 101 | 4763 |
 
 No run has a late order, a stuck wait or a deadlock.
 
@@ -157,7 +179,8 @@ No run has a late order, a stuck wait or a deadlock.
 - **The load reference plant** draws its demand. Its hash is the same across interpreters on one platform and can
   differ on another platform. Where it differs, the orders differ, and so do the counts and the means. Expect the
   pattern and not the digits: no failure, no deadlock, no late order, and a few pallets more in the rack under
-  `AssignAtRetrievalStart`.
+  `AssignAtRetrievalStart`. A run on another seed can report a stuck wait that ends before the run does. That is
+  not a failure.
 
 A figure that differs where the hash is equal is a difference in the plant or in your configuration, and is worth
 reporting.
