@@ -575,13 +575,17 @@ def passings_of(request: ClaimRequest) -> tuple[Passing, ...]:
 
 
 class TestPassingCap:
+    segment = Segment(Node("a", 0, 0), Node("b", 10, 0), 10.0, True)
+
+    def test_the_cap_of_a_stretch_shorter_than_the_segment(self) -> None:
+        assert Passing(self.segment, 2.5, 0.5).cap(1.0) == pytest.approx(0.8)
+
     @pytest.mark.parametrize(
         ("stretch", "passing_speed", "cap"),
-        [(2.5, 0.5, 0.8), (10.0, 0.5, 0.5), (2.5, 1.0, 1.0), (2.5, 2.0, 1.0)],
+        [(10.0, 0.5, 0.5), (2.5, 1.0, 1.0), (2.5, 2.0, 1.0)],
     )
-    def test_the_cap_of_a_segment(self, stretch: float, passing_speed: float, cap: float) -> None:
-        segment = Segment(Node("a", 0, 0), Node("b", 10, 0), 10.0, True)
-        assert Passing(segment, stretch, passing_speed).cap(1.0) == pytest.approx(cap)
+    def test_the_exact_caps(self, stretch: float, passing_speed: float, cap: float) -> None:
+        assert Passing(self.segment, stretch, passing_speed).cap(1.0) == cap
 
 
 class TestPassingGrant:

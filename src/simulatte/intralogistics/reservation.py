@@ -133,7 +133,8 @@ class ReservationController:
         passing_speed: The speed, in metres per unit of simulation time, at which a vehicle passes an oncoming one on a
             segment that opposite traffic may pass on. When the controller grants a claim with such a segment that
             another vehicle holds in the opposite direction, the grant carries a :class:`Passing` for the segment,
-            as long as the two vehicles need to get past each other; the default None applies no passing speed.
+            whose stretch is the mean of the two vehicles' length plus gap, at most the segment's length; the default
+            None applies no passing speed.
 
     Raises:
         TypeError: `no_corridor` is a single string.
@@ -590,8 +591,8 @@ class ReservationController:
     def _passings(self, agv: AGV, items: Sequence[ClaimItem]) -> tuple[Passing, ...]:
         """The passes `agv` makes on the segments of `items`, in claim order, given the holdings before the grant.
 
-        On a segment that opposite traffic may pass on, the stretch is the mean extent of the two vehicles, as long as
-        the segment at most; the largest over the holders in the opposite direction counts.
+        On a segment that opposite traffic may pass on, the stretch is the mean of the two vehicles' length plus gap, at
+        most the segment's length; the largest over the holders in the opposite direction counts.
         """
         assert self._passing_speed is not None
         found: list[Passing] = []

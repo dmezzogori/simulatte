@@ -46,7 +46,8 @@ class Passing:
 
     Attributes:
         segment: The segment on which the vehicle passes.
-        stretch: The length of the slow stretch, in metres: more than 0 and at most the segment's length.
+        stretch: The length of the slow stretch, in metres: the mean of the two vehicles' length plus gap, at most the
+            segment's length, and more than 0.
         speed: The passing speed of the controller, in metres per unit of simulation time.
     """
 
