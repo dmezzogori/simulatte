@@ -676,9 +676,9 @@ staging row meets it (the reference policies keep one active mission per aisle a
 without the row rule two C vehicles deadlock on the dock node of a dock with one staging area, the node before row 2's
 junction); two vehicles of one fleet with an active battery can deadlock under `WaitOnly` where one leaves its station
 to park while the other leaves the parking area to charge (resolved under `StandardTrafficPolicy`); a route that crosses a rack aisle can deadlock
-under `WaitOnly` with a vehicle waiting for that aisle (the diagnosis' shape is `aisle_crossing`; about 1 run in 10 of
-the large reference plant with four shared AB vehicles, none under `StandardTrafficPolicy`,
-`benchmarks/plant_deadlock_survey.py`); `validate` warns (`vehicle_blocks_junction`) when `vehicle_length + min_gap`
+under `WaitOnly` with a vehicle waiting for that aisle (the diagnosis' shape is `aisle_crossing`); the large reference
+plant with four shared AB vehicles deadlocks on a backbone in about 1 run in 10 under `WaitOnly` and in none under
+`StandardTrafficPolicy` (`benchmarks/plant_deadlock_survey.py --family sr04-shared`); `validate` warns (`vehicle_blocks_junction`) when `vehicle_length + min_gap`
 exceeds the way from a service point to its junction, but not when it exceeds the 1 m and 2 m last legs of a rest move;
 a vehicle at rest on a two-lane backbone node holds no floor behind it; `cross_aisle_capacity` 1 in a transverse warehouse reopens a deadlock; `build_plant`
 refuses an environment whose warm-up is not `run.warm_up`; the plant uses the environment's seed, not `run.seed`; a

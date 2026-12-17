@@ -38,15 +38,17 @@ under shared management of A and B. Keep `WaitOnly` for the reference plants as 
 must not depend on a heuristic that breaks deadlocks.
 
 **The figure.** A variant of the load reference plant with four vehicles in each fleet, three lines and six
-docks deadlocks in every run under `WaitOnly` and in none under `StandardTrafficPolicy`:
+docks deadlocks in all of its 30 runs under `WaitOnly` and in none of the first 28 under
+`StandardTrafficPolicy`:
 
 ```bash
 uv run --all-extras python benchmarks/plant_deadlock_survey.py --family sr04x-drawn --area-assignment AssignAtRelease
-uv run --all-extras python benchmarks/plant_deadlock_survey.py --family sr04x-drawn --area-assignment AssignAtRelease --traffic standard
+uv run --all-extras python benchmarks/plant_deadlock_survey.py --family sr04x-drawn --area-assignment AssignAtRelease --traffic standard --first 28
 ```
 
-The families `sr04-battery` and `sr04-shared` of the same script show the other two shapes, each in a small share
-of their runs.
+In the same script, the family `sr04-battery` deadlocks in the swap of charging and parking in a small share of
+its runs, and `sr04-shared`, four vehicles in a shared fleet A and B, deadlocks on a backbone in about one run in
+ten. Neither deadlocks under `StandardTrafficPolicy`.
 
 **`StandardTrafficPolicy` is not a guarantee.** It resolves the deadlocks of those three families, at a price in
 run time where it acts. It does not resolve every case:
