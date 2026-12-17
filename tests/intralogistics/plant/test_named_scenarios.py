@@ -444,18 +444,36 @@ POINT_DIGEST = "a388e35ec485b8a6fa5dbf759cec18532f704fab478b6faa8d38b1ddd9b5be59
 fixed demand."""
 
 
-def test_point_vehicles_give_the_small_plant_with_point_vehicles() -> None:
-    """The small reference plant with ``POINT_VEHICLES`` (length and gap 0, no width, no passing speed), the named
-    policies and its fixed demand, run to 3600, has the digest of the small plant with point vehicles,
-    :data:`POINT_DIGEST`."""
-    config = sr01_config().with_overrides(POINT_VEHICLES)
+def point_vehicles_digest(config: PlantConfig) -> str:
+    """The digest of `config` with ``POINT_VEHICLES`` (length and gap 0, no width, no passing speed), the named
+    policies and its fixed demand, run to 3600 with no failure."""
+    config = config.with_overrides(POINT_VEHICLES)
     env = plant_environment(config)
     controller = named_controller(config, area_assignment="AssignAtRelease")
     plant = build_plant(env, config, controller=controller, demand=builtin_demand(composer=FixedComposer()))
     env.enable_digest()
     steps = checked_run(plant, steps=STEPS)()
     assert env.now == plant.horizon == 3600.0 and env.failure is None and steps < STEPS
-    assert env.fingerprint().digest == POINT_DIGEST
+    digest = env.fingerprint().digest
+    assert digest is not None
+    return digest
+
+
+def test_point_vehicles_give_the_small_plant_with_point_vehicles() -> None:
+    """The small reference plant with point vehicles, the named policies and its fixed demand, run to 3600, has the
+    digest :data:`POINT_DIGEST`."""
+    assert point_vehicles_digest(sr01_config()) == POINT_DIGEST
+
+
+TRANSVERSE_POINT_DIGEST = "5e8ce30e1ede667a78487a75eff7ac249f3205a1181166ea351b2994f6d91fac"
+"""The digest of the transverse plant with an order every 300 s and point vehicles that pass at no cost, with the named
+policies. Its vehicles share the two-lane backbones and end aisles, which the small plant's do not."""
+
+
+def test_point_vehicles_give_the_transverse_plant_with_point_vehicles() -> None:
+    """The transverse plant with an order every 300 s (:func:`sr03a_d_config`) and point vehicles, the named policies,
+    run to 3600, has the digest :data:`TRANSVERSE_POINT_DIGEST`."""
+    assert point_vehicles_digest(sr03a_d_config()) == TRANSVERSE_POINT_DIGEST
 
 
 _HASH_SEED_SCRIPT = """
