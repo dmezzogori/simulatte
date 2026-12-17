@@ -667,6 +667,19 @@ class TestPassingGrant:
         w.ask("A", (segment, "forward"))
         assert passings_of(w.ask("B", (segment, "backward"))) == ()
 
+    @pytest.mark.parametrize("second", ["point", "body"])
+    def test_a_point_and_a_body_pass_over_half_the_body(self, second: str) -> None:
+        # A point vehicle meets one of 2.5 m of length and gap: whichever is granted the segment second is slowed
+        # over the mean of the two extents, 1.25 m.
+        agvs: dict[str, str | tuple[str, AGVType]] = {"point": ("N1", body(0.0, 0.0)), "body": ("N2", body(2.0))}
+        w = world(passing_row, agvs, place=False, node_capacity=2, passing_speed=0.5)
+        segment = w.seg("N1", "N2")
+        first = "body" if second == "point" else "point"
+        direction = {"point": "forward", "body": "backward"}
+        assert passings_of(w.ask(first, (segment, direction[first]))) == ()
+        (passing,) = passings_of(w.ask(second, (segment, direction[second])))
+        assert passing.stretch == 1.25
+
     def test_nothing_is_passed_without_a_passing_speed(self) -> None:
         w = self.meeting(passing_speed=None)
         segment = w.seg("N1", "N2")
