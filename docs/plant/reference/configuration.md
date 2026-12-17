@@ -259,9 +259,15 @@ capacity.
 
 A charging station has as many places as its fleet has vehicles; that is not a field.
 
-`passing_speed` has no default and nothing fills it. It acts only under `congestion`, and [validation](#validation)
-warns when it is set while every vehicle is a point, where it has no effect. To switch it off in a sweep, give a value
-above the vehicles' speed, which gives the results of an absent one.
+`passing_speed` has no default and nothing fills it. It acts only under `congestion`, on the two-lane arcs of the
+backbones and of the cross and end aisles, by the rule of
+[Traffic control](../../intralogistics/reference/traffic.md#passing-speed). [Validation](#validation) warns when it
+is set while every vehicle is a point, where it has no effect.
+
+An experiment's parameter cannot be absent. To switch the rule off in a sweep, give the vehicles' highest speed,
+`v_loaded` or `v_unloaded`, or more: no vehicle is slowed to a speed it does not exceed, so the results are those
+of an absent `passing_speed`. [Run a plant experiment](../how-to/run-an-experiment.md#sweep-the-passing-speed)
+shows such a sweep.
 
 ## Fleets
 
@@ -294,8 +300,9 @@ Fields of `VehicleConfig`, at `fleets.A.<name>`, `fleets.B.<name>` and `fleets.C
 `vehicle_width` changes only how a vehicle is drawn. Under shared management A and B must give the same width; one
 given and one absent is a disagreement.
 
-With the default length of 0 a vehicle is a point. [Known limits](known-limits.md#vehicles-with-a-length) says
-what is known of a positive length.
+With the default length and gap of 0 a vehicle is a point: it releases a node the instant it leaves it, and a
+passing speed does not slow it. [Known limits](known-limits.md#vehicles-with-a-length) says what a vehicle with a
+length can meet, and [validation](#validation) warns about one too long for a service point.
 
 ## Energy
 

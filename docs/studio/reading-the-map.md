@@ -32,11 +32,13 @@ shows that wait, without playing through its start.
 ## The floor
 
 - **Lanes** are the grey strips along the arcs of the network. A one-way lane carries chevrons along its
-  direction.
+  direction. A two-way lane carries a mark at each end, pointing out of it, from the zoom at which node ids
+  appear.
 - **Lane width is nominal.** A layout declares no lane width, so the map draws a lane a little wider than the
   widest vehicle, and twice as wide where vehicles can pass. It is a drawing aid: the simulation does not read
   it.
-- **Nodes** are small circles with their ids. They are shown when you zoom in, and hidden when zoomed out.
+- **Nodes** are small circles, drawn when vehicles are at their real size. Their ids appear from a closer zoom;
+  see [Two levels of detail](#two-levels-of-detail). A selected node is drawn with its id at any zoom.
 - **The scale bar** at the bottom left shows a round length in metres for the current zoom.
 
 ## Vehicles
@@ -58,6 +60,32 @@ fleets, each vehicle has a **stripe at its tail** in the colour of its fleet; wi
 
 Each vehicle has a short label. Zoomed in, the label also says what the vehicle is doing, for example
 `A-1 · dropping off`, `AGV-2 · to West-In` or `AGV-1 · waiting 6 s for AGV-2`.
+
+### Two-lane arcs
+
+Where vehicles can pass, on an arc declared with `passing=True`, the lane is drawn twice as wide and vehicles at
+real size keep to the right, seen in their direction of travel. Two vehicles that pass are drawn side by side.
+
+![Two vehicles on a two-lane backbone of a plant, going opposite ways: each is drawn in the right-hand half of the strip, side by side](../assets/studio/map-passing.png)
+
+<!-- The harness shot `plant-passing-true` (node studio/harness/render.mjs), cut by scripts/docs/studio_screenshots.mjs: the fixture plant-passing of studio/fixtures/map, the transverse reference plant with ten fixed orders and the configuration's seed, recorded by `record_passing` of tests/fixtures/traces/generate_map_frames.py, at t = 797 s. -->
+
+- **Moving.** A vehicle on such an arc is drawn half a lane to the right of the line of nodes, for the whole arc,
+  whether or not it meets another vehicle.
+- **At rest along the strip.** A vehicle at rest on a node of the strip, heading along it either way, is drawn
+  in the right-hand lane of its heading, so a vehicle that stops does not move sideways.
+- **About to take the strip.** A vehicle at rest on such a node that came from a side arc and whose next leg runs
+  along the strip is drawn already turned towards that leg, in its lane. The detail still gives its recorded
+  heading.
+- **Side by side.** Vehicles at rest that would be drawn at the same point of such a node are spread across their
+  heading, in the order of their ids: two half a lane either side of the line of nodes, more evenly over the same
+  width.
+- **At a node** a vehicle changes lane at once, as its heading changes.
+
+The label, the ring, the wait line, the route of a selected vehicle, the place a click picks and the point that
+focus centres on all follow the vehicle where it is drawn. The detail gives the recorded position. When vehicles
+are symbols they are drawn on the line of nodes. A recording made by an older version is drawn the same way,
+since the lanes are read from its layout.
 
 ## Facilities
 
@@ -123,7 +151,7 @@ the closed end of the docks: `yard · 2 trucks`.
 
 ## Two levels of detail
 
-The zoom chooses between two ways of drawing.
+The zoom chooses between two ways of drawing, and from a closer zoom adds the node ids.
 
 ![The fitted map of the plant: vehicles and small facilities are symbols](../assets/studio/map-symbols.png)
 
@@ -138,7 +166,12 @@ label says what it is doing.*
 <!-- Both made by scripts/docs/studio_screenshots.mjs from examples/plant_mini.py (the environment's seed, 0), at t = 2,240 s. -->
 
 The map switches to real sizes at the zoom where the longest vehicle is as long as its symbol, so a vehicle
-never changes size at the switch.
+never changes size at the switch. The longer the vehicles, the sooner that comes: a map whose vehicles are 2 m
+long can open at real size when it is fitted to the window.
+
+Node ids and the marks of two-way lanes appear from the zoom at which a metre is as long as a vehicle symbol, and
+not before the switch to real sizes. With vehicles of 1 m or less the two zooms are the same. With longer vehicles
+the map is first drawn at real size without node ids, so that a fitted map is not covered by them.
 
 Names, counts and node ids never overprint one another: a text with no free place among the other texts is
 hidden. Zoom in to bring it back, or read it in the Overview panel. A text can lie over the floor, the nodes and
@@ -230,7 +263,12 @@ floor.
 
 ## Limits
 
-- A vehicle moves on the straight line between two nodes.
+- A vehicle moves on the straight line between two nodes, or half a lane beside it on a
+  [two-lane arc](#two-lane-arcs).
+- Vehicles can still be drawn over one another on a two-lane strip. A vehicle at rest across the strip, with no
+  next leg along it or with no known heading, is drawn on the line of nodes, and passing traffic is drawn over it.
+  Vehicles at rest on one node with different headings can overlap in part. A vehicle with a length that stops on
+  a node with room for more than one holds no floor behind it, so another vehicle can be drawn over its tail.
 - The SKU of a pallet on a vehicle is not recorded. The Overview and the detail name the pallet by its id.
 - A wait line goes to the blockers known when the wait started, and does not follow them if they change.
 - With about 1,000 vehicles the map takes longer than a screen refresh to draw, and playback is less smooth.

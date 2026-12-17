@@ -95,9 +95,10 @@ does not enforce: at most one active mission in a staging row and in a rack aisl
 
 Both leave out `agv` itself. A vehicle counts in the row or aisle of the node its motion goes to, so a vehicle
 that leaves one is out of it from its departure, when `ROW_LEFT` or `AISLE_LEFT` is raised. A policy that gives
-`agv` no mission into a held row or aisle never makes a vehicle wait for one;
+`agv` no mission into a held row or aisle never sends two vehicles to one;
 [known limits](known-limits.md#a-policy-that-sends-several-vehicles-to-one-row-or-aisle) says what happens
-otherwise.
+otherwise. A vehicle with a length holds the row's or the aisle's zone until its body has left, a few seconds after
+its departure, so a vehicle sent there at once can wait briefly outside.
 
 ## Fleets and routes
 

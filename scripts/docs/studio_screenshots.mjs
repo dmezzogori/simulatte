@@ -3,7 +3,7 @@
 // Makes the Studio screenshots of the documentation and writes them to <out-dir>, by default docs/assets/studio
 // (the two of the home page and the Get started quickstart then go to docs/assets). It records runs with the pages'
 // own programs and the scripts in examples/, serves them with `simulatte view` and `simulatte studio`, and captures
-// the pages with Playwright's Chromium. Two map frames come from the render harness (studio/harness/render.mjs).
+// the pages with Playwright's Chromium. Three map frames come from the render harness (studio/harness/render.mjs).
 // With group names after the directory it makes those groups only.
 //
 // Before running it: `uv sync --all-extras`, `pnpm --dir studio install --frozen-lockfile`,
@@ -21,7 +21,8 @@
 //                studio-plant-mini.png: examples/plant_mini.py (the environment's seed, 0), t = 2,240 s
 //   model        studio-*.png: the model of docs/studio/running-a-model.md in a temporary project, seed 0, and the
 //                experiment of docs/studio/experiments.md
-//   harness      map-wait.png, map-yard.png: the harness shots corridor-true and plant-yard-symbol, cut to their content
+//   harness      map-wait.png, map-yard.png, map-passing.png: the harness shots corridor-true, plant-yard-symbol and
+//                plant-passing-true, cut to their content
 //
 // A page shows an image about 700 pixels wide. So the window is no wider than it must be: 1000 pixels for a whole
 // window, and for a map alone the width at which the canvas is 720 pixels. An image that would still be scaled to
@@ -78,11 +79,13 @@ const MODEL_TIME = 300;
 /** The entries of the lists "Side A recording" and "Side B recording" for studio-compare.png. */
 const COMPARE = [1, 11];
 /**
- * The rectangles cut out of the two harness frames, in pixels of the frames: the two vehicles and the siding of the
- * corridor, and the end of the plant with the staging areas, the dock and the yard.
+ * The rectangles cut out of the three harness frames, in pixels of the frames: the two vehicles and the siding of the
+ * corridor, the end of the plant with the staging areas, the dock and the yard, and the two vehicles that pass on
+ * the backbone of interface A.
  */
 const WAIT_CUT = {x: 300, y: 110, width: 1800, height: 580};
 const YARD_CUT = {x: 520, y: 370, width: 1400, height: 400};
+const PASSING_CUT = {x: 880, y: 300, width: 800, height: 400};
 
 const uv = (args, cwd) => execFileSync("uv", ["run", "--project", root, ...args], {cwd, stdio: ["ignore", "pipe", "inherit"]});
 
@@ -407,12 +410,13 @@ try {
     }
   }
 
-  // Two map frames from the render harness (device scale 2), each cut to the part of the frame that holds the map.
+  // Three map frames from the render harness (device scale 2), each cut to the part of the frame that holds the map.
   if (wanted("harness")) {
     const frames = join(work, "harness");
     execFileSync("node", [join(root, "studio/harness/render.mjs"), frames], {stdio: ["ignore", "ignore", "inherit"]});
     await cut(join(frames, "corridor-true.png"), join(out, "map-wait.png"), 2, WAIT_CUT);
     await cut(join(frames, "plant-yard-symbol.png"), join(out, "map-yard.png"), 2, YARD_CUT);
+    await cut(join(frames, "plant-passing-true.png"), join(out, "map-passing.png"), 2, PASSING_CUT);
   }
 } finally {
   await browser.close();

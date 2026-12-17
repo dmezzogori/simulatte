@@ -4,7 +4,41 @@ All notable changes to Simulatte are documented here.
 
 ## Unreleased
 
+### Added
+
+- **A passing speed.** `ReservationController(passing_speed=None)`: with a speed given, a vehicle granted a segment
+  of an arc declared `passing=True` while another vehicle holds it in the opposite direction crosses that segment
+  under a lower speed cap, the one that covers a stretch of the mean of the two vehicles' length plus gap at the
+  passing speed and the rest at its usual speed. The decision is taken at the grant and travels with it as
+  `Granted.passings`, a tuple of the new `Passing(segment, stretch, speed)`. `None`, the default, changes nothing.
+  Routers, estimates, the sizer and energy reserves ignore passing.
+- **Bodies in the plant.** `network.passing_speed` (m/s, optional, off when absent, no default) and
+  `fleets.<f>.vehicle_width` (m, optional, for drawing only; under shared management A and B must agree on it).
+  `validate` gives two new warnings: `vehicle_blocks_junction`, for a fleet whose `vehicle_length + min_gap` is
+  above the distance from a service point it uses to its junction, and `passing_speed_unused`, for a passing speed
+  while every vehicle is a point.
+- `benchmarks/plant_reference_table.py` and `benchmarks/plant_deadlock_survey.py` take `--point-vehicles`, which
+  runs the reference plants with the point vehicles of 0.19.0 (refused with `--family swap`).
+
+### Changed
+
+- **Studio draws two-lane traffic in two lanes.** At true size a vehicle on an arc where vehicles can pass is drawn
+  half a lane to the right of the line of nodes in its direction of travel; a vehicle at rest about to take such an
+  arc is drawn already turned towards it; vehicles at rest on one node of such a strip are drawn side by side. Its
+  label, ring, wait line, route, picking and focus follow. Node ids and the marks of two-way lanes appear from the
+  zoom at which a metre is as long as a vehicle symbol, and not before true size, so a map whose vehicles are
+  longer than 1 m opens at true size without them.
+
 ### Changed (breaking)
+
+- **The reference plants have vehicles with a body.** In `sr01_config()` to `sr04_config()` every vehicle is 2.0 m
+  long and 0.8 m wide with a gap of 0.5 m, and `network.passing_speed` is 0.5 m/s. Their configuration hashes
+  change, and so do the results of the plants where vehicles share the floor: the transverse plant and the load
+  plant, whose traffic waits rise, and the published table of reference results. The plant examples
+  (`plant_mini.py`, `plant_reference.py`, `plant_warehouse.py`, `plant_user_policy.py`, `plant_realistic.py`)
+  build the same vehicles, so their output and recordings change too. The overrides
+  `fleets.<f>.vehicle_length = 0`, `fleets.<f>.min_gap = 0`, `fleets.<f>.vehicle_width = None` for A, B and C,
+  and `network.passing_speed = None` give back the configurations and results of 0.19.0.
 
 - Every `Problem.rule` of the plant is a plain name (`invalid_value`, `high_utilization`, ...), also in the
   bracketed label of `str(problem)` and of `ConfigError`. The plant's configuration reference lists them and the

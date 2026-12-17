@@ -249,7 +249,8 @@ the node `SA0.0:1.1` and `(2, 10)` the node `SA0.0:3.11`.
 | every other node | `node_capacity` (1 by default) |
 
 A connection admits one vehicle at a time, shared by both directions. The arcs between consecutive backbone
-nodes and along a cross or end aisle allow passing.
+nodes and along a cross or end aisle allow passing, which costs time when `network.passing_speed` is set; see
+[fixed rules](fixed-rules.md#traffic).
 
 A staging row and a rack aisle are also [zones](#node-ids) of capacity 1.
 [Fixed rules](fixed-rules.md#traffic) states what that means for the vehicles, with the other traffic rules, and

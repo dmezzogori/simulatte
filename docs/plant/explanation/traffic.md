@@ -54,12 +54,14 @@ so that the way out stays free.
 **Backbones have two lanes.** The three backbones carry the traffic of every fleet between the lines, the racks,
 the staging areas and the docks. A vehicle held out of a row waits on a backbone node. With one lane, that
 waiter, the vehicle leaving the row through the same node and a vehicle passing by would block one another at
-once. So every backbone node holds two vehicles, and vehicles pass each other between backbone nodes.
+once. So every backbone node holds two vehicles, and vehicles pass each other between backbone nodes. A pass
+costs time when the plant has a passing speed, as the reference plants do; see
+[fixed rules](../reference/fixed-rules.md#traffic).
 
 **The reference policies do not queue vehicles.** Beyond what the network enforces, the reference mission
-policies give a vehicle no mission into a row or an aisle that another vehicle is using. No vehicle of theirs
-ever waits for a row, and few wait for an aisle. The node before a junction therefore stays free most of the
-time.
+policies give a vehicle no mission into a row or an aisle that another vehicle is using, so they never send two
+vehicles to one. A vehicle of theirs waits for a row only briefly, while the body of the vehicle leaving it clears
+the zone, and few wait for an aisle. The node before a junction therefore stays free most of the time.
 
 These three measures remove the common deadlocks. They do not make the network free of deadlock, because
 capacity is finite everywhere: two lanes can fill, and a route can pass through a zone on its way somewhere else.

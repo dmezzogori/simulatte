@@ -63,6 +63,27 @@ The plant's identifiers are plain words.
 - The plant benchmarks take `sr01`, `sr02`, `sr03a-constant` and `sr04` as scenario names, `--load-observation`
   for `--sr04-observation` and `--policy no-aisle-reservation` for `--policy as-first-worded`.
 
+The reference plants have vehicles with a body: 2.0 m long, 0.8 m wide, a gap of 0.5 m, and a passing speed of
+0.5 m/s on the two-lane arcs. Their configuration hashes change, and so do the results of the plants where vehicles
+share the floor, and the output and recordings of the plant examples, which build the same vehicles. To run a
+reference plant with the point vehicles of 0.19 and get its results back, override the bodies and the passing
+speed:
+
+```python
+from simulatte.intralogistics.plant import sr01_config
+
+point_vehicles = {
+    **{f"fleets.{fleet}.{name}": 0 for fleet in "ABC" for name in ("vehicle_length", "min_gap")},
+    **{f"fleets.{fleet}.vehicle_width": None for fleet in "ABC"},
+    "network.passing_speed": None,
+}
+config = sr01_config().with_overrides(point_vehicles)
+```
+
+The benchmark scripts `plant_reference_table.py` and `plant_deadlock_survey.py` take the same overrides with
+`--point-vehicles`. Code that expects `validate` to return at most the warning `end_aisle_deadlock` can now also
+meet `vehicle_blocks_junction` and `passing_speed_unused`.
+
 ## From 0.18
 
 A production model, with a shop floor, servers, a pool, release policies and dispatching rules, runs unchanged.

@@ -61,7 +61,13 @@ the drawing of a kind.
 
 `packages/scene/src/draw/` has one drawing function for each kind, the picking, and every colour and pixel
 size in `palette.ts`. One number, the zoom in pixels per metre, chooses between symbols of fixed size and true
-footprints (`detailAt`).
+footprints (`detailAt`), and whether node ids and the marks of two-way lanes show (`floorMarksAt`: at true size
+and with a metre at least as long as a vehicle symbol).
+
+At true size a vehicle is drawn at `VehicleItem.drawn`, which `map/lanes.ts` derives from the layout: half a lane
+to the right on a two-lane strip, turned towards its next leg, or spread beside the vehicles at rest on the same
+node. Everything attached to a vehicle (label, ring, wait line, route, picking, focus) goes through
+`vehicleFrame`, so it follows the drawn place; the model's `x` and `y` are the recorded position.
 
 The legend's swatches are drawn by the same functions on a 2D canvas, so a change to a sprite changes the
 legend with it.
@@ -77,14 +83,14 @@ it stays free.
 
 Three caches keep the frame time flat as a model grows. Change them with care:
 
-- **The static map.** What depends only on the layout (strips, nodes, lane width, the zoom threshold) is
-  computed once for each layout object. A layout must therefore not be mutated in place.
+- **The static map.** What depends only on the layout (strips, nodes, lane width, the zoom threshold, the index
+  of two-lane strips) is computed once for each layout object. A layout must therefore not be mutated in place.
 - **The fill of holders.** The occupied, reserved and leaving positions of a rack, a staging area or a dock
   are recomputed only when the recorded maps they come from are new objects. This relies on the trace reader
   replacing a map on every change and never editing one.
 - **The static layer.** The floor and the frames of racks, staging areas and docks are drawn into one layer
-  that is redrawn only when its signature changes: the camera, the canvas size, the level of detail or the
-  layout.
+  that is redrawn only when its signature changes: the camera, the canvas size, the level of detail, whether
+  the floor's marks show, or the layout.
 
 ## The protocol
 

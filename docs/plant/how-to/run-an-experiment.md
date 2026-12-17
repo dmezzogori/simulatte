@@ -290,3 +290,37 @@ lists each replication without a result, with its failure kind, the time it stop
 and its diagnosis.
 
 One process owns the project's store at a time: close Studio before you run an experiment in the same project.
+
+## Sweep the passing speed
+
+The reference plants slow a vehicle to `network.passing_speed`, 0.5 m/s, on an arc where it passes an oncoming
+one. To measure what that costs, give the model a parameter for it, in place of the class `Params` of
+`model.py`:
+
+```python
+@dataclass(frozen=True)
+class Params:
+    energy__E_max: float = 0.5
+    network__passing_speed: float = 0.5  # the path network.passing_speed of plant.json
+    charging: str = "ThresholdThenFull"
+```
+
+and give the experiment one configuration for each value, in place of the configurations of
+`battery.experiment.json`:
+
+```json
+{
+  "configurations": {
+    "explicit": [
+      {"label": "passing 0.5", "parameters": {"network__passing_speed": 0.5}},
+      {"label": "passing 0.25", "parameters": {"network__passing_speed": 0.25}},
+      {"label": "off", "parameters": {"network__passing_speed": 1.0}}
+    ]
+  }
+}
+```
+
+A parameter cannot hold `None`, so "off" is the vehicles' speed, 1.0 m/s: no vehicle is slowed to a speed it does
+not exceed, and the results are those of a plant with no passing speed.
+[The configuration](../reference/configuration.md#network) states the field and
+[Traffic control](../../intralogistics/reference/traffic.md#passing-speed) the rule.

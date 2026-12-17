@@ -32,7 +32,8 @@ is a corridor, and `BAY` and `X` form a dead-end branch.*
 
 - A **node** admits as many vehicles as its capacity, 1 unless you declare more.
 - A **segment** is the floor between two adjacent nodes: one segment for an arc and its way back. Vehicles on
-  it all travel the same way, unless the arc is declared with `passing=True`.
+  it all travel the same way, unless the arc is declared with `passing=True`. Vehicles then pass each other
+  there, at no cost unless the controller has a [passing speed](../reference/traffic.md#passing-speed).
 - A **zone** is a set of nodes and segments that you declare with the network; at most its capacity of
   vehicles may hold any of them. An intersection that admits one vehicle at a time is a zone.
 - A **corridor** is derived for you: a chain of segments without `passing` between two nodes where vehicles can get

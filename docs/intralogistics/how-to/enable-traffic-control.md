@@ -53,7 +53,8 @@ is a deadlock, and a deadlock that cannot be broken fails the run. Deadlocks com
 one vehicle to let another by.
 
 - **Give vehicles a place to pass.** A siding, a second way between two junctions, lets opposite traffic pass. So
-  does an arc declared with `passing=True` whose end nodes hold two vehicles.
+  does an arc declared with `passing=True` whose end nodes hold two vehicles. A pass costs no time unless you
+  give the controller a [passing speed](../reference/traffic.md#passing-speed).
 - **Give nodes room.** A capacity above 1 on junctions and on bays, the nodes where vehicles are served, lets a
   vehicle wait there without blocking the one that must get past.
 - **Give idle vehicles somewhere to go.** Parking areas off the main routes are where idle vehicles are sent to

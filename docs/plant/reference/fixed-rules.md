@@ -290,6 +290,12 @@ In a transverse warehouse that vehicle waits on an end aisle, which is why
 **Routes.** A route uses existing arcs and never crosses an occupied staging position. Inside a staging row the
 route is the row's own path.
 
+**Passing.** On the two-lane arcs of the backbones and of the cross and end aisles, vehicles going opposite ways
+pass each other. With `network.passing_speed` set, a vehicle granted such an arc while a vehicle going the other
+way holds it crosses the arc more slowly; [Traffic control](../../intralogistics/reference/traffic.md#passing-speed)
+states the rule. A vehicle at rest on a two-lane node holds nothing behind it, so passing it costs nothing, and
+point vehicles never pay. Routes, the sizer and the energy reserve of `EnergyAware` ignore passing.
+
 **Reactions.** What a blocked vehicle does is decided by the traffic policy you choose; see
 [choosing a traffic policy](../explanation/traffic.md#choosing-a-traffic-policy). For every policy, a loaded
 vehicle never gives up, and a deadlock that the policy does not resolve [fails the run](failures.md).
@@ -340,7 +346,8 @@ No policy interrupts a started mission to charge, and the plant does no energy p
   below.
 - Orders have 1 to 33 pallets, a vehicle carries one pallet, and a staging area has 3 rows by 11 columns whatever
   the order size.
-- Vehicles are points by default, and passing on a two-lane backbone costs no room and no time.
+- Two vehicles that meet on a two-lane arc pass each other without moving sideways, and no rule checks their
+  width. Passing costs time only through `network.passing_speed`; see [passing](#traffic).
 - Trucks spend no manoeuvring time, and the yard has no geometry.
 - Not modelled: battery swap, consumption while lifting or idle, diagonal movements in the interfaces, parking
   areas at positions given by hand, a slot that chooses which truck enters next, revocation of an area
