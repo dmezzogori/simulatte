@@ -72,11 +72,11 @@ real size keep to the right, seen in their direction of travel. Two vehicles tha
 
 - **Moving.** A vehicle on such an arc is drawn half a lane to the right of the line of nodes, for the whole arc,
   whether or not it meets another vehicle.
-- **At rest along the strip.** A vehicle at rest on a node of the strip, heading along it either way, is drawn
-  in the right-hand lane of its heading, so a vehicle that stops does not move sideways.
-- **About to take the strip.** A vehicle at rest on such a node that came from a side arc and whose next leg runs
-  along the strip is drawn already turned towards that leg, in its lane. The detail still gives its recorded
-  heading.
+- **At rest, about to take the strip.** A vehicle at rest on a node of the strip whose next leg runs along the
+  strip is drawn turned towards that leg, in its right-hand lane, whatever its recorded heading. A vehicle that
+  came from a side arc is thus drawn already turned. The detail still gives its recorded heading.
+- **At rest along the strip.** Otherwise, a vehicle at rest that heads along the strip, either way, is drawn in
+  the right-hand lane of its heading, so a vehicle that stops does not move sideways.
 - **Side by side.** Vehicles at rest that would be drawn at the same point of such a node are spread across their
   heading, in the order of their ids: two half a lane either side of the line of nodes, more evenly over the same
   width.

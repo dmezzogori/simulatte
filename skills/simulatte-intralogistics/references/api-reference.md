@@ -590,7 +590,8 @@ or nothing. With `passing_speed=s`, a claim granted on a `passing=True` segment 
 opposite direction carries a `Passing(segment, stretch, speed)` in `Granted.passings`: the vehicle crosses that segment
 under the cap `L / (L/v + e (1/s - 1/v))`, `e = min(L, (E1 + E2) / 2)` (`E` = length + min_gap, `v` the arc's cap
 without it); decided at the grant, per segment, for that crossing only. A vehicle at rest on a node of capacity above 1
-holds nothing behind it and is passed free, as are point vehicles; routers and estimates ignore passing. A profile
+holds nothing behind it and is passed free; two point vehicles pass free, a point and a body over half the body's
+extent (the vehicle granted second pays, whichever it is); routers and estimates ignore passing. A profile
 without kinematic limits gets the cap as `speed_limit`, so one that ignores `speed_limit` pays nothing. Node capacity: declared on the network, else the facilities on the node, else `node_capacity`. Fleets register before activation;
 every vehicle type needs `length`. Placing more AGVs on a node than its capacity raises `RuntimeError` at
 activation. Emits `traffic.reserved`, `traffic.released`, `traffic.wait_started`, `traffic.wait_ended`,
@@ -989,7 +990,7 @@ through its `repr`. The part classes, `Dist` (`constant`, `exponential`, `unifor
 The reference plants are functions: `sr01_config()` (the small reference plant), `sr02_config()`, `sr03a_config()`,
 `sr03b_config()` and `sr04_config()` (the large one) each return a new `PlantConfig` with every count given (test data, not a recommended plant; none names a policy;
 vehicles 2.0 m long, 0.8 m wide, gap 0.5 m, `network.passing_speed` 0.5 m/s: override `vehicle_length` and `min_gap` to 0,
-`vehicle_width` and `passing_speed` to None for the point vehicles of 0.19.0),
+`vehicle_width` and `passing_speed` to None for point vehicles),
 and `FixedComposer` (with `FixedComposer.record(*pairs)`, the record of a fixed composition) is the composer they name, used as
 `builtin_demand(composer=FixedComposer())`. `Profiles.automatic(*, profile_count=4, code_shares=..., pallet_shares=...,
 profiles_per_sku_min=1, profiles_per_sku_max=2, profile_seed=9960710, **fields)` is the short form of the demand: a composition

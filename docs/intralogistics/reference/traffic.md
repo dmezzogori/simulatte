@@ -169,7 +169,8 @@ instead of 10 s.
   both are slowed, each on its own segments, and a vehicle can still be slowed on a segment that the other has
   just left.
 - A claim that reaches over several legs, as a claim into a [dead-end branch](#dead-end-branches) does, is
-  judged on all of them when it is granted. A meeting beside a dead end can therefore cost two passes.
+  judged on all of them when it is granted, also on a segment that the oncoming vehicle has not yet left. The
+  vehicle that enters a dead end can therefore be slowed on two segments by one oncoming vehicle.
 - The cap holds for that one crossing. It ends with the crossing, or when the claim is withdrawn or the vehicle
   takes a new route; a new claim is judged again.
 
@@ -177,7 +178,9 @@ instead of 10 s.
 
 - A vehicle at rest on a node with room for more than one: it holds nothing behind it (see
   [What a vehicle holds](#what-a-vehicle-holds)), so there is nothing to pass.
-- Vehicles with a length and a gap of 0: the slow stretch is 0.
+- Two vehicles that both have a length and a gap of 0: the slow stretch is 0. When only one of the two has
+  none, the stretch is half the other's extent, and the vehicle granted the segment second is slowed over it,
+  whichever of the two it is.
 - Everything under `FreeFlowController`, which holds nothing and has no passing speed.
 
 **How the cap reaches the motion.** For a speed profile with kinematic limits the cap lowers the arc's speed in

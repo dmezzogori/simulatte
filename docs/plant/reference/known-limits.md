@@ -142,14 +142,14 @@ model:
   warns about it with the rule `vehicle_blocks_junction`; [validation](configuration.md#validation) gives the
   distances. The reference vehicle's 2.5 m equals the distance from a line or a dock to its junction, so it clears
   that junction as it arrives, with no margin.
-- **A vehicle longer than the last legs of a rest move.** The two halves of a backbone's base and the last legs of
-  the paths to a parking area and to a charging station are 1 m long, and the leg from a base's end to the turn of
-  the parking path is 2 m; [geometry](geometry.md#the-network) gives the paths. All are shorter than the
-  reference vehicle's 2.5 m of length and gap. A vehicle that rests at the end of such a leg leaves its tail on
-  the node before it, which a waiting vehicle may need, and the vehicles behind can stand as a stuck wait to the
-  horizon. `validate` does not warn about it.
-- **A vehicle at rest on a two-lane node holds no floor behind it.** A vehicle that stops on a node with room for
-  more than one releases everything behind it, as
+- **A vehicle longer than the last legs of a rest move.** The halves of a backbone's base and the last legs to a
+  parking area and to a charging station are 1 m long, and the leg from a base's end to the turn of the parking
+  path 2 m ([geometry](geometry.md#the-network)), all below the reference vehicle's 2.5 m. A vehicle that
+  rests at the end of such a leg, on a node that holds one vehicle, leaves its tail on the node before it, and
+  vehicles that need it can stand as a stuck wait to the horizon; `validate` does not warn. With more than
+  one place at a parking area or a station, the next limit applies.
+- **A vehicle at rest on a node with room for more than one holds no floor behind it**: a two-lane backbone node,
+  a parking area or a station with several places. It releases everything behind it, as
   [the traffic rules](../../intralogistics/reference/traffic.md#what-a-vehicle-holds) say. Its body still lies on
   that floor, another vehicle may enter it, and a vehicle that passes it is not slowed by the
   [passing speed](../../intralogistics/reference/traffic.md#passing-speed).

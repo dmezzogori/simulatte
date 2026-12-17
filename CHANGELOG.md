@@ -34,9 +34,10 @@ All notable changes to Simulatte are documented here.
 - **The reference plants have vehicles with a body.** In `sr01_config()` to `sr04_config()` every vehicle is 2.0 m
   long and 0.8 m wide with a gap of 0.5 m, and `network.passing_speed` is 0.5 m/s. Their configuration hashes
   change, and so do the results of the plants where vehicles share the floor: the transverse plant and the load
-  plant, whose traffic waits rise, and the published table of reference results. The plant examples
-  (`plant_mini.py`, `plant_reference.py`, `plant_warehouse.py`, `plant_user_policy.py`, `plant_realistic.py`)
-  build the same vehicles, so their output and recordings change too. The overrides
+  plant, whose traffic waits rise, and the published table of reference results. The plant examples build the
+  same vehicles. The printed output of `plant_realistic.py` and of the program of the how-to "Size a plant"
+  changes; that of `plant_mini.py`, `plant_reference.py`, `plant_warehouse.py` and `plant_user_policy.py` does
+  not, and the recording of `plant_mini.py` shows the new vehicles. The overrides
   `fleets.<f>.vehicle_length = 0`, `fleets.<f>.min_gap = 0`, `fleets.<f>.vehicle_width = None` for A, B and C,
   and `network.passing_speed = None` give back the configurations and results of 0.19.0.
 

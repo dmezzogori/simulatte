@@ -405,8 +405,9 @@ See `examples/intralogistics_components.py`.
   `passing_speed`, a vehicle granted a `passing=True` segment that an oncoming
   vehicle holds crosses it more slowly, for a stretch of the mean of the two
   vehicles' length plus gap (`Granted.passings`); routers and estimates ignore
-  it, and point vehicles and vehicles at rest on a node of capacity above 1 are
-  passed free. Every `AGVType` needs a `length` (and
+  it; vehicles at rest on a node of capacity above 1 are passed free, and two
+  point vehicles too (a point and a body: half the body's extent, paid by the
+  vehicle granted the segment second, whichever it is). Every `AGVType` needs a `length` (and
   optionally `min_gap`), or `register_fleet` raises `ValueError`. Build it before
   the fleet and pass the same instance to every fleet: an environment has one
   network. Node capacities and zones are declared with the network

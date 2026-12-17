@@ -300,9 +300,11 @@ Fields of `VehicleConfig`, at `fleets.A.<name>`, `fleets.B.<name>` and `fleets.C
 `vehicle_width` changes only how a vehicle is drawn. Under shared management A and B must give the same width; one
 given and one absent is a disagreement.
 
-With the default length and gap of 0 a vehicle is a point: it releases a node the instant it leaves it, and a
-passing speed does not slow it. [Known limits](known-limits.md#vehicles-with-a-length) says what a vehicle with a
-length can meet, and [validation](#validation) warns about one too long for a service point.
+With the default length and gap of 0 a vehicle is a point: it releases a node the instant it leaves it, and two
+points pass free. When a point meets a vehicle with a body, the one granted the arc second is slowed over half
+the body's length plus gap; see [fixed rules](fixed-rules.md#traffic).
+[Known limits](known-limits.md#vehicles-with-a-length) says what a vehicle with a length can meet, and
+[validation](#validation) warns about one too long for a service point.
 
 ## Energy
 

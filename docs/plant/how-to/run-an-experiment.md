@@ -293,34 +293,60 @@ One process owns the project's store at a time: close Studio before you run an e
 
 ## Sweep the passing speed
 
-The reference plants slow a vehicle to `network.passing_speed`, 0.5 m/s, on an arc where it passes an oncoming
-one. To measure what that costs, give the model a parameter for it, in place of the class `Params` of
-`model.py`:
+The reference plants slow a vehicle to `network.passing_speed`, 0.5 m/s, on a two-lane arc where it passes an
+oncoming one. This sweep measures what that costs. It does not use the small reference plant: there each fleet
+has one vehicle on an interface of its own, so no two vehicles ever meet on a two-lane arc and every passing
+speed gives the same results. The transverse reference plant, `sr03a_config()`, has two vehicles in each fleet and
+fleets A and B shared, so vehicles meet on the backbones.
+
+Make a second project as in steps 1 and 4, and write its `plant.json` from the transverse plant, with an order
+every 300 s:
+
+```python
+# file: make_transverse.py
+from simulatte.intralogistics.plant import Dist, sr03a_config
+
+config = sr03a_config().with_overrides(
+    {"demand.order_interarrival_time": Dist.constant(300), "run.observation_duration": 2 * 3600}
+)
+config.write("plant.json")
+print("plant.json written")
+```
+
+Copy `model.py` of step 3 and give it a parameter for the passing speed in place of the class `Params`:
 
 ```python
 @dataclass(frozen=True)
 class Params:
-    energy__E_max: float = 0.5
     network__passing_speed: float = 0.5  # the path network.passing_speed of plant.json
     charging: str = "ThresholdThenFull"
 ```
 
-and give the experiment one configuration for each value, in place of the configurations of
-`battery.experiment.json`:
+Then write `passing.experiment.json` and run it as in step 5:
 
 ```json
 {
+  "schema": 1,
+  "name": "passing",
+  "model": "model.py:build",
+  "replications": {"count": 5, "base_seed": 1},
   "configurations": {
     "explicit": [
       {"label": "passing 0.5", "parameters": {"network__passing_speed": 0.5}},
       {"label": "passing 0.25", "parameters": {"network__passing_speed": 0.25}},
       {"label": "off", "parameters": {"network__passing_speed": 1.0}}
     ]
-  }
+  },
+  "kpis": ["fleet-AB/waits", "fleet-AB/blocked_time", "coordinator/b_mission_time_mean"]
 }
 ```
 
+```bash
+uv run simulatte experiment run passing.experiment.json
+uv run simulatte experiment results RUN_ID --baseline "off/base"
+```
+
 A parameter cannot hold `None`, so "off" is the vehicles' speed, 1.0 m/s: no vehicle is slowed to a speed it does
-not exceed, and the results are those of a plant with no passing speed.
-[The configuration](../reference/configuration.md#network) states the field and
+not exceed, and the results are those of a plant with no passing speed. The paired rows give what each passing
+speed costs against it. [The configuration](../reference/configuration.md#network) states the field and
 [Traffic control](../../intralogistics/reference/traffic.md#passing-speed) the rule.
