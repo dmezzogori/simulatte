@@ -76,7 +76,7 @@ The cap holds for the whole arc and gives the time of covering `e` at `s` and th
 - The cap applies to that one crossing. It ends with the crossing, or when the claim is given up or the route is
   replaced; a new claim is judged again.
 - It applies to kinematic profiles as the cap of that arc in the run's plan. For profiles without limits, `v` is the
-  arc's own limit, else the arc's length over its unslowed travel time, and the cap is the `speed_limit` given to
+  arc's length over its unslowed travel time, which already respects the arc's own limit, and the cap is the `speed_limit` given to
   `travel_time` and to the motion description. A custom profile that ignores `speed_limit` pays nothing.
 
 Why the stretch is bounded: with `s` on the whole arc, the cost of a pass follows from how the network is cut. A
