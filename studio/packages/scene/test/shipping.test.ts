@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PreparedFrame } from "@simulatte/playback";
 import { Projector } from "../src/project";
-import { detailAt, type MapModel } from "../src/map/model";
+import { detailAt, floorMarksAt, type MapModel } from "../src/map/model";
 import { PALETTE } from "../src/draw/palette";
 import { describe as describeEntity, type DetailLine } from "../src/map/describe";
 import { overview } from "../src/map/overview";
@@ -334,7 +334,7 @@ function placed(
     nodesById,
     selected: null,
     outlined: new Set(),
-    nodes: map.nodes.filter(() => detail === "true"),
+    nodes: map.nodes.filter(() => floorMarksAt(map, camera.scale)),
     measure: estimateWidth,
   });
   /** The canvas rectangle of a text and of its mark, as the estimator measures it. */

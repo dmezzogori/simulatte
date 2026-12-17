@@ -372,6 +372,15 @@ export const rackStriped = (shape: RackShape): boolean =>
 export const detailAt = (model: MapModel, scale: number): Detail =>
   scale >= model.threshold ? "true" : "symbol";
 
+/**
+ * Whether the floor carries its reading aids: the id of every node and the direction marks of two-way strips. They
+ * need room around them, which depends on the length of a metre on the screen and not on the length of the vehicles,
+ * so they begin at true size and with a metre at least as long as a vehicle symbol: with vehicles of 2 m, true size
+ * begins at half that scale and the aids wait for the other.
+ */
+export const floorMarksAt = (model: MapModel, scale: number): boolean =>
+  scale >= Math.max(model.threshold, SYMBOL_PX.vehicle);
+
 /** The labels of a model by id, built once per model object (the panel asks for hundreds of names per refresh). */
 const labels = new WeakMap<MapModel, ReadonlyMap<string, string>>();
 /** The label of the vehicle or facility with that id, else the id: every name the panel and the detail print. */
