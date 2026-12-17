@@ -377,9 +377,9 @@ service point to its junction is:
 | First rack slot of an aisle | `upright_thickness` + `side_clearance` + `pallet_front` / 2, plus `d_1` / 2 (fleet A) or `d_2` / 2 (fleet B) in a longitudinal warehouse, or `l_cross_aisles` / 2 to the crossing with an end or cross aisle |
 
 In a longitudinal warehouse with cross aisles, both distances of a rack slot apply and the nearer counts; in a
-transverse warehouse only the crossing counts. In the small reference plant the
-distances are 2.5 m for a line and a dock, 3.1 m for a rack slot and 3.3 m for a row; in the transverse reference
-plant a rack slot is 3.6 m from its crossing.
+transverse warehouse only the crossing counts. In the small reference plant the distances are 2.5 m for a line and a
+dock, 3.1 m for a rack slot and 3.3 m for a row; in the transverse reference plant a rack slot is 3.6 m from its
+crossing.
 
 The sizer adds [warnings of its own](sizing.md#warnings) to its report.
 

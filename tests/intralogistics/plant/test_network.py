@@ -817,7 +817,7 @@ def measured_junction_distances(net: PlantNetwork) -> dict[str, dict[str, float]
 
 
 @pytest.mark.parametrize(
-    "config", [sr01_config(), sr03a_config(), sr04_config(), *(random_config(seed) for seed in SEEDS[:25])]
+    "config", [sr01_config(), sr03a_config(), sr04_config(), *(random_config(seed) for seed in SEEDS)]
 )
 def test_the_validator_measures_the_distances_to_a_junction_as_the_network_has_them(config: PlantConfig) -> None:
     """The distances behind the warning for a vehicle that blocks a junction are those of the generated network: 2.5 m
@@ -840,6 +840,17 @@ def test_the_distances_to_a_junction_of_the_reference_plants() -> None:
         "C": {"row": F(33, 10), "dock": F(5, 2)},
     }
     assert junction_distances(sr03a_config())["B"]["rack slot"] == F(18, 5)
+
+
+def test_a_cross_aisle_nearer_than_the_backbone_is_the_junction_of_a_rack_slot() -> None:
+    """In a longitudinal warehouse with a cross aisle and ``d_1`` 7.5 m, fleet A's first slot is 0.6 + 3.75 = 4.35 m
+    from the backbone but 0.6 + 3 = 3.6 m from the crossing, which counts: the validator and the network agree.
+    Fleet B, with ``d_2`` 5 m, keeps its backbone (3.1 m)."""
+    config = sr01_config().with_overrides({"warehouse.n_cross_aisles": 1, "network.d_1": "7.5"})
+    distances = junction_distances(config)
+    assert (distances["A"]["rack slot"], distances["B"]["rack slot"]) == (F(18, 5), F(31, 10))
+    measured = measured_junction_distances(build(config)[1])
+    assert (measured["A"]["rack slot"], measured["B"]["rack slot"]) == (pytest.approx(3.6), pytest.approx(3.1))
 
 
 # ---------------------------------------------------------------------------------------------------------------------

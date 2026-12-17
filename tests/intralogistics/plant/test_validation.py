@@ -651,6 +651,26 @@ def test_the_shared_fleet_is_warned_once_at_a_and_judged_on_the_union_of_its_ser
     assert "line" in problem.constraint
 
 
+def test_a_distance_that_cannot_be_read_gives_no_warning_for_a_long_vehicle() -> None:
+    """A wrong geometry value leaves the service points that depend on it unjudged: the value has its own error, no
+    distance is made up for it, and nothing raises. A at 3 m is past its line (2.5 m), B at 3.2 m past its first slot
+    (3.1 m); with ``d_1`` negative A has neither distance, and with ``pallet_front`` 0 no slot has one and B's rows
+    (3.3 m) are not exceeded."""
+    long = sr01_config().with_overrides({"fleets.A.vehicle_length": 3, "fleets.B.vehicle_length": "3.2"})
+    assert [(p.rule, p.path) for p in validate(long)] == [
+        ("vehicle_blocks_junction", "fleets.A.vehicle_length"),
+        ("vehicle_blocks_junction", "fleets.B.vehicle_length"),
+    ]
+    assert [(p.rule, p.path) for p in validate(long.replace("network.d_1", -1))] == [
+        ("backbone_spacing", "network.d_1"),
+        ("vehicle_blocks_junction", "fleets.B.vehicle_length"),
+    ]
+    assert [(p.rule, p.path) for p in validate(long.replace("warehouse.pallet_front", 0))] == [
+        ("invalid_value", "warehouse.pallet_front"),
+        ("vehicle_blocks_junction", "fleets.A.vehicle_length"),
+    ]
+
+
 def test_the_geometry_of_a_transverse_warehouse_and_of_the_rows_sets_the_distances() -> None:
     """In a transverse plant the nearest slot is 3.6 m from its crossing; a row's first position is 3.3 m from its
     junction in the small plant, and a pallet of another size moves it."""
