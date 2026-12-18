@@ -193,7 +193,7 @@ If you use Simulatte in your research, cite it through its [Zenodo record](https
   author  = {Mezzogori, Davide and Mercogliano, Nicola},
   title   = {{Simulatte}: A discrete-event simulation framework for production planning and control and intralogistics},
   year    = {2026},
-  version = {0.19.0},
+  version = {0.20.0},
   doi     = {10.5281/zenodo.21027366},
   url     = {https://doi.org/10.5281/zenodo.21027366}
 }
