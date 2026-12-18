@@ -2,7 +2,13 @@
 
 All notable changes to Simulatte are documented here.
 
-## Unreleased
+## 0.20.0 — 2026-12-18
+
+The reference plants have vehicles with a body, and passing on a two-lane arc can cost time: a passing speed, off
+unless you set it, slows a vehicle where it passes an oncoming one. Studio draws two-lane traffic in two lanes. The
+site is rewritten as user documentation, and the plant's rules have plain names. The results of the transverse and
+the load reference plant change, and so do the values of `Problem.rule`; see "Changed (breaking)" and the upgrading
+note.
 
 ### Added
 
