@@ -54,6 +54,7 @@ _VEHICLE_FIELDS = (
     "v_descent_unloaded",
     "vehicle_length",
     "min_gap",
+    "vehicle_width",
 )
 _LIFT_FIELDS = frozenset(("v_lift_loaded", "v_lift_unloaded", "v_descent_loaded", "v_descent_unloaded"))
 _SUM_TOLERANCE = Fraction(1, 10**12)
@@ -131,6 +132,78 @@ def _is_real(value: Any) -> bool:
 def _sum_is_one(total: Fraction) -> bool:
     """Whether `total` is 1 within an absolute and a relative tolerance of 10^-12, each."""
     return abs(total - 1) <= max(_SUM_TOLERANCE * max(abs(total), 1), _SUM_TOLERANCE)
+
+
+def _read(value: Any, *, zero: bool = False) -> Fraction | None:
+    """The exact value of a real above 0 (at least 0 with ``zero``); None for a value that is absent or wrong, which
+    another rule reports."""
+    if not _is_real(value):
+        return None
+    x = exact(value)
+    return x if x > 0 or (zero and x == 0) else None
+
+
+_SERVICE_POINTS = {
+    "line": "production line",
+    "rack slot": "first rack slot of an aisle",
+    "row": "first position of a staging row",
+    "dock": "dock",
+}
+"""How a service point of ``junction_distances`` is named in a problem."""
+
+
+def junction_distances(config: PlantConfig) -> dict[str, dict[str, Fraction]]:
+    """The distance, in metres, from each kind of service point to the junction it is reached through, by fleet.
+
+    The junction is where the path to the service point meets the rest of the network: for a line or a dock, the
+    backbone node its path ends at; for the first position of a staging row, the backbone node of the row's access;
+    for the first rack slot of an aisle, the crossing of the aisle with an end or cross aisle, and in a longitudinal
+    warehouse also the backbone node of the aisle's access. Fleet A serves lines and rack slots, B rack slots and rows,
+    C rows and docks. A kind whose parameters are absent or wrong is left out.
+
+    Args:
+        config: The configuration; its defaults are filled in first.
+
+    Returns:
+        For each of ``A``, ``B`` and ``C``, the distance of each kind of service point (``line``, ``rack slot``,
+        ``row``, ``dock``) it serves, as an exact fraction.
+    """
+    c = config.with_defaults()
+    n, w = c.network, c.warehouse
+    d_1, d_2, d_3 = (_read(getattr(n, name)) for name in ("d_1", "d_2", "d_3"))
+
+    # From the first vertical of an aisle to the end of its rack: half a bay.
+    front, upright = _read(w.pallet_front), _read(w.upright_thickness)
+    clearance = _read(w.side_clearance, zero=True)
+    slot: dict[str, Fraction | None] = {"A": None, "B": None}
+    if front is not None and upright is not None and clearance is not None:
+        offset = upright + clearance + front / 2
+        cross = _read(w.l_cross_aisles)
+        longitudinal = w.warehouse_layout == "longitudinal"
+        crossings = longitudinal and _is_count(w.n_cross_aisles) and (w.n_cross_aisles or 0) > 0
+        for fleet, d in (("A", d_1), ("B", d_2)):
+            ways = []
+            if cross is not None and (crossings or w.warehouse_layout == "transverse"):
+                ways.append(offset + cross / 2)
+            if longitudinal and d is not None:
+                ways.append(offset + d / 2)
+            slot[fleet] = min(ways, default=None)
+
+    # From the first column to the edge of the staging area: the margin of the grid and half a pallet.
+    side_1, side_2 = _read(w.pallet_side_1), _read(w.pallet_side_2)
+    margin: Fraction | None = None
+    if side_1 is not None and side_2 is not None and STAGING_COLUMNS * max(side_1, side_2) <= exact(L_STAGING):
+        margin = (exact(L_STAGING) - (STAGING_COLUMNS - 1) * max(side_1, side_2)) / 2
+
+    def row(d: Fraction | None) -> Fraction | None:
+        return None if margin is None or d is None else d / 2 + margin
+
+    found: dict[str, dict[str, Fraction | None]] = {
+        "A": {"line": None if d_1 is None else d_1 / 2, "rack slot": slot["A"]},
+        "B": {"rack slot": slot["B"], "row": row(d_2)},
+        "C": {"row": row(d_3), "dock": None if d_3 is None else d_3 / 2},
+    }
+    return {f: {point: x for point, x in points.items() if x is not None} for f, points in found.items()}
 
 
 class _Checker:
@@ -314,6 +387,7 @@ class _Validator(_Checker):
         self.warehouse()
         counts = self.fleets()
         self.network(counts)
+        self.bodies()
         self.energy()
         self.run_parameters()
 
@@ -710,13 +784,16 @@ class _Validator(_Checker):
 
     def vehicle(self, fleet: str, v: VehicleConfig) -> None:
         """The vehicle parameters of one fleet; the four lift and descent speeds only for A and B;
-        ``vehicle_length`` and ``min_gap`` are not required and default to 0."""
+        ``vehicle_length`` and ``min_gap`` are not required and default to 0, and ``vehicle_width`` is not required and
+        has no default."""
         for name in _VEHICLE_FIELDS:
             if name in _LIFT_FIELDS and fleet not in _LIFTED_FLEETS:
                 continue
             path, value = f"fleets.{fleet}.{name}", getattr(v, name)
             if name in ("vehicle_length", "min_gap"):
                 self.num(path, value, "real", ge=0)
+            elif name == "vehicle_width":
+                self.num(path, value, "real", gt=0)
             elif name in ("t_pickup_base", "t_dropoff_base"):
                 self.num(path, value, "real", ge=0, required=True)
             else:
@@ -727,7 +804,9 @@ class _Validator(_Checker):
         equal."""
         for name in _VEHICLE_FIELDS:
             x, y = getattr(a, name), getattr(b, name)
-            if _is_real(x) and _is_real(y) and exact(x) != exact(y):
+            # A width has no default: one given and one absent differ, since the shared fleet takes A's.
+            absent_one = name == "vehicle_width" and (x is None and _is_real(y) or y is None and _is_real(x))
+            if absent_one or (_is_real(x) and _is_real(y) and exact(x) != exact(y)):
                 self.add(
                     f"fleets.A.{name}",
                     None,
@@ -747,6 +826,7 @@ class _Validator(_Checker):
         self.one_of("network.interface_movements", n.interface_movements, ("orthogonal",))
         self.num("network.node_capacity", n.node_capacity, "count", gt=0)
         cross = self.num("network.cross_aisle_capacity", n.cross_aisle_capacity, "count", gt=0)
+        self.num("network.passing_speed", n.passing_speed, "real", gt=0)
         if n.congestion is not None and not isinstance(n.congestion, bool):
             self.add("network.congestion", n.congestion, "congestion must be a boolean", "wrong_type")
         if cross == 1 and n.congestion is True and self.config.warehouse.warehouse_layout == "transverse":
@@ -771,6 +851,49 @@ class _Validator(_Checker):
                     "the start",
                     "parking_capacity",
                 )
+
+    def bodies(self) -> None:
+        """Under congestion, the two consequences of a vehicle's extent (``vehicle_length + min_gap``): a warning for a
+        fleet whose extent exceeds the distance from a service point to its junction, which then holds the junction
+        while it serves, and one for a passing speed that no vehicle can use. Under shared management A and B are one
+        fleet, with A's extent, warned once at A. A fleet whose values are wrong is not judged."""
+        c = self.config
+        if c.network.congestion is not True:
+            return
+        extents: dict[str, Fraction | None] = {}
+        for name in _FLEETS:
+            v = getattr(c.fleets, name)
+            length, gap = _read(v.vehicle_length, zero=True), _read(v.min_gap, zero=True)
+            extents[name] = None if length is None or gap is None else length + gap
+        shared = c.fleets.management_AB == "shared"
+        if shared:
+            extents["B"] = extents["A"]
+        distances = junction_distances(c)
+        for group in (("A", "B"), ("C",)) if shared else (("A",), ("B",), ("C",)):
+            extent = extents[group[0]]
+            near = min(((x, point) for f in group for point, x in distances[f].items()), default=None)
+            if extent is None or near is None or extent <= near[0]:
+                continue
+            first, path = group[0], f"fleets.{group[0]}.vehicle_length"
+            self.add(
+                path,
+                getattr(c.fleets, first).vehicle_length,
+                f"{path} + fleets.{first}.min_gap ({decimal_text(extent)} m) is more than {decimal_text(near[0])} m, "
+                f"the distance from the {_SERVICE_POINTS[near[1]]} to its junction: a vehicle that long holds the "
+                "junction while it serves; the configuration is accepted",
+                "vehicle_blocks_junction",
+                "warning",
+            )
+        speed = c.network.passing_speed
+        if _read(speed) is not None and all(x == 0 for x in extents.values()):
+            self.add(
+                "network.passing_speed",
+                speed,
+                "passing_speed has no effect while the vehicle_length and the min_gap of every fleet are 0: a vehicle "
+                "that is a point has no body to pass with",
+                "passing_speed_unused",
+                "warning",
+            )
 
     def energy(self) -> None:
         """The battery's parameters are read only when it is active."""

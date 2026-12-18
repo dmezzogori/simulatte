@@ -79,7 +79,8 @@ class FixedComposer:
 
 
 def _vehicle(*, vertical: bool) -> VehicleConfig:
-    """The vehicle of the reference configurations; with `vertical`, the lift and descent speeds of fleets A and B."""
+    """The vehicle of the reference configurations, 2 m long and 0.8 m wide with a gap of 0.5 m; with `vertical`, the
+    lift and descent speeds of fleets A and B."""
     lift = (
         {}
         if not vertical
@@ -94,8 +95,9 @@ def _vehicle(*, vertical: bool) -> VehicleConfig:
         deceleration=Decimal("0.5"),
         t_pickup_base=Decimal(4),
         t_dropoff_base=Decimal(4),
-        vehicle_length=Decimal(0),
-        min_gap=Decimal(0),
+        vehicle_length=Decimal(2),
+        vehicle_width=Decimal("0.8"),
+        min_gap=Decimal("0.5"),
         **lift,
     )
 
@@ -104,7 +106,9 @@ def sr01_config() -> PlantConfig:
     """The small reference plant, with every count given.
 
     One line, a longitudinal warehouse of 2 x 1 modules of 2 levels (24 slots), one dock with two staging areas, one
-    vehicle in each fleet, no battery, and an order of [(S1, 4), (S2, 2)] every 600 s for an hour.
+    vehicle in each fleet, no battery, and an order of [(S1, 4), (S2, 2)] every 600 s for an hour. Every vehicle runs
+    at 1 m/s, is 2 m long and 0.8 m wide and keeps a gap of 0.5 m, and two vehicles that meet on a two-lane arc pass
+    at 0.5 m/s (``network.passing_speed``).
 
     Returns:
         A new configuration. It names no policy.
@@ -161,6 +165,7 @@ def sr01_config() -> PlantConfig:
             node_capacity=1,
             congestion=True,
             parking_capacity={"A": 1, "B": 1, "C": 1},
+            passing_speed=Decimal("0.5"),
         ),
         fleets=FleetsConfig(
             A=_vehicle(vertical=True),

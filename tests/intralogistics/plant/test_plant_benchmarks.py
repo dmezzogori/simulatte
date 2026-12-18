@@ -19,6 +19,7 @@ here as values.
 
 from __future__ import annotations
 
+import argparse
 import json
 from decimal import Decimal
 import multiprocessing
@@ -48,7 +49,7 @@ from simulatte.intralogistics.plant.reference import AssignAtRelease, AssignAtRe
 from simulatte.statistics import Estimate
 from simulatte.trace import Trace
 from tests.intralogistics.plant.named import REFERENCE_SET, FixedComposer, area_assignment, area_assignment_text
-from tests.intralogistics.plant.support import SR01_ROWS, SR03A_ROWS, plant_with, sr01_config
+from tests.intralogistics.plant.support import POINT_VEHICLES, SR01_ROWS, SR03A_ROWS, plant_with, sr01_config
 
 # The lines these tests run are the library's, covered by the rest of the suite: they run without coverage's tracer
 # (`pause_coverage`, see `tests/conftest.py`).
@@ -83,6 +84,7 @@ def test_plant_policy_safety_reports_an_illegal_world(capsys: pytest.CaptureFixt
             "time": 1.0,
             "lane_waits": ["1.0: AB-1, before entering B:4, waits for ['lane:SA0.0:1'] (gated)"],
             "bundled_waits": 2,
+            "leaving_waits": 3,
             "kpis": {},
             "policies": {"traffic": "WaitOnly", "rest": "NearestParking"},
             "drawn": {"congestion": True},
@@ -98,7 +100,7 @@ def test_plant_policy_safety_reports_an_illegal_world(capsys: pytest.CaptureFixt
     assert "seeds cut: 3" in out
     assert (
         "congestion on: 1 worlds" in out
-        and "waits naming a lane zone: held 0, gated 1 (waits for a row); bundled 2" in out
+        and "waits naming a lane zone: held 0, gated 1 (waits for a row); bundled 2; leaving 3" in out
     )
 
 
@@ -233,6 +235,68 @@ def test_the_survey_families_rows() -> None:
         "swap": 3,
     }
     assert len(plant_deadlock_survey.FAMILIES) == 23  # the survey's constant part and its 22 families
+
+
+def test_the_survey_runs_with_point_vehicles_on_request(capsys: pytest.CaptureFixture[str]) -> None:
+    """``--point-vehicles`` makes every run's specification carry the flag, and the run's configuration then has the
+    overrides of ``POINT_VEHICLES`` (no length, gap, width or passing speed) where the reference plant has bodies; the
+    summary keeps the two kinds of run apart."""
+    bodies = plant_deadlock_survey.specs_of(_survey_args(False))
+    points = plant_deadlock_survey.specs_of(_survey_args(True))
+    assert [spec.point_vehicles for spec in bodies] == [False] and [spec.point_vehicles for spec in points] == [True]
+    family = plant_deadlock_survey.FAMILIES["sr01-fixed"]
+    with_bodies = plant_deadlock_survey.configuration(bodies[0], family)[0]
+    without = plant_deadlock_survey.configuration(points[0], family)[0]
+    assert with_bodies.fleets.A.vehicle_length > 0 and with_bodies.network.passing_speed is not None
+    assert without == with_bodies.with_overrides(POINT_VEHICLES)
+    assert without.fleets.A.vehicle_length == 0 and without.network.passing_speed is None
+    base = {"family": "f", "traffic": "wait-only", "policy": "named", "invariants": True, "interpreter": "CPython"}
+    base |= {
+        "label": "seed=1",
+        "seed": 1,
+        "outcome": "completed",
+        "wall": 1.0,
+        "kpis": {},
+        "orders_completed": 1,
+        "orders_issued": 1,
+    }
+    rows = [
+        {**base},
+        {**base, "point_vehicles": True},
+    ]
+    assert plant_deadlock_survey.summarize(rows) == 0
+    out = capsys.readouterr().out
+    assert "REPEATED" not in out and out.count("family f (") == 2 and "point vehicles, invariants True" in out
+
+
+def test_the_survey_refuses_point_vehicles_for_the_swap_family(capsys: pytest.CaptureFixture[str]) -> None:
+    """The ``swap`` family builds its own vehicles, so ``--point-vehicles`` with it is an argument error, also when
+    other batches are asked for in the same command, and nothing runs."""
+    for extra in ([], ["--seeds", "20261129"]):
+        with pytest.raises(SystemExit) as raised:
+            plant_deadlock_survey.main(["--family", "swap", "--point-vehicles", *extra])
+        assert raised.value.code == 2
+        assert "has its own vehicles" in capsys.readouterr().err
+
+
+def _survey_args(point_vehicles: bool) -> argparse.Namespace:
+    """The arguments of the survey's ``main`` for the first run of family ``sr01-fixed``, as ``specs_of`` reads them."""
+    return argparse.Namespace(
+        traffic="wait-only",
+        policy="named",
+        area_assignment="AssignAtRetrievalStart",
+        log_level="ERROR",
+        commit=None,
+        point_vehicles=point_vehicles,
+        trace=None,
+        trace_dir=None,
+        seeds=None,
+        random=None,
+        family="sr01-fixed",
+        first=1,
+        invariants="default",
+        limit=None,
+    )
 
 
 def test_a_deadlock_across_two_fleets_is_counted_once() -> None:
@@ -614,6 +678,20 @@ def test_plant_reference_table_lists_a_run_the_limit_cuts(tmp_path: Path, capsys
     assert "| sr02 | 1 | AssignAtRelease | - | - | cut | - |" in captured.out
     (row,) = (json.loads(line) for line in runs.read_text(encoding="utf-8").splitlines())
     assert row["outcome"] == "cut" and "kpis" not in row and row["limit"] == 0.01
+
+
+def test_plant_reference_table_runs_with_point_vehicles_on_request() -> None:
+    """``--point-vehicles`` puts the flag in every run's specification, and the configuration of such a run has the
+    overrides of ``POINT_VEHICLES``; without it the reference plant's vehicles keep their body and passing speed."""
+    bodies = plant_reference_table.specs_of(plant_reference_table.parser().parse_args(["--seeds", "1"]))
+    points = plant_reference_table.specs_of(
+        plant_reference_table.parser().parse_args(["--seeds", "1", "--point-vehicles"])
+    )
+    assert not any(spec.point_vehicles for spec in bodies) and all(spec.point_vehicles for spec in points)
+    with_bodies, without = plant_reference_table.config_of(bodies[-1]), plant_reference_table.config_of(points[-1])
+    assert with_bodies.fleets.A.vehicle_length > 0 and with_bodies.network.passing_speed is not None
+    assert without == with_bodies.with_overrides(POINT_VEHICLES)
+    assert without.fleets.A.vehicle_length == 0 and without.network.passing_speed is None
 
 
 def test_plant_reference_table_arguments(capsys: pytest.CaptureFixture[str]) -> None:

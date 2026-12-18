@@ -254,9 +254,20 @@ capacity.
 | `node_capacity` | int, vehicles on a node | > 0 | 1 |
 | `cross_aisle_capacity` | int | > 0 | 2 |
 | `congestion` | bool | | `True`; `False` selects [free flow](fixed-rules.md#free-flow) |
+| `passing_speed` | real, m/s: the speed of a vehicle on an arc where it passes an oncoming one | > 0 | none: absent turns the rule off |
 | `parking_capacity` | mapping of `A`, `B`, `C` to an int | > 0, at least the vehicles that start there | `N_A`, `N_B`, `N_C` |
 
 A charging station has as many places as its fleet has vehicles; that is not a field.
+
+`passing_speed` has no default and nothing fills it. It acts only under `congestion`, on the two-lane arcs of the
+backbones and of the cross and end aisles, by the rule of
+[Traffic control](../../intralogistics/reference/traffic.md#passing-speed). [Validation](#validation) warns when it
+is set while every vehicle is a point, where it has no effect.
+
+An experiment's parameter cannot be absent. To switch the rule off in a sweep, give the vehicles' highest speed,
+`v_loaded` or `v_unloaded`, or more: no vehicle is slowed to a speed it does not exceed, so the results are those
+of an absent `passing_speed`. [Run a plant experiment](../how-to/run-an-experiment.md#sweep-the-passing-speed)
+shows such a sweep.
 
 ## Fleets
 
@@ -284,9 +295,16 @@ Fields of `VehicleConfig`, at `fleets.A.<name>`, `fleets.B.<name>` and `fleets.C
 | `t_pickup_base`, `t_dropoff_base` | real, s | ≥ 0 | required | A, B, C |
 | `v_lift_loaded`, `v_lift_unloaded`, `v_descent_loaded`, `v_descent_unloaded` | real, m/s | > 0 | required | A, B |
 | `vehicle_length`, `min_gap` | real, m | ≥ 0 | 0 each | A, B, C |
+| `vehicle_width` | real, m | > 0 | none: absent leaves half the length | A, B, C |
 
-With the default length of 0 a vehicle is a point. [Known limits](known-limits.md#vehicles-with-a-length) says
-what is known of a positive length.
+`vehicle_width` changes only how a vehicle is drawn. Under shared management A and B must give the same width; one
+given and one absent is a disagreement.
+
+With the default length and gap of 0 a vehicle is a point: it releases a node the instant it leaves it, and two
+points pass free. When a point meets a vehicle with a body, the one granted the arc second is slowed over half
+the body's length plus gap; see [fixed rules](fixed-rules.md#traffic).
+[Known limits](known-limits.md#vehicles-with-a-length) says what a vehicle with a length can meet, and
+[validation](#validation) warns about one too long for a service point.
 
 ## Energy
 
@@ -343,12 +361,36 @@ problem is an error; `error.problems` holds them. Besides the ranges of the tabl
 - the lead time and the deviation against `k`, as the [distributions](#distributions) table says;
 - `n_cross_aisles` against the number of modules along the spans (`N_x` longitudinal, `N_y` transverse);
 - each parking capacity against the vehicles that start in that area;
-- equal vehicle parameters for fleets A and B under shared management;
+- equal vehicle parameters, the width included, for fleets A and B under shared management;
 - `d_1`, `d_2` and `d_3` above 2 m.
 
-`validate` returns one warning: a transverse warehouse under congestion with `cross_aisle_capacity` 1, which can
-[deadlock at the end aisles](known-limits.md#a-transverse-warehouse-needs-two-lane-cross-aisles). The
-configuration is accepted. The sizer adds [warnings of its own](sizing.md#warnings) to its report.
+`validate` returns up to three kinds of warning, and the configuration is accepted with each:
+
+- a transverse warehouse under congestion with `cross_aisle_capacity` 1, which can
+  [deadlock at the end aisles](known-limits.md#a-transverse-warehouse-needs-two-lane-cross-aisles);
+- under congestion, a fleet whose `vehicle_length` plus `min_gap` is more than the distance from a service point to
+  its junction: a vehicle that long holds the junction while it serves. The distance is exact and the comparison
+  strict, so equal values give no warning. The warning is for the nearest service point the fleet uses and names it
+  and its distance. Under shared management A and B are one fleet, warned once at `fleets.A.vehicle_length`;
+- a `passing_speed` under congestion while `vehicle_length` plus `min_gap` is 0 in every fleet, since it then does
+  nothing.
+
+Fleet A serves lines and rack slots, B rack slots and staging rows, C staging rows and docks. The distance from each
+service point to its junction is:
+
+| Service point | Distance to its junction |
+|---|---|
+| Production line | `d_1` / 2 |
+| Dock | `d_3` / 2 |
+| First position of a staging row | `d_2` / 2 (fleet B) or `d_3` / 2 (fleet C), plus (13.6 − 10 × the longer pallet side) / 2 |
+| First rack slot of an aisle | `upright_thickness` + `side_clearance` + `pallet_front` / 2, plus `d_1` / 2 (fleet A) or `d_2` / 2 (fleet B) in a longitudinal warehouse, or `l_cross_aisles` / 2 to the crossing with an end or cross aisle |
+
+In a longitudinal warehouse with cross aisles, both distances of a rack slot apply and the nearer counts; in a
+transverse warehouse only the crossing counts. In the small reference plant the distances are 2.5 m for a line and a
+dock, 3.1 m for a rack slot and 3.3 m for a row; in the transverse reference plant a rack slot is 3.6 m from its
+crossing.
+
+The sizer adds [warnings of its own](sizing.md#warnings) to its report.
 
 ### Problem rules
 
@@ -367,10 +409,12 @@ report their own; severity is `error` unless the table says otherwise.
 | `lead_time_bounds` | `validate` | `L_min >= k >= 0` or `L_min + deviation_min >= 0` is broken |
 | `profile_record` | `validate` | a malformed manual profile: no SKUs, unknown or repeated SKUs, missing or non-positive weights |
 | `pallet_format` | `validate` | the 3 × 11 pallet grid does not fit the staging area or the truck bed |
-| `shared_fleet_vehicles` | `validate` | fleets A and B under shared management with different vehicle parameters |
+| `shared_fleet_vehicles` | `validate` | fleets A and B under shared management with different vehicle parameters, or a `vehicle_width` given for one and absent for the other |
 | `backbone_spacing` | `validate` | `d_1`, `d_2` or `d_3` not above 2 m |
 | `parking_capacity` | `validate` | a parking capacity below the number of vehicles that start in that area |
 | `end_aisle_deadlock` | `validate` | warning: a transverse warehouse under congestion with `cross_aisle_capacity` 1 |
+| `vehicle_blocks_junction` | `validate` | warning: under congestion, a fleet whose `vehicle_length` plus `min_gap` is above the distance from a service point it uses to its junction |
+| `passing_speed_unused` | `validate` | warning: a `passing_speed` under congestion while `vehicle_length` plus `min_gap` is 0 in every fleet |
 | `sizing_input` | `size`, `DemandSummary.from_config` | a demand the sizer cannot use: `Q`, `T` or `t_prod` not positive, unusable pallet shares, a `Q` other than the configuration's |
 | `warehouse_pair` | `size` | one of `N_x` and `N_y` given without the other |
 | `zero_capacity` | `size` | a required capacity of 0 with the warehouse left to the sizer |

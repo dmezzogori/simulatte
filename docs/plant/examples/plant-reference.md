@@ -149,7 +149,8 @@ from simulatte.intralogistics.plant import (
 
 
 def vehicle(*, lifts: bool) -> VehicleConfig:
-    """A vehicle of 1 m/s with the small reference plant's service times; fleets A and B lift at 0.5 m/s, C does not."""
+    """A vehicle of 1 m/s with the small reference plant's service times and body, 2 m long and 0.8 m wide with a gap
+    of 0.5 m; fleets A and B lift at 0.5 m/s, C does not."""
     lift = dict.fromkeys(("v_lift_loaded", "v_lift_unloaded", "v_descent_loaded", "v_descent_unloaded"), 0.5)
     return VehicleConfig(
         v_loaded=1,
@@ -158,8 +159,9 @@ def vehicle(*, lifts: bool) -> VehicleConfig:
         deceleration=0.5,
         t_pickup_base=4,
         t_dropoff_base=4,
-        vehicle_length=0,
-        min_gap=0,
+        vehicle_length=2,
+        vehicle_width=0.8,
+        min_gap=0.5,
         **(lift if lifts else {}),
     )
 
@@ -207,7 +209,7 @@ def reference_plant() -> PlantConfig:
             search_radius=0,
             aisle_clear_width=3,
         ),
-        network=NetworkConfig(d_1=5, d_2=5, d_3=5, node_capacity=1, congestion=True),
+        network=NetworkConfig(d_1=5, d_2=5, d_3=5, node_capacity=1, congestion=True, passing_speed=0.5),
         fleets=FleetsConfig(
             A=vehicle(lifts=True),
             B=vehicle(lifts=True),

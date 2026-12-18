@@ -14,7 +14,7 @@ checkout of the repository.
 | write a missions policy | [several vehicles to one row or aisle](#a-policy-that-sends-several-vehicles-to-one-row-or-aisle) |
 | write a rest slot | [standstills](#standstills) |
 | use free flow | [free flow with a rest slot that stays](#free-flow-with-a-rest-slot-that-stays) |
-| give vehicles a length | [vehicles with a length](#vehicles-with-a-length) |
+| change the vehicles' length or gap | [vehicles with a length](#vehicles-with-a-length) |
 | build a transverse warehouse | [two-lane cross aisles](#a-transverse-warehouse-needs-two-lane-cross-aisles) |
 
 ## Deadlocks under `WaitOnly`
@@ -38,15 +38,17 @@ under shared management of A and B. Keep `WaitOnly` for the reference plants as 
 must not depend on a heuristic that breaks deadlocks.
 
 **The figure.** A variant of the load reference plant with four vehicles in each fleet, three lines and six
-docks deadlocks in every run under `WaitOnly` and in none under `StandardTrafficPolicy`:
+docks deadlocks in all of its 30 runs under `WaitOnly` and in none of the first 28 under
+`StandardTrafficPolicy`:
 
 ```bash
 uv run --all-extras python benchmarks/plant_deadlock_survey.py --family sr04x-drawn --area-assignment AssignAtRelease
-uv run --all-extras python benchmarks/plant_deadlock_survey.py --family sr04x-drawn --area-assignment AssignAtRelease --traffic standard
+uv run --all-extras python benchmarks/plant_deadlock_survey.py --family sr04x-drawn --area-assignment AssignAtRelease --traffic standard --first 28
 ```
 
-The families `sr04-battery` and `sr04-shared` of the same script show the other two shapes, each in a small share
-of their runs.
+In the same script, the family `sr04-battery` deadlocks in the swap of charging and parking in a small share of
+its runs, and `sr04-shared`, four vehicles in a shared fleet A and B, deadlocks on a backbone in about one run in
+ten. Neither deadlocks under `StandardTrafficPolicy`.
 
 **`StandardTrafficPolicy` is not a guarantee.** It resolves the deadlocks of those three families, at a price in
 run time where it acts. It does not resolve every case:
@@ -133,23 +135,29 @@ the first and the third row of the table.
 
 ## Vehicles with a length
 
-**What you can meet.** The reference plants use point vehicles. A plant with a positive `vehicle_length` builds,
-but its runs are not verified. A vehicle with a body can break two assumptions of the network, and the plant
-checks neither:
+**What you can meet.** The vehicles of the [reference plants](reference-plants.md) are 2 m long with a gap of
+0.5 m, and run to their horizons. A vehicle's body still meets three limits of the network and of the traffic
+model:
 
-- **A vehicle longer than a row's entrance.** A row's first position is 3.3 m from its junction with the default
-  distances and pallet: half of `d_2` or `d_3`, plus the margin and half a pallet. A vehicle whose length plus
-  `min_gap` exceeds that holds the junction through its whole service at the first column.
-- **A vehicle longer than the last leg of a rest move.** The two halves of a backbone's base, and the last leg
-  of the path to a parking area and to a charging station, are 1 m long; [geometry](geometry.md#the-network)
-  gives the paths. A longer vehicle that rests there leaves its tail on the node that a waiting vehicle needs,
-  and the vehicles behind it stand as a stuck wait to the horizon.
+- **A vehicle longer than the way to its junction.** A vehicle whose `vehicle_length` plus `min_gap` exceeds the
+  distance from a service point to its junction holds the junction through its whole service there. `validate`
+  warns about it with the rule `vehicle_blocks_junction`; [validation](configuration.md#validation) gives the
+  distances. The reference vehicle's 2.5 m equals the distance from a line or a dock to its junction, so it clears
+  that junction as it arrives, with no margin.
+- **A vehicle longer than the last legs of a rest move.** The halves of a backbone's base and the last legs to a
+  parking area and to a charging station are 1 m long, and the leg from a base's end to the turn of the parking
+  path 2 m ([geometry](geometry.md#the-network)), all below the reference vehicle's 2.5 m. A vehicle that
+  rests at the end of such a leg, on a node that holds one vehicle, leaves its tail on the node before it, and
+  vehicles that need it can stand as a stuck wait to the horizon; `validate` does not warn. With more than
+  one place at a parking area or a station, the next limit applies.
+- **A vehicle at rest on a node with room for more than one holds no floor behind it**: a two-lane backbone node,
+  a parking area or a station with several places. It releases everything behind it, as
+  [the traffic rules](../../intralogistics/reference/traffic.md#what-a-vehicle-holds) say. Its body still lies on
+  that floor, another vehicle may enter it, and a vehicle that passes it is not slowed by the
+  [passing speed](../../intralogistics/reference/traffic.md#passing-speed).
 
-**What to do.** Keep `vehicle_length` and `min_gap` at 0, or compare `vehicle_length + min_gap` with those two
-lengths and check the run for [standstills](kpis.md#standstill).
-
-With point vehicles, two vehicles pass on a two-lane backbone at no cost in room or time. The runs therefore do
-not show what passing costs.
+**What to do.** With a vehicle longer than the reference one, compare `vehicle_length + min_gap` with those
+lengths, heed the warnings of `validate`, and check each run for [standstills](kpis.md#standstill).
 
 ## A transverse warehouse needs two-lane cross aisles
 

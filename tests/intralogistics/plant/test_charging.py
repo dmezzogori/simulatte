@@ -33,6 +33,7 @@ from simulatte.intralogistics.events import (
     MissionRevoked,
     MissionStarted,
     ParkingLeft,
+    TrafficReleased,
 )
 from simulatte.intralogistics.lanes import lane_route
 from simulatte.intralogistics.mission import Mission
@@ -202,7 +203,9 @@ def test_sr02_runs_to_its_horizon_with_test_policies() -> None:
     env = plant.env
     failed = [event for event in events if isinstance(event, RunFailed)]
     assert env.now == plant.horizon == 3600.0 and env.failure is None and failed == []
-    assert found.steps < STEPS and found.invariants.checked == len(events) > 10_000
+    assert found.steps < STEPS and found.invariants.checked == len(events)
+    # the size of the run, releases left out: a vehicle with a body lets go of several resources in one release
+    assert sum(not isinstance(event, TrafficReleased) for event in events) > 7_500
     charges = Counter(e.agv for e in events if isinstance(e, ChargingStarted))
     assert charges == Counter({"A-1": 1, "B-1": 1, "C-1": 1})
     orders = plant.orders()

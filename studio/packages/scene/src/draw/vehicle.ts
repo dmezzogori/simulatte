@@ -18,7 +18,10 @@ export const vehicleText = (vehicle: VehicleItem, detail: Detail): string =>
 /** Pixels of the light outline. */
 const OUTLINE_PX = 1.5;
 
-/** Where a vehicle is drawn and how large, in metres: its symbol (with the fan-out offset) or its footprint. */
+/**
+ * Where a vehicle is drawn and how large, in metres: its symbol (with the fan-out offset) or its footprint, in the lane
+ * it is drawn in.
+ */
 export interface VehicleFrame extends Point {
   heading: number;
   /** Along the heading. */
@@ -28,7 +31,7 @@ export interface VehicleFrame extends Point {
 
 export function vehicleFrame(vehicle: VehicleItem, scale: number, detail: Detail): VehicleFrame {
   if (detail === "true")
-    return { x: vehicle.x, y: vehicle.y, heading: vehicle.heading, length: vehicle.length, width: vehicle.width };
+    return { ...vehicle.drawn, length: vehicle.length, width: vehicle.width };
   return {
     x: vehicle.x + vehicle.offset.x / scale,
     y: vehicle.y - vehicle.offset.y / scale,

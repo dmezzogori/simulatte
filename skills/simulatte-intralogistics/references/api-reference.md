@@ -580,11 +580,19 @@ class ReservationController:
         hold_back_dead_ends: bool = True,
         policy: TrafficPolicy | None = None,  # default StandardTrafficPolicy()
         priority_fn: Callable[[AGV], float] | None = None,  # higher first; pure, called an unspecified number of times
+        no_corridor: Iterable[str] = (),  # node ids that no corridor is derived over
+        passing_speed: float | None = None,  # positive and finite, else ValueError; None: passing costs nothing
     ) -> None: ...
 ```
 
 Claims nodes, segments (`"<a>~<b>"`), zones and derived corridors (`"corridor:<node>"`; none through a staging row) all
-or nothing. Node capacity: declared on the network, else the facilities on the node, else `node_capacity`. Fleets register before activation;
+or nothing. With `passing_speed=s`, a claim granted on a `passing=True` segment that another vehicle holds in the
+opposite direction carries a `Passing(segment, stretch, speed)` in `Granted.passings`: the vehicle crosses that segment
+under the cap `L / (L/v + e (1/s - 1/v))`, `e = min(L, (E1 + E2) / 2)` (`E` = length + min_gap, `v` the arc's cap
+without it); decided at the grant, per segment, for that crossing only. A vehicle at rest on a node of capacity above 1
+holds nothing behind it and is passed free; two point vehicles pass free, a point and a body over half the body's
+extent (the vehicle granted second pays, whichever it is); routers and estimates do not anticipate passing. A profile
+without kinematic limits gets the cap as `speed_limit`, so one that ignores `speed_limit` pays nothing. Node capacity: declared on the network, else the facilities on the node, else `node_capacity`. Fleets register before activation;
 every vehicle type needs `length`. Placing more AGVs on a node than its capacity raises `RuntimeError` at
 activation. Emits `traffic.reserved`, `traffic.released`, `traffic.wait_started`, `traffic.wait_ended`,
 `traffic.wait_stuck` and `traffic.deadlock`.
@@ -953,8 +961,8 @@ class PlantConfig:  # demand, production, docks, warehouse, network, fleets, ene
     production: ProductionConfig  # pallet_production_time, N_lines, line_utilization, k, safety_factor_k, k_initial, max_iterations_k
     docks: DockConfig  # N_docks, staging_areas_by_dock, g_s, g_d, dock_utilization
     warehouse: WarehouseConfig  # warehouse_layout, rack_span_positions, n_levels, pallet_*, clearances, aisle_clear_width, n_cross_aisles, l_cross_aisles, N_x, N_y, aspect_ratio, target_occupancy, search_radius
-    network: NetworkConfig  # d_1, d_2, d_3, interface_movements, node_capacity, cross_aisle_capacity, congestion, parking_capacity
-    fleets: FleetsConfig  # A, B, C (VehicleConfig), N_A, N_B, N_C, fleet_utilization, fleet_availability, management_AB, management_C
+    network: NetworkConfig  # d_1, d_2, d_3, interface_movements, node_capacity, cross_aisle_capacity, congestion, passing_speed (optional), parking_capacity
+    fleets: FleetsConfig  # A, B, C (VehicleConfig: ..., vehicle_length, min_gap, vehicle_width (optional, drawing only)), N_A, N_B, N_C, fleet_utilization, fleet_availability, management_AB, management_C
     energy: EnergyConfig  # battery, E_max, consumption_by_meter, charging_rate, initial_charge
     run: RunConfig  # warm_up, observation_duration, replication_count, seed
     origins: Mapping[str, Literal["default", "computed"]] = {}  # a path that is absent is given
@@ -980,7 +988,9 @@ through its `repr`. The part classes, `Dist` (`constant`, `exponential`, `unifor
 `CustomComposer` and `Profiles` are importable from the package.
 
 The reference plants are functions: `sr01_config()` (the small reference plant), `sr02_config()`, `sr03a_config()`,
-`sr03b_config()` and `sr04_config()` (the large one) each return a new `PlantConfig` with every count given (test data, not a recommended plant; none names a policy),
+`sr03b_config()` and `sr04_config()` (the large one) each return a new `PlantConfig` with every count given (test data, not a recommended plant; none names a policy;
+vehicles 2.0 m long, 0.8 m wide, gap 0.5 m, `network.passing_speed` 0.5 m/s: override `vehicle_length` and `min_gap` to 0,
+`vehicle_width` and `passing_speed` to None for point vehicles),
 and `FixedComposer` (with `FixedComposer.record(*pairs)`, the record of a fixed composition) is the composer they name, used as
 `builtin_demand(composer=FixedComposer())`. `Profiles.automatic(*, profile_count=4, code_shares=..., pallet_shares=...,
 profiles_per_sku_min=1, profiles_per_sku_max=2, profile_seed=9960710, **fields)` is the short form of the demand: a composition
@@ -990,7 +1000,7 @@ in automatic mode with those values written into the record (origin given; a key
 `alpha` with no mode named are refused by `validate` (an `alpha` written by `prepare_demand` is exempt).
 
 ```python
-def validate(config: PlantConfig, *, complete: bool = True) -> tuple[Problem, ...]: ...  # errors, and one warning: a transverse warehouse under `congestion` with `cross_aisle_capacity` 1 (severity error | warning | notice; the sizer's warnings are Problems); never corrects
+def validate(config: PlantConfig, *, complete: bool = True) -> tuple[Problem, ...]: ...  # errors, and three warnings under `congestion`: end_aisle_deadlock (transverse, `cross_aisle_capacity` 1), vehicle_blocks_junction (`vehicle_length + min_gap` above the way from a service point to its junction), passing_speed_unused (every vehicle a point) (severity error | warning | notice; the sizer's warnings are Problems); never corrects
 @dataclass(frozen=True)
 class Problem: path: str; value: str; constraint: str; rule: str; severity: Literal["error", "warning", "notice"]
 class ConfigError(ValueError): problems: tuple[Problem, ...]

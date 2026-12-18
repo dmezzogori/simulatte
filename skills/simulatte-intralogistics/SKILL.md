@@ -173,7 +173,7 @@ See `references/api-reference.md` for all constructor signatures.
 Nodes have string IDs and (x, y) coordinates. An arc's travelled length is the
 distance between its nodes unless you pass `length=` (never shorter than that);
 `speed_limit=` caps the speed on it and `passing=True` lets opposite traffic pass
-on it under traffic control.
+on it under traffic control (more slowly when the controller has a `passing_speed`).
 
 ```python
 a = Node(id="A", x=0, y=0)
@@ -386,6 +386,8 @@ exception, since trucks arrive during a run.
   draws a rack, a staging area and a dock to scale with their fill (a dock with
   its truck inside it), and a stand and a production line as small footprints (a
   line's stand is its output square); a truck has no place of its own on the floor.
+  At true size a vehicle on a `passing=True` arc is drawn in the right-hand lane
+  of its direction.
 
 See `examples/intralogistics_components.py`.
 
@@ -397,9 +399,15 @@ See `examples/intralogistics_components.py`.
   nodes and lanes and never wait. Use it when traffic is not studied.
 - `ReservationController(env=, graph=layout.graph(), node_capacity=1,
   derive_corridors=True, hold_back_dead_ends=True, policy=None,
-  priority_fn=None)`: AGVs claim nodes, lane segments, zones and derived
-  corridors all or nothing, wait when they cannot, and deadlocks are
-  detected and resolved by the policy. Every `AGVType` needs a `length` (and
+  priority_fn=None, no_corridor=(), passing_speed=None)`: AGVs claim nodes,
+  lane segments, zones and derived corridors all or nothing, wait when they
+  cannot, and deadlocks are detected and resolved by the policy. With a
+  `passing_speed`, a vehicle granted a `passing=True` segment that an oncoming
+  vehicle holds crosses it more slowly, for a stretch of the mean of the two
+  vehicles' length plus gap (`Granted.passings`); routers and estimates do not
+  anticipate it; vehicles at rest on a node of capacity above 1 are passed free, and two
+  point vehicles too (a point and a body: half the body's extent, paid by the
+  vehicle granted the segment second, whichever it is). Every `AGVType` needs a `length` (and
   optionally `min_gap`), or `register_fleet` raises `ValueError`. Build it before
   the fleet and pass the same instance to every fleet: an environment has one
   network. Node capacities and zones are declared with the network
@@ -579,7 +587,8 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   `aspect_ratio`, `mono_sku_percentage`) with origin `default` is recomputed: a hand edit of it needs its entry removed from `origins`.
   The reference plants are functions: `sr01_config()` (the small reference plant), `sr02_config()`, `sr03a_config()`,
   `sr03b_config()` and `sr04_config()` (the large one) each return a new `PlantConfig` (test data, not a recommended plant;
-  none names a policy), and their orders
+  none names a policy; vehicles 2.0 m long, 0.8 m wide, gap 0.5 m, `network.passing_speed` 0.5 m/s, and
+  `fleets.<f>.vehicle_width` only draws), and their orders
   come from `builtin_demand(composer=FixedComposer())`. A first plant is a few dozen lines: one of them, `with_overrides` for
   what you change, every slot named through `plant_controller`, `plant.run()` (`examples/plant_mini.py`).
 - **Sizer.** `size(DemandSummary.from_config(base), Targets.from_config(base), base)` computes the counts the base leaves out
@@ -667,10 +676,11 @@ staging row meets it (the reference policies keep one active mission per aisle a
 without the row rule two C vehicles deadlock on the dock node of a dock with one staging area, the node before row 2's
 junction); two vehicles of one fleet with an active battery can deadlock under `WaitOnly` where one leaves its station
 to park while the other leaves the parking area to charge (resolved under `StandardTrafficPolicy`); a route that crosses a rack aisle can deadlock
-under `WaitOnly` with a vehicle waiting for that aisle (the diagnosis' shape is `aisle_crossing`; about 1 run in 10 of
-the large reference plant with four shared AB vehicles, none under `StandardTrafficPolicy`,
-`benchmarks/plant_deadlock_survey.py`); positive `vehicle_length` is not checked against the
-rows' junctions and last legs; `cross_aisle_capacity` 1 in a transverse warehouse reopens a deadlock; `build_plant`
+under `WaitOnly` with a vehicle waiting for that aisle (the diagnosis' shape is `aisle_crossing`); the large reference
+plant with four shared AB vehicles deadlocks on a backbone in about 1 run in 10 under `WaitOnly` and in none under
+`StandardTrafficPolicy` (`benchmarks/plant_deadlock_survey.py --family sr04-shared`); `validate` warns (`vehicle_blocks_junction`) when `vehicle_length + min_gap`
+exceeds the way from a service point to its junction, but not when it exceeds the 1 m and 2 m last legs of a rest move;
+a vehicle at rest on a two-lane backbone node holds no floor behind it; `cross_aisle_capacity` 1 in a transverse warehouse reopens a deadlock; `build_plant`
 refuses an environment whose warm-up is not `run.warm_up`; the plant uses the environment's seed, not `run.seed`; a
 model for experiments declares the warm-up on `@simulatte.model(warmup=...)` and calls no `configure_kpis`.
 

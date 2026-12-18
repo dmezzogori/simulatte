@@ -25,6 +25,7 @@ ReservationController(
     policy=None,  # StandardTrafficPolicy()
     priority_fn=None,  # agv -> float, higher first
     no_corridor=(),  # ids of nodes that no corridor is derived over
+    passing_speed=None,  # the speed of a vehicle that passes an oncoming one; None turns passing costs off
 )
 ```
 
@@ -35,6 +36,8 @@ ReservationController(
   `lifecycle-error`. A fleet that takes it is built before activation; a later one raises `RuntimeError`.
 - `node_capacity` below 1 raises `ValueError` at activation, and `no_corridor` given as one string raises
   `TypeError`.
+- `passing_speed` that is not positive and finite raises `ValueError`. Its rule is under
+  [Passing speed](#passing-speed).
 - Every vehicle type of its fleets needs a `length`; otherwise `ValueError` naming the type.
 - `priority_fn` must be a pure function of the model's state. How many times it is called is not specified.
 - An id in `no_corridor` that is not a node of the graph raises `ValueError` at activation.
@@ -132,7 +135,65 @@ extend a claim over several legs.
 
 **Look-ahead.** A moving vehicle requests claims ahead until it holds the next arc plus its braking distance,
 `v_max**2 / (2 * decel)`, plus `Fleet(lookahead_margin=0.0)`. When every claim is granted at once, travel
-times equal those under free flow.
+times equal those under free flow, unless a vehicle passes another under a [passing speed](#passing-speed).
+
+## Passing speed
+
+With `passing_speed=s`, a vehicle that passes an oncoming one on a segment whose arc has `passing=True` crosses
+that segment more slowly. With `None`, the default, passing costs nothing.
+
+**When a vehicle passes.** When the controller grants a claim, it looks at each segment of the claim whose arc
+has `passing=True`. If another vehicle holds that segment in the opposite direction at that instant, the claiming
+vehicle passes it there. A holder counts while any part of its body is on the segment, or while it holds the
+segment ahead of itself.
+
+**How much slower.** The vehicle covers a slow stretch `e` at `s` and the rest of the segment at its usual speed.
+It does so under one speed cap for the whole segment, which gives the same time:
+
+```text
+e   = min(L, (E1 + E2) / 2)
+cap = L / (L / v + e × (1/s − 1/v))
+```
+
+`L` is the segment's length, `E1` and `E2` the [extents](#what-a-vehicle-holds) of the two vehicles, and `v` the
+speed cap of the arc without the rule. With several oncoming holders the largest `e` counts. On a segment no
+longer than `e` the cap is `s`, and when `s` is at least `v` there is no cap. Two vehicles of extent 2.5 m on a
+10 m arc at `v` = 1 and `s` = 0.5: `e` is 2.5 m and the cap 0.8, so the arc takes 12.5 s at constant speed
+instead of 10 s.
+
+**Who pays.**
+
+- The decision is taken once, at the grant, and travels with it. Holdings that change later, also within the
+  same instant, do not change it.
+- It is taken per segment: on each segment the vehicle granted it second is slowed. In a meeting one vehicle or
+  both are slowed, each on its own segments, and a vehicle can still be slowed on a segment that the other has
+  just left.
+- A claim that reaches over several legs, as a claim into a [dead-end branch](#dead-end-branches) does, is
+  judged on all of them when it is granted, also on a segment that the oncoming vehicle has not yet left. The
+  vehicle that enters a dead end can therefore be slowed on two segments by one oncoming vehicle.
+- The cap holds for that one crossing. It ends with the crossing, or when the claim is withdrawn or the vehicle
+  takes a new route; a new claim is judged again.
+
+**What passes free.**
+
+- A vehicle at rest on a node with room for more than one: it holds nothing behind it (see
+  [What a vehicle holds](#what-a-vehicle-holds)), so there is nothing to pass.
+- Two vehicles that both have a length and a gap of 0: the slow stretch is 0. When only one of the two has
+  none, the stretch is half the other's extent, and the vehicle granted the segment second is slowed over it,
+  whichever of the two it is.
+- Everything under `FreeFlowController`, which holds nothing and has no passing speed.
+
+**How the cap reaches the motion.** For a speed profile with kinematic limits the cap lowers the arc's speed in
+the vehicle's plan. The passed segment always lies beyond what the vehicle held before the grant, where its plan
+ended at rest, so it can always slow down in time. For a profile without limits, `v` is the arc's length over its
+travel time without the pass, and the cap is passed as `speed_limit` to `travel_time` and to the motion
+description. A profile of your own that ignores `speed_limit` therefore pays nothing, and one whose travel time
+includes acceleration pays only approximately the time above.
+
+No router, route cost or travel estimate anticipates a pass, as none anticipates a wait, and neither do the plant's
+sizer and energy reserves. `CongestionAwareRouter` sees past passes, as it sees past waits, only through the
+measured hold times of the resources, which a slowed crossing lengthens. A slowed crossing is recorded as any other
+move, with its real duration; no event or KPI counts passes. `Granted.passings` lists the passes of a grant, each a `Passing(segment, stretch, speed)`.
 
 ## Waits
 

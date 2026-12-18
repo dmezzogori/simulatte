@@ -6,6 +6,7 @@ import {
   holderOf,
   naturalCompare,
   type FacilityItem,
+  type StaticStrip,
   type MissionRef,
   type Route,
   type Shown,
@@ -14,6 +15,7 @@ import {
   type Wait,
   type WaitLine,
 } from "./model";
+import { lanePlaces } from "./lanes";
 import { finite, finiteTime, named, object, quantitiesOf, strings, text, type Fields } from "./read";
 import { coordinatorsOf } from "./shipping";
 
@@ -31,6 +33,9 @@ export interface VehicleInput {
   places: ReadonlyMap<string, VehiclePlace>;
   fleets: readonly string[];
   facilities: readonly FacilityItem[];
+  /** The strips of the floor and the width of its lanes: they decide where a vehicle is drawn at true size. */
+  strips: readonly StaticStrip[];
+  laneWidth: number;
 }
 
 /** A target `size` is `[length, width]`, both positive; anything else is not known. */
@@ -133,7 +138,7 @@ export function buildVehicles(input: VehicleInput): VehicleItem[] {
     const fields = input.state[id];
     if (fields && fields["$kind"] === "agv") names.set(id, labelOf(id, fields));
   }
-  const items: Omit<VehicleItem, "offset">[] = [];
+  const items: Omit<VehicleItem, "offset" | "drawn">[] = [];
   for (const [id, place] of input.places) {
     const fields = input.state[id];
     if (!fields || fields["$kind"] !== "agv") continue;
@@ -234,7 +239,8 @@ export function buildVehicles(input: VehicleInput): VehicleItem[] {
   }
   items.sort((a, b) => naturalCompare(a.id, b.id));
   const offsets = fanOut(items, SYMBOL_PX.vehicle);
-  return items.map((item) => ({ ...item, offset: offsets.get(item.id)! }));
+  const places = lanePlaces(items, input.strips, input.laneWidth);
+  return items.map((item) => ({ ...item, offset: offsets.get(item.id)!, drawn: places.get(item.id)! }));
 }
 
 /** A line from each waiting vehicle to its first blocker that is in the frame. */

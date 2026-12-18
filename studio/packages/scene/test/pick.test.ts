@@ -10,7 +10,7 @@ import { overlayFor } from "../src/map/overlay";
 import { holderOf, type FacilityItem } from "../src/map/model";
 import { PALETTE } from "../src/draw/palette";
 import type { Glyph } from "../src/project";
-import { loadFrame } from "./fixtures";
+import { loadFrame, withPassing } from "./fixtures";
 
 const projectionOf = (name: string): Projection => {
   const frame: PreparedFrame = loadFrame(name);
@@ -437,5 +437,27 @@ describe("stands and production lines (pick)", () => {
   it("does not pick the stand of a line separately: its glyph is skipped", () => {
     expect(map.parts.map((p) => p.id)).toEqual(["L1s", "L2s", "L3s"]);
     expect(pickAt(30, { x: 46, y: -1.5 })).toBe("L1");
+  });
+});
+
+describe("pickMap with vehicles in the lanes of a passing strip", () => {
+  const frame = withPassing(loadFrame("corridor-wait"), [["C", "D"]]);
+  const projection = new Projector(frame.initialState ?? frame.state).project(frame),
+    map = mapOf(projection),
+    camera = cameraAt(40);
+  const agv = map.vehicles.find((v) => v.id === "AGV-1")!;
+
+  it("hits a vehicle at true size where it is drawn, and not where the model has it", () => {
+    const drawn = screen(camera, agv.drawn),
+      recorded = screen(camera, agv);
+    expect(drawn.y).toBeGreaterThan(recorded.y);
+    expect(pickMap(map, projection.glyphs, camera, drawn.x + 5, drawn.y)).toBe("AGV-1");
+    // the body is 0.6 m across: the line of nodes is outside it
+    expect(pickMap(map, projection.glyphs, camera, recorded.x + 5, recorded.y)).not.toBe("AGV-1");
+  });
+  it("hits a vehicle at symbol level where its symbol is", () => {
+    const symbols = cameraAt(8),
+      centre = screen(symbols, agv);
+    expect(pickMap(map, projection.glyphs, symbols, centre.x, centre.y)).toBe("AGV-1");
   });
 });

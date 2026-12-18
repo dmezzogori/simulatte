@@ -82,6 +82,7 @@ function vehicle(id: string, shown: Shown, at: Point, more: Partial<VehicleItem>
     battery: null,
     batteryCapacity: null,
     offset: { x: 0, y: 0 },
+    drawn: { x: at.x, y: at.y, heading: more.heading ?? 0 },
     doing: "",
     line: "",
     ...more,

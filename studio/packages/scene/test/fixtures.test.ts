@@ -18,6 +18,7 @@ const NAMES = [
   "components",
   "plant",
   "plant-yard",
+  "plant-passing",
 ];
 
 it("has exactly the documented fixtures", () => {

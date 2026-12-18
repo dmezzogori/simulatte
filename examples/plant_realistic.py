@@ -35,8 +35,10 @@ FLEET_TARGETS = {"A": 0.65, "B": 0.55, "C": 0.40}
 DOCK_TARGET = 0.45
 LINE_TARGET = 0.85
 
-# Vehicles of 1 m/s; fleets A and B lift and lower at 0.5 m/s, fleet C works on the floor.
+# Vehicles of 1 m/s, 2 m long and 0.8 m wide with a gap of 0.5 m; fleets A and B lift and lower at 0.5 m/s, fleet C
+# works on the floor.
 motion = dict(v_loaded=1, v_unloaded=1, acceleration=0.5, deceleration=0.5, t_pickup_base=4, t_dropoff_base=4)
+body = dict(vehicle_length=2, vehicle_width=0.8, min_gap=0.5)
 lift = dict.fromkeys(("v_lift_loaded", "v_lift_unloaded", "v_descent_loaded", "v_descent_unloaded"), 0.5)
 
 config = PlantConfig(
@@ -63,11 +65,12 @@ config = PlantConfig(
     warehouse=WarehouseConfig(
         warehouse_layout="longitudinal", rack_span_positions=3, n_levels=5, aspect_ratio=4, search_radius=0
     ),
-    network=NetworkConfig(),
+    # Two vehicles that meet on a two-lane arc pass each other at 0.5 m/s.
+    network=NetworkConfig(passing_speed=0.5),
     fleets=FleetsConfig(
-        A=VehicleConfig(**motion, **lift),
-        B=VehicleConfig(**motion, **lift),
-        C=VehicleConfig(**motion),
+        A=VehicleConfig(**motion, **body, **lift),
+        B=VehicleConfig(**motion, **body, **lift),
+        C=VehicleConfig(**motion, **body),
         fleet_utilization=FLEET_TARGETS,
         management_AB="separate",
         management_C="shared",

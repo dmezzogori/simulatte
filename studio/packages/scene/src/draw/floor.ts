@@ -28,8 +28,17 @@ export function drawGrid(g: Graphics, scale: number, view: View): void {
 export const stripPx = (strip: Strip, scale: number, detail: Detail): number =>
   detail === "symbol" ? Math.max(strip.width * scale, SYMBOL_PX.strip) : strip.width * scale;
 
-/** The strips of the floor and their chevrons. */
-export function drawFloor(g: Graphics, strips: readonly Strip[], scale: number, detail: Detail): void {
+/**
+ * The strips of the floor and their chevrons. The two-way strips carry their marks when `marks` is true (true size by
+ * default, `floorMarksAt` for the map).
+ */
+export function drawFloor(
+  g: Graphics,
+  strips: readonly Strip[],
+  scale: number,
+  detail: Detail,
+  marks: boolean = detail === "true",
+): void {
   for (const strip of strips)
     g.moveTo(strip.a.x, strip.a.y)
       .lineTo(strip.b.x, strip.b.y)
@@ -50,7 +59,7 @@ export function drawFloor(g: Graphics, strips: readonly Strip[], scale: number, 
         const t = ((i + 0.5) / count) * length;
         chevron(g, { x: strip.a.x + along.x * t, y: strip.a.y + along.y * t }, along, size);
       }
-    } else if (detail === "true") {
+    } else if (marks) {
       // One chevron at each end, pointing out of the strip: it is travelled both ways.
       const inset = Math.min(lengthPx / 4, Math.max(px, 16)) / scale;
       chevron(g, { x: strip.a.x + along.x * inset, y: strip.a.y + along.y * inset }, { x: -along.x, y: -along.y }, size);

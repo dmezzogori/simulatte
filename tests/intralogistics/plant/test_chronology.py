@@ -1,6 +1,6 @@
 """The first order of the small reference plant (``sr01_config()``) against a chronology derived by hand from the
 plant's rules and lengths, not from a run (`fixtures/sr01_order1_chronology.json`; its ``source`` says how each part
-was derived): its 171 events at the derived instants and in the derived order within each instant, its missions, its
+was derived): its 175 events at the derived instants and in the derived order within each instant, its missions, its
 counts and its KPIs.
 
 The fixture numbers pallets and A and B missions from 1; the generic ids count from 0 (``pallet-0``, ``mission-0``):
@@ -356,12 +356,12 @@ def test_sr01_order_1_matches_its_hand_derived_chronology() -> None:
     and the plant's KPIs attached, run to 3600 with ``PlantInvariants``, against the chronology derived by hand, by
     :func:`compare`.
 
-    - Every one of its 171 events (the order, production, area and truck events; each A, B and C mission's
+    - Every one of its 175 events (the order, production, area and truck events; each A, B and C mission's
       confirmation, start, arrival at its origin, pallet on board, arrival at its destination, pallet placed, leaving
       and conclusion; the truck's travel in; the waits; the columns opened and done; the area freed; the departure and
       the completion) happens once, at the derived instant within 1e-9 s; no other event of order 1 under these labels
       happens.
-    - The events of one instant come in the fixture's order: the run's sequence of the 171 events equals the fixture's,
+    - The events of one instant come in the fixture's order: the run's sequence of the 175 events equals the fixture's,
       the ``unordered`` pair (648.5: ``pallet-3`` created, B1 at its origin) in either order. The ``assumed_order``
       groups, ordered by the derivation on the assumption that the plant does that work in the holders'
       ``picked_up`` and ``dropped_off`` hooks, are checked first, each apart, so that a difference there is named as
@@ -373,7 +373,7 @@ def test_sr01_order_1_matches_its_hand_derived_chronology() -> None:
       ``O_W`` is order 1 alone, gives ``orders_due`` 1, ``orders_due_completed`` 1, ``lateness_mean``,
       ``dock_stay_count`` 1 with ``dock_stay_mean``, ``c_missions`` 6 with ``c_mission_time_mean`` of the chronology,
       and the yard waits ended in that window (orders 1 and 2), each from the run's events."""
-    assert len(json.loads(FIXTURE.read_text(encoding="utf-8"))["events"]) == 171
+    assert len(json.loads(FIXTURE.read_text(encoding="utf-8"))["events"]) == 175
     found = run_sr01(aisle_rule=False, kpis=True)
     plant, env = found.plant, found.plant.env
     assert env.now == plant.horizon == 3600.0 and env.failure is None

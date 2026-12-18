@@ -172,7 +172,7 @@ are built from the same model.
   `studio/scripts/package_assets.py`. Keep scripts that are not part of Studio out of `studio/`.
 - `node studio/harness/render.mjs <out-dir>` renders the fixture frames; the output directory must be outside
   `studio/`. `tests/fixtures/traces/generate_map_frames.py` makes the fixtures.
-- `pnpm --dir studio test:browser` compares thirteen map canvases with baselines made on Linux Chromium
+- `pnpm --dir studio test:browser` compares fourteen map canvases with baselines made on Linux Chromium
   (`studio/browser/README-baselines.md`).
 - Site: `docs/studio/` for users, `docs/development/studio.md` for the renderer, the protocol and the checks.
 

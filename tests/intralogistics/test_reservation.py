@@ -31,6 +31,7 @@ from simulatte.intralogistics.traffic import (
     ClaimRequest,
     Disposition,
     Granted,
+    Passing,
     TrafficController,
     TrafficView,
 )
@@ -156,6 +157,13 @@ def passing_line(env: Environment) -> Declared:
     """``N0, N1, N2`` with a passing arc between ``N1`` and ``N2``."""
     nodes = {name: Node(name, 10 * i, 0) for i, name in enumerate(("N0", "N1", "N2"))}
     arcs = [Arc(nodes["N0"], nodes["N1"]), Arc(nodes["N1"], nodes["N2"], passing=True)]
+    return declare(env, LayoutGraph(nodes.values(), arcs))
+
+
+def passing_row(env: Environment, spacing: float = 10.0, *, passing: bool = True) -> Declared:
+    """``N0, N1, N2`` `spacing` metres apart, every arc passing unless `passing` is false."""
+    nodes = {name: Node(name, spacing * i, 0) for i, name in enumerate(("N0", "N1", "N2"))}
+    arcs = [Arc(nodes["N0"], nodes["N1"], passing=passing), Arc(nodes["N1"], nodes["N2"], passing=passing)]
     return declare(env, LayoutGraph(nodes.values(), arcs))
 
 
@@ -550,6 +558,156 @@ def test_own_holdings_never_block_a_long_vehicle() -> None:
             assert w.held("A") == ["N0", "N0~N1", "N1", "N1~N2", "N2"]
             w.release("A", "N0", w.seg("N0", "N1"))
     assert w.held("A") == ["N1", "N1~N2", "N2", "N2~N3", "N3"]
+
+
+# --- passing -----------------------------------------------------------------------------------------------
+
+
+def body(length: float, min_gap: float = 0.5) -> AGVType:
+    return cart(length=length, min_gap=min_gap)
+
+
+def passings_of(request: ClaimRequest) -> tuple[Passing, ...]:
+    assert request.granted
+    value = request.event.value
+    assert isinstance(value, Granted)
+    return value.passings
+
+
+class TestPassingCap:
+    segment = Segment(Node("a", 0, 0), Node("b", 10, 0), 10.0, True)
+
+    def test_the_cap_of_a_stretch_shorter_than_the_segment(self) -> None:
+        assert Passing(self.segment, 2.5, 0.5).cap(1.0) == pytest.approx(0.8)
+
+    @pytest.mark.parametrize(
+        ("stretch", "passing_speed", "cap"),
+        [(10.0, 0.5, 0.5), (2.5, 1.0, 1.0), (2.5, 2.0, 1.0)],
+    )
+    def test_the_exact_caps(self, stretch: float, passing_speed: float, cap: float) -> None:
+        assert Passing(self.segment, stretch, passing_speed).cap(1.0) == cap
+
+    def test_the_cap_never_exceeds_the_speed(self) -> None:
+        # A passing speed one unit in the last place below the speed: the formula alone rounds above the speed.
+        length, speed = 28.71467599625387, 0.7778874196636403
+        segment = Segment(Node("a", 0, 0), Node("b", length, 0), length, True)
+        assert Passing(segment, 4.156880727982614, 0.7778874196636401).cap(speed) == speed
+
+
+class TestPassingGrant:
+    def meeting(self, **options: Any) -> World:
+        agvs: dict[str, str | tuple[str, AGVType]] = {"A": ("N1", body(2.0)), "B": ("N2", body(2.0))}
+        return world(passing_row, agvs, place=False, node_capacity=2, **{"passing_speed": 0.5, **options})
+
+    def test_a_grant_against_an_oncoming_holder_names_the_pass(self) -> None:
+        w = self.meeting()
+        segment = w.seg("N1", "N2")
+        assert passings_of(w.ask("A", (segment, "forward"))) == ()
+        (passing,) = passings_of(w.ask("B", (segment, "backward")))
+        assert passing.segment is segment
+        assert passing.stretch == 2.5
+        assert passing.speed == 0.5
+
+    def test_the_stretch_is_the_mean_extent_and_the_largest_counts(self) -> None:
+        agvs: dict[str, str | tuple[str, AGVType]] = {
+            "A": ("N1", body(2.0)),
+            "B": ("N2", body(1.0)),
+            "C": ("N2", body(3.0)),
+        }
+        w = world(passing_row, agvs, place=False, node_capacity=2, passing_speed=0.5)
+        segment = w.seg("N1", "N2")
+        assert passings_of(w.ask("B", (segment, "backward"))) == ()
+        assert passings_of(w.ask("C", (segment, "backward"))) == ()
+        (passing,) = passings_of(w.ask("A", (segment, "forward")))
+        assert passing.stretch == 3.0  # (2.5 + 3.5) / 2, not (2.5 + 1.5) / 2
+
+    def test_the_stretch_does_not_exceed_the_arc(self) -> None:
+        agvs: dict[str, str | tuple[str, AGVType]] = {"A": ("N1", body(2.0)), "B": ("N2", body(2.0))}
+        w = world(lambda env: passing_row(env, 0.8), agvs, place=False, node_capacity=2, passing_speed=0.5)
+        segment = w.seg("N1", "N2")
+        assert segment.length == 0.8
+        w.ask("B", (segment, "backward"))
+        (passing,) = passings_of(w.ask("A", (segment, "forward")))
+        assert passing.stretch == 0.8
+
+    def test_a_claim_names_every_pass_in_claim_order(self) -> None:
+        agvs: dict[str, str | tuple[str, AGVType]] = {
+            "A": ("N0", body(2.0)),
+            "B": ("N1", body(2.0)),
+            "C": ("N2", body(2.0)),
+        }
+        w = world(passing_row, agvs, place=False, node_capacity=2, passing_speed=0.5)
+        first, second = w.seg("N0", "N1"), w.seg("N1", "N2")
+        w.ask("B", (first, "backward"))
+        w.ask("C", (second, "backward"))
+        granted = passings_of(w.ask("A", (first, "forward"), (second, "forward")))
+        assert [passing.segment for passing in granted] == [first, second]
+
+    def test_nothing_is_passed_in_the_same_direction(self) -> None:
+        w = self.meeting()
+        segment = w.seg("N1", "N2")
+        w.ask("A", (segment, "forward"))
+        assert passings_of(w.ask("B", (segment, "forward"))) == ()
+
+    def test_nothing_is_passed_on_a_segment_that_does_not_pass(self) -> None:
+        agvs: dict[str, str | tuple[str, AGVType]] = {"A": ("N1", body(2.0)), "B": ("N2", body(2.0))}
+        w = world(lambda env: passing_row(env, passing=False), agvs, place=False, node_capacity=2, passing_speed=0.5)
+        segment = w.seg("N1", "N2")
+        assert not segment.passing
+        w.ask("A", (segment, "forward"))
+        waiting = w.ask("B", (segment, "backward"))
+        assert not waiting.event.triggered
+        w.release("A", segment)
+        assert passings_of(waiting) == ()
+
+    def test_nothing_is_passed_by_vehicles_without_length_or_gap(self) -> None:
+        agvs: dict[str, str | tuple[str, AGVType]] = {"A": ("N1", body(0.0, 0.0)), "B": ("N2", body(0.0, 0.0))}
+        w = world(passing_row, agvs, place=False, node_capacity=2, passing_speed=0.5)
+        segment = w.seg("N1", "N2")
+        w.ask("A", (segment, "forward"))
+        assert passings_of(w.ask("B", (segment, "backward"))) == ()
+
+    @pytest.mark.parametrize("second", ["point", "body"])
+    def test_a_point_and_a_body_pass_over_half_the_body(self, second: str) -> None:
+        # A point vehicle meets one of 2.5 m of length and gap: whichever is granted the segment second is slowed
+        # over the mean of the two extents, 1.25 m.
+        agvs: dict[str, str | tuple[str, AGVType]] = {"point": ("N1", body(0.0, 0.0)), "body": ("N2", body(2.0))}
+        w = world(passing_row, agvs, place=False, node_capacity=2, passing_speed=0.5)
+        segment = w.seg("N1", "N2")
+        first = "body" if second == "point" else "point"
+        direction = {"point": "forward", "body": "backward"}
+        assert passings_of(w.ask(first, (segment, direction[first]))) == ()
+        (passing,) = passings_of(w.ask(second, (segment, direction[second])))
+        assert passing.stretch == 1.25
+
+    def test_nothing_is_passed_without_a_passing_speed(self) -> None:
+        w = self.meeting(passing_speed=None)
+        segment = w.seg("N1", "N2")
+        w.ask("A", (segment, "forward"))
+        request = w.ask("B", (segment, "backward"))
+        assert passings_of(request) == ()
+        assert request.event.value == Granted()
+
+    def test_a_pending_claim_is_judged_when_it_is_granted(self) -> None:
+        agvs: dict[str, str | tuple[str, AGVType]] = {
+            "A": ("N1", body(2.0)),
+            "B": ("N2", body(2.0)),
+            "C": ("N2", body(2.0)),
+        }
+        w = world(passing_row, agvs, place=False, node_capacity=2, passing_speed=0.5)
+        segment = w.seg("N1", "N2")
+        w.ask("B", w.nodes["N2"], (segment, "backward"))
+        w.ask("C", w.nodes["N2"])
+        waiting = w.ask("A", w.nodes["N2"], (segment, "forward"))  # N2 is full
+        assert not waiting.event.triggered
+        w.release("B", segment)
+        w.release("C", "N2")
+        assert passings_of(waiting) == ()
+
+    @pytest.mark.parametrize("speed", [0.0, -1.0, math.inf, math.nan])
+    def test_the_passing_speed_is_checked(self, speed: float) -> None:
+        with pytest.raises(ValueError, match="passing_speed"):
+            self.meeting(passing_speed=speed)
 
 
 # --- order and gate ----------------------------------------------------------------------------------------

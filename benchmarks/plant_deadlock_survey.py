@@ -11,6 +11,7 @@ Run from the repository root, one batch at a time:
   uv run --all-extras python benchmarks/plant_deadlock_survey.py --family sr04-battery --traffic standard --out b.jsonl
   uv run --all-extras python benchmarks/plant_deadlock_survey.py --family sr01-fixed --policy no-aisle-reservation \
       --out f.jsonl
+  uv run --all-extras python benchmarks/plant_deadlock_survey.py --family sr01-fixed --point-vehicles --out p.jsonl
   uv run --all-extras python benchmarks/plant_deadlock_survey.py --summary const.jsonl random.jsonl
 
 What runs. Three options choose the runs:
@@ -37,6 +38,12 @@ the load plant, ``sr04_config()``, run without them by default, since their runs
 missions A and B slot by ``AsFirstWorded`` of ``tests/intralogistics/plant/named.py``: the named policy without its
 reservation of a rack aisle for the oldest request that was passed over, to measure what that reservation costs.
 
+The reference configurations carry vehicles with a body (length, width and gap) and a passing speed. With
+``--point-vehicles`` every run applies ``POINT_VEHICLES`` of ``tests/intralogistics/plant/support.py`` to its
+configuration: vehicles of no length, gap or width that pass at no cost.
+The line of a run records it (``point_vehicles``), and the summary keeps the runs with and without apart. The option
+is refused with ``--family swap``, which builds its own vehicles.
+
 Processes. Each run is one fresh worker process (a ``ProcessPoolExecutor`` with the ``spawn`` start method and
 ``max_tasks_per_child=1``), at most ``--jobs`` (4) at once, with a wall-clock limit per run (``--limit``, by default
 the family's) by ``SIGALRM``, so the script runs on POSIX only; ``--in-process`` runs them one after another in this
@@ -46,7 +53,7 @@ for ``sr04``) as ``step_cap``; neither is a run to the horizon.
 
 What each run records, one JSON line in ``--out`` (and a line on standard output); ``--out`` appends:
 
-- the family, part, label, seed, traffic, policy, area assignment and invariants;
+- the family, part, label, seed, traffic, policy, area assignment, invariants and ``point_vehicles``;
 - the outcome: ``completed``; ``stood_still``; a ``RunFailure`` kind; ``cut``; ``step_cap``; ``raised``. A run stood
   still when a stuck wait was reported and a traffic wait is open at the end (``stuck_and_open``), or when a traffic
   wait has been open, or no mission concluded, for at least the last 600 s (``open_or_idle``). The second rule does
@@ -70,13 +77,14 @@ What each run records, one JSON line in ``--out`` (and a line on standard output
   window in which a finished pallet stood on it waiting for its pick-up
   (``coordinator/<line id>:pickup_wait_share``), and that share times the window.
 
-``--summary FILE ...`` reads such lines and prints, per family, part, traffic, policy and area assignment (a line
-without an area assignment ran ``AssignAtRelease``): the commit; the runs, the runs to the horizon, cut, past the step
-cap and raised; the failures by kind and shape with their seeds and the rate; the runs that stood still with their
-KPIs; the means over the runs to the horizon of the orders completed, mission times (the mean of the per-run means,
-over the runs that have the KPI), traffic waits, stuck waits and give-ups (summed over fleets, over the runs that have
-them; ``-`` for none), deadlocks resolved and the lines' wait for a pick-up; the traces; and the wall times. Rows
-repeated with the same family, part, label, seed, traffic, policy and area assignment are flagged ``REPEATED``.
+``--summary FILE ...`` reads such lines and prints, per family, part, traffic, policy, area assignment and vehicles (a
+line without an area assignment ran ``AssignAtRelease``): the commit; the runs, the runs to the horizon, cut, past
+the step cap and raised; the failures by kind and shape with their seeds and the rate; the runs that stood still with
+their KPIs; the means over the runs to the horizon of the orders completed, mission times (the mean of the per-run
+means, over the runs that have the KPI), traffic waits, stuck waits and give-ups (summed over fleets, over the runs
+that have them; ``-`` for none), deadlocks resolved and the lines' wait for a pick-up; the traces; and the wall times.
+Rows repeated with the same family, part, label, seed, traffic, policy, area assignment and vehicles are flagged
+``REPEATED``.
 
 The exit status is 1 when a run ended ``invalid_decision`` or ``stalled`` (a defect of a policy or of the library) or
 raised, 0 otherwise. A deadlock or a standstill does not change it: read those from the summary.
@@ -132,6 +140,7 @@ from tests.intralogistics.plant.named import (  # noqa: E402
     named_controller,
 )
 from tests.intralogistics.plant.support import (  # noqa: E402
+    POINT_VEHICLES,
     SR03A_ROWS,
     DrawnDemand,
     PlantInvariants,
@@ -174,6 +183,7 @@ class RunSpec:
     log_level: str = "ERROR"
     commit: str | None = None
     trace_dir: str | None = None
+    point_vehicles: bool = False
 
 
 @dataclass(frozen=True)
@@ -606,8 +616,14 @@ def standstill(kpis: Mapping[str, float], limit: float = LIMIT) -> dict[str, boo
     }
 
 
-def _plant_run(spec: RunSpec, family: Family) -> dict[str, Any]:
+def configuration(spec: RunSpec, family: Family) -> tuple[PlantConfig, Any]:
+    """The configuration and the demand of `spec`: the family's, with point vehicles when the run asks for them."""
     config, demand = family.build(spec)
+    return (config.with_overrides(POINT_VEHICLES) if spec.point_vehicles else config), demand
+
+
+def _plant_run(spec: RunSpec, family: Family) -> dict[str, Any]:
+    config, demand = configuration(spec, family)
     slots: dict[str, Any] = {
         "traffic": "StandardTrafficPolicy" if spec.traffic == "standard" else "WaitOnly",
         "area_assignment": area_assignment(spec.area_assignment),
@@ -740,9 +756,16 @@ def _area_assignment(row: Mapping[str, Any]) -> str:
 def summarize(rows: Sequence[Mapping[str, Any]]) -> int:
     """Print the summary of `rows` per family, traffic, policy and area assignment, and return the exit status (1 when
     a run ended ``invalid_decision`` or ``stalled`` or raised)."""
-    groups: dict[tuple[str, str, str, str, str], list[Mapping[str, Any]]] = {}
+    groups: dict[tuple[str, str, str, str, str, bool], list[Mapping[str, Any]]] = {}
     for row in rows:
-        key = (row["family"], row.get("part") or "-", row["traffic"], row["policy"], _area_assignment(row))
+        key = (
+            row["family"],
+            row.get("part") or "-",
+            row["traffic"],
+            row["policy"],
+            _area_assignment(row),
+            bool(row.get("point_vehicles")),
+        )
         groups.setdefault(key, []).append(row)
     keys = Counter(
         (
@@ -753,6 +776,7 @@ def summarize(rows: Sequence[Mapping[str, Any]]) -> int:
             row["traffic"],
             row["policy"],
             _area_assignment(row),
+            *(("point vehicles",) if row.get("point_vehicles") else ()),
         )
         for row in rows
     )
@@ -760,7 +784,7 @@ def summarize(rows: Sequence[Mapping[str, Any]]) -> int:
     for key in repeated:
         print(f"REPEATED {keys[key]} rows of {key} (--out appends: a file read twice, or a batch run twice)")
     status = 0
-    for (name, part, traffic, policy, area), found in sorted(groups.items()):
+    for (name, part, traffic, policy, area, points), found in sorted(groups.items()):
         outcomes = Counter(row["outcome"] for row in found)
         horizon = [row for row in found if row["outcome"] in TO_HORIZON]
         failed = [row for row in found if "failure" in row]
@@ -768,8 +792,8 @@ def summarize(rows: Sequence[Mapping[str, Any]]) -> int:
         interpreters = sorted({row["interpreter"] for row in found})
         commits = sorted({str(row.get("commit")) for row in found})
         print(
-            f"family {name} (part {part}, traffic {traffic}, policy {policy}, area assignment {area}, invariants "
-            f"{'/'.join(invariants)}; "
+            f"family {name} (part {part}, traffic {traffic}, policy {policy}, area assignment {area}, "
+            f"{'point vehicles, ' if points else ''}invariants {'/'.join(invariants)}; "
             f"commit {', '.join(commits)}):"
         )
         print(
@@ -886,6 +910,7 @@ def specs_of(args: argparse.Namespace) -> list[RunSpec]:
         "area_assignment": args.area_assignment,
         "log_level": args.log_level,
         "commit": args.commit,
+        "point_vehicles": args.point_vehicles,
     }
     wanted = set(args.trace or ())
 
@@ -986,6 +1011,12 @@ def main(argv: list[str] | None = None) -> int:
         "its margin_factor F",
     )
     parser.add_argument(
+        "--point-vehicles",
+        action="store_true",
+        help="run with point vehicles that pass at no cost (the overrides POINT_VEHICLES) instead of the reference "
+        "plants' vehicles with a body and a passing speed",
+    )
+    parser.add_argument(
         "--invariants",
         choices=("default", "on", "off"),
         default="default",
@@ -1003,6 +1034,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.summary:
         rows = [json.loads(line) for path in args.summary for line in path.read_text().splitlines() if line.strip()]
         return summarize(rows)
+    if args.point_vehicles and args.family == "swap":
+        parser.error("--point-vehicles does not apply to --family swap: that family has its own vehicles")
     if args.trace and args.trace_dir is None:
         parser.error("--trace needs --trace-dir")
     if args.trace_dir is not None:

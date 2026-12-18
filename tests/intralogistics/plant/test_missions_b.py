@@ -50,6 +50,7 @@ from simulatte.intralogistics.routing import ShortestDistanceRouter
 from simulatte.intralogistics.traffic_policy import WaitOnly
 from tests.intralogistics.plant.policies import OldestPallet, test_controller
 from tests.intralogistics.plant.support import (
+    POINT_VEHICLES,
     SR01_ROWS,
     IdleSlot,
     PlantInvariants,
@@ -122,11 +123,11 @@ def assigned(plant: Plant) -> Callable[[], Iterator[simpy.Event]]:
 B_CHRONOLOGY = [
     # pallet, origin, destination, confirmed, on board, placed, concluded
     ("pallet-0", "rack-W0/0", "area-0.0/32", 631.9, 652.5, 682.4, 682.4),
-    ("pallet-1", "rack-W0/2", "area-0.0/21", 682.4, 712.3, 743.0, 743.0),
-    ("pallet-2", "rack-W0/0", "area-0.0/10", 743.0, 773.7, 805.2, 805.2),
-    ("pallet-3", "rack-W0/4", "area-0.0/31", 805.2, 835.8, 863.6, 863.6),
-    ("pallet-4", "rack-W0/2", "area-0.0/20", 863.6, 892.3, 921.8, 921.8),
-    ("pallet-5", "rack-W0/6", "area-0.0/9", 921.8, 950.4, 979.8, 979.8),
+    ("pallet-1", "rack-W0/2", "area-0.0/21", 682.4, 714.8, 745.5, 745.5),
+    ("pallet-2", "rack-W0/0", "area-0.0/10", 745.5, 778.9, 810.4, 810.4),
+    ("pallet-3", "rack-W0/4", "area-0.0/31", 810.4, 841.0, 868.8, 868.8),
+    ("pallet-4", "rack-W0/2", "area-0.0/20", 868.8, 897.5, 927.0, 927.0),
+    ("pallet-5", "rack-W0/6", "area-0.0/9", 927.0, 955.6, 985.0, 985.0),
 ]
 """The six B missions of order 1 as ``test_chronology.py`` derives them by hand (pallets numbered from 0, as the
 generic ids are)."""
@@ -136,7 +137,7 @@ def test_order_1_of_the_small_plant_goes_to_staging() -> None:
     """The small reference plant's order 1 with the test policies. ``ReleaseFirstFree`` assigns it ``area-0.0`` at 600;
     ``AppointmentNearest`` and ``OldestPallet`` give B-1 its six pallets, by warehouse entry, to (3, 11), (2, 11), (1,
     11), (3, 10), (2, 10), (1, 10), each confirmed when B-1 is free, with the times of the chronology; each confirmation
-    commits its pallet (``commitment.made``), column 10 opens at the third drop-off of column 11 (805.2). After its last
+    commits its pallet (``commitment.made``), column 10 opens at the third drop-off of column 11 (810.4). After its last
     drop-off B-1, with no mission, is sent out of the area by ``NearestParking``: a vehicle with no mission may not stay
     in an area. ``ROW_LEFT`` is raised, subject the area, at each departure from a row's access node (into the row and
     out to its junction) and at no other departure. ``PlantInvariants`` hold after every event. The times are the
@@ -181,7 +182,7 @@ def test_order_1_of_the_small_plant_goes_to_staging() -> None:
         for m in b_missions
     ] == [(*row[:3], *(approx(t) for t in row[3:])) for row in B_CHRONOLOGY]
     assert made == [("made", "order-1", m.pallet.id, m.id) for m in b_missions]
-    assert [(e.t, e.order, e.area, e.column) for e in opened] == [(approx(805.2), "order-1", "area-0.0", 10)]
+    assert [(e.t, e.order, e.area, e.column) for e in opened] == [(approx(810.4), "order-1", "area-0.0", 10)]
     (order,) = plant.orders()
     s1, s2 = (sku for sku, _ in order.composition)
     assert (order.committed(s1), order.committed(s2), order.residual(s1), order.residual(s2)) == (4, 2, 0, 0)
@@ -190,8 +191,8 @@ def test_order_1_of_the_small_plant_goes_to_staging() -> None:
 
     # B-1 has no mission after its last drop-off and is sent to its parking area
     rests = [(e.t, e.subjects) for e in applied if e.slot == "rest" and e.subjects[0] == "B-1"]
-    assert rests == [(approx(979.8), ("B-1", "parking-B"))]
-    assert [e.t for e in arrivals if e.agv == "B-1" and e.node == "PB"][-1] == approx(1000.3)
+    assert rests == [(approx(985.0), ("B-1", "parking-B"))]
+    assert [e.t for e in arrivals if e.agv == "B-1" and e.node == "PB"][-1] == approx(1005.5)
     assert plant.fleets["B"].vehicles[0].current_node.id == "PB"
 
     # ROW_LEFT at each departure from a row's access node, and only there
@@ -568,13 +569,13 @@ def test_a_started_b_mission_keeps_its_pallet(decision: str) -> None:
 
 
 def test_a_held_aisle_is_waited_for_on_the_same_route() -> None:
-    """Under ``WaitOnly``: A-1 drops a pallet off at ``W0:3``, level 1, from 630.8 to 641.6; B-1's
+    """With point vehicles, under ``WaitOnly``: A-1 drops a pallet off at ``W0:3``, level 1, from 630.8 to 641.6; B-1's
     unloaded travel from ``PB`` to a pallet at ``W0:0``, confirmed at 625, is routed through ``W0:3``. B-1 waits in
     ``traffic_wait`` from 633.0, on ``B:3``, blocked by A-1: the wait is for the aisle's zone (``aisle:W0``),
     which A-1 holds while it serves at ``W0:3``, and it ends when A-1 leaves the zone by ``W0:in`` at 646.1, 4.5 s after
     the end of its service. B-1 then resumes the same route, with no new ``agv.routed`` before its pick-up. No
     failure."""
-    config = sr01_config().replace("run.seed", SEED + 7)
+    config = sr01_config().with_overrides({**POINT_VEHICLES, "run.seed": SEED + 7})
     plant = plant_of(config, orders_of(config, SR01_ROWS[0]), missions_ab=IdleSlot())
     env = plant.env
     rack = plant.racks[0]

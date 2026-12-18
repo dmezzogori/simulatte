@@ -10,7 +10,7 @@ import {
   type Projection,
   type Point,
 } from "./project";
-import { OUTLINED, detailAt, staticGeneration, type Detail, type FacilityItem, type MapModel, type MapNode } from "./map/model";
+import { OUTLINED, detailAt, floorMarksAt, staticGeneration, type Detail, type FacilityItem, type MapModel, type MapNode } from "./map/model";
 import { drawFloor, drawGrid } from "./draw/floor";
 import { drawNode } from "./draw/node";
 import { PALETTE } from "./draw/palette";
@@ -36,6 +36,7 @@ export { Projector, equipment, type Projection, type Glyph } from "./project";
 export { motionProgress, motionSpeed } from "./motion";
 export {
   detailAt,
+  floorMarksAt,
   holderOf,
   OUTLINED,
   positionPoint,
@@ -638,7 +639,8 @@ export class Scene {
     const { x, y, scale } = this.#camera,
       width = this.app.screen.width,
       height = this.app.screen.height,
-      detail = detailAt(map, scale);
+      detail = detailAt(map, scale),
+      marks = floorMarksAt(map, scale);
     // The facilities drawn as sprites, and among them the outlined kinds (rack, staging area, dock).
     const custom = (kind: string): boolean => this.#renderers.has(kind);
     const spriteFacilities = map.facilities.filter((f) => !custom(f.kind) && DRAWN.has(f.kind)),
@@ -653,6 +655,7 @@ export class Scene {
       width,
       height,
       detail,
+      marks,
       map.strips.map((s) => [s.a.x, s.a.y, s.b.x, s.b.y, s.width, s.oneWay]),
       staticGeneration(map),
       outlinedSignature(outlinedItems, scale),
@@ -667,7 +670,7 @@ export class Scene {
         bottom: (y - height) / scale,
         top: y / scale,
       });
-      drawFloor(this.#background, map.strips, scale, detail);
+      drawFloor(this.#background, map.strips, scale, detail, marks);
       for (const item of outlinedItems) drawOutlinedFrame(this.#background, item, scale, detail, nodesById);
     }
     const onScreen = (p: { x: number; y: number }): boolean => {
@@ -762,7 +765,7 @@ export class Scene {
     if (this.labels) {
       const labelled: readonly MapNode[] = this.#renderers.has("node")
         ? []
-        : detail === "true"
+        : marks
           ? map.nodes
           : map.nodes.filter((node) => node.id === this.#selected);
       const texts = this.#mapLabels.place({

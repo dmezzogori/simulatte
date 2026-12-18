@@ -89,7 +89,7 @@ To look at a change to the Studio scene, render the fixture frames with the harn
 node studio/harness/render.mjs /tmp/studio-renders
 ```
 
-`pnpm --dir studio test:browser` also compares thirteen canvases of the map with stored images on Linux Chromium; after a
+`pnpm --dir studio test:browser` also compares fourteen canvases of the map with stored images on Linux Chromium; after a
 deliberate change to the drawing, regenerate them as `studio/browser/README-baselines.md` describes.
 
 For a change to managed execution or to the Studio server, run `uv run --all-extras pytest tests/execution --no-cov`

@@ -40,3 +40,11 @@ function prepared(url: URL): PreparedFrame {
     crossingsComplete: true,
   };
 }
+
+/** The frame with every arc between the two nodes of a pair marked as passing: its lanes are then two. */
+export function withPassing(frame: PreparedFrame, pairs: readonly (readonly [string, string])[]): PreparedFrame {
+  const layout = structuredClone(frame.layout) as unknown as { network: { graph: { arcs: { source: string; target: string; passing?: boolean }[] } } };
+  for (const arc of layout.network.graph.arcs)
+    if (pairs.some(([a, b]) => (arc.source === a && arc.target === b) || (arc.source === b && arc.target === a))) arc.passing = true;
+  return { ...frame, layout: layout as unknown as PreparedFrame["layout"] };
+}

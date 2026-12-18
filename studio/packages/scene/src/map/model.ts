@@ -1,5 +1,6 @@
 import type { Point } from "../project";
 import { positionIndex } from "./fill";
+import type { Drawn } from "./lanes";
 import type { Shipping } from "./shipping";
 
 /** How the scene draws vehicles and facilities: a symbol of fixed pixel size, or the true footprint. */
@@ -109,6 +110,11 @@ export interface VehicleItem extends Point {
   batteryCapacity: number | null;
   /** Pixels: the fan-out of vehicles sharing a position, at symbol level. */
   offset: Point;
+  /**
+   * Where and how it is drawn at true size: in the right-hand lane of a passing strip, else `x`, `y` and `heading`.
+   * Symbol level does not read it.
+   */
+  drawn: Drawn;
   /** What the vehicle is doing, in words. */
   doing: string;
   /** The map label at true-size level. */
@@ -366,6 +372,15 @@ export const rackStriped = (shape: RackShape): boolean =>
 export const detailAt = (model: MapModel, scale: number): Detail =>
   scale >= model.threshold ? "true" : "symbol";
 
+/**
+ * Whether the floor carries its reading aids: the id of every node and the direction marks of two-way strips. They
+ * need room around them, which depends on the length of a metre on the screen and not on the length of the vehicles,
+ * so they begin at true size and with a metre at least as long as a vehicle symbol: with vehicles of 2 m, true size
+ * begins at half that scale and the aids wait for the other.
+ */
+export const floorMarksAt = (model: MapModel, scale: number): boolean =>
+  scale >= Math.max(model.threshold, SYMBOL_PX.vehicle);
+
 /** The labels of a model by id, built once per model object (the panel asks for hundreds of names per refresh). */
 const labels = new WeakMap<MapModel, ReadonlyMap<string, string>>();
 /** The label of the vehicle or facility with that id, else the id: every name the panel and the detail print. */
@@ -482,6 +497,9 @@ export function naturalCompare(a: string, b: string): number {
   return x.length - y.length || (a < b ? -1 : a > b ? 1 : 0);
 }
 
+/** The key of a place: the places that are the same to six decimals have the same key. */
+export const placeKey = (p: Point): string => `${p.x.toFixed(6)}|${p.y.toFixed(6)}`;
+
 /**
  * Items sharing a position are spread along x, in natural id order and centred, by `symbolPx` plus 2 px
  *. Returns the pixel offset of each id.
@@ -492,7 +510,7 @@ export function fanOut(
 ): Map<string, Point> {
   const groups = new Map<string, string[]>();
   for (const item of items) {
-    const key = `${item.x.toFixed(6)}|${item.y.toFixed(6)}`;
+    const key = placeKey(item);
     (groups.get(key) ?? groups.set(key, []).get(key)!).push(item.id);
   }
   const offsets = new Map<string, Point>();

@@ -16,6 +16,7 @@ import random
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
+from decimal import Decimal
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
@@ -82,6 +83,15 @@ if TYPE_CHECKING:
 
 fixed_composer = FixedComposer.record
 """The custom composer record that always returns the given (SKU, quantity) pairs (``FixedComposer.record``)."""
+
+POINT_VEHICLES: dict[str, Any] = {
+    **{f"fleets.{f}.{name}": Decimal(0) for f in "ABC" for name in ("vehicle_length", "min_gap")},
+    **{f"fleets.{f}.vehicle_width": None for f in "ABC"},
+    "network.passing_speed": None,
+}
+"""The overrides that make the vehicles of a reference configuration points that pass at no cost: length and gap 0,
+no width and no passing speed. A test of a mechanism that point vehicles show plainly (one lane, a hand-derived
+time) applies them with ``config.with_overrides(POINT_VEHICLES)``."""
 
 
 def sr01_sizing_base() -> PlantConfig:

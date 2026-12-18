@@ -73,6 +73,8 @@ keeps the fleets' traffic counters, with `count_traffic` and `counter_deltas`.
 
 ::: simulatte.intralogistics.Granted
 
+::: simulatte.intralogistics.Passing
+
 ::: simulatte.intralogistics.Rerouted
 
 ::: simulatte.intralogistics.SteppedAside

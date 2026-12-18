@@ -104,9 +104,9 @@ fleets.N_C: 3 (computed)
 nominal utilisation: lines 0.69, A 0.59, B 0.53, C 0.57, docks 0.49, staging 1.25, staging_from_retrieval 0.33, aisles 0.51
 8 of 8 orders completed
 late share 0.00
-fleet A: measured occupancy 0.57
-fleet B: measured occupancy 0.41
-fleet C: measured occupancy 0.48
+fleet A: measured occupancy 0.58
+fleet B: measured occupancy 0.44
+fleet C: measured occupancy 0.49
 ```
 
 The sizer asks for three docks, a rack of four aisles and eight vehicles, where the small reference plant has
@@ -117,7 +117,7 @@ for traffic: [Choosing a traffic policy](../explanation/traffic.md#choosing-a-tr
 
 The sizer's formulas are nominal: they use mean distances and mean times, and no queue. Compare them with a
 run. The last three lines print `coordinator/<fleet>:operational_occupancy`, the share of the fleet's time spent
-on missions, the measure nearest to what the sizer estimates. In this run it is 0.57, 0.41 and 0.48 for fleets
+on missions, the measure nearest to what the sizer estimates. In this run it is 0.58, 0.44 and 0.49 for fleets
 A, B and C, against nominal figures of 0.59, 0.53 and 0.57. A fleet's own `utilization` is higher, because it
 also counts the trips to the parking area. Size first, then run, and lower a target where the run is too
 tight.

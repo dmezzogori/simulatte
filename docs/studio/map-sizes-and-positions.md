@@ -25,7 +25,9 @@ cart = AGVType(
 *An excerpt: the type of a fleet's vehicles, with the two arguments that give its size.*
 
 - The map draws the vehicle at this size when you zoom in, and draws lanes a little wider than the widest
-  vehicle.
+  vehicle, twice as wide where vehicles can pass, with each vehicle in the right-hand lane:
+  [Two-lane arcs](reading-the-map.md#two-lane-arcs). The longer the vehicle, the sooner the map switches to real
+  sizes as you zoom in.
 - Without a `length` the vehicle is drawn 1 m by 1 m. With a `length` and no `width`, the width is half the
   length.
 - `width` only describes the vehicle. `length` is also read by the simulation when traffic is controlled by

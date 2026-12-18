@@ -159,9 +159,13 @@ fleet. Neither draws.
 
 Both policies never give a vehicle a mission whose staging-side position lies in a row
 [held for it](view.md#held-rows-and-aisles), and `OldestRequestNearestVehicle` none whose rack slot lies in an
-aisle held for it. At most one mission is therefore active in a row or an aisle, and no vehicle of theirs waits
-for one. A request that cannot be served is passed over, and the policy is asked again when the row or the aisle
+aisle held for it. At most one mission is therefore active in a row or an aisle, and they never send two vehicles
+to one. A request that cannot be served is passed over, and the policy is asked again when the row or the aisle
 is left.
+
+The view counts a row or an aisle as left from the leaving vehicle's departure. A vehicle with a length holds the
+zone a few seconds longer, until its body is out, so a vehicle sent there at that moment can wait briefly
+outside.
 
 This is a rule of these policies, not of the plant.
 [How vehicles share the floor](../explanation/traffic.md#how-vehicles-share-the-floor) explains what it prevents.

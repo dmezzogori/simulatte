@@ -18,7 +18,7 @@ the capacities, the fleet counters, a buffer's ``pallets`` and a vehicle's ``pal
 nothing is added by hand except in ``two-fleets`` (a second fleet), ``sprites`` and ``warehouse-sprites``, which are
 built by hand. The generator fails when an example no longer gives the measured facts the tests rely on
 (:func:`check_corridor`, :func:`check_advanced`, :func:`check_moving`, :func:`check_components`, :func:`check_plant`,
-:func:`check_yard`).
+:func:`check_yard`, :func:`check_passing`).
 ``plant`` is the plant at the first whole second at which its line is not free, a truck at its dock holds at least two
 pallets with a vehicle inside it, the rack at least four and both staging areas hold pallets (:func:`plant_frame`).
 ``plant-yard`` is the small reference plant (``sr01_config()``) with the test controller and three fixed orders,
@@ -27,6 +27,10 @@ and order 3 later
 (:func:`record_yard`), at the first whole second at which two trucks wait in the yard, a truck is at the dock, an open
 order is past its deadline, one order's area is freed and each staging area holds an order (:func:`yard_frame`,
 2480 s).
+``plant-passing`` is the transverse reference plant (``sr03a_config()``) with the test controller and an order every
+300 s (``SR03A_ROWS``; :func:`record_passing`), at the first whole second at
+which two vehicles move in opposite directions on one arc of a backbone, which is two-lane (:func:`passing_filled`,
+:func:`passing_frame`): the map draws them side by side.
 ``bare-layout`` stands for a trace of an older version, which records none of these: the corridor example is
 recorded for it once more with the facilities' ``node_ids`` withheld (:func:`without_node_ids`, which leaves them
 in the grid), and the vehicle size,
@@ -43,6 +47,7 @@ import argparse
 import io
 import json
 import math
+import re
 import runpy
 import sys
 import tempfile
@@ -447,6 +452,81 @@ def check_yard(frame: Plain) -> None:
         "order-3": ("in_yard", "area-0.0", "dock-D0", False, 0, 0, 2, 3000.0),
     }, shown
     assert (state["dock-D0"]["truck"], orders["order-1"]["truck"]) == ("truck-order-1", "truck-order-1")
+
+
+PASSING_HORIZON = 3600.0
+"""The horizon of the run of the transverse plant: its ten orders are issued from 300 to 3000 s."""
+BACKBONE_NODE = re.compile(r"[ABC]:\d+")
+"""The name of a node of an interface backbone: its interface and its index from 0 at y = 0 upwards."""
+
+
+def record_passing(path: Path) -> None:
+    """The transverse reference plant (``sr03a_config()``) with the test controller and ten orders, one every 300 s
+    from 300 s (``SR03A_ROWS``), recorded to `path` until :data:`PASSING_HORIZON`."""
+    sys.path.insert(0, str(ROOT))
+    from tests.intralogistics.plant.support import SR03A_ROWS, checked_run, orders_of, plant_with, sr03a_config
+
+    config = sr03a_config()
+    plant = plant_with(config, orders_of(config, *SR03A_ROWS))
+    TraceRecorder(plant.env, path, chunk_limits=ChunkLimits(max_events=200, max_bytes=1 << 30, max_latency_s=3600.0))
+    with generate.fixed_volatile_metadata():
+        checked_run(plant, steps=500_000, until=PASSING_HORIZON)()
+        plant.env.close()
+    assert plant.env.failure is None, plant.env.failure
+
+
+def backbone_arcs(layout: Plain) -> set[tuple[str, str]]:
+    """The arcs of `layout` that join two nodes of a backbone and let vehicles pass."""
+    return {
+        (arc["source"], arc["target"])
+        for arc in layout["network"]["graph"]["arcs"]
+        if arc["passing"] and BACKBONE_NODE.fullmatch(arc["source"]) and BACKBONE_NODE.fullmatch(arc["target"])
+    }
+
+
+def passing_pair(state: Plain, t: float, arcs: set[tuple[str, str]]) -> tuple[str, str] | None:
+    """The two vehicles under way at `t` in opposite directions on one arc of `arcs` (a vehicle is under way from its
+    motion's start to its end), the one that goes from the node of the lower name first; None when there are none."""
+    under_way: dict[tuple[str, str], str] = {}
+    for vehicle, fields in sorted(state.items()):
+        motion = fields.get("motion") if fields["$kind"] == "agv" else None
+        if motion is not None and motion["t_start"] <= t < motion["t_end"]:
+            under_way.setdefault((motion["from"], motion["to"]), vehicle)
+    for (a, b), vehicle in under_way.items():
+        if (a, b) in arcs and a < b and (b, a) in under_way:
+            return vehicle, under_way[(b, a)]
+    return None
+
+
+def passing_filled(state: Plain, t: float, arcs: set[tuple[str, str]]) -> bool:
+    """Two vehicles move in opposite directions on one arc of a backbone at `t`."""
+    return passing_pair(state, t, arcs) is not None
+
+
+def passing_frame(recording: Recording) -> Plain:
+    """The frame of :func:`record_passing` at the first whole second at which :func:`passing_filled` holds."""
+    assert recording.layout is not None
+    arcs = backbone_arcs(recording.layout)
+    for second in range(math.floor(PASSING_HORIZON) + 1):
+        if passing_filled(recording.state((float(second), LARGE_SEQ)), float(second), arcs):
+            return frame_of(recording, float(second))
+    raise SystemExit("no whole second of the transverse plant's run has two vehicles passing on a backbone")
+
+
+def check_passing(frame: Plain) -> None:
+    """At 797 s AB-3 goes from A:1 to A:2 and AB-2 from A:2 to A:1, both on the arc of the first interface backbone that
+    passes in both directions, in the transverse plant, with the four vehicles of the AB fleet and the two of C."""
+    state = frame["state"]
+    assert frame["time"] == 797.0, frame["time"]
+    assert passing_pair(state, 797.0, backbone_arcs(frame["layout"])) == ("AB-3", "AB-2")
+    moves = {
+        vehicle: (state[vehicle]["motion"]["from"], state[vehicle]["motion"]["to"]) for vehicle in ("AB-2", "AB-3")
+    }
+    assert moves == {"AB-3": ("A:1", "A:2"), "AB-2": ("A:2", "A:1")}, moves
+    arcs = {(arc["source"], arc["target"]): arc["passing"] for arc in frame["layout"]["network"]["graph"]["arcs"]}
+    assert arcs[("A:1", "A:2")] and arcs[("A:2", "A:1")]
+    vehicles = sorted(k for k, fields in state.items() if fields["$kind"] == "agv")
+    assert vehicles == ["AB-1", "AB-2", "AB-3", "AB-4", "C-1", "C-2"], vehicles
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -1113,6 +1193,7 @@ def main(argv: list[str] | None = None) -> int:
         components = Path(tmp) / "components.simtrace"
         plant = Path(tmp) / "plant.simtrace"
         yard = Path(tmp) / "yard.simtrace"
+        passing = Path(tmp) / "passing.simtrace"
         record_main(corridor, "intralogistics_traffic", seed=19)
         with without_node_ids():
             record_main(bare, "intralogistics_traffic", seed=19)
@@ -1192,6 +1273,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"plant-yard: t = {plant_yard['time']}")
         check_yard(plant_yard)
         frames["plant-yard"] = plant_yard
+        # vehicles passing each other on a backbone
+        record_passing(passing)
+        plant_passing = passing_frame(Recording(passing))
+        print(f"plant-passing: t = {plant_passing['time']}")
+        check_passing(plant_passing)
+        frames["plant-passing"] = plant_passing
 
         for name in ("corridor-wait", "corridor-idle"):
             for vid, fields in sorted(frames[name]["state"].items()):

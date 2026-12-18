@@ -285,6 +285,7 @@ EXPORTS = frozenset(
         "Blocker",
         "Disposition",
         "Granted",
+        "Passing",
         "Rerouted",
         "SteppedAside",
         "GaveUp",

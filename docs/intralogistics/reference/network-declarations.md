@@ -27,7 +27,8 @@ look up an argument or the id of a generated node.
 
 - `length` is the travelled length. Without it an arc is as long as the straight line between its nodes; it
   is never shorter.
-- `passing=True` lets opposite traffic pass on the arc.
+- `passing=True` lets opposite traffic pass on the arc, under traffic control at the cost of a
+  [passing speed](traffic.md#passing-speed) when the controller has one.
 - `speed_limit` is positive and finite, and caps the speed on the arc.
 - `graph.length(u, v)` and `graph.path_length(path)` use the travelled length; `distance` and
   `path_distance` the straight line.

@@ -133,7 +133,7 @@ def write_project(root: Path, *, include: bool = True) -> None:
     if not include:
         pyproject = pyproject[: pyproject.index("[tool.simulatte.bundle]")]
     (root / "pyproject.toml").write_text(pyproject, encoding="utf-8")
-    experiment = block(EXPERIMENT, "json", '"model": "model.py:build"') + "\n"
+    experiment = block(EXPERIMENT, "json", '"name": "battery"') + "\n"
     (root / "battery.experiment.json").write_text(experiment, encoding="utf-8")
 
 

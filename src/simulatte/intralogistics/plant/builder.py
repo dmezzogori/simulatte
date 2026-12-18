@@ -375,7 +375,7 @@ def build_plant(
     activation:
 
     - the traffic controller, shared by every fleet: a ``ReservationController`` with the configuration's
-      ``node_capacity`` and ``controller.traffic`` as its policy under ``congestion``, else a
+      ``node_capacity``, ``passing_speed`` and ``controller.traffic`` as its policy under ``congestion``, else a
       ``FreeFlowController``; and ``controller.routing`` as the router of every fleet;
     - a production line ``line-L<i>`` with its stand ``stand-L<i>`` per line, a rack ``rack-W<k>`` per service aisle,
       a staging area ``area-<g>.<a>`` per area and a dock ``dock-D<g>`` per dock, and per interface ``f`` a parking
@@ -645,6 +645,7 @@ class _Builder:
                 policy=controller.traffic,
                 # an aisle is governed by its zone alone, as a staging row is: no traffic corridor over its nodes
                 no_corridor=self.network.aisle_nodes(),
+                passing_speed=None if c.network.passing_speed is None else float(exact(c.network.passing_speed)),
             )
             traffic = cast("TrafficController", reservation)
         else:
@@ -943,11 +944,11 @@ def _vehicle_type(key: str, vehicle: VehicleConfig, c: PlantConfig, *, lifts: bo
 
     Motion: a trapezoidal profile at ``v_unloaded`` with the fleet's acceleration and deceleration, ``v_loaded`` with
     a pallet on board (a load factor ``v_loaded / v_unloaded`` for any positive weight), never slowed by its battery.
-    ``t_pickup_base`` and ``t_dropoff_base`` are the load and unload times; ``vehicle_length`` and ``min_gap`` the
-    vehicle's length and gap. Compatibility: fleets A and B lift (their four vertical speeds) and serve stands, racks
-    and staging areas; fleet C does not lift and serves staging areas and trucks. Energy: with the battery active, a
-    capacity of ``E_max``, a drain of ``consumption_by_meter`` per metre loaded or not and at any speed, a recharge at
-    ``charging_rate``, and no idle power; inactive, no battery.
+    ``t_pickup_base`` and ``t_dropoff_base`` are the load and unload times; ``vehicle_length``, ``min_gap`` and, when
+    given, ``vehicle_width`` the vehicle's length, gap and width. Compatibility: fleets A and B lift (their four
+    vertical speeds) and serve stands, racks and staging areas; fleet C does not lift and serves staging areas
+    and trucks. Energy: with the battery active, a capacity of ``E_max``, a drain of ``consumption_by_meter`` per metre
+    loaded or not and at any speed, a recharge at ``charging_rate``, and no idle power; inactive, no battery.
     """
 
     def real(name: str) -> Fraction:
@@ -998,6 +999,7 @@ def _vehicle_type(key: str, vehicle: VehicleConfig, c: PlantConfig, *, lifts: bo
         unload_time=float(real("t_dropoff_base")),
         length=float(real("vehicle_length")),
         min_gap=float(real("min_gap")),
+        width=None if vehicle.vehicle_width is None else float(real("vehicle_width")),
         compatible=_lifting if lifts else _loading,
         lift=lift,
     )

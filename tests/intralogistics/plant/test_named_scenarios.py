@@ -64,6 +64,7 @@ from simulatte.intralogistics.plant.control import PlantController
 from simulatte.intralogistics.plant.demand import DemandFactory
 from simulatte.trace import Trace, TraceRecorder
 from tests.intralogistics.plant.support import (
+    POINT_VEHICLES,
     FixedComposer,
     PlantInvariants,
     approx,
@@ -82,6 +83,7 @@ from tests.intralogistics.plant.test_chronology import (
 )
 from tests.intralogistics.plant.test_determinism import streams
 from tests.intralogistics.plant.test_generator import automatic_profiles_config
+from tests.intralogistics.plant.test_policy_legality import lane_wait
 from tests.intralogistics.plant.test_reference_missions import Checked, CheckedC
 from tests.intralogistics.plant.test_sr01 import STEPS, Recorded, run_sr01
 
@@ -116,9 +118,9 @@ transverse plant with their fixed demand, and the small reference plant with dra
 with the named policies."""
 
 DIGESTS = {
-    "sr01": "a388e35ec485b8a6fa5dbf759cec18532f704fab478b6faa8d38b1ddd9b5be59",
-    "sr02": "b8a35b0094523c586ffc8d2c5fda5819c1f3a3470cb8f6e68b09c855f83b6bc3",
-    "sr03a": "5e8ce30e1ede667a78487a75eff7ac249f3205a1181166ea351b2994f6d91fac",
+    "sr01": "09f1adaa0cb259aea99cd2a04cf8d536799875b76766e696716b831337896613",
+    "sr02": "ce834e5e8b8bf7d0503acf12e1e91e4af099aa24f4a5c903b96fb9584b30a221",
+    "sr03a": "c3ab1037f7754ba7c423d9a5224aa7bc3748d8daf1b7ac423bb143825e85e8e7",
 }
 """The digests of the three fixed-demand runs with the named policies, equal on every supported interpreter. They
 cover the coordinator's recorded yard and orders. The drawn run's is not pinned: drawn demand is not guaranteed equal
@@ -363,14 +365,28 @@ def test_sr03a_with_an_order_every_300_s_runs_with_named_policies() -> None:
     capacity 1 and the end aisles two-lane, and an order every 300 s (eleven orders, 300 to 3300 s), runs to 3600 with
     ``PlantInvariants`` after every event and no failure. Each of ``AB-1`` to ``AB-4`` concludes at least one A and one
     B mission; at most one vehicle is in each row and in each aisle zone at every event (the invariants' lane and aisle
-    checks); no ``traffic.wait_started`` names a lane zone among its resources (no vehicle waits for a row); no answer
-    of the missions slots names a held aisle or a held row."""
+    checks); no vehicle waits for a row (``test_policy_legality.lane_wait``, read when each wait starts: no ``held``
+    or ``gated`` wait). One ``traffic.wait_started`` names a lane zone, a ``bundled`` one: AB-1 stands on ``B:3`` at
+    2953.876, behind AB-2 going down backbone B, and asks for the leg to ``B:2``, the junction of row 1, with the row's
+    zone; ``B:2`` has room, but the 0.8 m segment ``B:2~B:3``, which AB-2's body still covers, has no room for a
+    second extent of 2.5 m in the same direction. No answer of the missions slots names a held aisle or a held row."""
     config = sr03a_d_config()
     ab, c = Checked(), CheckedC()
+    zone_waits: list[tuple[str, float, str, str, tuple[str, ...]]] = []
+
+    def classify(run: Named) -> None:
+        def on(event: TrafficWaitStarted) -> None:
+            kind = lane_wait(run.plant, event)
+            if kind is not None:
+                zone_waits.append((kind, round(float(event.t), 3), event.agv, event.node, tuple(event.blockers)))
+
+        run.plant.env.bus.subscribe(on, (TrafficWaitStarted,))
+
     found = run_named(
         "sr03a",
         controller=named_controller(config, area_assignment="AssignAtRelease", missions_ab=ab, missions_c=c),
         digest=True,
+        before=classify,
     )
     ran_to_the_horizon(found)
     # the recording slots decide as the registry's: the run is the names-only run, digest for digest
@@ -381,8 +397,7 @@ def test_sr03a_with_an_order_every_300_s_runs_with_named_policies() -> None:
     done = concluded(found)
     for agv in ("AB-1", "AB-2", "AB-3", "AB-4"):
         assert done[(agv, "A")] >= 1 and done[(agv, "B")] >= 1, (agv, done)
-    waits = [e for e in found.events if isinstance(e, TrafficWaitStarted)]
-    assert [e for e in waits if any(r.startswith("lane:") for r in e.resources)] == []
+    assert zone_waits == [("bundled", 2953.876, "AB-1", "B:2", ("AB-2",))]
     assert ab.broken == [] and c.broken == []
 
 
@@ -422,6 +437,43 @@ def test_a_subscriber_changes_nothing(name: str, tmp_path: Path) -> None:
         assert reference[0] == DIGESTS[name]
     trace = Trace.open(path)
     assert trace.fingerprint is not None and trace.fingerprint.digest == reference[0]
+
+
+POINT_DIGEST = "a388e35ec485b8a6fa5dbf759cec18532f704fab478b6faa8d38b1ddd9b5be59"
+"""The digest of the small reference plant with point vehicles that pass at no cost, with the named policies and its
+fixed demand."""
+
+
+def point_vehicles_digest(config: PlantConfig) -> str:
+    """The digest of `config` with ``POINT_VEHICLES`` (length and gap 0, no width, no passing speed), the named
+    policies and its fixed demand, run to 3600 with no failure."""
+    config = config.with_overrides(POINT_VEHICLES)
+    env = plant_environment(config)
+    controller = named_controller(config, area_assignment="AssignAtRelease")
+    plant = build_plant(env, config, controller=controller, demand=builtin_demand(composer=FixedComposer()))
+    env.enable_digest()
+    steps = checked_run(plant, steps=STEPS)()
+    assert env.now == plant.horizon == 3600.0 and env.failure is None and steps < STEPS
+    digest = env.fingerprint().digest
+    assert digest is not None
+    return digest
+
+
+def test_point_vehicles_give_the_small_plant_with_point_vehicles() -> None:
+    """The small reference plant with point vehicles, the named policies and its fixed demand, run to 3600, has the
+    digest :data:`POINT_DIGEST`."""
+    assert point_vehicles_digest(sr01_config()) == POINT_DIGEST
+
+
+TRANSVERSE_POINT_DIGEST = "5e8ce30e1ede667a78487a75eff7ac249f3205a1181166ea351b2994f6d91fac"
+"""The digest of the transverse plant with an order every 300 s and point vehicles that pass at no cost, with the named
+policies. Its vehicles share the two-lane backbones and end aisles, which the small plant's do not."""
+
+
+def test_point_vehicles_give_the_transverse_plant_with_point_vehicles() -> None:
+    """The transverse plant with an order every 300 s (:func:`sr03a_d_config`) and point vehicles, the named policies,
+    run to 3600, has the digest :data:`TRANSVERSE_POINT_DIGEST`."""
+    assert point_vehicles_digest(sr03a_d_config()) == TRANSVERSE_POINT_DIGEST
 
 
 _HASH_SEED_SCRIPT = """

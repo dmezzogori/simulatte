@@ -21,6 +21,7 @@ from simulatte.intralogistics.plant import network as network_module
 from simulatte.intralogistics.plant.config import PlantConfig
 from simulatte.intralogistics.plant.geometry import PlantGeometry, plant_geometry
 from simulatte.intralogistics.plant.network import PlantNetwork, plant_network
+from simulatte.intralogistics.plant.validation import junction_distances
 from simulatte.intralogistics.staging import StagingArea
 from tests.intralogistics.plant.support import sr01_config, sr02_config, sr03a_config, sr04_config
 
@@ -746,15 +747,19 @@ def test_row_geometry_against_the_vehicle_length(name: str, config: PlantConfig,
     reference plants): a vehicle longer than it (``length + min_gap``) holds the junction, and the backbone segment
     behind it, through the whole service at the first column. (b) The rest and make-way targets whose last leg from a
     node of capacity 1 is shorter than the vehicle: the standard search checks the target node and only the last leg's
-    segment, so such a vehicle rests with its tail where a waiter may need it. The reference vehicles have length and
-    gap 0, which reach neither; a 1.6 m vehicle reaches (b) at legs of 1 m, those of ``BASE_LEGS`` and, in the two small
-    plants, six more."""
+    segment, so such a vehicle rests with its tail where a waiter may need it. The reference vehicles, 2 m long with a
+    gap of 0.5 m, stay below (a) and reach (b) at the legs of 1 m and at the legs of 2 m between a base piece and its
+    parking path: 21 in the two small plants, 15 in the others. A 1.6 m vehicle reaches (b) at legs of 1 m, those of
+    ``BASE_LEGS`` and, in the two small plants, six more."""
     g, net = build(config)
     distances = junction_to_first_position(net)
     assert len(distances) == 6 * len(g.areas)
     assert all(distance == pytest.approx(first, abs=1e-12) for distance in distances.values())
     reference = float(config.get("fleets.B.vehicle_length") + config.get("fleets.B.min_gap"))
-    assert reference == 0 and short_last_legs(net, reference) == []
+    assert reference == 2.5 < first
+    reached = short_last_legs(net, reference)
+    assert len(reached) == {"sr01": 21, "sr02": 21, "sr03a": 15, "sr04": 15}[name]
+    assert {leg[2] for leg in reached} == {1.0, 2.0} and set(BASE_LEGS) <= set(reached)
     legs = short_last_legs(net, 1.6)
     assert len(legs) == {"sr01": 15, "sr02": 15, "sr03a": 9, "sr04": 9}[name]
     assert {leg[2] for leg in legs} == {1.0} and set(BASE_LEGS) <= set(legs)
@@ -773,6 +778,83 @@ def test_row_geometry_of_generated_plants(seed: int) -> None:
         expected = float(F(sides[node_id.rsplit(".", 1)[1]]) + connector)
         assert distance == pytest.approx(expected, abs=1e-12), node_id
     assert short_last_legs(net, 0.0) == []
+
+
+def measured_junction_distances(net: PlantNetwork) -> dict[str, dict[str, float]]:
+    """The distance from each kind of service point to its junction on the generated network, by fleet: a line or a
+    dock to the backbone node of its path; the first position of a row through its access node; the first slot of an
+    aisle through the aisle's access to the backbone (longitudinal warehouse) or to the crossing with an end or cross
+    aisle (transverse)."""
+    graph, roles = net.graph, net.roles
+    nodes = nodes_by_id(net)
+
+    def leg(node_id: str) -> float:
+        ((_, arc),) = graph.outgoing(nodes[node_id])
+        assert arc.length is not None
+        return arc.length
+
+    def first_slots() -> dict[str, list[float]]:
+        found: dict[str, list[float]] = {"A": [], "B": []}
+        for node_id, role in roles.items():
+            if role != "slot":
+                continue
+            for target, arc in graph.outgoing(nodes[node_id]):
+                assert arc.length is not None
+                if roles[target.id] == "cross":
+                    found["A"].append(arc.length)
+                    found["B"].append(arc.length)
+                elif roles[target.id] == "warehouse_access":
+                    (backbone,) = [t for t, _ in graph.outgoing(target) if roles[t.id] == "backbone"]
+                    total = arc.length + graph.length(target, backbone)
+                    found["A" if target.id.endswith(":in") else "B"].append(total)
+        return found
+
+    rows = junction_to_first_position(net)
+    slots = first_slots()
+    lines = [leg(i) for i, role in roles.items() if role == "line"]
+    docks = [leg(i) for i, role in roles.items() if role == "dock"]
+    return {
+        "A": {"line": min(lines), "rack slot": min(slots["A"])},
+        "B": {"rack slot": min(slots["B"]), "row": min(d for i, d in rows.items() if i.endswith(".in"))},
+        "C": {"row": min(d for i, d in rows.items() if i.endswith(".out")), "dock": min(docks)},
+    }
+
+
+@pytest.mark.parametrize(
+    "config", [sr01_config(), sr03a_config(), sr04_config(), *(random_config(seed) for seed in SEEDS)]
+)
+def test_the_validator_measures_the_distances_to_a_junction_as_the_network_has_them(config: PlantConfig) -> None:
+    """The distances behind the warning for a vehicle that blocks a junction are those of the generated network: 2.5 m
+    from a line or a dock, 3.1 m from the first slot (3.6 m to the crossing in a transverse warehouse) and 3.3 m from
+    a row's first position in the small plant."""
+    _, net = build(config)
+    expected = junction_distances(config)
+    measured = measured_junction_distances(net)
+    assert {f: set(points) for f, points in expected.items()} == {f: set(points) for f, points in measured.items()}
+    for fleet, points in expected.items():
+        for point, distance in points.items():
+            assert float(distance) == pytest.approx(measured[fleet][point], abs=1e-12), (fleet, point)
+
+
+def test_the_distances_to_a_junction_of_the_reference_plants() -> None:
+    small = junction_distances(sr01_config())
+    assert small == {
+        "A": {"line": F(5, 2), "rack slot": F(31, 10)},
+        "B": {"rack slot": F(31, 10), "row": F(33, 10)},
+        "C": {"row": F(33, 10), "dock": F(5, 2)},
+    }
+    assert junction_distances(sr03a_config())["B"]["rack slot"] == F(18, 5)
+
+
+def test_a_cross_aisle_nearer_than_the_backbone_is_the_junction_of_a_rack_slot() -> None:
+    """In a longitudinal warehouse with a cross aisle and ``d_1`` 7.5 m, fleet A's first slot is 0.6 + 3.75 = 4.35 m
+    from the backbone but 0.6 + 3 = 3.6 m from the crossing, which counts: the validator and the network agree.
+    Fleet B, with ``d_2`` 5 m, keeps its backbone (3.1 m)."""
+    config = sr01_config().with_overrides({"warehouse.n_cross_aisles": 1, "network.d_1": "7.5"})
+    distances = junction_distances(config)
+    assert (distances["A"]["rack slot"], distances["B"]["rack slot"]) == (F(18, 5), F(31, 10))
+    measured = measured_junction_distances(build(config)[1])
+    assert (measured["A"]["rack slot"], measured["B"]["rack slot"]) == (pytest.approx(3.6), pytest.approx(3.1))
 
 
 # ---------------------------------------------------------------------------------------------------------------------

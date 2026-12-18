@@ -61,8 +61,8 @@ PLANTS: dict[str, tuple[Callable[[], PlantConfig], Sequence[Any]]] = {
 small plants, :data:`SR03A_ROWS` for the transverse plant)."""
 
 DIGESTS = {
-    "sr01": "ba081d6e84517735584a484c787d13d9c9b1c8e278ed550a4050e9c16037782d",
-    "sr03a": "ba09e1c8a163ef915b8b9f3b45248823be7c1df0c90fddcc4ccd1422d6af6b6e",
+    "sr01": "715ca712825ced6d8c15dd08bb087571071e30131a5433596921e356fc67781a",
+    "sr03a": "d47f43be99a24fb6b3c8b01811f885278b0e152c67f8ac624f25825ef47ea035",
 }
 """The digests of the small reference plant and the transverse plant with ``test_controller`` (its aisle rule on) and
 their fixed demands, equal on every supported interpreter."""
@@ -243,23 +243,22 @@ LANE_COUNTS: dict[str, dict[str, Any]] = {
     },
     "sr03a": {
         "row_waits": 0,
-        "held": 52,
+        "held": 48,
         "held_over_bound": 0,
         "longest_hold": 13.8,
         "returned": {},
         "cut_short": {},
-        "open": {"rest": 2},
-        "open_at_start": {"rest": 2},
-        "aisle_waits": 3,
-        "aisle_waits_held": 3,
-        "waits": 50,
+        "open": {"rest": 1},
+        "open_at_start": {},
+        "aisle_waits": 5,
+        "aisle_waits_held": 5,
+        "waits": 62,
         "completed": 7,
     },
 }
 """What :class:`LaneCounts` finds on each plant, and the orders complete by 3600 (`completed`). The transverse plant's
-two open
-rest moves are AB-1's and AB-2's, sent at 3599.7 from the rows where their B missions concluded and still on their first
-arc at the horizon."""
+open rest move is AB-3's, sent at 3595.6 from the row where its B mission concluded and still in that row at the
+horizon."""
 
 
 @pytest.mark.parametrize("name", sorted(PLANTS))

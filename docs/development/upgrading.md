@@ -63,6 +63,18 @@ The plant's identifiers are plain words.
 - The plant benchmarks take `sr01`, `sr02`, `sr03a-constant` and `sr04` as scenario names, `--load-observation`
   for `--sr04-observation` and `--policy no-aisle-reservation` for `--policy as-first-worded`.
 
+The reference plants have vehicles with a body: 2.0 m long, 0.8 m wide, a gap of 0.5 m, and a passing speed of
+0.5 m/s on the two-lane arcs. Their configuration hashes change, and so do the results of the plants where vehicles
+share the floor. The plant examples build the same vehicles: the output of `plant_realistic.py` and of the
+program of [Size a plant](../plant/how-to/size-a-plant.md) changes, and the recording of `plant_mini.py` shows the
+new vehicles.
+
+To run a reference plant with point vehicles and get the results of 0.19 back, apply the overrides of
+[Point vehicles](../plant/reference/reference-plants.md#point-vehicles); the benchmark scripts
+`plant_reference_table.py` and `plant_deadlock_survey.py` take them with `--point-vehicles`. Code that expects
+`validate` to return at most the warning `end_aisle_deadlock` can now also meet `vehicle_blocks_junction` and
+`passing_speed_unused`.
+
 ## From 0.18
 
 A production model, with a shop floor, servers, a pool, release policies and dispatching rules, runs unchanged.
