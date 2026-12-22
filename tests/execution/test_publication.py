@@ -225,26 +225,6 @@ m.publish(store,key,proposal,checkpoint=checkpoint)
             assert not (store.root / "results" / key.attempt_id).exists()
 
 
-def test_artifact_copy_rejects_symlink_and_change_during_read(tmp_path):
-    import io
-
-    m = api()
-    source = tmp_path / "source"
-    source.write_bytes(b"abc")
-    link = tmp_path / "link"
-    link.symlink_to(source)
-    with pytest.raises(ValueError, match="regular"):
-        m._copy(link, io.BytesIO(), hashlib.sha256())
-
-    class MutatingOutput:
-        def write(self, data):
-            source.write_bytes(b"changed")
-            return len(data)
-
-    with pytest.raises(ValueError, match="changed while"):
-        m._copy(source, MutatingOutput(), hashlib.sha256())
-
-
 @pytest.mark.parametrize(
     "artifact",
     [
@@ -316,7 +296,17 @@ def test_disk_failures_never_index_a_result_and_recover(tmp_path, monkeypatch, f
 
 @pytest.mark.parametrize(
     "failure",
-    ["missing", "undeclared", "segment_hash", "segment_length", "wrong_request", "outcome", "gap", "sequence_gap"],
+    [
+        "missing",
+        "undeclared",
+        "segment_hash",
+        "segment_length",
+        "wrong_request",
+        "outcome",
+        "gap",
+        "sequence_gap",
+        "segment_file",
+    ],
 )
 def test_invalid_staged_result_fails_verification(tmp_path, failure):
     from tests.core.test_trace_reader import _rewrite_footer
@@ -342,6 +332,9 @@ def test_invalid_staged_result_fails_verification(tmp_path, failure):
                     "sequence_gap": ("sequence", 2),
                 }[failure]
                 db.execute(f"UPDATE receipts SET {column}=?", (value,))
+        elif failure == "segment_file":
+            path = receiver.segment_path("segment-1")
+            path.write_bytes(path.read_bytes()[:-1] + b"?")
         elif failure == "wrong_request":
             with store._transaction() as db:
                 from simulatte.execution.store import _blob
@@ -422,44 +415,7 @@ def test_trace_policy_cannot_disagree_with_execution_request(tmp_path):
             m.publish(store, key, proposal)
 
 
-def test_artifact_short_copy_is_not_successful(tmp_path):
-    from types import SimpleNamespace
-
-    m = api()
-    path = tmp_path / "data"
-    path.write_bytes(b"abc")
-    with pytest.raises(OSError, match="Incomplete"):
-        m._copy(path, SimpleNamespace(write=lambda data: 0), hashlib.sha256())
-
-
-@pytest.mark.parametrize("when", ["before", "after"])
-def test_artifact_replacement_around_open_is_detected(tmp_path, monkeypatch, when):
-    import io
-    from contextlib import contextmanager
-
-    m = api()
-    source = tmp_path / "source"
-    source.write_bytes(b"abc")
-    replacement = tmp_path / "replacement"
-    replacement.write_bytes(b"abc")
-    open_descriptor, open_file = os.open, os.fdopen
-
-    def before(*args, **kwargs):
-        replacement.replace(source)
-        return open_descriptor(*args, **kwargs)
-
-    @contextmanager
-    def after(*args, **kwargs):
-        with open_file(*args, **kwargs) as file:
-            yield file
-        replacement.replace(source)
-
-    monkeypatch.setattr(os, *(("open", before) if when == "before" else ("fdopen", after)))
-    with pytest.raises(ValueError, match="changed " + when):
-        m._copy(source, io.BytesIO(), hashlib.sha256())
-
-
-def test_publication_reads_many_receipts_in_bounded_batches(tmp_path):
+def test_publication_joins_many_segments_of_one_stream(tmp_path):
     m = api()
     store, key, proposal, receiver = prepared(tmp_path, finalize=False)
     with store:

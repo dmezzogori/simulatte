@@ -83,6 +83,12 @@ def _digest_file(path: Path, *, limit: int | None = None):
     return digest
 
 
+def segment_file(store: RunStore, attempt: str, identity: str) -> Path:
+    """The staged file of a segment. The worker chooses the id, so the name is its hash."""
+    name = hashlib.sha256(identity.encode("utf-8")).hexdigest() + ".segment"
+    return store.root / "staging" / attempt / "segments" / name
+
+
 class SegmentReceiver:
     """One receiver per attempt; data I/O does not hold the store's fencing lock.
 
@@ -106,7 +112,7 @@ class SegmentReceiver:
             store._receiver = self
 
     def _path(self, identity: str) -> Path:
-        return self.root / "segments" / (hashlib.sha256(identity.encode("utf-8")).hexdigest() + ".segment")
+        return segment_file(self.store, self.key.attempt_id, identity)
 
     def prefix(self) -> Prefix | None:
         with self.store._transaction() as db:
