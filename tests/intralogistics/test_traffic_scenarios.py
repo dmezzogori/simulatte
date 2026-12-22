@@ -1159,12 +1159,14 @@ def test_the_examples_hold_the_traffic_invariants_under_a_reservation_controller
 
 
 def path_length_rankings(patch: pytest.MonkeyPatch) -> None:
-    """Rank, through `patch`, by ``graph.path_distance`` of ``graph.shortest_path`` (the chords): the view's
+    """Rank, through `patch`, by the summed chords of ``graph.shortest_path``: the view's
     ``route_cost``, which the dispatch and parking slots rank by, is replaced by that chord path length."""
 
     def distance(graph: LayoutGraph, origin: Node, destination: Node) -> float:
         path = graph.shortest_path(origin, destination)
-        return math.inf if path is None else graph.path_distance(path)
+        if path is None:
+            return math.inf
+        return math.fsum(math.hypot(v.x - u.x, v.y - u.y) for u, v in zip(path, path[1:]))
 
     def route_cost(self: View, agv: AGV, origin: Any, destination: Any, **options: Any) -> float:
         graph = cast(Fleet, agv.fleet).graph

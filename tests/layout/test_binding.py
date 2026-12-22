@@ -6,7 +6,7 @@ from typing import ClassVar
 
 from simulatte import Environment, Layout
 from simulatte.intralogistics.agv import AGV, AGVType
-from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
+from simulatte.intralogistics.graph import Arc, LayoutGraph, Node, chord_length
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.layout import Explicit, LayoutNotReady
@@ -377,7 +377,8 @@ def test_speed_limited_transport_reproduces_its_pinned_fingerprint(mode, tmp_pat
         env.run()
         assert request.mission is not None and request.mission.state.name == "CONCLUDED"
         assert env.now >= 8  # four meters at a maximum .5 m/time, plus acceleration
-        assert fleet.graph.distance(fleet.graph.nodes[0], fleet.graph.nodes[1]) == 2
+        first, second = fleet.graph.nodes[:2]
+        assert chord_length(first.x, first.y, second.x, second.y) == 2
         outcomes.append((env.initial_state, env.entities.snapshot(), env.fingerprint()))
         env.close()
     assert outcomes[0] == outcomes[1]

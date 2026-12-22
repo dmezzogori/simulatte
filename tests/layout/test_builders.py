@@ -7,6 +7,7 @@ import pytest
 
 from simulatte import Environment, Layout
 from simulatte.intralogistics import Arc, FleetKPIs, LayoutGraph, Node
+from simulatte.intralogistics.graph import chord_length
 from simulatte.intralogistics.builders import SimpleSystem, build_simple_system
 from simulatte.intralogistics.mission import MissionState
 from simulatte.intralogistics.events import AgvMoveEnded, AgvMoveStarted, MissionStateChanged
@@ -168,7 +169,8 @@ def test_file_network_patch_moves_named_endpoint(tmp_path):
     assert system.sink.node.id == "WH_B_IN"
     assert system.sink.node.x == 25
     n3 = next(node for node in system.fleet.graph.nodes if node.id == "N3")
-    assert system.fleet.graph.distance(n3, system.sink.node) == 10
+    assert system.fleet.graph.arc_between(n3, system.sink.node) is not None
+    assert chord_length(n3.x, n3.y, system.sink.node.x, system.sink.node.y) == 10
 
 
 def test_port_mapping_supports_named_file_endpoint_override():

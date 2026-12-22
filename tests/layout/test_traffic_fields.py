@@ -14,7 +14,7 @@ from jsonschema import Draft202012Validator
 from simulatte import Environment, Layout
 from simulatte.intralogistics.agv import AGV, AGVType
 from simulatte.intralogistics.fleet import Fleet
-from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
+from simulatte.intralogistics.graph import Arc, LayoutGraph, Node, chord_length
 from simulatte.intralogistics.network import TrafficNetwork, Zone
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.speed import TrapezoidalProfile
@@ -1357,14 +1357,14 @@ def test_explicit_records_a_length_only_where_it_differs_from_the_chord():
     assert [arc.length for arc in Explicit(LayoutGraph([a, b], [Arc(a, b, length=10.0)])).arcs] == [None, None]
 
 
-def test_a_recorded_explicit_length_is_the_resolved_length_and_the_chord_stays_the_distance():
+def test_a_recorded_explicit_length_is_the_resolved_length_and_the_chord_stays():
     layout = Layout(Environment())
     a, b = Node("A", 0, 0), Node("B", 10, 0)
     layout.set_network(Explicit(LayoutGraph([a, b], [Arc(a, b, length=25.0)])))
     graph = layout.prepare().network.graph
     first, second = graph.nodes
     assert (graph.length(first, second), graph.length(second, first)) == (25.0, 25.0)
-    assert graph.distance(first, second) == 10.0  # the chord is still the straight-line distance
+    assert chord_length(first.x, first.y, second.x, second.y) == 10.0  # the nodes stay where they were declared
 
 
 @pytest.mark.parametrize("pitch", [3.3, 1.1])

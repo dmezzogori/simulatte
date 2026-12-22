@@ -59,11 +59,8 @@ class LayoutGraph:
     def nodes(self) -> tuple[Node, ...]: ...  # insertion order
     def neighbors(self, node: Node) -> list[Node]: ...
     def arc_between(self, source: Node, target: Node) -> Arc | None: ...
-    def distance(self, source: Node, target: Node) -> float: ...  # chord, requires arc
     def length(self, source: Node, target: Node) -> float: ...  # travelled arc length, requires arc
     def path_length(self, path) -> float: ...  # sum of arc lengths
-    @staticmethod
-    def path_distance(path: list[Node]) -> float: ...  # sum of chords
     def shortest_path(self, source: Node, target: Node) -> list[Node] | None: ...  # Dijkstra by arc length
     def subdivide(self, max_length: float) -> LayoutGraph: ...  # split long arcs; new nodes "<a>~<b>#<k>"
 ```
