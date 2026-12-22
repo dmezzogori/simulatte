@@ -77,32 +77,23 @@ class TrapezoidalProfile:
         self._deceleration = deceleration
         self._battery_degradation_fn = battery_degradation_fn or (lambda level: level)
         self._load_speed_factor_fn = load_speed_factor_fn or (lambda _: 1.0)
-        # (load_weight, battery_level, speed_limit) -> effective values of the last travel_time call, so that
-        # motion() for the same segment does not call the factor functions again.
-        self._last: tuple[tuple[float, float, float | None], tuple[float, float, float, bool]] | None = None
 
-    def _scaled(self, load_weight: float, battery_level: float) -> tuple[float, float, float, bool]:
-        """(v_max, accel, decel, moving) before any speed limit; `moving` is False when a factor is not positive."""
+    def _scaled(
+        self, load_weight: float, battery_level: float, speed_limit: float | None = None
+    ) -> tuple[float, float, float, bool]:
+        """(v_max, accel, decel, moving) with the speed limit, if any; `moving` is False when a factor is not
+        positive."""
         battery_factor = self._battery_degradation_fn(battery_level)
         load_factor = self._load_speed_factor_fn(load_weight)
         # Battery scales v_max and acceleration; load scales v_max only; deceleration is unscaled
         v_max = self._max_speed * battery_factor * load_factor
+        if speed_limit is not None:
+            v_max = min(v_max, speed_limit)
         moving = not (battery_factor <= 0 or load_factor <= 0)
         return v_max, self._acceleration * battery_factor, self._deceleration, moving
 
-    def _effective(
-        self, load_weight: float, battery_level: float, speed_limit: float | None
-    ) -> tuple[float, float, float, bool]:
-        """(v_max, accel, decel, moving): the scaled parameters; `moving` is False when a factor is not positive."""
-        v_max, accel, decel, moving = self._scaled(load_weight, battery_level)
-        if speed_limit is not None:
-            v_max = min(v_max, speed_limit)
-        effective = (v_max, accel, decel, moving)
-        self._last = ((load_weight, battery_level, speed_limit), effective)
-        return effective
-
     def limits(self, load_weight: float = 0.0, battery_level: float = 1.0) -> Kinematics:
-        """The scaled limits :meth:`travel_time` starts from, before any speed limit; the motion cache is untouched."""
+        """The scaled limits :meth:`travel_time` starts from, before any speed limit."""
         v_max, accel, decel, _ = self._scaled(load_weight, battery_level)
         return Kinematics(v_max, accel, decel)
 
@@ -116,7 +107,7 @@ class TrapezoidalProfile:
         if distance <= 0:
             return 0.0
 
-        v_max, accel, decel, moving = self._effective(load_weight, battery_level, speed_limit)
+        v_max, accel, decel, moving = self._scaled(load_weight, battery_level, speed_limit)
         if not moving:
             return float("inf")
 
@@ -142,15 +133,12 @@ class TrapezoidalProfile:
         """The trapezoidal curve with the effective values :meth:`travel_time` uses for the same arguments.
 
         Accelerate at ``accel`` up to ``v_max``, cruise, decelerate at ``decel``; when the distance is too short to
-        reach ``v_max``, the peak speed is lower (a triangular profile). The values of the last :meth:`travel_time`
-        call are reused when the arguments match; a zero distance reports the nominal parameters.
+        reach ``v_max``, the peak speed is lower (a triangular profile). A zero distance reports the nominal parameters.
         """
         if distance <= 0:
             v_max, accel, decel = self._max_speed, self._acceleration, self._deceleration
         else:
-            last = self._last
-            key = (load_weight, battery_level, speed_limit)
-            v_max, accel, decel, _ = last[1] if last is not None and last[0] == key else self._effective(*key)
+            v_max, accel, decel, _ = self._scaled(load_weight, battery_level, speed_limit)
         return {
             "curve": "trapezoidal",
             "v_max": float(v_max),
