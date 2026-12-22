@@ -56,14 +56,6 @@ _FLEETS: tuple[str, ...] = ("A", "B", "C")
 # Conversion of numbers
 
 
-def _to_count(value: Any) -> Any:
-    """A count is an ``int`` and nothing else: a ``bool``, a ``Decimal``, a ``Fraction``, a float or text, even an
-    integral one, is kept as given so that validation reports it: a decimal is never rounded into a count.
-    A kept ``Decimal`` or float is written and read back as its decimal text; a kept ``Fraction`` cannot be written
-    as JSON."""
-    return value
-
-
 def _to_real(value: Any) -> Any:
     """A real is a ``Decimal``: from an ``int``, from a float through ``repr``, from decimal text, from a ``Fraction``
     whose decimal form terminates. A ``bool`` and an object of another type are kept as given."""
@@ -105,13 +97,12 @@ def _hints(cls: type) -> dict[str, Any]:
 
 
 def _coerce(tp: Any, value: Any) -> Any:
-    """Convert ``value`` to the stored form of the annotation ``tp``; a value that does not fit is kept as given."""
+    """Convert ``value`` to the stored form of the annotation ``tp``; a value that does not fit is kept as given. So is
+    what is given for a count: a decimal is never rounded into an ``int``, and validation reports it."""
     if value is None:
         return None
     if tp is Decimal:
         return _to_real(value)
-    if tp is int:
-        return _to_count(value)
     if tp is Any:
         return _json_value(value)
     origin = get_origin(tp)

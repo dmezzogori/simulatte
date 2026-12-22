@@ -810,7 +810,7 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
 
     def _helper_asked(self, slot: str, subject: str, answers: Sequence[object]) -> None:
         """A helper slot was asked through the view: kept for the diagnosis of the round."""
-        shown = [getattr(answer, "id", repr(answer)) for answer in answers]
+        shown = [answer.id if hasattr(answer, "id") else repr(answer) for answer in answers]
         self._helpers.append({"slot": slot, "subject": subject, "answers": shown})
 
     def _answer(self, item: object, error: InvalidDecision) -> str:

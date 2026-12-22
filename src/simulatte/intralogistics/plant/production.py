@@ -16,7 +16,6 @@ when the round runs, not on the order in which the instant's events freed them.
 from __future__ import annotations
 
 import bisect
-import math
 from collections import deque
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
@@ -25,6 +24,7 @@ from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.events import Deltas
 from simulatte.intralogistics.pallet import create_pallet
 from simulatte.intralogistics.plant.control import PlantTrigger
+from simulatte.intralogistics.plant.draws import index
 from simulatte.intralogistics.plant.events import (
     BatchAssigned,
     BatchCompleted,
@@ -254,8 +254,7 @@ def production_times(config: PlantConfig) -> dict[str, float]:
 def choose_line(env: Environment, free: Sequence[ProductionLine]) -> ProductionLine:
     """The line of a batch: one ``u = random()`` of the stream ``plant.line_choice``, drawn for every batch (also
     when one line is free), and the free line of index ``floor(u x n_free)`` among `free`, sorted by index."""
-    u = env.rng("plant.line_choice").random()
-    return free[min(math.floor(u * len(free)), len(free) - 1)]
+    return free[index(env.rng("plant.line_choice"), len(free))]
 
 
 @dataclass(eq=False)

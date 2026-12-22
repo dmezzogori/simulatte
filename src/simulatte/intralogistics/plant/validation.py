@@ -199,11 +199,48 @@ def junction_distances(config: PlantConfig) -> dict[str, dict[str, Fraction]]:
     return {f: {point: x for point, x in points.items() if x is not None} for f, points in found.items()}
 
 
-class _Checker:
+def _form_faults(form: str, p: Mapping[str, Fraction]) -> list[str]:
+    """The violated constraints on the parameters of a distribution of known form and finite parameters: ``min < max``,
+    ``min <= mode <= max``, a positive mean, shape and scale."""
+    faults: list[str] = []
+    if form == "exponential" and p["mean"] <= 0:
+        faults.append("an exponential requires mean > 0")
+    if form == "gamma":
+        faults.extend(f"a gamma requires {n} > 0" for n in ("shape", "scale") if p[n] <= 0)
+    if form in ("uniform", "triangular") and p["min"] >= p["max"]:
+        if p["min"] == p["max"]:
+            faults.append(f"a {form} requires min < max; for a single value write constant({decimal_text(p['min'])})")
+        else:
+            faults.append(f"a {form} requires min < max")
+    if form == "triangular" and not p["min"] <= p["mode"] <= p["max"]:
+        faults.append("a triangular requires min <= mode <= max")
+    return faults
+
+
+def _lower(dist: Dist | None) -> Fraction | None:
+    """The lower bound of a valid constant, uniform or triangular."""
+    return None if dist is None else dist.lower
+
+
+class _Validator:
     def __init__(self, config: PlantConfig, complete: bool) -> None:
         self.config = config
         self.complete = complete
         self.problems: list[Problem] = []
+
+    def run(self) -> None:
+        """Every part of the configuration in order, the fleets before the network (the parking capacities are checked
+        against their counts)."""
+        self.demand()
+        k = self.production()
+        self.lead_times(k)
+        self.docks()
+        self.warehouse()
+        counts = self.fleets()
+        self.network(counts)
+        self.bodies()
+        self.energy()
+        self.run_parameters()
 
     # -- building blocks ------------------------------------------------------------------------------------------
 
@@ -344,45 +381,6 @@ class _Checker:
         for fault in faults:
             self.add(path, value, f"{path}: {fault}", "distribution_parameters")
         return None if faults else value
-
-
-def _form_faults(form: str, p: Mapping[str, Fraction]) -> list[str]:
-    """The violated constraints on the parameters of a distribution of known form and finite parameters: ``min < max``,
-    ``min <= mode <= max``, a positive mean, shape and scale."""
-    faults: list[str] = []
-    if form == "exponential" and p["mean"] <= 0:
-        faults.append("an exponential requires mean > 0")
-    if form == "gamma":
-        faults.extend(f"a gamma requires {n} > 0" for n in ("shape", "scale") if p[n] <= 0)
-    if form in ("uniform", "triangular") and p["min"] >= p["max"]:
-        if p["min"] == p["max"]:
-            faults.append(f"a {form} requires min < max; for a single value write constant({decimal_text(p['min'])})")
-        else:
-            faults.append(f"a {form} requires min < max")
-    if form == "triangular" and not p["min"] <= p["mode"] <= p["max"]:
-        faults.append("a triangular requires min <= mode <= max")
-    return faults
-
-
-def _lower(dist: Dist | None) -> Fraction | None:
-    """The lower bound of a valid constant, uniform or triangular."""
-    return None if dist is None else dist.lower
-
-
-class _Validator(_Checker):
-    def run(self) -> None:
-        """Every part of the configuration in order, the fleets before the network (the parking capacities are checked
-        against their counts)."""
-        self.demand()
-        k = self.production()
-        self.lead_times(k)
-        self.docks()
-        self.warehouse()
-        counts = self.fleets()
-        self.network(counts)
-        self.bodies()
-        self.energy()
-        self.run_parameters()
 
     # -- demand ---------------------------------------------------------------------------------------------------
 
