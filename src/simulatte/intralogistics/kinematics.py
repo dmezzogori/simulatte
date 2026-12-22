@@ -36,7 +36,7 @@ class Kinematics:
 class ArcProfile:
     """The motion along one arc: entry speed and a sequence of constant-acceleration phases.
 
-    The speed never goes below zero and ``position(duration)`` is ``length``.
+    The speed never goes below zero and the phases cover ``length``.
     """
 
     v_in: float
@@ -54,34 +54,6 @@ class ArcProfile:
         if self.exit_speed is not None:
             return self.exit_speed
         return max(0.0, self.v_in + math.fsum(duration * accel for duration, accel in self.phases))
-
-    def position(self, t: float) -> float:
-        """Distance covered at elapsed time `t`, which must lie in ``[0, duration]``."""
-        self._check_time(t)
-        if t >= self.duration:
-            return self.length
-        covered, v, accel, tau = self._locate(t)
-        return covered + v * tau + 0.5 * accel * tau * tau
-
-    def speed(self, t: float) -> float:
-        """Speed at elapsed time `t`, which must lie in ``[0, duration]``."""
-        self._check_time(t)
-        if t >= self.duration:
-            return self.v_out
-        _, v, accel, tau = self._locate(t)
-        return max(0.0, v + accel * tau)
-
-    def _locate(self, t: float) -> tuple[float, float, float, float]:
-        """(distance, speed, acceleration, elapsed) at the start of the phase holding `t`; needs ``t < duration``."""
-        covered, v = 0.0, self.v_in
-        for duration, accel in self.phases[:-1]:
-            if t <= duration:
-                return covered, v, accel, t
-            covered += v * duration + 0.5 * accel * duration * duration
-            v = max(0.0, v + accel * duration)
-            t -= duration
-        duration, accel = self.phases[-1]
-        return covered, v, accel, min(t, duration)  # rounding may leave t a little past the last phase
 
     def description(self) -> MotionDescription:
         """The trace description of the profile.
@@ -120,10 +92,6 @@ class ArcProfile:
             covered += gain
             v = max(0.0, v + accel * duration)
         return elapsed
-
-    def _check_time(self, t: float) -> None:
-        if t < 0 or t > self.duration:
-            raise ValueError(f"time {t} is outside the profile [0, {self.duration}]")
 
 
 def arc_profile(v_in: float, v_out: float, cap: float, length: float, kin: Kinematics) -> ArcProfile:
@@ -164,11 +132,6 @@ def arc_profile(v_in: float, v_out: float, cap: float, length: float, kin: Kinem
         peak = max(math.sqrt(peak_squared), v_in, v_out)
     candidates = (((peak - v_in) / accel, accel), (cruise / peak, 0.0), ((peak - v_out) / decel, -decel))
     return ArcProfile(v_in, tuple(phase for phase in candidates if phase[0] > 0), length, v_out)
-
-
-def rest_to_rest(length: float, cap: float, kin: Kinematics) -> ArcProfile:
-    """The profile of an arc entered and left at rest."""
-    return arc_profile(0.0, 0.0, cap, length, kin)
 
 
 def backward_pass(lengths: Sequence[float], caps: Sequence[float], decel: float) -> list[float]:

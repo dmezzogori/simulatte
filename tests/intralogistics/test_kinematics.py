@@ -11,9 +11,9 @@ from simulatte.intralogistics.kinematics import (
     arc_profile,
     backward_pass,
     plan_run,
-    rest_to_rest,
 )
 from simulatte.intralogistics.speed import TrapezoidalProfile
+from tests.intralogistics.motion_support import position, rest_to_rest, speed
 
 KIN = Kinematics(v_max=1.5, accel=0.8, decel=0.8)
 
@@ -27,7 +27,7 @@ def test_rest_to_rest_matches_travel_time(length: float, limit: float | None) ->
     assert arc.duration == pytest.approx(profile.travel_time(length, speed_limit=limit), rel=1e-12)
     assert arc.v_in == 0.0
     assert arc.v_out == pytest.approx(0.0, abs=1e-12)
-    assert arc.position(arc.duration) == pytest.approx(length, abs=1e-9)
+    assert position(arc, arc.duration) == pytest.approx(length, abs=1e-9)
 
 
 def test_rest_to_rest_length_ten() -> None:
@@ -55,14 +55,14 @@ def test_only_deceleration_when_entry_speed_is_the_peak() -> None:
     arc = arc_profile(1.0, 0.0, 1.0, 0.625, KIN)
     assert len(arc.phases) == 1
     assert arc.phases[0] == pytest.approx((1.25, -0.8))
-    assert arc.speed(0.0) == 1.0
+    assert speed(arc, 0.0) == 1.0
 
 
 def test_unequal_accelerations() -> None:
     arc = arc_profile(0.0, 0.0, 10.0, 6.0, Kinematics(10.0, 2.0, 1.0))
-    peak = arc.speed(arc.phases[0][0])
+    peak = speed(arc, arc.phases[0][0])
     assert peak == pytest.approx(8.0**0.5)
-    assert arc.position(arc.duration) == pytest.approx(6.0, abs=1e-9)
+    assert position(arc, arc.duration) == pytest.approx(6.0, abs=1e-9)
 
 
 @pytest.mark.parametrize(
@@ -70,16 +70,16 @@ def test_unequal_accelerations() -> None:
 )
 def test_position_and_time_at_are_inverse(v_in: float, v_out: float, length: float) -> None:
     arc = arc_profile(v_in, v_out, 1.5, length, KIN)
-    assert arc.position(0.0) == 0.0
-    assert arc.position(arc.duration) == pytest.approx(length, abs=1e-9)
-    assert arc.speed(arc.duration) == pytest.approx(v_out, abs=1e-9)
+    assert position(arc, 0.0) == 0.0
+    assert position(arc, arc.duration) == pytest.approx(length, abs=1e-9)
+    assert speed(arc, arc.duration) == pytest.approx(v_out, abs=1e-9)
     previous = -1.0
     for i in range(41):
         t = arc.duration * i / 40
-        s = arc.position(t)
+        s = position(arc, t)
         assert s >= previous
         previous = s
-        assert arc.speed(t) >= 0.0
+        assert speed(arc, t) >= 0.0
         assert arc.time_at(s) == pytest.approx(t, abs=1e-6)
     assert arc.time_at(0.0) == 0.0
     assert arc.time_at(length) == pytest.approx(arc.duration, abs=1e-9)
@@ -92,9 +92,9 @@ def test_time_at_out_of_range_raises() -> None:
     with pytest.raises(ValueError, match="position"):
         arc.time_at(10.1)
     with pytest.raises(ValueError, match="time"):
-        arc.position(-0.1)
+        position(arc, -0.1)
     with pytest.raises(ValueError, match="time"):
-        arc.speed(arc.duration + 0.1)
+        speed(arc, arc.duration + 0.1)
 
 
 def test_time_at_tolerates_rounding_at_the_end() -> None:
@@ -107,8 +107,8 @@ def test_zero_length_profile() -> None:
     assert arc.phases == ()
     assert arc.duration == 0.0
     assert arc.v_out == 0.7
-    assert arc.position(0.0) == 0.0
-    assert arc.speed(0.0) == 0.7
+    assert position(arc, 0.0) == 0.0
+    assert speed(arc, 0.0) == 0.7
     assert arc.time_at(0.0) == 0.0
 
 
@@ -128,7 +128,7 @@ def test_time_at_returns_earliest_time_when_position_is_held() -> None:
 
 def test_speed_never_negative_at_the_end_of_a_deceleration() -> None:
     arc = rest_to_rest(2.8125, 1.5, KIN)
-    assert arc.speed(arc.duration) >= 0.0
+    assert speed(arc, arc.duration) >= 0.0
     assert arc.v_out >= 0.0
 
 
@@ -173,7 +173,7 @@ def test_exit_speed_reachable_up_to_rounding() -> None:
     v_in = 0.3
     v_out = (v_in**2 + 2 * 0.8 * 0.5) ** 0.5
     arc = arc_profile(v_in, v_out, 1.5, 0.5, KIN)
-    assert arc.position(arc.duration) == pytest.approx(0.5, abs=1e-9)
+    assert position(arc, arc.duration) == pytest.approx(0.5, abs=1e-9)
     assert all(duration >= 0.0 for duration, _ in arc.phases)
 
 
@@ -203,7 +203,7 @@ def _check_run(v0: float, lengths: list[float], run: tuple[ArcProfile, ...]) -> 
     speed = v0
     for arc, length in zip(run, lengths, strict=True):
         assert arc.length == length
-        assert arc.position(arc.duration) == pytest.approx(length, abs=1e-9)
+        assert position(arc, arc.duration) == pytest.approx(length, abs=1e-9)
         assert _covered(arc) == pytest.approx(length, abs=1e-9)
         assert arc.v_in == pytest.approx(speed, abs=1e-9)
         speed = arc.v_out
@@ -338,7 +338,7 @@ def test_exit_speed_just_beyond_the_rounding_slack_raises() -> None:
 def test_profile_reports_the_exit_speed_it_was_planned_with() -> None:
     arc = arc_profile(0.3, 0.7, 1.5, 2.0, KIN)
     assert arc.v_out == 0.7
-    assert arc.speed(arc.duration) == 0.7
+    assert speed(arc, arc.duration) == 0.7
     assert rest_to_rest(10.0, 1.5, KIN).v_out == 0.0
     assert arc_profile(0.4, 0.4, 1.5, 0.0, KIN).v_out == 0.4
 

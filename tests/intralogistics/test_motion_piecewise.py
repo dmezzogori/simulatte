@@ -10,8 +10,8 @@ from types import ModuleType
 
 import pytest
 
-from simulatte.intralogistics.kinematics import ArcProfile, Kinematics, arc_profile, plan_run, rest_to_rest
-from simulatte.intralogistics.speed import motion_fraction
+from simulatte.intralogistics.kinematics import ArcProfile, Kinematics, arc_profile, plan_run
+from tests.intralogistics.motion_support import motion_fraction, position, rest_to_rest
 
 MOTION = Path(__file__).resolve().parents[1] / "fixtures" / "motion"
 KIN = Kinematics(v_max=1.5, accel=0.8, decel=0.6)
@@ -164,4 +164,4 @@ def test_planned_arcs_are_valid_at_large_times() -> None:
         elapsed = rng.uniform(0.0, duration)
         value = motion_fraction(profile.description(), duration, elapsed, t_start=t_start)
         assert value is not None
-        assert value == pytest.approx(profile.position(min(elapsed, profile.duration)) / profile.length, abs=1e-9)
+        assert value == pytest.approx(position(profile, min(elapsed, profile.duration)) / profile.length, abs=1e-9)

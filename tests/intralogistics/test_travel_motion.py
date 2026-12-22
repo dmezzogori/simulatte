@@ -34,9 +34,10 @@ from simulatte.intralogistics.events import (
 )
 from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
-from simulatte.intralogistics.kinematics import Kinematics, plan_run, rest_to_rest
-from simulatte.intralogistics.speed import LINEAR_MOTION, TrapezoidalProfile, motion_fraction
+from simulatte.intralogistics.kinematics import Kinematics, plan_run
+from simulatte.intralogistics.speed import LINEAR_MOTION, TrapezoidalProfile
 from simulatte.intralogistics.travel import TravelOutcome
+from tests.intralogistics.motion_support import motion_fraction, rest_to_rest
 from tests.intralogistics.test_travel import ARC, Plain, World, steady, vehicle, world
 from tests.intralogistics.traffic_support import (
     FullReplay,
