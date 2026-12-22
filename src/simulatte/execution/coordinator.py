@@ -523,7 +523,9 @@ class Coordinator:
                 key = self.store.assign(request, revision)
             else:
                 # Never supersede a replication: an experiment slot takes one request only when idle.
-                if actor.current is not None or actor.pending is not None:
+                # An attempt that ended does not keep it busy: the store reports the end, and ``wait``
+                # returns, before the slot has cleaned up. The request then waits for the cleanup.
+                if actor.pending is not None or (actor.current is not None and self._active(actor.current.key)):
                     raise RuntimeError(f"Slot {slot} is busy")
                 key = self.store.assign(request, revision, slot=slot, worker=actor.host, pinned=True)
             actor.pending = _Job(key, request, snapshot, documents, deadline, _preview)

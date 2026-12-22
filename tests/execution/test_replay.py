@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from pathlib import Path
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -239,6 +240,42 @@ def test_replay_stays_on_the_original_host_when_its_slots_are_busy(tmp_path, mon
             with pytest.raises(RuntimeError, match="busy"):
                 coordinator.replay(original.key.request_id, worker="alpha")
             assert tried == ["alpha-1", "beta-1"]
+
+
+def test_replay_is_accepted_while_the_slot_cleans_up_after_the_previous_one(tmp_path, monkeypatch):
+    spec = project(tmp_path)
+    with m.Coordinator(spec, slots=SlotConfig(local=1)) as coordinator:
+        identity = kpi_original(coordinator, n=3).key.request_id
+        actor = coordinator._actors["local-1"]
+        cleaning, finish = threading.Event(), threading.Event()
+        remove, wait = m._remove, coordinator.wait
+
+        def held(path):
+            if threading.current_thread() is actor.thread:
+                cleaning.set()
+                finish.wait(30)
+            remove(path)
+
+        def queued(key, *, timeout=None):
+            # The next replay waits behind the cleanup; a third request finds the slot taken.
+            assert actor.current is not None and actor.current.key == first.key
+            assert actor.pending is not None and actor.pending.key == key
+            with pytest.raises(RuntimeError, match="Every compatible slot is busy"):
+                coordinator.replay(identity)
+            finish.set()
+            return wait(key, timeout=timeout)
+
+        monkeypatch.setattr(m, "_remove", held)
+        # The result is published, and the replay returns, before the slot removes the attempt's snapshot.
+        first = coordinator.replay(identity, timeout=20)
+        assert cleaning.wait(20)
+        monkeypatch.setattr(coordinator, "wait", queued)
+        try:
+            second = coordinator.replay(identity, timeout=20)
+        finally:
+            finish.set()
+        assert first.verification.verified and second.verification.verified
+        assert coordinator.store.attempt(second.key)["slot"] == "local-1"
 
 
 def test_replay_without_experiment_slots_uses_the_interactive_slot_and_cancels_on_interrupt(tmp_path, monkeypatch):
