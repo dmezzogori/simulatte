@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.events import Deltas
@@ -19,13 +19,13 @@ from simulatte.intralogistics.traffic import FreeFlowController
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from enum import StrEnum
 
     from simulatte.environment import Environment
     from simulatte.layout.refs import GraphRef
     from simulatte.intralogistics.agv import AGV
+    from simulatte.intralogistics.coordinator import Coordinator
     from simulatte.intralogistics.graph import LayoutGraph, Node
-    from simulatte.intralogistics.pallet import Operation, Pallet
+    from simulatte.intralogistics.pallet import Pallet
     from simulatte.intralogistics.routing import Router
     from simulatte.intralogistics.traffic import TrafficController, TrafficCounter
 
@@ -34,8 +34,6 @@ SendPurpose = Literal["rest", "make_way", "charging"]
 """The purpose of a move without a pallet (:meth:`Fleet.send`); it is the reason of the move's ``agv.routed``."""
 
 _SEND_PURPOSES = frozenset({"rest", "make_way", "charging"})
-
-_OVER = frozenset({MissionState.CONCLUDED, MissionState.REVOKED})
 
 FLEET_STATE = StateSchema(
     {
@@ -46,14 +44,6 @@ FLEET_STATE = StateSchema(
 )
 """The recorded state of a :class:`Fleet`: the traffic counters of its vehicles, counted from the start of the run by
 the traffic controller (:func:`~simulatte.intralogistics.traffic.count_traffic`)."""
-
-
-class _Coordinator(Protocol):
-    """What a fleet asks of the coordinator that took it: to raise a trigger and to make way."""
-
-    def raise_trigger(self, trigger: StrEnum, subject: object | None = None) -> None: ...
-
-    def make_way(self, agv: AGV, target: Node | None = None, *, concerned: Sequence[AGV] = ()) -> bool: ...
 
 
 class MissionRules:
@@ -236,7 +226,7 @@ class Fleet(Entity, kind="fleet"):
         self.rules: MissionRules = MissionRules() if rules is None else rules
         """The checks and notifications of a layer above."""
         # The coordinator that took the fleet, set by it. Private: no policy may reach the coordinator through a fleet.
-        self._coordinator: _Coordinator | None = None
+        self._coordinator: Coordinator | None = None
         env.layout.validate_fleet((*vehicles, *self.parking_areas, *self.charging_stations), self.traffic_controller)
         if any(agv.fleet is not None for agv in vehicles) or len(set(vehicles)) != len(vehicles):
             from simulatte.layout.errors import LayoutError
@@ -487,7 +477,7 @@ class Fleet(Entity, kind="fleet"):
                 raise InvalidDecision("vehicle_busy", f"{agv.id} has a mission, a move, a charge or a queue")
         else:
             expected = agv.queue[-1] if agv.queue else agv.mission
-            if after is not expected or after.state in _OVER:
+            if after is not expected or not after.live:
                 raise InvalidDecision(
                     "queue_order", f"{after.id} is not the last mission of {agv.id}, in progress or queued"
                 )
@@ -496,10 +486,7 @@ class Fleet(Entity, kind="fleet"):
             destination.holder.check_reachable(destination, agv, "drop_off"), f"{agv.id} cannot reach {destination.id}"
         )
         self._check_rule(self.rules.check_assign(self, pallet, destination, agv, after), "the fleet's rules refuse it")
-        if after is None:
-            start, head = self._start_head(agv, origin)
-        else:
-            start, head = after.destination.node, _out(after.destination, "drop_off")
+        start, head = self._start_head(agv, after, origin)
         self._check_routes(agv, start, head, origin, destination, pallet)
         mission = Mission(fleet=self, agv=agv, pallet=pallet, origin=origin, destination=destination, after=after)
         origin.reserve_exit(mission)
@@ -551,7 +538,7 @@ class Fleet(Entity, kind="fleet"):
         agv = mission.agv
         for follower in agv.queue:
             if follower.after is mission:
-                start, head = self._start_head_after(agv, mission.after)
+                start, head = self._start_head(agv, mission.after)
                 try:
                     self._check_routes(agv, start, head, follower.origin, follower.destination, follower.pallet)
                 except InvalidDecision as refused:
@@ -599,7 +586,7 @@ class Fleet(Entity, kind="fleet"):
             raise InvalidDecision("incompatible", f"{agv.id} cannot carry {pallet.id}")
         self._check_rule(origin.holder.check_reachable(origin, agv, "pick_up"), f"{agv.id} cannot reach {origin.id}")
         self._check_rule(self.rules.check_replace(mission, pallet), f"the fleet's rules refuse {pallet.id}")
-        start, head = self._start_head_after(agv, mission.after)
+        start, head = self._start_head(agv, mission.after)
         self._check_routes(agv, start, head, origin, destination, pallet)
         previous = mission.pallet
         mission.origin.release_exit(mission, "replaced")
@@ -767,26 +754,22 @@ class Fleet(Entity, kind="fleet"):
                 raise ValueError(f"the rule {rule!r} is not registered: register it with register_rules")
             raise InvalidDecision(rule, message)
 
-    def _start(self, agv: AGV, pick_up: Position | None = None) -> Node | None:
-        """:meth:`start_node`, or None for a vehicle without a node."""
-        if agv.current_node is None:
-            return None
-        return self.start_node(agv, pick_up=pick_up)
+    def _start_head(
+        self, agv: AGV, after: Mission | None = None, pick_up: Position | None = None
+    ) -> tuple[Node | None, tuple[Node, ...]]:
+        """Where the next travel of `agv` starts and the way out of its row that it starts with.
 
-    def _start_head(self, agv: AGV, pick_up: Position | None = None) -> tuple[Node | None, tuple[Node, ...]]:
-        """:meth:`start_node` (with `pick_up`; None for a vehicle without a node) and the way out of its row that a
-        travel from there starts with: the part of ``executor.head`` from that node on (a moving vehicle stops on a node
-        of its head or beyond its row)."""
-        start = self._start(agv, pick_up)
+        After `after`, while that is neither concluded nor revoked, its drop-off node and the reversal of its approach.
+        Otherwise :meth:`start_node` with `pick_up` (None for a vehicle without a node) and the part of
+        ``executor.head`` from that node on (a moving vehicle stops on a node of its head or beyond its row)."""
+        if after is not None and after.live:
+            left = after.destination
+            return left.node, left.holder.approach(left, "drop_off")[::-1]
+        if agv.current_node is None:
+            return None, ()
+        start = self.start_node(agv, pick_up=pick_up)
         head = self.executor.head(agv)
         return start, (head[head.index(start) :] if start in head else ())
-
-    def _start_head_after(self, agv: AGV, after: Mission | None) -> tuple[Node | None, tuple[Node, ...]]:
-        """Where a mission of `agv` that follows `after` starts, and its way out of a row: the drop-off node of `after`
-        and the reversal of its approach while `after` is neither concluded nor revoked, else :meth:`_start_head`."""
-        if after is not None and after.state not in _OVER:
-            return after.destination.node, _out(after.destination, "drop_off")
-        return self._start_head(agv)
 
     @property
     def _router_name(self) -> str:
@@ -836,11 +819,6 @@ class Fleet(Entity, kind="fleet"):
             raise InvalidDecision(
                 "unreachable", f"{self._router_name} finds no route for {agv.id} from {origin.id} to {destination.id}"
             )
-
-
-def _out(position: Position, operation: Operation) -> tuple[Node, ...]:
-    """The way out of the row of `position` after `operation` there: its approach for that operation, reversed."""
-    return position.holder.approach(position, operation)[::-1]
 
 
 register_kind(ComponentKind("fleet", graph=True))
