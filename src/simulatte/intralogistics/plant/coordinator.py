@@ -98,106 +98,37 @@ _RANK = MappingProxyType({stage: rank for rank, stage in enumerate(STAGES)})
 
 
 class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
-    """The coordinator of a plant: the generic coordinator of `fleets` and `controller`, and the demand intake.
+    """The coordinator of a plant: the generic coordinator with the intake of the demand and the plant's fixed rules.
 
-    **The intake**. When the environment activates, after the coordinator's own activation, `demand` is called
-    once with `context` (what it raises comes out of the activation unchanged), and one process asks the generator for
-    its first order, then for the next one each time it issues an order. An order whose issue is at or after `horizon`
-    is dropped unchecked and ends the intake, and so does None. Otherwise the issue is checked at once
-    (``issue_problem``), the process waits until the issue, and there checks the whole order (``check_order``, with
-    ``Q`` the generator's ``quantity`` when it declares one). A violation raises
-    :class:`~simulatte.intralogistics.plant.demand.DemandError` out of the run, naming the generator, the order, the
-    output and the constraint; it is not a ``RunFailure``. At the issue the order becomes a
-    :class:`~simulatte.intralogistics.plant.orders.ShippingOrder` (:meth:`orders`), ``order.issued`` is emitted and
-    ``ORDER_ISSUED`` is raised with the shipping order as subject.
+    ``build_plant`` makes it, as ``plant.coordinator``. It issues the orders of `demand` and records them
+    (:attr:`demand_trace`), releases them, assigns their batches to the production lines, admits each truck to its dock
+    and lets it leave, and keeps the commitments of pallets to orders and the dedications of C vehicles to trucks. Its
+    slots receive a :class:`~simulatte.intralogistics.plant.view.PlantView`, :attr:`view`.
 
-    **The demand trace**. Every issued order is recorded, before anything else happens at its issue:
-    :attr:`demand_trace` holds the orders issued so far. When ``env.artifacts_dir`` is set, the directory is made at
-    activation and the trace's file :data:`~simulatte.intralogistics.plant.demand.TRACE_FILE` written there with its
-    header; each issued order's line is then appended at its issue, the file opened, written and closed each time, so
-    that a run stopped by an error leaves the orders it issued. When `demand` is a
-    :class:`~simulatte.intralogistics.plant.demand.DemandTrace`, no factory or generator is called: the intake takes
-    the trace's orders in turn, with the same checks and the same end at the horizon, ``Q`` unchecked, and the
-    generator named in a demand error is ``demand-trace <sha256>``.
+    The reference pages state the rules: the [fixed rules](https://simulatte.dev/plant/reference/fixed-rules/), the
+    [decision round, the triggers and the rule names](https://simulatte.dev/plant/reference/slots/), the
+    [checks of the demand and its trace](https://simulatte.dev/plant/reference/demand/) and the
+    [recorded state](https://simulatte.dev/plant/reference/recorded-state/#the-coordinator).
 
-    **Release and production**. At the issue the order's release is ``appointment - k``; at that instant
-    (at once when it is not later than the issue) ``order.released`` is emitted and ``ORDER_RELEASED`` raised with the
-    shipping order as subject. The plant's round (:meth:`before_round`) runs the fixed rules before the slots are asked:
-    production assignment (:class:`~simulatte.intralogistics.plant.production.Production`; admission follows it). A
-    production line's events raise ``PALLET_READY`` (subject the pallet) and ``LINE_FREED`` (subject the line); the
-    round runs only at an instant at which a trigger was raised, so each change that can enable an assignment raises
-    one at its own instant.
+    Args:
+        env: The environment, not yet activated.
+        fleets: The plant's fleets.
+        controller: The slots the round asks.
+        demand: The factory of the generator, called once with `context` at activation, or a trace to issue again.
+        context: What the factory receives.
+        skus: The plant's SKUs, in master order.
+        lines: The production lines.
+        racks: The racks, by service aisle.
+        areas: The dock of each staging area, by (dock, area).
+        aisles: The ids of the member nodes of each aisle zone, by the zone's id.
+        roles: The fleet that serves each of ``"A"``, ``"B"`` and ``"C"``.
+        config: The configuration with its defaults.
+        horizon: The end of the run.
+        name: The id of the coordinator.
 
-    **Storage**. The drop-off end of each rack of `racks` comes here (:meth:`stored`): the pallet's warehouse entry
-    time is set (:meth:`entered_at`) and ``PALLET_STORED`` raised with the pallet as subject.
-
-    **Aisles**. `aisles` maps the id of each aisle zone, ``aisle:W<k>``, to the ids of its member
-    nodes (``PlantNetwork.aisle_zones``); :meth:`aisle_at` gives the aisle of a node. The plant's mission rules raise
-    ``AISLE_LEFT`` with the zone's id as subject when a vehicle departs from a node of an aisle to a node outside it.
-    The plant enforces nothing about aisles beyond the zone of its traffic controller: keeping one active mission per
-    aisle is a rule of a policy (the view's :meth:`~simulatte.intralogistics.plant.view.PlantView.held_aisles`).
-
-    **Areas and commitment**. `areas` maps each staging area, by (dock, area),
-    to its dock; the area's drop-off and pick-up ends come here (:meth:`staged`, :meth:`unstaged`). An
-    :class:`~simulatte.intralogistics.plant.control.AssignArea` is applied here (:meth:`apply`): the order gets the
-    area, its dock and the next assignment sequence number, joins its dock's queue (:meth:`dock_queue`),
-    ``order.assigned`` is emitted, ``COLUMN_OPENED`` and ``AREA_ASSIGNED`` are raised with the order as subject, and
-    admission is checked at once (:meth:`admit`). The plant's mission rules commit a pallet to its order at the
-    confirmation of its B mission, release it at the mission's revocation and swap it at a replacement
-    (:meth:`commitment`). At a C pick-up the order's pick column completes (``column.done``, ``COLUMN_DONE``) and,
-    after its last pick-up, the area is freed (``area.freed``, ``AREA_FREED`` with the area as subject).
-    :meth:`row_at` gives the row of a node, the id of its lane zone; keeping one active mission per row is a
-    rule of a policy (the view's :meth:`~simulatte.intralogistics.plant.view.PlantView.held_rows`).
-
-    **The yard, admission and departure**. At an issue whose truck's actual arrival is before the
-    horizon, the arrival is scheduled (the demand's :class:`~simulatte.intralogistics.plant.demand.Order` is kept here
-    until then, never shown to the slots): at that instant the order's ``actual_arrival`` is set, its truck joins the
-    yard (a queue outside the network, :meth:`yard`), ``truck.yard_arrived`` is emitted and ``TRUCK_IN_YARD`` raised
-    with the order as subject. Admission (:meth:`admit`) runs in the plant's round after production and at once after
-    an area assignment: for each dock that holds no truck, only the first order of its queue whose truck has not
-    entered is considered, and its truck enters when it is in the yard, as the
-    :class:`~simulatte.intralogistics.dock.Truck` ``truck-order-<sequence>`` (``truck.arrived``), then
-    ``truck.admitted`` and ``TRUCK_ADMITTED`` with the order as subject. When a C mission concludes, the vehicle out of
-    the truck, and the truck holds the order's ``q`` pallets (:meth:`loaded`), the truck departs, the order is completed
-    (``order.completed``, ``loading_end`` now), leaves its dock's queue, and ``DOCK_FREED`` (subject the dock) and
-    ``ORDER_COMPLETED`` (subject the order) are raised; the round that follows admits the next truck.
-
-    **Dedication**. Under dedicated management of fleet C (``fleets.management_C``), the confirmation of a
-    vehicle's first C mission for a truck dedicates the vehicle to it (``dedication.started``, :meth:`dedication`,
-    :meth:`dedicated_to`); the plant's mission rules refuse a C mission of a vehicle dedicated to another truck and one
-    for a truck with another dedicated vehicle. The dedication ends when the truck leaves (``departed``) or the vehicle
-    is sent to charge (``charging``): ``dedication.ended`` and ``DEDICATION_ENDED`` with the truck as subject. Under
-    shared management no vehicle is dedicated.
-
-    **The first decision point**. At activation, after the intake has started, ``VEHICLE_IDLE`` is raised for
-    every vehicle of the plant, whatever the battery mode: the generic layer raises no vehicle trigger at activation,
-    and the charging slot is asked for every vehicle at the start.
-
-    **The plant's round**. The slots receive a
-    :class:`~simulatte.intralogistics.plant.view.PlantView` (:attr:`view`). In the round, :meth:`apply` refuses an
-    answer outside its slot's decisions (``not_permitted``) before it applies it; :meth:`inputs` adds to the
-    diagnosis of an invalid decision the identifier of the rule (``rule_id``), the mission's type, the order of an
-    area assignment and the answers of the helper slots asked in the round. `roles` maps ``"A"``, ``"B"`` and ``"C"``
-    to the fleet that serves each (:meth:`fleet_of`); `config` is the configuration with its defaults.
-
-    **The recorded state**. The entity kind is ``plant_coordinator``: the generic coordinator's ``requests``,
-    and what has happened to the orders and the trucks, never a realisation before its event:
-
-    - ``yard``: the trucks in the yard, as :meth:`yard` orders them (by arrival, then order sequence), each the map
-      ``{"order": <order id>, "arrival": <the instant it arrived>}``; inserted at ``truck.yard_arrived`` and
-      removed at ``truck.admitted``.
-    - ``orders``: the open orders, issued and not completed, by order id, each the map of ``appointment``,
-      ``deadline`` and ``release`` (floats), ``state`` (one of :data:`STAGES`), ``quantity`` (the pallets required),
-      ``staged`` (the drop-offs made for it in its area, ``order.staged``), ``loaded`` (the pallets dropped off in its
-      truck, ``order.loaded``), ``area`` and ``dock`` (ids, null before its assignment), ``area_freed``,
-      ``truck_arrival`` (null until its truck arrives in the yard) and ``truck`` (the truck entity's id from its
-      admission, else null). Each change puts the whole record; the record is deleted at ``order.completed``.
-    - ``completed`` and ``completed_late``: the orders completed since the start of the run, warm-up included, and,
-      of those, the ones whose ``loading_end`` is after their deadline. Neither is a KPI:
-      ``orders_due_completed`` counts the completed orders of ``O_W``, those whose deadline is in the observation
-      window, and ``orders_completed`` the orders whose ``loading_end`` is in the window, whatever their
-      deadline. An open order past its deadline is late by what has happened; a reader
-      compares the deadline with the time, and no event marks the deadline.
+    Raises:
+        RuntimeError: The environment is already activated.
+        ValueError: The environment has a coordinator already, or a fleet is given twice.
     """
 
     state_schema: ClassVar[StateSchema] = StateSchema(
@@ -506,6 +437,8 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
     def before_round(self) -> None:
         """The plant's round, before the slots are asked: production assignment, then
         admission."""
+        # The round runs only at an instant at which a trigger was raised, so every change that can let a batch start
+        # or a truck enter raises one at its own instant.
         super().before_round()
         self._helpers.clear()
         self._production.assign()
@@ -868,7 +801,7 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         is one, then its shipping order, ``order.issued`` and ``ORDER_ISSUED``."""
         recorded = canonical_order(order)
         self._issued.append(recorded)
-        if self._trace_file is not None:
+        if self._trace_file is not None:  # closed after each line: a run that an error stops leaves its orders
             with self._trace_file.open("ab") as file:
                 file.write(trace_line(recorded))
         appointment = float(order.appointment)

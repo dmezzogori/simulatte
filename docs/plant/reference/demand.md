@@ -45,8 +45,11 @@ The plant checks every order when it issues it, whatever its source:
 - `actual_arrival >= issue`;
 - `deadline >= appointment`.
 
-A violation stops the run with a `DemandError` that names the generator, the order and the constraint. Nothing is
-corrected, resampled, split or merged. A `DemandError` is not a [`RunFailure`](failures.md#what-is-not-a-failure).
+The issue time is checked as soon as the generator gives the order, the rest at the issue.
+
+A violation stops the run with a `DemandError` that names the generator, the order, what the generator gave and the
+constraint. Nothing is corrected, resampled, split or merged. A `DemandError` is not a
+[`RunFailure`](failures.md#what-is-not-a-failure).
 
 The two time constraints are tested in the form in which a generator computes the time, `issue + L`, so every
 `appointment = issue + L` with `L >= k` passes whatever the rounding of the sum. `check_order(order, previous=,
@@ -67,9 +70,10 @@ for each run.
 | `stream(name)` | the environment's random stream `demand.<name>` |
 
 The generator has a `name` and a method `next_order()` that returns an `Order`, or `None` to end the demand. The
-plant asks for the first order at the start and for the next when the previous one is issued. A generator may
-declare `quantity`, the size every order must have, and a factory may define `check(config)`, called before the
-plant is built, which raises `ConfigError`.
+plant asks for the first order at the start and for the next when the previous one is issued. An order whose issue
+is at or after the end of the run also ends the demand: it is not checked, and the generator is not asked again. A
+generator may declare `quantity`, the size every order must have, and a factory may define `check(config)`, called
+before the plant is built, which raises `ConfigError`.
 
 A generator receives nothing of the simulation's state, so for one configuration and seed it yields the same
 orders whatever the policies are.
@@ -190,7 +194,8 @@ for every order and draws nothing. `FixedComposer.record(("S1", 4), ("S2", 2))` 
 ## The demand trace
 
 Every run records the orders it issues. `plant.demand_trace` is a `DemandTrace(skus, orders)` of the orders issued
-so far. Given back as the `demand` of another run, it makes that run issue exactly those orders.
+so far. Given back as the `demand` of another run, it makes that run issue exactly those orders. They pass the same
+checks, except that a trace declares no order size, and a `DemandError` names the trace by its hash.
 
 | Member | Does |
 |---|---|
@@ -241,11 +246,11 @@ hashes are equal.
 after it is neither issued nor written. A trace keeps no horizon, so a replay to a longer horizon issues only the
 recorded orders. `build_plant` refuses a trace whose SKUs are not the configuration's, in master order.
 
-**The file of a run.** When `env.artifacts_dir` is set, the plant writes the trace there as
-`demand-trace.jsonl`, the header at the start and each order's line as it is issued. A managed run, started by
-`simulatte run` or an experiment, sets the directory and publishes the file among the replication's artifacts
-after a successful run. The trace of a failed replication is not published; `plant.demand_trace` still holds its
-orders in memory.
+**The file of a run.** When `env.artifacts_dir` is set, the plant creates the directory if needed and writes the
+trace there as `demand-trace.jsonl`, the header at the start and each order's line as it is issued, so a run that an
+error stops leaves the orders it issued. A managed run, started by `simulatte run` or an experiment, sets the
+directory and publishes the file among the replication's artifacts after a successful run. The trace of a failed
+replication is not published; `plant.demand_trace` still holds its orders in memory.
 
 The trace records each order's deviation at its issue, before the truck arrives, since a replay needs it. It is
 the run's record: a [policy may not read it](view.md#what-a-policy-may-read).
