@@ -8,14 +8,17 @@ import time
 import pytest
 
 from simulatte._wire import unpack
+from simulatte.execution.references import write_document
 from simulatte.execution.schema import ExecutionRequest, ResolvedManifest, request_id, _plain
 from simulatte.execution.snapshot import freeze_runtime
 from simulatte.execution.store import RunStore
 from simulatte.execution.receipts import SegmentReceiver
 from simulatte.execution.publication import ResultProposal, publish
+from simulatte.layout.identity import layout_hash
 from simulatte.stopping import Horizon
-from tests.execution._worker_harness import WorkerHarness
+from tests.execution._worker_harness import WorkerHarness, inspected, inspection
 
+LAYOUT = {"schema_version": "1.0"}
 
 MODEL = """from dataclasses import dataclass
 from pathlib import Path
@@ -34,7 +37,6 @@ def build(env, layout, params):
 
 def runtime_evidence(tmp_path, trusted_hash):
     from simulatte.execution.runtime import describe_runtime
-    from simulatte.execution.references import write_document
     from simulatte.execution.hashing import canonical_hash
 
     roots = list(dict.fromkeys(sysconfig.get_path(name) for name in ("purelib", "platlib")))
@@ -52,7 +54,7 @@ def runtime_evidence(tmp_path, trusted_hash):
 
 
 def run_fixture(tmp_path, model=MODEL, *, action="run"):
-    project, snapshot = tmp_path / "project", tmp_path / "snapshot"
+    project, snapshot, documents = tmp_path / "project", tmp_path / "snapshot", tmp_path / "documents"
     project.mkdir()
     snapshot.mkdir()
     (snapshot / "plant.py").write_text(model)
@@ -61,15 +63,17 @@ def run_fixture(tmp_path, model=MODEL, *, action="run"):
     config = {
         **runtime_config,
         "project_root": str(project),
+        "snapshot_root": str(snapshot),
         "snapshot_roots": [str(snapshot)],
         "external_roots": [str(runtime.root), sysconfig.get_path("purelib")],
         "reference": "plant.py:build",
+        "layout_ref": write_document(documents, "layout", LAYOUT),
     }
     request = ExecutionRequest(
         model="plant.py:build",
         source_hash="a" * 64,
         input_hash="b" * 64,
-        layout_hash="c" * 64,
+        layout_hash=layout_hash("file", LAYOUT),
         layout_revision=1,
         parameters={"n": 7},
         seed=42,
@@ -82,12 +86,12 @@ def run_fixture(tmp_path, model=MODEL, *, action="run"):
     receiver = SegmentReceiver(store, key)
     try:
         assert worker.receive().type == "hello"
-        worker.send("inspect", {"config": config}, key=key)
-        while (message := worker.receive()).type != "model_info":
-            assert message.type != "error", message.body
-        config["expected_metadata"] = _plain(message.body["metadata"])
+        inspection_key, reference = inspection(documents, "plant.py:build", requested_runtime)
+        worker.send("inspect", {"config": config, "inspection_ref": reference}, key=inspection_key)
+        config["expected_metadata_ref"] = write_document(documents, "model-info", inspected(worker, inspection_key)[0])
         store.transition(key, "preparing")
-        worker.send("run", {"config": config, "request": request.to_dict(), "timeout": 10}, key=key)
+        reference = write_document(documents, "request", request.to_dict())
+        worker.send("run", {"config": config, "request_ref": reference, "timeout": 10}, key=key)
         ready = None
         acknowledged = False
         terminal = None
@@ -192,7 +196,7 @@ def local_driver(tmp_path, monkeypatch, build, *, change=None, send_hook=None, c
         model="plant.py:build",
         source_hash="a" * 64,
         input_hash="b" * 64,
-        layout_hash="c" * 64,
+        layout_hash=layout_hash("file", LAYOUT),
         layout_revision=1,
         parameters={"n": 7},
         seed=42,
@@ -200,7 +204,14 @@ def local_driver(tmp_path, monkeypatch, build, *, change=None, send_hook=None, c
         runtime=requested_runtime,
     )
     key = AttemptKey(request_id(request), "a" * 32, 1)
-    config = {**runtime_config, "reference": request.model, "expected_metadata": metadata, "attempt_dir": str(tmp_path)}
+    documents = tmp_path / "documents"
+    config = {
+        **runtime_config,
+        "reference": request.model,
+        "expected_metadata_ref": write_document(documents, "model-info", metadata),
+        "layout_ref": write_document(documents, "layout", LAYOUT),
+        "attempt_dir": str(tmp_path),
+    }
     if change:
         request, key, config = change(request, key, config)
     messages = []
@@ -283,7 +294,8 @@ def test_driver_failures_cannot_propose_a_result(tmp_path, monkeypatch, failure)
         if failure == "model":
             config["reference"] = "other.py:build"
         if failure == "metadata":
-            config["expected_metadata"] = {"models": [], "selected": "build"}
+            other = {"models": [], "selected": "build"}
+            config["expected_metadata_ref"] = write_document(tmp_path / "documents", "model-info", other)
         if failure == "kpi":
             request = replace(request, kpis=("unknown/value",))
             key = AttemptKey(request_id(request), key.attempt_id, key.generation)
@@ -520,24 +532,10 @@ def test_driver_has_no_report_for_failures_it_did_not_see(tmp_path, monkeypatch)
 
 
 def test_driver_resolves_verified_metadata_and_layout_documents(tmp_path, monkeypatch):
-    from dataclasses import replace
-    from simulatte.execution.schema import AttemptKey
-    from simulatte.execution.references import write_document
-    from simulatte.layout.identity import layout_hash
-
     def build(env, layout, params):
         pass
 
-    def change(request, key, config):
-        layout = {"schema_version": "1.0"}
-        config["expected_metadata_ref"] = write_document(
-            tmp_path / "documents", "model-info", config.pop("expected_metadata")
-        )
-        config["layout_ref"] = write_document(tmp_path / "documents", "layout", layout)
-        request = replace(request, layout_hash=layout_hash("file", layout))
-        return request, AttemptKey(request_id(request), key.attempt_id, key.generation), config
-
-    proposal, _, _ = local_driver(tmp_path, monkeypatch, build, change=change)
+    proposal, _, _ = local_driver(tmp_path, monkeypatch, build)
     assert proposal["resolved_manifest"]["layout"]["schema_version"] == "1.0"
 
 

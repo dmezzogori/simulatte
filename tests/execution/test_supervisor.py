@@ -72,9 +72,10 @@ def test_progress_stall_is_separate_from_transport_liveness():
 def test_fresh_inspections_native_output_and_worker_heartbeat(tmp_path):
     import sysconfig
     from pathlib import Path
-    from simulatte.execution.schema import AttemptKey
     from simulatte.execution.transport import LocalTransport
     from simulatte.execution.snapshot import freeze_runtime
+    from tests.execution._worker_harness import inspected, inspection
+    from tests.execution.test_driver import runtime_evidence
 
     runtime = Path(__file__).resolve().parents[2] / "src" / "simulatte"
     project = tmp_path / "project"
@@ -88,31 +89,25 @@ def test_fresh_inspections_native_output_and_worker_heartbeat(tmp_path):
         "@simulatte.model(params=P,horizon=1)\ndef build(env,layout,params): pass\n"
     )
     frozen = freeze_runtime(runtime, project)
+    requested, evidence = runtime_evidence(tmp_path, frozen.content_hash)
+    config = {
+        **evidence,
+        "project_root": str(project),
+        "snapshot_root": str(snapshot),
+        "snapshot_roots": [str(snapshot)],
+        "external_roots": [str(frozen.root), sysconfig.get_path("purelib")],
+        "reference": "plant.py",
+    }
     worker = LocalTransport.start(frozen.root, external_roots=[sysconfig.get_path("purelib")])
     pids = []
     try:
         assert worker.receive(5).type == "hello"
-        for generation in (1, 2):
-            key = AttemptKey("a" * 64, str(generation) * 32, generation)
-            worker.send(
-                "inspect",
-                {
-                    "config": {
-                        "project_root": str(project),
-                        "snapshot_roots": [str(snapshot)],
-                        "external_roots": [str(frozen.root), sysconfig.get_path("purelib")],
-                        "reference": "plant.py",
-                    }
-                },
-                key=key,
-            )
-            while True:
-                message = worker.receive(5)
-                assert message.type != "error", str(message.body)
-                if message.type == "model_info":
-                    pids.append(message.body["pid"])
-                    assert message.body["metadata"]["selected"] == "build"
-                    break
+        for attempt in ("1" * 32, "2" * 32):
+            key, reference = inspection(tmp_path / "documents", runtime=requested, attempt=attempt)
+            worker.send("inspect", {"config": config, "inspection_ref": reference}, key=key)
+            metadata, message = inspected(worker, key)
+            pids.append(message.body["pid"])
+            assert metadata["selected"] == "build"
         assert pids[0] != pids[1]
     finally:
         worker.close()
@@ -123,9 +118,9 @@ def test_import_failures_and_uncooperative_cancellation(tmp_path, behavior):
     import sysconfig
     from pathlib import Path
     import time
-    from simulatte.execution.schema import AttemptKey
-    from tests.execution._worker_harness import WorkerHarness
     from simulatte.execution.snapshot import freeze_runtime
+    from tests.execution._worker_harness import WorkerHarness, inspection
+    from tests.execution.test_driver import runtime_evidence
 
     runtime = Path(__file__).resolve().parents[2] / "src" / "simulatte"
     project, snapshot = tmp_path / "project", tmp_path / "snapshot"
@@ -140,19 +135,23 @@ def test_import_failures_and_uncooperative_cancellation(tmp_path, behavior):
     }
     (snapshot / "plant.py").write_text(bodies[behavior])
     frozen = freeze_runtime(runtime, project)
+    requested, evidence = runtime_evidence(tmp_path, frozen.content_hash)
+    key, reference = inspection(tmp_path / "documents", runtime=requested)
     worker = WorkerHarness()
-    key = AttemptKey("b" * 64, "c" * 32, 1)
     heartbeats = 0
     cancelled_at = None
     try:
         worker.receive(5)
         command = {
             "config": {
+                **evidence,
                 "project_root": str(project),
+                "snapshot_root": str(snapshot),
                 "snapshot_roots": [str(snapshot)],
                 "external_roots": [str(frozen.root), sysconfig.get_path("purelib")],
                 "reference": "plant.py",
-            }
+            },
+            "inspection_ref": reference,
         }
         if behavior == "timeout":
             command["timeout"] = 0.25

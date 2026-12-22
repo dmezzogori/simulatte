@@ -19,6 +19,7 @@ from simulatte.execution.schema import ExecutionRequest, ResolvedManifest, reque
 from simulatte.execution.snapshot import _identity, _path
 from simulatte.failures import RunFailure
 from simulatte.layout import Layout
+from simulatte.layout.identity import layout_hash
 from simulatte.model import get_model_spec, construct_parameters
 from simulatte.stopping import Horizon, stopping_from_dict, execute_until
 from simulatte.trace.sink import SegmentSink
@@ -102,11 +103,7 @@ def execute(config, raw_request, key, control, spool, send):
         raise ValueError("Execution requires measured runtime evidence")
     actual_runtime, dependencies, warnings = verify_runtime(config, request.runtime)
     metadata, build, policy = load_configuration(config)
-    expected = (
-        read_document(config["expected_metadata_ref"], "model-info")
-        if "expected_metadata_ref" in config
-        else config["expected_metadata"]
-    )
+    expected = read_document(config["expected_metadata_ref"], "model-info")
     if any(_plain(metadata[name]) != _plain(expected[name]) for name in ("models", "selected")):
         raise ValueError("Model metadata changed after inspection")
     spec = get_model_spec(build)
@@ -194,15 +191,10 @@ def execute(config, raw_request, key, control, spool, send):
             resolve_execution=resolve,
             kpis=request.kpis or None,
         )
-        if "layout_ref" in config:
-            from simulatte.layout.identity import layout_hash
-
-            layer = read_document(config["layout_ref"], "layout")
-            if layout_hash("file", layer) != request.layout_hash:
-                raise ValueError("Layout document differs from requested identity")
-            layout = Layout.from_dict(env, layer)
-        else:
-            layout = Layout(env, file=config.get("layout_path"))
+        layer = read_document(config["layout_ref"], "layout")
+        if layout_hash("file", layer) != request.layout_hash:
+            raise ValueError("Layout document differs from requested identity")
+        layout = Layout.from_dict(env, layer)
         env._on_ready(ready)
         with env._building():
             returned = build(env, layout, parameters)

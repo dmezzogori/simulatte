@@ -1,12 +1,10 @@
 """Trusted -I -S child bootstrap; standard-library-only until roots are installed.
 
-The supervisor supplies configuration over a private channel. The small stdin
-inspection entry is also useful for isolated bootstrap conformance checks.
+The supervisor supplies the configuration over a private channel.
 """
 
 from __future__ import annotations
 
-import contextlib
 import importlib.util
 import json
 import os
@@ -15,10 +13,9 @@ import sys
 from typing import Any
 
 
-def load_model(reference: str, roots: tuple[Path, ...], *, source_root: Path | None = None):
+def load_model(reference: str, roots: tuple[Path, ...], source_root: Path):
     from simulatte.model import get_model_spec
 
-    source_root = roots[0] if source_root is None else source_root
     relative, separator, selected = reference.partition(":")
     candidate = (source_root / relative).resolve()
     if not candidate.is_relative_to(source_root) or candidate.suffix != ".py" or not candidate.is_file():
@@ -68,14 +65,10 @@ def load_model(reference: str, roots: tuple[Path, ...], *, source_root: Path | N
     return {"models": models, "selected": selection}, getattr(module, selection)
 
 
-def inspect_model(reference: str, roots: tuple[Path, ...]) -> dict[str, Any]:
-    return load_model(reference, roots)[0]
-
-
 def load_configuration(config: dict[str, Any]):
     snapshot = tuple(Path(root).resolve() for root in config["snapshot_roots"])
     external = tuple(Path(root).resolve() for root in config["external_roots"])
-    source_root = Path(config["snapshot_root"]).resolve() if "snapshot_root" in config else snapshot[0]
+    source_root = Path(config["snapshot_root"]).resolve()
     # -S preserves stdlib roots even where venv sys.prefix differs across Python
     # versions. External package roots are supplied by the supervising runtime.
     standard = tuple(Path(root).resolve() for root in sys.path if root and Path(root).exists())
@@ -85,12 +78,7 @@ def load_configuration(config: dict[str, Any]):
     sys.path[:] = [str(root) for root in (*snapshot, *external, *standard)]
     from simulatte.execution.imports import install_import_policy
 
-    policy = install_import_policy(
-        Path(config["project_root"]),
-        snapshot,
-        (*external, *standard),
-        source_root=source_root if "snapshot_root" in config else None,
-    )
+    policy = install_import_policy(Path(config["project_root"]), snapshot, (*external, *standard), source_root)
     os.chdir(source_root)
     opened: set[str] = set()
     active = True
@@ -103,7 +91,7 @@ def load_configuration(config: dict[str, Any]):
 
     sys.addaudithook(audit_open)
     try:
-        result, build = load_model(config["reference"], snapshot, source_root=source_root)
+        result, build = load_model(config["reference"], snapshot, source_root)
         declarations = {name for model in result["models"] for name in model["inputs"]}
         if opened & declarations:
             raise ValueError("Declared data inputs must be read during build, not model import")
@@ -146,18 +134,7 @@ def _worker_entry(port: int, token: str) -> int:
 
 def main() -> int:
     try:
-        if len(sys.argv) == 3 and sys.argv[1] == "--child":
-            return _worker_entry(int(sys.argv[2]), os.environ.pop("SIMULATTE_CHILD_TOKEN"))
-        raw = sys.stdin.buffer.read((256 << 10) + 1)
-        if len(raw) > 256 << 10:
-            raise ValueError("Bootstrap configuration exceeds 256 KiB")
-        config = json.loads(raw)
-        # Private protocol output is kept separate from Python-level import noise.
-        # OS descriptor capture/diagnostic bounds belong to the worker supervisor.
-        with contextlib.redirect_stdout(sys.stderr):
-            result = inspect_configuration(config)
-        sys.stdout.write(json.dumps(result, allow_nan=False))
-        return 0
+        return _worker_entry(int(sys.argv[1]), os.environ.pop("SIMULATTE_CHILD_TOKEN"))
     except (OSError, ValueError, ImportError, TypeError, KeyError, RecursionError) as error:
         print(f"{type(error).__name__}: {str(error)[:4096]}", file=sys.stderr)
         return 2

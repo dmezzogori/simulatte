@@ -520,7 +520,6 @@ def test_supervisor_provisions_off_the_command_loop_and_materializes_staged_runs
         assert reply(harness).body["code"] == "provisioning_failed"
         config = {
             "reference": "plant.py",
-            "metadata_artifacts": True,
             "staged_snapshot": {"source_sha256": source_sha, "inputs_sha256": inputs_sha, "python_path": ["."]},
             "environment": {"spec_hash": "8" * 64, "evidence_sha256": answer["evidence_sha256"]},
         }

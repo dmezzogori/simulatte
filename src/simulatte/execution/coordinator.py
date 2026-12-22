@@ -1001,7 +1001,6 @@ class SlotActor:
             raise ValueError("Worker provisioned another environment")
         config = {
             "reference": request.model,
-            "metadata_artifacts": True,
             "staged_snapshot": {
                 "source_sha256": source.archive_hash,
                 "inputs_sha256": inputs.archive_hash,
@@ -1040,7 +1039,6 @@ class SlotActor:
                     "external_roots": [str(c.runtime.root), *c.distribution_roots],
                     "distribution_roots": c.distribution_roots,
                     "reference": job.request.model,
-                    "metadata_artifacts": True,
                     **job.documents,
                 }
                 body = {

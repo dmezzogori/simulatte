@@ -80,7 +80,6 @@ class ChildProcess:
                     "-I",
                     "-S",
                     str(Path(__file__).with_name("bootstrap.py")),
-                    "--child",
                     str(listener.getsockname()[1]),
                 ],
                 env={"SIMULATTE_CHILD_TOKEN": token},

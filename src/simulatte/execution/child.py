@@ -9,6 +9,7 @@ import threading
 import traceback
 
 from simulatte.execution.control import Control, Cancelled, AttemptTimeout
+from simulatte.execution.references import read_document
 from simulatte.execution.schema import AttemptKey
 from simulatte.execution.transport import FramedChannel
 from simulatte.failures import RunFailure
@@ -88,48 +89,30 @@ def serve(config, connection) -> int:
         control.check()
         if command.type == "inspect":
             from simulatte.execution.bootstrap import inspect_configuration
+            from simulatte.execution.schema import InspectionRequest, inspection_id
+            from simulatte.execution.runtime import verify_runtime
 
             control.phase = "inspecting"
-            inspection = None
-            if "inspection_ref" in command.body:
-                from simulatte.execution.references import read_document
-                from simulatte.execution.schema import InspectionRequest, inspection_id
-                from simulatte.execution.runtime import verify_runtime
-
-                inspection = InspectionRequest.from_dict(read_document(command.body["inspection_ref"], "request"))
-                if inspection_id(inspection) != key.request_id or inspection.model != config["reference"]:
-                    raise ValueError("Inspection request does not match assignment")
-                verify_runtime(config, inspection.runtime)
+            inspection = InspectionRequest.from_dict(read_document(command.body["inspection_ref"], "request"))
+            if inspection_id(inspection) != key.request_id or inspection.model != config["reference"]:
+                raise ValueError("Inspection request does not match assignment")
+            verify_runtime(config, inspection.runtime)
             metadata = inspect_configuration(config)
-            if inspection is not None:
-                verify_runtime(config, inspection.runtime)
+            verify_runtime(config, inspection.runtime)
             control.check()
-            if config.get("metadata_artifacts", False):
-                from simulatte.execution.driver import metadata_segment
+            # Not before the inspection, whose metadata lists the modules that are imported by then.
+            from simulatte.execution.driver import metadata_segment
 
-                spool = start_sender()
-                reference = metadata_segment(spool, "model-info", metadata)
-                assert sender is not None
-                sender.finish()
-                sender.wait()
-                channel.send("model_info", {"metadata_ref": reference, "pid": os.getpid()}, key=key)
-            else:
-                channel.send("model_info", {"metadata": metadata, "pid": os.getpid()}, key=key)
+            kind, body = "model_info", {"metadata_ref": metadata_segment(start_sender(), "model-info", metadata)}
         else:
             from simulatte.execution.driver import execute
 
-            spool = start_sender()
-            assert sender is not None
-            if "request_ref" in command.body:
-                from simulatte.execution.references import read_document
-
-                request = read_document(command.body["request_ref"], "request")
-            else:
-                request = command.body["request"]
-            proposal = execute(config, request, key, control, spool, send)
-            sender.finish()
-            sender.wait()
-            channel.send("result", {"proposal": proposal, "pid": os.getpid()}, key=key)
+            request = read_document(command.body["request_ref"], "request")
+            kind, body = "result", {"proposal": execute(config, request, key, control, start_sender(), send)}
+        assert sender is not None
+        sender.finish()
+        sender.wait()
+        channel.send(kind, {**body, "pid": os.getpid()}, key=key)
         channel.drain(5)
         return 0
     except BaseException as error:
