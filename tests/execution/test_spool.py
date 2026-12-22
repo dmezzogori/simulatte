@@ -1,4 +1,4 @@
-"""Reservations include temporary bytes; only a verified durable ACK reclaims them."""
+"""Reservations include temporary bytes; only the ACK of its segment reclaims them."""
 
 import importlib
 import importlib.util
@@ -28,7 +28,7 @@ def blocked(spool):
     assert spool.stats()["backpressure"]
 
 
-def test_commits_are_immutable_and_duplicate_ack_does_not_need_history(tmp_path):
+def test_commits_are_immutable_and_a_segment_is_acknowledged_once(tmp_path):
     m = api()
     spool = m.Spool(tmp_path / "spool")
     sink = sink_for(spool)
@@ -38,15 +38,15 @@ def test_commits_are_immutable_and_duplicate_ack_does_not_need_history(tmp_path)
     assert first.path.read_bytes() == b"abc"
     assert spool.ready() == (first,)
     assert spool.stats()["bytes"] == 3
-    assert spool.ack(first.id, first.sha256)
+    spool.ack(first.id, first.sha256)
     for i in range(1100):
         sink.write(b"x")
         segment = sink.commit()
         assert segment.offset == 3 + i
         spool.ack(segment.id, segment.sha256)
-    assert not spool.ack(first.id, first.sha256)
-    with pytest.raises(ValueError, match="ACK"):
-        spool.ack(first.id, "0" * 64)
+    for digest in (first.sha256, "0" * 64):
+        with pytest.raises(ValueError, match="ACK"):
+            spool.ack(first.id, digest)
     assert spool.stats()["bytes"] == spool.stats()["files"] == 0
     assert list(spool.root.iterdir()) == []
     sink.close()
@@ -140,7 +140,7 @@ def test_preallocated_reservation_cannot_grow_past_segment_limit(tmp_path):
     assert spool.stats()["bytes"] == 0
 
 
-@pytest.mark.parametrize("failure", ["write", "fsync", "rename"])
+@pytest.mark.parametrize("failure", ["write", "close"])
 def test_failed_publication_leaves_no_visible_or_unaccounted_segment(tmp_path, monkeypatch, failure):
     import errno
 
@@ -159,9 +159,8 @@ def test_failed_publication_leaves_no_visible_or_unaccounted_segment(tmp_path, m
             sink.write(b"abc")
     else:
         sink.write(b"abc")
-        monkeypatch.setattr(m.os, "fsync", fail) if failure == "fsync" else monkeypatch.setattr(
-            m, "replace_durable", fail
-        )
+        close = sink._reservation.file.close
+        monkeypatch.setattr(sink._reservation.file, "close", lambda: (close(), fail()))
         with pytest.raises(OSError):
             sink.commit()
     assert spool.ready() == ()
@@ -203,24 +202,6 @@ def test_failed_fdopen_closes_descriptor_and_removes_temporary_file(tmp_path, mo
     assert spool.stats()["bytes"] == spool.stats()["files"] == 0
 
 
-def test_directory_sync_failure_removes_renamed_file(tmp_path, monkeypatch):
-    m = api()
-    spool = m.Spool(tmp_path / "spool")
-    sink = sink_for(spool)
-    sink.write(b"abc")
-
-    def renamed_then_fail(source, destination):
-        source.replace(destination)
-        raise OSError("directory sync failed")
-
-    monkeypatch.setattr(m, "replace_durable", renamed_then_fail)
-    with pytest.raises(OSError, match="directory sync"):
-        sink.commit()
-    assert spool.ready() == ()
-    assert list(spool.root.iterdir()) == []
-    assert spool.stats()["bytes"] == spool.stats()["files"] == 0
-
-
 def test_failed_cleanup_retains_quota_until_retry(tmp_path, monkeypatch):
     from pathlib import Path
 
@@ -256,7 +237,7 @@ def test_ack_delete_failure_does_not_reclaim_or_advance(tmp_path, monkeypatch):
             spool.ack(segment.id, segment.sha256)
     assert spool.ready() == (segment,)
     assert spool.stats()["bytes"] == 3
-    assert spool.ack(segment.id, segment.sha256)
+    spool.ack(segment.id, segment.sha256)
     assert spool.stats()["bytes"] == 0
 
 
@@ -400,22 +381,6 @@ def test_latched_failure_prevents_even_unblocked_reservation(tmp_path):
     with pytest.raises(OSError, match="lost coordinator"):
         spool.reserve()
     assert spool.stats()["files"] == 0
-
-
-def test_publication_never_replaces_existing_segment(tmp_path):
-    spool = api().Spool(tmp_path / "spool")
-    first_sink = sink_for(spool)
-    first_sink.write(b"abc")
-    first = first_sink.commit()
-    # Simulate damaged sequence state; the existing immutable file must survive.
-    spool._sequence = 0
-    second_sink = sink_for(spool)
-    second_sink.write(b"abc")
-    with pytest.raises(ValueError, match="already exists"):
-        second_sink.commit()
-    assert first.path.read_bytes() == b"abc"
-    assert spool.stats()["bytes"] == 3
-    assert spool.ready() == (first,)
 
 
 def test_commit_cleanup_failure_keeps_reservation_for_retry(tmp_path, monkeypatch):

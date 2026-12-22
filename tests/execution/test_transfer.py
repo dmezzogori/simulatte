@@ -59,10 +59,9 @@ def test_fragment_credit_transfers_segment_larger_than_window(tmp_path):
         assert spool.stats()["bytes"] == 0
         assert sender.stats()["peak_in_flight"] <= 2 * MAX_FRAGMENT
         wrong = acknowledgements[-1] | {"sha256": "0" * 64}
-        assert sender.ack(acknowledgements[0]) is False
-        assert sender.ack(acknowledgements[-1]) is False
-        with pytest.raises(ValueError):
-            sender.ack(wrong)
+        for body in (acknowledgements[0], acknowledgements[-1], wrong):
+            with pytest.raises(ValueError):
+                sender.ack(body)
 
 
 def test_full_window_waits_for_credit_and_cancel_needs_no_ack(tmp_path):
@@ -100,8 +99,9 @@ def test_wrong_or_out_of_order_ack_does_not_release_credit(tmp_path):
             with pytest.raises(ValueError):
                 sender.ack(ack | changed)
             assert sender.stats()["in_flight"] == 2 * MAX_FRAGMENT
-        assert sender.ack(ack)
-        assert sender.ack(ack) is False
+        sender.ack(ack)
+        with pytest.raises(ValueError):
+            sender.ack(ack)
         until(lambda: sender.stats()["in_flight"] == 2 * MAX_FRAGMENT)
     finally:
         spool.control.cancel()
