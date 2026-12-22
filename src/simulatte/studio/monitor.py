@@ -1,9 +1,8 @@
-"""Bounded watcher-to-coordinator orchestration for one prepared local project."""
+"""Bounded watcher-to-coordinator orchestration for one prepared local project; its session feeds it the changes."""
 
 from __future__ import annotations
 
 import asyncio
-from contextlib import suppress
 from pathlib import Path
 import sqlite3
 
@@ -21,7 +20,6 @@ class ProjectMonitor:
         self._pending = None
         self._processing = False
         self._closed = False
-        self._running = False
         self._sequence = 0
         self._wake = asyncio.Event()
         self._acknowledge()
@@ -135,24 +133,6 @@ class ProjectMonitor:
                 self.coordinator._emit("error", None, {"kind": "watcher", "message": str(error)[:4096]})
             finally:
                 self._processing = False
-
-    async def run(self):
-        if self._running:
-            raise RuntimeError("Project monitor is already running")
-        if self._closed:
-            return
-        self._running = True
-        processor = asyncio.create_task(self._process())
-        try:
-            async for change in self.watcher.events():
-                with self.coordinator._condition:
-                    self._ingest(change)
-        finally:
-            self.close()
-            processor.cancel()
-            with suppress(asyncio.CancelledError):
-                await processor
-            self._running = False
 
     def close(self):
         if self._closed:
