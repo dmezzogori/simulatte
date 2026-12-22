@@ -246,8 +246,9 @@ def test_a_deadlock_fails_the_run_and_a_long_yard_wait_does_not() -> None:
     assert first.loading_end == approx(3200.0) == second.entered_at and second.completed
     wait = second.entered_at - second.actual_arrival
     assert wait == approx(2000.0)
-    values = collectors.plant.scalar_values()
-    assert values["yard_wait_count"] == 2.0 and values["yard_wait_mean"] == approx((0.0 + wait) / 2)
+    values = collectors.plant.scalars()
+    assert values["coordinator/yard_wait_count"] == 2.0
+    assert values["coordinator/yard_wait_mean"] == approx((0.0 + wait) / 2)
 
 
 # --- Instants, the observation window and a round that settles -------------------------------------------------------
@@ -304,10 +305,10 @@ def test_instants_are_not_merged_and_a_round_settles_or_stalls() -> None:
     ]
     assert [order.id for order in plant.orders()] == ["order-1", "order-2", "order-3"]
     assert order_by_id(plant, "order-3").issue == env.warmup and order_by_id(plant, "order-2").actual_arrival is None
-    values = collectors.plant.scalar_values()
-    assert (values["yard_wait_count"], values["yard_wait_mean"]) == (1.0, 0.0)
-    assert values["backlog_not_past_deadline"] == 2.0  # orders 2 and 3, issued and not completed at t_1
-    assert values["observed_duration"] == values["planned_duration"] == 600.0
+    values = collectors.plant.scalars()
+    assert (values["coordinator/yard_wait_count"], values["coordinator/yard_wait_mean"]) == (1.0, 0.0)
+    assert values["coordinator/backlog_not_past_deadline"] == 2.0  # orders 2 and 3, issued and not completed at t_1
+    assert values["coordinator/observed_duration"] == values["coordinator/planned_duration"] == 600.0
 
     config = sr01_config().replace("run.seed", SEED + 4)
     slot = ConfirmThenRevoke(forever=False)

@@ -300,26 +300,8 @@ def _occupancy_kpis(prefix: str, scope: str) -> tuple[KPI, ...]:
     )
 
 
-class _Tally:
-    """The count, exact sum and maximum of a population's values."""
-
-    __slots__ = ("count", "high", "total")
-
-    def __init__(self) -> None:
-        self.count = 0
-        self.total = _ExactSum()
-        self.high = -math.inf
-
-    def add(self, value: float) -> None:
-        self.count += 1
-        self.total.add(value)
-        self.high = max(self.high, value)
-
-    def mean(self) -> float | None:
-        return self.total.value() / self.count if self.count else None
-
-    def maximum(self) -> float | None:
-        return self.high if self.count else None
+def _mean_of(values: list[float]) -> float | None:
+    return math.fsum(values) / len(values) if values else None
 
 
 class _Mission:
@@ -518,12 +500,12 @@ class PlantKPIs(Collector):
         self._yard: dict[str, float] = {}  # order id -> actual arrival, while its truck is in the yard
         self._stays: dict[str, float] = {}  # truck id -> entry, while it is at its dock
         self._trucks: set[str] = set()  # the trucks admitted
-        self._yard_waits = _Tally()
-        self._dock_stays = _Tally()
-        self._departures = 0
+        # the yard waits, dock stays and missions ended in the window, by the KPI that counts them
+        self._counts = dict.fromkeys(
+            ("yard_wait_count", "dock_stay_count", *(f"{t}_missions" for t in MISSION_TYPES)), 0
+        )
         self._dropped = 0  # pallets moved into trucks in the window
         self._missions: dict[str, _Mission] = {}  # confirmed and not concluded or revoked
-        self._concluded = {t: [_Tally() for _ in range(5)] for t in MISSION_TYPES}
         self._last = -math.inf  # the conclusion of the last mission of a type
         self._waits: dict[str, float] = {}  # vehicle id -> start of its open traffic wait
         # the instance's KPIs, read by attach: the fixed ones, then those of each staging area and each fleet; written
@@ -641,7 +623,8 @@ class PlantKPIs(Collector):
         elif isinstance(event, TruckAdmitted):
             arrival = self._yard.pop(event.order, None)
             if arrival is not None and warm:
-                self._yard_waits.add(t - arrival)
+                self._counts["yard_wait_count"] += 1
+                self.observe("yard_wait_mean", t - arrival)
             self._stays[event.truck] = t
             self._trucks.add(event.truck)
             self._add("docks", t, 1.0)
@@ -650,8 +633,8 @@ class PlantKPIs(Collector):
             if entry is None:  # a truck the plant did not admit
                 return
             if warm:
-                self._dock_stays.add(t - entry)
-                self._departures += 1
+                self._counts["dock_stay_count"] += 1
+                self.observe("dock_stay_mean", t - entry)
             self._add("docks", t, -1.0)
 
     def _pallet_event(
@@ -734,21 +717,14 @@ class PlantKPIs(Collector):
             if mission.kind is not None:
                 self._last = t
             if mission.kind is not None and t >= self.env.warmup:
-                started = mission.started
+                kind, started = mission.kind, mission.started
                 assert started is not None  # a concluded mission started
-                tallies = self._concluded[mission.kind]
-                for tally, value in zip(
-                    tallies,
-                    (
-                        t - mission.confirmed,
-                        t - started,
-                        mission.loaded.value(),
-                        mission.unloaded.value(),
-                        mission.service.value(),
-                    ),
-                    strict=True,
-                ):
-                    tally.add(value)
+                self._counts[f"{kind}_missions"] += 1
+                self.observe(f"{kind}_mission_time_mean", t - mission.confirmed)
+                self.observe(f"{kind}_active_time_mean", t - started)
+                self.observe(f"{kind}_loaded_distance_mean", mission.loaded.value())
+                self.observe(f"{kind}_unloaded_distance_mean", mission.unloaded.value())
+                self.observe(f"{kind}_service_time_mean", mission.service.value())
 
     # Scalars
 
@@ -762,31 +738,22 @@ class PlantKPIs(Collector):
             "observed_duration": length if timed else None,
         }
         values |= self._orders(window, reached)
-        values |= {
-            "yard_wait_count": float(self._yard_waits.count),
-            "yard_wait_mean": self._yard_waits.mean(),
-            "dock_stay_count": float(self._dock_stays.count),
-            "dock_stay_mean": self._dock_stays.mean(),
-            "truck_throughput": self._departures / length if timed else None,
-            "pallet_throughput": self._dropped / length if timed else None,
+        values |= {name: float(count) for name, count in self._counts.items()}
+        started = {
+            t: [m.started for m in self._missions.values() if m.kind == t and m.started is not None]
+            for t in MISSION_TYPES
         }
-        for name, opened in (("yard_wait", self._yard.values()), ("dock_stay", self._stays.values())):
-            clipped = [max(0.0, end - max(since, start)) for since in opened] if reached else []
-            values[f"{name}_open_count"] = float(len(clipped))
-            values[f"{name}_open_mean"] = math.fsum(clipped) / len(clipped) if clipped and timed else None
-        for t, tallies in self._concluded.items():
-            values[f"{t}_missions"] = float(tallies[0].count)
-            for suffix, tally in zip(
-                ("mission_time", "active_time", "loaded_distance", "unloaded_distance", "service_time"),
-                tallies,
-                strict=True,
-            ):
-                values[f"{t}_{suffix}_mean"] = tally.mean()
-            opened = [m.started for m in self._missions.values() if m.kind == t and m.started is not None]
-            clipped = [max(0.0, end - max(since, start)) for since in opened] if reached else []
-            values[f"{t}_open_missions"] = float(len(clipped))
-            values[f"{t}_open_partial_mean"] = math.fsum(clipped) / len(clipped) if clipped and timed else None
+        for count, mean, starts in (
+            ("yard_wait_open_count", "yard_wait_open_mean", self._yard.values()),
+            ("dock_stay_open_count", "dock_stay_open_mean", self._stays.values()),
+            *((f"{t}_open_missions", f"{t}_open_partial_mean", started[t]) for t in MISSION_TYPES),
+        ):
+            clipped = [max(0.0, end - max(since, start)) for since in starts] if reached else []
+            values[count] = float(len(clipped))
+            values[mean] = _mean_of(clipped) if timed else None
         if timed:
+            values["truck_throughput"] = self._counts["dock_stay_count"] / length  # a stay ends with a departure
+            values["pallet_throughput"] = self._dropped / length
             values |= self._weighted(start, end)
             values["traffic_wait_open_max"] = max(
                 (max(0.0, end - max(since, start)) for since in self._waits.values()), default=0.0
@@ -798,36 +765,33 @@ class PlantKPIs(Collector):
         """The order KPIs over ``O_W`` and the backlog at the window's end."""
         end = window.end
         completed = self._completed
-        lateness, overdue = _Tally(), _Tally()
-        due = late = 0
-        incomplete: list[float] = []
+        lateness: list[float] = []  # of the completed orders of O_W
+        incomplete: list[float] = []  # the deadlines of its other orders
         finished = sum(loading_end in window for loading_end in completed.values())  # every order, not only O_W
         for order, deadline in self._deadlines.items():
             if deadline not in window:
                 continue
-            due += 1
             loading_end = completed.get(order)
             if loading_end is None:
                 incomplete.append(deadline)
             else:
-                lateness.add(max(0.0, loading_end - deadline))
-                late += loading_end > deadline
-        for delay in [end - deadline for deadline in incomplete if deadline < end]:  # past the deadline at the end
-            overdue.add(delay)
+                lateness.append(max(0.0, loading_end - deadline))
+        done, due = len(lateness), len(lateness) + len(incomplete)
+        overdue = [end - deadline for deadline in incomplete if deadline < end]  # past the deadline at the end
         backlog = [deadline for order, deadline in self._deadlines.items() if order not in completed] if reached else []
         past = sum(deadline < end for deadline in backlog)
         return {
             "orders_due": float(due),
-            "orders_due_completed": float(lateness.count),
-            "orders_incomplete": float(due - lateness.count),
+            "orders_due_completed": float(done),
+            "orders_incomplete": float(len(incomplete)),
             "orders_completed": float(finished),
-            "incomplete_share": (due - lateness.count) / due if due else None,
-            "lateness_mean": lateness.mean(),
-            "lateness_max": lateness.maximum(),
-            "late_share": late / lateness.count if lateness.count else None,
-            "overdue_count": float(overdue.count),
-            "overdue_delay_mean": overdue.mean(),
-            "overdue_delay_max": overdue.maximum(),
+            "incomplete_share": len(incomplete) / due if due else None,
+            "lateness_mean": _mean_of(lateness),
+            "lateness_max": max(lateness, default=None),
+            "late_share": sum(late > 0 for late in lateness) / done if done else None,
+            "overdue_count": float(len(overdue)),
+            "overdue_delay_mean": _mean_of(overdue),
+            "overdue_delay_max": max(overdue, default=None),
             "backlog_past_deadline": float(past),
             "backlog_not_past_deadline": float(len(backlog) - past),
         }
