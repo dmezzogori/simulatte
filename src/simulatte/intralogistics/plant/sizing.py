@@ -28,9 +28,9 @@ from simulatte.intralogistics.plant.config import (
     PlantConfig,
     _is_count,
 )
-from simulatte.intralogistics.plant.exact import Exact, ceil, decimal_text, exact, sqrt_ceil, sqrt_floor
+from simulatte.intralogistics.plant.exact import Exact, ceil, decimal_text, exact, jsonable, sqrt_ceil, sqrt_floor
 from simulatte.intralogistics.plant.geometry import WarehouseDimensions, docks_height
-from simulatte.intralogistics.plant.validation import ConfigError, Problem, validate
+from simulatte.intralogistics.plant.validation import ConfigError, Problem, _raise_errors, validate
 
 KMode = Literal["given", "estimated_once", "iterated"]
 
@@ -80,15 +80,6 @@ _K_FREE = frozenset(
     )
 )
 """The values that do not depend on ``k``: all that a failed iteration of ``k`` reports."""
-
-
-def _within(path: str, prefixes: tuple[str, ...]) -> bool:
-    return any(path == p or path.startswith(p + ".") for p in prefixes)
-
-
-def _errors_at(config: PlantConfig, prefixes: tuple[str, ...]) -> list[Problem]:
-    """The validation errors of ``config`` on the given paths, the counts and ``k`` allowed absent."""
-    return [p for p in validate(config, complete=False) if p.severity == "error" and _within(p.path, prefixes)]
 
 
 def _text(value: Any) -> str:
@@ -149,9 +140,7 @@ class DemandSummary:
             ConfigError: The demand has validation errors, or shares are needed and absent, name an unknown SKU,
                 are negative, are not numbers or are all zero.
         """
-        problems = _errors_at(config.replace("production.k", None), _DEMAND_PATHS)
-        if problems:
-            raise ConfigError(problems)
+        _raise_errors(config.replace("production.k", None), _DEMAND_PATHS, complete=False)
         c = config.with_defaults()
         d = c.demand
         interarrival, lead, deviation = (
@@ -174,7 +163,6 @@ def _share_problem(sku: str, value: Any, constraint: str) -> Problem:
         _text(value) if not isinstance(value, str) else repr(value),
         constraint,
         "sizing_input",
-        "error",
     )
 
 
@@ -197,7 +185,6 @@ def _production_time(config: PlantConfig, shares: Mapping[str, Exact] | None) ->
                     "the SKUs' production times differ, so t_prod = sum of p_s x pallet_production_time[s] needs the "
                     "pallet share p_s of each SKU as decimal text; equal shares are never assumed",
                     "sizing_input",
-                    "error",
                 )
             ]
         )
@@ -219,9 +206,7 @@ def _production_time(config: PlantConfig, shares: Mapping[str, Exact] | None) ->
         read[sku] = share
     total = sum(read.values(), Fraction(0))
     if not problems and total <= 0:
-        problems.append(
-            Problem("pallet_shares", "0", "the pallet shares must have a positive sum", "sizing_input", "error")
-        )
+        problems.append(Problem("pallet_shares", "0", "the pallet shares must have a positive sum", "sizing_input"))
     if problems:
         raise ConfigError(problems)
     return sum((share / total * times[sku] for sku, share in read.items()), Fraction(0))
@@ -267,9 +252,7 @@ class Targets:
         Raises:
             ConfigError: A target of the configuration has a validation error.
         """
-        problems = _errors_at(config, _TARGET_PATHS)
-        if problems:
-            raise ConfigError(problems)
+        _raise_errors(config, _TARGET_PATHS, complete=False)
         c = config.with_defaults()
         return cls(
             line_utilization=exact(c.production.line_utilization),  # ty: ignore[invalid-argument-type]
@@ -319,19 +302,6 @@ class Iteration:
     new_k: int
 
 
-def _jsonable(value: Any) -> Any:
-    """Numbers that are not counts as decimal text, records and mappings as objects."""
-    if isinstance(value, Decimal | Fraction):
-        return _text(value)
-    if isinstance(value, Mapping):
-        return {str(k): _jsonable(v) for k, v in value.items()}
-    if isinstance(value, list | tuple):
-        return [_jsonable(v) for v in value]
-    if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return {f.name: _jsonable(getattr(value, f.name)) for f in dataclasses.fields(value)}
-    return value
-
-
 @dataclass(frozen=True)
 class SizingReport:
     """What the sizer did.
@@ -375,15 +345,15 @@ class SizingReport:
             form with its numbers as decimal text.
         """
         return {
-            "config": None if self.config is None else _jsonable(self.config.to_dict()),
+            "config": None if self.config is None else jsonable(self.config.to_dict()),
             "inputs": dict(self.inputs),
-            "values": _jsonable(self.values),
-            "candidates": _jsonable(self.candidates),
-            "iterations": _jsonable(self.iterations),
+            "values": jsonable(self.values),
+            "candidates": jsonable(self.candidates),
+            "iterations": jsonable(self.iterations),
             "k_mode": self.k_mode,
-            "utilizations": _jsonable(self.utilizations),
-            "warnings": _jsonable(self.warnings),
-            "errors": _jsonable(self.errors),
+            "utilizations": jsonable(self.utilizations),
+            "warnings": jsonable(self.warnings),
+            "errors": jsonable(self.errors),
         }
 
 
@@ -621,7 +591,6 @@ class _Sizer:
                     "missing",
                     "k = 0 gives a required capacity of 0, but the warehouse is mandatory: give N_x and N_y by hand",
                     "zero_capacity",
-                    "error",
                 )
             )
             return None
@@ -661,7 +630,6 @@ class _Sizer:
                     f"required_capacity ({required}) and {span} > n_cross_aisles ({w.n_cross_aisles}); the search "
                     "is not widened",
                     "no_admissible_warehouse",
-                    "error",
                 )
             )
             return None
@@ -735,25 +703,20 @@ def _utilization_warnings(utilizations: Mapping[str, Fraction]) -> list[Problem]
     return warnings
 
 
-def _problem(path: str, value: Any, constraint: str, rule: str) -> Problem:
-    return Problem(path, "missing" if value is None else _text(value), constraint, rule, "error")
-
-
 def _input_errors(demand: DemandSummary, targets: Targets) -> list[Problem]:
     """The demand and targets ``size`` can work with: ``Q`` a positive count, ``T`` and ``t_prod`` positive, each
     target in (0, 1] and writable as decimal text."""
     problems: list[Problem] = []
     if not isinstance(demand.Q, int) or isinstance(demand.Q, bool) or demand.Q < 1:
-        problems.append(_problem("demand.Q", demand.Q, "Q must be a positive count", "sizing_input"))
-    for name in ("T", "t_prod"):
-        if getattr(demand, name) <= 0:
-            problems.append(
-                _problem(f"demand.{name}", getattr(demand, name), f"{name} must be positive", "sizing_input")
-            )
+        shown = "missing" if demand.Q is None else _text(demand.Q)
+        problems.append(Problem("demand.Q", shown, "Q must be a positive count", "sizing_input"))
+    for name, time in (("T", demand.T), ("t_prod", demand.t_prod)):
+        if time <= 0:
+            problems.append(Problem(f"demand.{name}", _text(time), f"{name} must be positive", "sizing_input"))
     for path, value in targets.by_path().items():
         if value is None or not 0 < value <= 1 or "/" in decimal_text(value):
             constraint = f"the target {path} must be a decimal number in (0, 1]"
-            problems.append(_problem(path, "missing" if value is None else value, constraint, "invalid_value"))
+            problems.append(Problem(path, "missing" if value is None else _text(value), constraint, "invalid_value"))
     return problems
 
 
@@ -769,7 +732,7 @@ def _q_mismatch(demand: DemandSummary, base: PlantConfig) -> list[Problem]:
         f"the demand's Q ({demand.Q}) must equal the configuration's demand.Q ({q}, "
         f"{_ORIGIN_TEXT[config.origin('demand.Q')]}): the sizing and the run read the same Q"
     )
-    return [_problem("demand.Q", demand.Q, constraint, "sizing_input")]
+    return [Problem("demand.Q", _text(demand.Q), constraint, "sizing_input")]
 
 
 def _log(iterations: list[Iteration]) -> str:
@@ -823,10 +786,12 @@ def size(demand: DemandSummary, targets: Targets, base: PlantConfig) -> SizingRe
     errors += _q_mismatch(demand, base)
     if (base.warehouse.N_x is None) != (base.warehouse.N_y is None):
         missing = "warehouse.N_x" if base.warehouse.N_x is None else "warehouse.N_y"
-        errors.append(_problem(missing, None, "N_x and N_y are given by hand or computed together", "warehouse_pair"))
+        errors.append(
+            Problem(missing, "missing", "N_x and N_y are given by hand or computed together", "warehouse_pair")
+        )
     elif base.warehouse.N_x is None and base.warehouse.search_radius is None:
         constraint = "warehouse.search_radius is required when the sizer computes N_x and N_y"
-        errors.append(_problem("warehouse.search_radius", None, constraint, "missing_value"))
+        errors.append(Problem("warehouse.search_radius", "missing", constraint, "missing_value"))
     if errors:
         return SizingReport(None, {}, {}, (), (), mode, {}, tuple(notes), tuple(errors))
 
@@ -878,9 +843,9 @@ def size(demand: DemandSummary, targets: Targets, base: PlantConfig) -> SizingRe
         )
     if k > demand.L_min:
         errors.append(
-            _problem(
+            Problem(
                 "production.k",
-                k,
+                decimal_text(k),
                 f"L_min >= k: k = {decimal_text(k)} is above L_min = {decimal_text(demand.L_min)}, the "
                 "lower bound of order_lead_time; k is not truncated",
                 "k_above_lead_time",
@@ -935,7 +900,7 @@ def _iterate(sizer: _Sizer, iterations: list[Iteration]) -> tuple[_Pass, Fractio
                 f"the iteration of k stopped at k = {decimal_text(k_current)}: {causes}; "
                 f"iterations: {_log(iterations) or 'none'}; give k by hand or change the parameters"
             )
-            out.errors.append(_problem("production.k", None, failure, "k_not_converged"))
+            out.errors.append(Problem("production.k", "missing", failure, "k_not_converged"))
             return out, None
         new_k = out.k_estimated()
         X_warehouse, Y_warehouse = out.values["X_warehouse"], out.values["Y_warehouse"]
@@ -948,14 +913,14 @@ def _iterate(sizer: _Sizer, iterations: list[Iteration]) -> tuple[_Pass, Fractio
                 f"the iteration of k revisits {new_k}: {_log(iterations)}; it does not converge, give k by hand or "
                 "change the parameters"
             )
-            out.errors.append(_problem("production.k", None, failure, "k_not_converged"))
+            out.errors.append(Problem("production.k", "missing", failure, "k_not_converged"))
             return out, None
         k_current = Fraction(new_k)
     failure = (
         f"the iteration of k did not converge in max_iterations_k = {limit} iterations: {_log(iterations)}; give k by "
         "hand or change the parameters"
     )
-    out.errors.append(_problem("production.k", None, failure, "k_not_converged"))
+    out.errors.append(Problem("production.k", "missing", failure, "k_not_converged"))
     return out, None
 
 

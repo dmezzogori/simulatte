@@ -541,7 +541,6 @@ def calibrate(specs: Sequence[ProfileSpec], Q: int, settings: Profiles) -> Calib
                         f"the target {target_text} is not reachable: {reason}, so P(mono) is 1 exactly and its "
                         "theoretical interval is [1, 1]; only a mono_sku_percentage of 100 is admitted",
                         "mono_target_degenerate",
-                        "error",
                     )
                 ]
             )
@@ -576,7 +575,6 @@ def calibrate(specs: Sequence[ProfileSpec], Q: int, settings: Profiles) -> Calib
                     shown,
                     f"the target is not reachable in the search interval: {context}; the target lies {where}",
                     "mono_target_unreachable",
-                    "error",
                 )
             ]
         )
@@ -600,7 +598,6 @@ def calibrate(specs: Sequence[ProfileSpec], Q: int, settings: Profiles) -> Calib
                 f"the search did not converge: {context}; after {len(steps)} steps (max_iterations_alpha) no sigma "
                 f"gives P(mono) within mono_tolerance {_show(tolerance)} of the target; the steps: {listed}",
                 "mono_search_failed",
-                "error",
             )
         ]
     )

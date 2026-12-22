@@ -212,7 +212,6 @@ def _checks(
                     f"{_counts_text(counts)}, and a class with a positive pallet share needs at least one SKU; no SKU "
                     "is moved between classes and no share changed",
                     "empty_class",
-                    "error",
                 )
             )
     for i, record in enumerate(records):
@@ -226,7 +225,6 @@ def _checks(
                     f"{derived}: in master order the first SKUs are class A, the next class B and the rest class C, "
                     f"with the counts {_counts_text(counts)}; nothing is reassigned",
                     "class_mismatch",
-                    "error",
                 )
             )
     profile_count, most = settings.profile_count, settings.profiles_per_sku_max
@@ -240,7 +238,6 @@ def _checks(
                 f"{_counts_text(counts)} every SKU has target share 0, and the construction needs at least one "
                 "active SKU",
                 "profile_supports",
-                "error",
             )
         )
     elif len(active) * most < profile_count:
@@ -251,7 +248,6 @@ def _checks(
                 f"{len(active)} active SKUs x profiles_per_sku_max {most} = {len(active) * most} is less than "
                 f"profile_count {profile_count}: some profile would hold no SKU in every attempt",
                 "profile_supports",
-                "error",
             )
         )
     return problems
@@ -285,7 +281,6 @@ def _supports(rng: random.Random, active: Sequence[str], settings: Profiles) -> 
                 f"without SKUs (the last: {', '.join(f'P{z}' for z in empty)}), with profile_seed "
                 f"{settings.profile_seed}; this is not a proof that no construction exists",
                 "profile_supports",
-                "error",
             )
         ]
     )
@@ -293,7 +288,7 @@ def _supports(rng: random.Random, active: Sequence[str], settings: Profiles) -> 
 
 def _fail(path: str, value: str, constraint: str) -> ConfigError:
     """The one problem of a failed check of the weights."""
-    return ConfigError([Problem(path, value, constraint, "profile_weights", "error")])
+    return ConfigError([Problem(path, value, constraint, "profile_weights")])
 
 
 def _positive(value: float, what: str, skus: str, z: int, settings: Profiles) -> float:

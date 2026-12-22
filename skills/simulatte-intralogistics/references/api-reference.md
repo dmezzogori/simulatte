@@ -1002,7 +1002,7 @@ in automatic mode with those values written into the record (origin given; a key
 ```python
 def validate(config: PlantConfig, *, complete: bool = True) -> tuple[Problem, ...]: ...  # errors, and three warnings under `congestion`: end_aisle_deadlock (transverse, `cross_aisle_capacity` 1), vehicle_blocks_junction (`vehicle_length + min_gap` above the way from a service point to its junction), passing_speed_unused (every vehicle a point) (severity error | warning | notice; the sizer's warnings are Problems); never corrects
 @dataclass(frozen=True)
-class Problem: path: str; value: str; constraint: str; rule: str; severity: Literal["error", "warning", "notice"]
+class Problem: path: str; value: str; constraint: str; rule: str; severity: Literal["error", "warning", "notice"] = "error"
 class ConfigError(ValueError): problems: tuple[Problem, ...]
 
 def size(demand: DemandSummary, targets: Targets, base: PlantConfig) -> SizingReport: ...

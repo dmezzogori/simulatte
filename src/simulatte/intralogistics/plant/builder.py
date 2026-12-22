@@ -47,7 +47,7 @@ from simulatte.intralogistics.plant.network import PlantNetwork, plant_network
 from simulatte.intralogistics.plant.production import ProductionLine
 from simulatte.intralogistics.plant.reference import _NamedEnergyAware
 from simulatte.intralogistics.plant.rules import PlantRules
-from simulatte.intralogistics.plant.validation import ConfigError, validate
+from simulatte.intralogistics.plant.validation import _raise_errors
 from simulatte.intralogistics.rack import Rack
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.sku import SKU
@@ -423,9 +423,7 @@ def build_plant(
         BatteryWarning: The reserve of the named ``EnergyAware`` is above half of its ``until``. It is raised
             before anything is built, and the build goes on.
     """
-    errors = [problem for problem in validate(config) if problem.severity == "error"]
-    if errors:
-        raise ConfigError(errors)
+    _raise_errors(config)
     checked = preflight(config, controller)
     if not checked.ok:
         raise PreflightError(checked)

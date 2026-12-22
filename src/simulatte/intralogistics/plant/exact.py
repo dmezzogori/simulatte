@@ -7,12 +7,18 @@ taken on a ``Fraction``. This module is the single conversion point; no other pl
 
 from __future__ import annotations
 
+import dataclasses
+import math
+from collections.abc import Mapping
 from decimal import Decimal
 from fractions import Fraction
 from math import isqrt
+from typing import Any
 
 Exact = int | float | Decimal | str | Fraction
 """What ``exact`` reads: an integer, a ``Fraction``, a ``Decimal``, decimal text, or a float (through its ``repr``)."""
+
+_TIE = Fraction(1, 10**12)
 
 
 def exact(value: Exact) -> Fraction:
@@ -103,3 +109,26 @@ def decimal_text(x: Fraction | Decimal | int) -> str:
     whole, fractional = divmod(scaled, 10**digits)
     sign = "-" if numerator < 0 else ""
     return f"{sign}{whole}.{str(fractional).rjust(digits, '0')}"
+
+
+def tied(a: Fraction, b: Fraction | int) -> bool:
+    """Whether ``a`` and ``b`` are within an absolute or a relative tolerance of 10^-12 of each other."""
+    return abs(a - b) <= _TIE * max(abs(a), abs(b), 1)
+
+
+def jsonable(value: Any) -> Any:
+    """A JSON-ready copy of ``value``: records and mappings as objects, tuples as lists, a ``Decimal`` as it is written,
+    a ``Fraction`` as its ``decimal_text`` and a NaN as None."""
+    if isinstance(value, Decimal):
+        return format(value, "f")
+    if isinstance(value, Fraction):
+        return decimal_text(value)
+    if isinstance(value, float) and math.isnan(value):
+        return None
+    if isinstance(value, Mapping):
+        return {str(key): jsonable(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [jsonable(item) for item in value]
+    if dataclasses.is_dataclass(value):
+        return {f.name: jsonable(getattr(value, f.name)) for f in dataclasses.fields(value)}
+    return value

@@ -34,7 +34,7 @@ from simulatte.intralogistics.plant.config import (
     VehicleConfig,
     _is_count,
 )
-from simulatte.intralogistics.plant.exact import decimal_text, exact
+from simulatte.intralogistics.plant.exact import decimal_text, exact, tied
 
 Severity = Literal["error", "warning", "notice"]
 
@@ -57,8 +57,6 @@ _VEHICLE_FIELDS = (
     "vehicle_width",
 )
 _LIFT_FIELDS = frozenset(("v_lift_loaded", "v_lift_unloaded", "v_descent_loaded", "v_descent_unloaded"))
-_SUM_TOLERANCE = Fraction(1, 10**12)
-"""The absolute and the relative tolerance of a sum that must be 1."""
 
 
 @dataclass(frozen=True)
@@ -71,14 +69,14 @@ class Problem:
         constraint: The violated constraint in words, naming every parameter involved.
         rule: The name of the violated rule, such as ``invalid_value`` or ``parking_capacity``, shown in brackets by
             ``str()``. Problems of one rule share it; it is a label to group and filter by.
-        severity: ``error`` (the plant cannot be built), ``warning`` or ``notice``.
+        severity: ``error`` (the default: the plant cannot be built), ``warning`` or ``notice``.
     """
 
     path: str
     value: str
     constraint: str
     rule: str
-    severity: Severity
+    severity: Severity = "error"
 
     def __str__(self) -> str:
         return f"{self.severity}: {self.path} = {self.value}: {self.constraint} [{self.rule}]"
@@ -127,11 +125,6 @@ def _bounds_text(gt: Any, ge: Any, le: Any) -> str:
 
 def _is_real(value: Any) -> bool:
     return isinstance(value, Decimal) and value.is_finite()
-
-
-def _sum_is_one(total: Fraction) -> bool:
-    """Whether `total` is 1 within an absolute and a relative tolerance of 10^-12, each."""
-    return abs(total - 1) <= max(_SUM_TOLERANCE * max(abs(total), 1), _SUM_TOLERANCE)
 
 
 def _read(value: Any, *, zero: bool = False) -> Fraction | None:
@@ -300,7 +293,7 @@ class _Checker:
     def check_sum(self, path: str, parts: Sequence[Fraction], shown: str, what: str) -> None:
         """A set of probabilities or shares sums to 1 within 10^-12."""
         total = sum(parts, Fraction(0))
-        if not _sum_is_one(total):
+        if not tied(total, 1):
             self.add(
                 path,
                 None,
@@ -934,3 +927,16 @@ def validate(config: PlantConfig, *, complete: bool = True) -> tuple[Problem, ..
     checker = _Validator(config.with_defaults(), complete)
     checker.run()
     return tuple(sorted(checker.problems, key=lambda p: (_SEVERITY_ORDER[p.severity], p.path)))
+
+
+def _raise_errors(config: PlantConfig, paths: tuple[str, ...] = (), *, complete: bool = True) -> None:
+    """Raise ``ConfigError`` with the problems of severity ``error`` that ``validate`` finds, or with those at or below
+    one of `paths` when some are given."""
+    errors = [
+        problem
+        for problem in validate(config, complete=complete)
+        if problem.severity == "error"
+        and (not paths or any(problem.path == path or problem.path.startswith(f"{path}.") for path in paths))
+    ]
+    if errors:
+        raise ConfigError(errors)

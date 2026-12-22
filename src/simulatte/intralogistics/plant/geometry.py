@@ -29,7 +29,7 @@ from simulatte.intralogistics.plant.config import (
     PlantConfig,
 )
 from simulatte.intralogistics.plant.exact import exact
-from simulatte.intralogistics.plant.validation import ConfigError, validate
+from simulatte.intralogistics.plant.validation import _raise_errors
 
 Point2 = tuple[Fraction, Fraction]
 """A point ``(x, y)`` of the layout, in metres."""
@@ -368,9 +368,7 @@ def plant_geometry(config: PlantConfig) -> PlantGeometry:
     Raises:
         ConfigError: ``validate(config)`` finds an error. It lists every one.
     """
-    errors = [p for p in validate(config) if p.severity == "error"]
-    if errors:
-        raise ConfigError(errors)
+    _raise_errors(config)
     c = config.with_defaults()
     w = WarehouseDimensions.from_config(c)
     longitudinal = w.layout == "longitudinal"
