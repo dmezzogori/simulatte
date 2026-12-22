@@ -576,6 +576,25 @@ def test_check_refuses_a_construction_made_under_other_parameters() -> None:
         BuiltinDemand().check(prepared.replace(f"{base}.{name}", value))
 
 
+def test_the_construction_record_is_checked_in_automatic_mode_only() -> None:
+    """In advanced mode, where the concentrations are given, the profiles are still constructed, so an edited
+    parameter makes their record stale as in simplified mode. Manual profiles were not constructed under any parameter:
+    a record that stays beside them is not read."""
+    base = "demand.composition"
+    simplified = prepare_demand(automatic_profiles_config()).config
+    advanced = simplified.replace(f"{base}.concentration_mode", "advanced")
+    BuiltinDemand().check(advanced)
+    for config, path in stale_cases(advanced):
+        assert problems_of(config) == [(path, "stale_construction")], path
+        with pytest.raises(ConfigError) as caught:
+            prepare_demand(config)
+        assert [(p.path, p.rule) for p in caught.value.problems] == [(path, "stale_construction")], path
+        for mode in ("simplified", "advanced"):
+            BuiltinDemand().check(
+                config.replace(f"{base}.profile_mode", "manual").replace(f"{base}.concentration_mode", mode)
+            )
+
+
 def test_prepare_demand_refuses_a_stale_construction(monkeypatch: pytest.MonkeyPatch) -> None:
     """Given a stale construction, ``prepare_demand`` raises the problem ``check`` gives, keeps nothing and
     constructs nothing; with the profiles, the construction and the calibration removed it constructs anew, and the
