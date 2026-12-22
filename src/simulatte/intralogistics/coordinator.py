@@ -50,7 +50,6 @@ if TYPE_CHECKING:
 
     from simulatte.environment import Environment
     from simulatte.intralogistics.graph import Node
-    from simulatte.intralogistics.parking import ParkingArea
 
 __all__ = ["Coordinator", "TransportRequest"]
 
@@ -811,32 +810,26 @@ class Coordinator(Entity, kind="coordinator"):
             return False
         host = fleet.executor
         if target is None:
-            exclude = sorted(left, key=lambda node: node.id)
             for roomy in (False, True):  # the fallback: a service node or a root with room to spare
-                while True:
-                    target = travel.standard_target(
-                        host, agv, concerned=concerned, idle=True, purpose="make_way", exclude=exclude, roomy=roomy
-                    )
-                    if target is None or host.reaches_next(agv, target):
-                        break
-                    exclude.append(target)  # no route from there to where the vehicle must go next
+                target = travel.reaching_target(
+                    host,
+                    agv,
+                    lambda node: host.reaches_next(agv, node),
+                    exclude=left,
+                    concerned=concerned,
+                    idle=True,
+                    purpose="make_way",
+                    roomy=roomy,
+                )
                 if target is not None:
                     break
-            if target is None:
+            else:
                 return False
         elif target in left or not host.reaches_next(agv, target):
             return False
-        if target == origin:
-            return False
-        goal: Node | ParkingArea | None = target
-        areas = [area for area in fleet.parking_areas if area.node == target]
-        if areas:
-            goal = next((area for area in areas if area.available > 0), None)
-            if goal is None:
-                return False
         try:
-            fleet.send(agv, goal, "make_way")
-        except InvalidDecision:  # the checks above leave one refusal: a target the router cannot reach
+            fleet.send(agv, target, "make_way")
+        except InvalidDecision:  # the vehicle's own node, a full parking area or a node the router cannot reach
             return False
         self._forget(agv)
         self._chains.setdefault(agv, set()).add(origin)
@@ -845,20 +838,11 @@ class Coordinator(Entity, kind="coordinator"):
 
     @staticmethod
     def _cannot_make_way(fleet: Fleet, agv: AGV) -> bool:
-        """Whether `agv` is refused a make-way move: a vehicle that is not ``IDLE`` or has
-        something in progress or a queued mission (a ready vehicle). Two exceptions may be moved: a vehicle standing
-        still in ``CHARGING_WAIT`` with a charge (its request queued, or its travel given up with its place reserved),
-        whatever its queue, and a vehicle standing out the retry delay of a mission's give-up, whose mission is
-        back at the head of its queue."""
-        if agv.state is AGVState.CHARGING_WAIT and fleet.executor.waiting_to_charge(agv):
-            return False
-        if fleet.delayed(agv):
-            return fleet.busy(agv)
-        if agv.queue:
+        """Whether `agv` is refused a make-way move: a vehicle that ``Fleet.send`` refuses as busy, or one that is not
+        ``IDLE`` for another reason than its queued charge or a retry delay."""
+        if fleet._unavailable(agv, "make_way"):
             return True
-        if agv.state is AGVState.IDLE:
-            return fleet.busy(agv)
-        return True
+        return agv.state is not AGVState.IDLE and not fleet.delayed(agv) and not fleet.executor.waiting_to_charge(agv)
 
     def _end_chain(self, agv: AGV) -> None:
         """`agv` starts a mission: its chain of make-way moves ends."""

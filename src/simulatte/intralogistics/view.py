@@ -320,19 +320,16 @@ class View:
             RunFailure: ``battery_depleted``, for a vehicle whose battery is empty.
         """
         # A node the vehicle made way from is left out because, sent back there to rest, it would be asked to make way
-        # again by the vehicle it made way for, without end. A node with no route to the next decided travel is left
-        # out and the search made again (MissionExecutor.reaches_next).
+        # again by the vehicle it made way for, without end.
         agv._fail_if_emptied(moving=True)
         fleet = self._fleet(agv)
         exclude = {
             area.node for area in fleet.parking_areas if not parking or self.on_service_node(agv, area.node)
         } | self.made_way_from(agv)
-        executor = fleet.executor
-        while True:
-            target = travel.standard_target(executor, agv, idle=True, purpose="rest", exclude=frozenset(exclude))
-            if target is None or executor.reaches_next(agv, target):
-                return target
-            exclude.add(target)
+        host = fleet.executor
+        return travel.reaching_target(
+            host, agv, lambda node: host.reaches_next(agv, node), exclude=exclude, idle=True, purpose="rest"
+        )
 
     def made_way_from(self, agv: AGV) -> frozenset[Node]:
         """The nodes `agv` made way from in its current chain of make-way moves.

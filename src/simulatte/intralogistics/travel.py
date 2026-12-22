@@ -21,7 +21,7 @@ import math
 from dataclasses import dataclass
 from enum import Enum, auto
 from heapq import heapify, heappop
-from typing import TYPE_CHECKING, NoReturn, cast
+from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 import simpy
 
@@ -385,6 +385,20 @@ def standard_target(
         if passes(node, route) and (best_key is None or key < best_key):
             best, best_key = node, key
     return best
+
+
+def reaching_target(
+    host: MissionExecutor, agv: AGV, reaches: Callable[[Node], bool], *, exclude: Collection[Node], **options: Any
+) -> Node | None:
+    """The node of the standard search (:func:`standard_target`, with `options`) among those that `reaches` accepts, or
+    None: a node it refuses, from which no route leads to where the vehicle goes next, is left out and the search made
+    again."""
+    excluded = set(exclude)
+    while True:
+        target = standard_target(host, agv, exclude=excluded, **options)
+        if target is None or reaches(target):
+            return target
+        excluded.add(target)
 
 
 def blocked_ways(fleet: Fleet, agv: AGV) -> frozenset[Resource] | None:
@@ -1527,23 +1541,18 @@ class _Trip:
             for item in () if request is None else request.claim.items:
                 concerned.update(dict.fromkeys(view.holders(item.resource)))
             concerned.pop(self.agv, None)
-            # A node of the search from which the router finds no route back to the goal is left out and the search
-            # made again: the travel would end there (a one-way network). A travel with a tail does not step aside onto
-            # either junction of the row its tail enters: its resumed route would wait there for the row, on the
-            # row's way out. Lane nodes are never candidates (``lane_route``).
-            excluded: set[Node] = set(self.executor.tail_junctions(self.tail))
-            while True:
-                target = standard_target(
-                    self.host,
-                    self.agv,
-                    concerned=tuple(concerned),
-                    purpose="step_aside",
-                    load_weight=self._load(),
-                    exclude=excluded,
-                )
-                if target is None or target == self.goal or self._route(target, self.goal) is not None:
-                    break
-                excluded.add(target)
+            # From a node without a route back to the goal the travel could not go on (a one-way network). A travel with
+            # a tail does not step aside onto either junction of the row its tail enters: its resumed route would wait
+            # there for the row, on the row's way out. Lane nodes are never candidates (``lane_route``).
+            target = reaching_target(
+                self.host,
+                self.agv,
+                lambda node: node == self.goal or self._route(node, self.goal) is not None,
+                exclude=self.executor.tail_junctions(self.tail),
+                concerned=tuple(concerned),
+                purpose="step_aside",
+                load_weight=self._load(),
+            )
         if target is None or target == here:
             return False
         route = self._route(here, target, purpose="step_aside")  # as the search asked
