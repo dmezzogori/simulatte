@@ -504,7 +504,7 @@ class TrafficController(Protocol):
             agv: The vehicle.
             node: The node it stands on.
         """
-        ...
+        return
 
     def next_claim(self, agv: AGV, route: Sequence[Node], index: int) -> Claim:
         """The claim that starts at leg `index` of `route`. The travel executor calls it before each request.
@@ -540,7 +540,7 @@ class TrafficController(Protocol):
         Args:
             request: The pending request.
         """
-        ...
+        return
 
     def idle(self, agv: AGV) -> None:
         """Tell the controller that `agv` is at rest: idle without a travel, or stalled.
@@ -553,7 +553,7 @@ class TrafficController(Protocol):
         Args:
             agv: The vehicle at rest.
         """
-        ...
+        return
 
     def withdraw(self, request: ClaimRequest) -> None:
         """Cancel `request` if it is still pending.
@@ -563,7 +563,7 @@ class TrafficController(Protocol):
         Args:
             request: The request to cancel.
         """
-        ...
+        return
 
     def release(self, agv: AGV, resources: Collection[Resource]) -> None:
         """Free `resources`, which `agv` holds. The travel executor calls it as the vehicle's tail clears them.
@@ -572,7 +572,7 @@ class TrafficController(Protocol):
             agv: The vehicle that holds them.
             resources: The nodes and segments to free.
         """
-        ...
+        return
 
     def retain(self, agv: AGV, resources: Collection[Resource]) -> None:
         """Free everything `agv` holds except `resources`. The travel executor calls it when the vehicle comes to rest.
@@ -581,7 +581,7 @@ class TrafficController(Protocol):
             agv: The vehicle.
             resources: What its body still covers: its node and the trail it has not cleared.
         """
-        ...
+        return
 
     def cleared(self, agv: AGV, resources: Collection[Resource]) -> None:
         """Report that the body of `agv` has left `resources`, segments it still holds; nothing is released.
@@ -600,7 +600,7 @@ class TrafficController(Protocol):
         # tell which segments are in the both-directions state, so the call may name segments without it: one with
         # ``passing``, or a single-lane segment claimed in the direction in which it is already held. A controller
         # that controls occupancy and lacks this method makes the travel raise AttributeError at the first report.
-        ...
+        return
 
 
 _DISPOSITIONS = {
@@ -723,12 +723,15 @@ class _FreeFlowView:
         return 0.0
 
 
-class FreeFlowController:
+class FreeFlowController(TrafficController):
     """Grants every claim at once: AGVs never wait for one another. It creates no entities and emits no events.
 
     It is the default controller of a fleet. One controller serves the fleets of one environment; each environment
     needs its own. Its methods other than :meth:`register_fleet` do nothing or grant at once.
     """
+
+    # Free flow holds nothing and no request is ever pending: the methods that are not here have the bodies of the
+    # protocol, which do nothing.
 
     controls_occupancy = False
 
@@ -754,15 +757,6 @@ class FreeFlowController:
                 "register_fleet: this FreeFlowController already serves the network of another environment's layout; "
                 "each environment needs its own FreeFlowController"
             )
-
-    def place(self, agv: AGV, node: Node) -> None:
-        """Do nothing: free flow holds no resources.
-
-        Args:
-            agv: The vehicle.
-            node: The node it stands on.
-        """
-        pass
 
     def next_claim(self, agv: AGV, route: Sequence[Node], index: int) -> Claim:
         """An empty claim that covers the rest of the route.
@@ -791,54 +785,3 @@ class FreeFlowController:
         event = simpy.Event(agv.env)
         event.succeed(Granted())
         return ClaimRequest(agv, claim, hooks, event)
-
-    def stopped(self, request: ClaimRequest) -> None:
-        """Do nothing: no request is ever pending.
-
-        Args:
-            request: The request.
-        """
-        pass
-
-    def idle(self, agv: AGV) -> None:
-        """Do nothing: no vehicle ever blocks another.
-
-        Args:
-            agv: The vehicle at rest.
-        """
-        pass
-
-    def withdraw(self, request: ClaimRequest) -> None:
-        """Do nothing: no request is ever pending.
-
-        Args:
-            request: The request.
-        """
-        pass
-
-    def release(self, agv: AGV, resources: Collection[Resource]) -> None:
-        """Do nothing: free flow holds no resources.
-
-        Args:
-            agv: The vehicle.
-            resources: The resources.
-        """
-        pass
-
-    def retain(self, agv: AGV, resources: Collection[Resource]) -> None:
-        """Do nothing: free flow holds no resources.
-
-        Args:
-            agv: The vehicle.
-            resources: The resources.
-        """
-        pass
-
-    def cleared(self, agv: AGV, resources: Collection[Resource]) -> None:
-        """Do nothing: free flow holds no resources.
-
-        Args:
-            agv: The vehicle.
-            resources: The resources.
-        """
-        pass
