@@ -170,6 +170,9 @@ failure, that instant included.
 - A run that fails **before the warm-up ends** has an empty window: every KPI with the duration as its denominator
   is absent, `observed_duration` included, every count of `PlantKPIs` is 0, and the fleet collectors report
   nothing.
+- A run that fails **at the instant the warm-up ends** has a window of length 0, with the events of that instant
+  inside. Its counts are reported, those of open activities included; every KPI with the duration as its
+  denominator is absent, and so is the mean time of the open activities.
 
 !!! warning "Never average a failed run with the others"
     The KPIs of a failed run cover a shorter window, so a mean that includes them says nothing. In a loop of your

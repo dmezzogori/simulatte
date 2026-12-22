@@ -105,15 +105,16 @@ A line produces nothing while a finished pallet waits on its stand, so `pickup_w
 | `<t>_missions` | missions | the missions of that type concluded in the window |
 | `<t>_mission_time_mean` | s | from confirmation to conclusion |
 | `<t>_active_time_mean` | s | from the first start to conclusion |
-| `<t>_loaded_distance_mean`, `<t>_unloaded_distance_mean` | m | the distance with and without the pallet on board, the truck bed included |
-| `<t>_service_time_mean` | s | the time in service, without the travel inside a truck |
+| `<t>_loaded_distance_mean`, `<t>_unloaded_distance_mean` | m | the distance with and without the pallet on board while the mission is in progress; the way into a truck is loaded, the way out unloaded |
+| `<t>_service_time_mean` | s | the time in service, lifts and descents included, without the travel inside a truck |
 | `<t>_open_missions`, `<t>_open_partial_mean` | missions, s | the missions started and not concluded at the window's end, with their time since the first start |
-| `operational_occupancy` | fraction | over all vehicles: the time with a started mission, its waits included, over `N × observed_duration` |
+| `operational_occupancy` | fraction | over all vehicles: the time with a started mission, its waits and retry delays included, over `N × observed_duration` |
 | `productive_activity` | fraction | over all vehicles: the time travelling or in service for a mission in progress, over `N × observed_duration` |
 | `<fleet key>:operational_occupancy`, `<fleet key>:productive_activity` | fraction | the same for one fleet, for example `A:operational_occupancy` |
 
 A mission that gives up its travel and starts again keeps its first start, so the retry delay is part of its
-active time. A revoked mission is not counted. A queue of confirmed missions alone is not activity.
+active time. A revoked mission is not counted. A queue of confirmed missions alone is not activity, and neither is
+a move to park, to charge or out of the way.
 
 ## Standstill
 
@@ -123,6 +124,8 @@ Two KPIs are measured at the window's end, to show a plant that stopped without 
 |---|---|---|
 | `traffic_wait_open_max` | s | the age of the oldest traffic wait still open at the window's end, clipped to the window; 0 when none is open |
 | `time_since_last_mission` | s | the window's end less the conclusion of the last mission concluded in it; the window's length when none was |
+
+Both are absent when `observed_duration` is.
 
 A run can stand still to its horizon and end as a completed run: a vehicle waits behind another that nothing will
 move, or the policies give no more missions. Its KPIs are those of a plant that stopped, and a mean over

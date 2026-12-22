@@ -339,78 +339,11 @@ class _Vehicle:
 class PlantKPIs(Collector):
     """Collect the plant's KPIs over the observation window, keyed ``"coordinator/<name>"``.
 
-    The window is :func:`~simulatte.kpi.observation_window`: ``[t_0, t_1)`` after ``plant.run()``, ``[t_0, t_stop]``
-    after a failure; `D` below is its length, the effective duration. With ``D <= 0`` every KPI divided by `D`
-    (rates, time-weighted means, ``observed_duration``) and every clipped mean of open activities is absent. A mean
-    over no observation is absent and its count is present and 0. The values at "the window's end" are those of the
-    state just before it; after a run that stopped before the warm-up ended they are not observed, and their
-    counts are 0. A failure at exactly ``t_0`` gives the window ``[t_0, t_0]`` of length 0: the events at ``t_0`` are in
-    it and the counts at its end are reported, while every duration-based KPI is absent. Each KPI's description names
-    its population, and the count KPI that gives its size.
+    The reference pages define the [KPIs of the plant](https://simulatte.dev/plant/reference/kpis/) with their window
+    and the [KPIs of a failed run](https://simulatte.dev/plant/reference/failures/#kpis-of-a-failed-run). :attr:`kpis`
+    declares each with a description.
 
-    - Run: ``planned_duration`` (s, ``observation_duration``), ``observed_duration`` (s, `D`).
-    - Orders, over ``O_W``, the orders (``order.issued``) whose deadline is in the window whatever their issue:
-      ``orders_due``, ``orders_due_completed`` (an ``order.completed`` processed, so ``loading_end < t_1``),
-      ``orders_incomplete``, ``incomplete_share``; over the completed ones ``lateness_mean``, ``lateness_max`` and
-      ``late_share`` (lateness ``max(0, loading_end - deadline)``); over the incomplete ones past their deadline at the
-      window's end ``overdue_count``, ``overdue_delay_mean`` and ``overdue_delay_max`` (the window's end less the
-      deadline, a minimum delay). After a failure the window's end is ``t_stop``: an order incomplete then is censored
-      there, not treated as incomplete at ``t_1``. Over every order and not ``O_W``,
-      ``orders_completed`` counts the orders whose ``loading_end`` is in the window, whatever their
-      deadline.
-    - Backlog at the window's end, the issued orders not completed whatever their deadline:
-      ``backlog_past_deadline`` (deadline before the end) and ``backlog_not_past_deadline``.
-    - Trucks: yard waits from ``truck.yard_arrived`` to ``truck.admitted``, ``yard_wait_count`` and
-      ``yard_wait_mean`` over the waits ended in the window, ``yard_wait_open_count`` and ``yard_wait_open_mean``
-      (clipped) over the trucks in the yard at the end; dock stays from ``truck.admitted`` to ``truck.departed``,
-      ``dock_stay_count``, ``dock_stay_mean``, ``dock_stay_open_count`` and ``dock_stay_open_mean`` alike.
-    - Throughput: ``truck_throughput`` (departures in the window over `D`) and ``pallet_throughput`` (pallets
-      moved into an admitted truck in the window over `D`), not limited to ``O_W``.
-    - Docks: ``dock_utilization``, the docks occupied (admission to departure) over ``N_docks x D``.
-    - Racks, over all rack slots: ``rack_occupancy_mean``, ``rack_occupancy_max``, ``rack_occupancy_relative``
-      (the mean over the slots), ``rack_free_mean`` and ``rack_reserved_mean`` (slots reserved for a drop-off). A
-      pallet is present in its slot until the ``pallet.moved`` that takes it onto the vehicle, its exit reservation
-      notwithstanding, and counts once.
-    - Staging areas: per area ``<area id>:pallets_mean``, ``<area id>:assigned_share`` (from
-      ``order.assigned`` to ``area.freed``) and ``<area id>:assigned_empty_share`` (assigned and holding no pallet);
-      ``staging_pallets_mean`` the pallets of all areas, ``staging_assigned_share`` and
-      ``staging_assigned_empty_share`` the means of the areas' shares.
-    - Production lines: per line ``<line id>:pickup_wait_share``, the time a finished pallet stands on the
-      line's stand waiting for its pick-up, from its ``pallet.created`` there to the ``pallet.moved`` that takes it onto
-      the vehicle, clipped to the window, over `D` (a stand holds one pallet); ``pickup_wait_share`` the mean of the
-      lines' shares, the time summed over the lines over ``N_lines x D``. The time itself is the share times
-      ``observed_duration``. A pallet on the stand at the window's end counts up to the end, the failure's instant after
-      a failure.
-    - Missions, for ``t`` in ``a``, ``b``, ``c`` (the origin a stand, a rack, a staging area), over the missions
-      concluded in the window: ``<t>_missions``, ``<t>_mission_time_mean`` (confirmation to conclusion),
-      ``<t>_active_time_mean`` (first start to conclusion), ``<t>_loaded_distance_mean`` and
-      ``<t>_unloaded_distance_mean`` (the arcs the vehicle completed while the mission was in progress, by the
-      ``loaded`` of their ``agv.move_started``, each of the length of the plant's network, and the distances of the
-      mission's ``service.phase`` events, loaded while the pallet is on the vehicle: the travel into a truck is loaded,
-      the travel out is not, so the bed counts once per pallet), ``<t>_service_time_mean`` (the time of the
-      vehicle in ``SERVICE`` while the mission was in progress, less the duration of every ``service.phase`` of the
-      mission with a positive distance: this collector splits a mission by its phases, so the travel inside a truck is
-      travel, counted apart from the drop-off, while ``FleetKPIs`` counts it as
-      service time; a lift and a descent have no distance and stay service); over the missions started and not
-      concluded at the window's end, ``<t>_open_missions`` and ``<t>_open_partial_mean`` (clipped time since the first
-      start). A mission that gave up starts again (``mission.started`` once more): its start is its first start, so the
-      retry delay is part of its active time and of its open partial time. A revoked mission (``mission.revoked``) is
-      dropped.
-    - Occupancy, per fleet key of ``Plant.fleets`` and in total: ``<fleet key>:operational_occupancy`` and
-      ``operational_occupancy``, the time of the vehicles with a started mission (from its first start to its
-      conclusion or revocation, its waits and its retry delays included) over ``N x D``;
-      ``<fleet key>:productive_activity`` and ``productive_activity``, the time of the vehicles travelling or in
-      service while a mission is in progress (from a start to its give-up or conclusion), so neither a wait nor a move
-      to park, to charge or out of the way, over ``N x D``.
-    - Standstill, at the window's end, both absent when `D` is not positive:
-      ``traffic_wait_open_max``, the age of the oldest traffic wait of the plant's vehicles still open
-      (``traffic.wait_started`` without its ``traffic.wait_ended``), clipped to the window like every open activity,
-      0 when no wait is open; ``time_since_last_mission``, the window's end less the last ``mission.concluded`` of a
-      mission of type ``a``, ``b`` or ``c`` in the window, or `D` when none concluded in it (the time is counted from
-      the window's start). After a failure the window's end is ``t_stop``. A stuck wait open at the end is not a
-      failure: a replication with one is read before it is averaged.
-
-    Attach it before activation (``RuntimeError`` after), through ``Plant.attach_kpis()`` or ``attach(env)``.
+    Attach it before the run, with ``plant.attach_kpis()`` or :meth:`attach`.
 
     Args:
         plant: The plant to observe, as ``build_plant`` returned it.
