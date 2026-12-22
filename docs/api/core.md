@@ -28,12 +28,6 @@ The parts of a production system. The [builders](utilities.md#builders) wire the
 
 ::: simulatte.job.ProductionJob
 
-::: simulatte.job.BaseJob
-
-::: simulatte.job.JobType
-    options:
-      show_if_no_docstring: true
-
 ::: simulatte.router.Router
 
 ::: simulatte.psp.PreShopPool

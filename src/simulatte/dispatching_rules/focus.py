@@ -40,7 +40,7 @@ from simulatte.dispatching_rules.work_content import _next_server_after
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
-    from simulatte.job import BaseJob
+    from simulatte.job import ProductionJob
     from simulatte.psp import PreShopPool
     from simulatte.server import Server
     from simulatte.shopfloor import ShopFloor
@@ -70,7 +70,7 @@ def _entropy(workloads: Iterable[float]) -> float:
 
 def _delta_entropy(
     *,
-    job: BaseJob,
+    job: ProductionJob,
     server: Server,
     workloads: Sequence[float],
     server_index: Mapping[Server, int],
@@ -143,7 +143,7 @@ class FocusContext:
     server_index: Mapping[Server, int]
     pre_entropy: float
     max_positive_c: float
-    c_values: Mapping[BaseJob, float] = field(default_factory=lambda: MappingProxyType({}))
+    c_values: Mapping[ProductionJob, float] = field(default_factory=lambda: MappingProxyType({}))
 
 
 class _StateMemo:
@@ -315,12 +315,12 @@ class Focus:
         ]
         pre_entropy = _entropy(workloads)
 
-        jobs: list[BaseJob] = [j for s in shopfloor.servers for j in (*s.queueing_jobs, *s.current_jobs)]
+        jobs: list[ProductionJob] = [j for s in shopfloor.servers for j in (*s.queueing_jobs, *s.current_jobs)]
         if psp is not None:
             jobs.extend(psp.jobs)
 
         max_positive_c = 0.0
-        c_values: dict[BaseJob, float] = {}
+        c_values: dict[ProductionJob, float] = {}
         for job in jobs:
             remaining = job.unfinished_routing
             if not remaining:
@@ -367,7 +367,7 @@ class Focus:
             c_values=MappingProxyType(c_values),
         )
 
-    def pi(self, job: BaseJob, server: Server, ctx: FocusContext) -> float:
+    def pi(self, job: ProductionJob, server: Server, ctx: FocusContext) -> float:
         """Shortest-processing-time part (Eq. 1 of the paper): favours short operations at the server.
 
         Args:
@@ -383,7 +383,7 @@ class Focus:
         p_ik = job.routing[server]
         return 1.0 - p_ik / ctx.max_pij
 
-    def omega(self, job: BaseJob, server: Server, ctx: FocusContext) -> float:
+    def omega(self, job: ProductionJob, server: Server, ctx: FocusContext) -> float:
         """Starvation-response part (Eq. 7 of the paper): favours a job whose next server has an empty queue.
 
         Args:
@@ -402,7 +402,7 @@ class Focus:
             return self.pi(job, server, ctx)
         return 0.0
 
-    def psi(self, job: BaseJob, ctx: FocusContext, now: float) -> float:
+    def psi(self, job: ProductionJob, ctx: FocusContext, now: float) -> float:
         """Slack-timing part (Eqs. 8 and 9 of the paper): favours a job with little slack to its due date.
 
         The slack is ``S_i = d_i - now - (sum of the job's remaining processing times)``.
@@ -423,7 +423,7 @@ class Focus:
             return 1.0
         return 1.0 - s_i / ctx.max_positive_slack
 
-    def gamma(self, job: BaseJob, ctx: FocusContext, now: float) -> float:
+    def gamma(self, job: ProductionJob, ctx: FocusContext, now: float) -> float:
         """Pacing part (Eqs. 10 and 11 of the paper): favours a job behind its pace per remaining operation.
 
         The pace is ``V_i = S_i / (number of remaining operations)``, with ``S_i`` the slack of :meth:`psi`.
@@ -448,7 +448,7 @@ class Focus:
             return 1.0
         return 1.0 - v_i / ctx.max_positive_pacing
 
-    def beta(self, job: BaseJob, server: Server, ctx: FocusContext) -> float:
+    def beta(self, job: ProductionJob, server: Server, ctx: FocusContext) -> float:
         """WIP-balancing part (Eqs. 2 to 6 of the paper): favours a dispatch that balances the servers' workload.
 
         ``c(i)`` is the change of the entropy of the servers' workloads if the job were dispatched at the
@@ -483,7 +483,7 @@ class Focus:
             return 0.0
         return c_i / ctx.max_positive_c
 
-    def score(self, job: BaseJob, server: Server, ctx: FocusContext, now: float) -> float:
+    def score(self, job: ProductionJob, server: Server, ctx: FocusContext, now: float) -> float:
         """Return the weighted average of the five parts, in [0, 1]; higher is more urgent.
 
         Args:
@@ -505,7 +505,7 @@ class Focus:
         )
 
     @staticmethod
-    def _slack(job: BaseJob, now: float) -> float:
+    def _slack(job: ProductionJob, now: float) -> float:
         """``S_i = d_i - now - sum(p_ij for j in R_i)`` over ``job.unfinished_routing``."""
         return job.due_date - now - math.fsum(job.routing[srv] for srv in job.unfinished_routing)
 
@@ -538,7 +538,7 @@ class FocusPriorityRule:
             build=lambda now: focus.build_context(shopfloor, now, psp=psp, compute_beta=focus.w5 != 0.0),
         )
 
-    def __call__(self, job: BaseJob, server: Server) -> float:
+    def __call__(self, job: ProductionJob, server: Server) -> float:
         now = self.shopfloor.env.now
         ctx = self._memo.get(now)
         return -self.focus.score(job, server, ctx, now)

@@ -14,14 +14,14 @@ from simulatte.dispatching_rules.work_content import work_in_next_queue
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Callable
 
-    from simulatte.job import BaseJob
+    from simulatte.job import ProductionJob
     from simulatte.server import Server
 
 
 def raghu_rajendran(
     *,
     utilization: float | None = None,
-) -> Callable[[BaseJob, Server], float]:
+) -> Callable[[ProductionJob, Server], float]:
     """Build a Raghu & Rajendran (RR) dispatching rule.
 
     Priority index (Raghu & Rajendran 1993):
@@ -61,7 +61,7 @@ def raghu_rajendran(
         msg = f"utilization must be in [0, 1], got {utilization}"
         raise ValueError(msg)
 
-    def _rr(job: BaseJob, server: Server) -> float:
+    def _rr(job: ProductionJob, server: Server) -> float:
         p = job.routing[server]
         u = utilization if utilization is not None else server.utilization_rate
         rpt = math.fsum(job.routing[s] for s in job.unfinished_routing)

@@ -15,11 +15,11 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Callable
 
-    from simulatte.job import BaseJob
+    from simulatte.job import ProductionJob
     from simulatte.server import Server
 
 
-def critical_ratio(job: BaseJob, server: Server) -> float:
+def critical_ratio(job: ProductionJob, server: Server) -> float:
     """Critical Ratio at *server*.
 
     Defined as ``cr_ij = (d_i - now) / sum(p_ij for j in R_i)`` — the
@@ -50,7 +50,7 @@ def critical_ratio(job: BaseJob, server: Server) -> float:
     return (job.due_date - now) / remaining_pt
 
 
-def planned_slack_time(allowance: float = 0.0) -> Callable[[BaseJob, Server], float]:
+def planned_slack_time(allowance: float = 0.0) -> Callable[[ProductionJob, Server], float]:
     """Build a Planned Slack Time (PST) dispatching rule.
 
     Defined as
@@ -85,14 +85,14 @@ def planned_slack_time(allowance: float = 0.0) -> Callable[[BaseJob, Server], fl
         msg = f"allowance must be >= 0, got {allowance}"
         raise ValueError(msg)
 
-    def _pst(job: BaseJob, server: Server) -> float:
+    def _pst(job: ProductionJob, server: Server) -> float:
         value = job.planned_slack_time_at(server, allowance=allowance)
         return float("inf") if value is None else value
 
     return _pst
 
 
-def slack_per_remaining_operation(allowance: float = 0.0) -> Callable[[BaseJob, Server], float]:
+def slack_per_remaining_operation(allowance: float = 0.0) -> Callable[[ProductionJob, Server], float]:
     """Build a Slack per Remaining Operation (S/OPN) dispatching rule.
 
     Defined as ``sopn_ij = pst_ij(k) / |R_i|`` where ``pst_ij`` is the
@@ -123,7 +123,7 @@ def slack_per_remaining_operation(allowance: float = 0.0) -> Callable[[BaseJob, 
         msg = f"allowance must be >= 0, got {allowance}"
         raise ValueError(msg)
 
-    def _sopn(job: BaseJob, server: Server) -> float:
+    def _sopn(job: ProductionJob, server: Server) -> float:
         pst = job.planned_slack_time_at(server, allowance=allowance)
         if pst is None:
             return float("inf")

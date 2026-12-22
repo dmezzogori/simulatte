@@ -1,50 +1,13 @@
-"""Tests for job type hierarchy."""
+"""Tests for ProductionJob."""
 
 from __future__ import annotations
 
 import pytest
 
 from simulatte.environment import Environment
-from simulatte.job import (
-    BaseJob,
-    JobType,
-    ProductionJob,
-)
+from simulatte.job import ProductionJob
 from simulatte.server import Server
 from simulatte.shopfloor import ShopFloor
-
-
-def test_production_job_type() -> None:
-    """ProductionJob should have PRODUCTION job type."""
-    env = Environment()
-    sf = ShopFloor(env=env)
-    server = Server(env=env, capacity=1, shopfloor=sf)
-    job = ProductionJob(
-        env=env,
-        sku="A",
-        servers=[server],
-        processing_times=[5],
-        due_date=10,
-    )
-    assert job.job_type == JobType.PRODUCTION
-    assert isinstance(job, BaseJob)
-
-
-def test_base_job_is_abstract() -> None:
-    """BaseJob should not be directly instantiable."""
-    env = Environment()
-    sf = ShopFloor(env=env)
-    server = Server(env=env, capacity=1, shopfloor=sf)
-
-    with pytest.raises(TypeError, match="abstract"):
-        BaseJob(  # ty: ignore[not-callable]
-            env=env,
-            job_type=JobType.PRODUCTION,
-            sku="A",
-            servers=[server],
-            processing_times=[5],
-            due_date=10,
-        )
 
 
 def test_production_job_repr() -> None:
@@ -65,7 +28,7 @@ def test_production_job_repr() -> None:
 
 
 class TestJobProperties:
-    """Tests for BaseJob property edge cases."""
+    """Tests for ProductionJob property edge cases."""
 
     def test_makespan_not_finished(self) -> None:
         """makespan should use env.now - created_at when job not finished."""
@@ -308,59 +271,6 @@ class TestJobProperties:
         # due_date - (sum of processing times + n_servers * allowance)
         # 100 - (8 + 2*2) = 100 - 12 = 88
         assert job.planned_release_date(allowance=2) == 88
-
-    def test_virtual_lateness(self) -> None:
-        """virtual_lateness should be env.now - due_date."""
-        env = Environment()
-        sf = ShopFloor(env=env)
-        server = Server(env=env, capacity=1, shopfloor=sf)
-        job = ProductionJob(env=env, sku="A", servers=[server], processing_times=[5], due_date=50)
-
-        env.run(until=60)
-        assert job.virtual_lateness == 10.0  # 60 - 50
-
-    def test_would_be_finished_in_due_date_window(self) -> None:
-        """would_be_finished_in_due_date_window should check current time vs window."""
-        env = Environment()
-        sf = ShopFloor(env=env)
-        server = Server(env=env, capacity=1, shopfloor=sf)
-        job = ProductionJob(env=env, sku="A", servers=[server], processing_times=[5], due_date=50)
-
-        env.run(until=45)  # Within window [43, 57]
-        assert job.would_be_finished_in_due_date_window(allowance=7)
-
-        env.run(until=60)  # Outside window
-        assert not job.would_be_finished_in_due_date_window(allowance=7)
-
-    def test_virtual_tardy(self) -> None:
-        """virtual_tardy should be True when virtual_lateness > 0."""
-        env = Environment()
-        sf = ShopFloor(env=env)
-        server = Server(env=env, capacity=1, shopfloor=sf)
-        job = ProductionJob(env=env, sku="A", servers=[server], processing_times=[5], due_date=50)
-
-        env.run(until=60)
-        assert job.virtual_tardy
-
-    def test_virtual_early(self) -> None:
-        """virtual_early should be True when virtual_lateness < 0."""
-        env = Environment()
-        sf = ShopFloor(env=env)
-        server = Server(env=env, capacity=1, shopfloor=sf)
-        job = ProductionJob(env=env, sku="A", servers=[server], processing_times=[5], due_date=50)
-
-        env.run(until=40)
-        assert job.virtual_early
-
-    def test_virtual_in_window(self) -> None:
-        """virtual_in_window should use default allowance of 7."""
-        env = Environment()
-        sf = ShopFloor(env=env)
-        server = Server(env=env, capacity=1, shopfloor=sf)
-        job = ProductionJob(env=env, sku="A", servers=[server], processing_times=[5], due_date=50)
-
-        env.run(until=50)
-        assert job.virtual_in_window  # At exactly due_date
 
     def test_planned_slack_time_at(self) -> None:
         """planned_slack_time_at should compute backward slack at a specific server."""

@@ -10,11 +10,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover
-    from simulatte.job import BaseJob
+    from simulatte.job import ProductionJob
     from simulatte.server import Server
 
 
-def shortest_processing_time(job: BaseJob, server: Server) -> float:
+def shortest_processing_time(job: ProductionJob, server: Server) -> float:
     """Shortest Processing Time at *server*.
 
     Returns ``job.routing[server]``. Jobs with shorter processing times
@@ -32,7 +32,7 @@ def shortest_processing_time(job: BaseJob, server: Server) -> float:
     return job.routing[server]
 
 
-def first_come_first_served(job: BaseJob, server: Server) -> float:
+def first_come_first_served(job: ProductionJob, server: Server) -> float:
     """First Come First Served.
 
     Returns ``0.0`` for every job, so the SimPy key tuple's ``time``

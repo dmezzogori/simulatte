@@ -25,7 +25,7 @@ if TYPE_CHECKING:  # pragma: no cover
 
     from simpy.resources.resource import Release
 
-    from simulatte.job import BaseJob
+    from simulatte.job import ProductionJob
     from simulatte.shopfloor import ShopFloor
     from simulatte.typing import ProcessGenerator
 
@@ -143,7 +143,7 @@ class ServerPriorityRequest(PriorityRequest):
     ``_trigger_put`` emits its ``job.queued`` event.
     """
 
-    def __init__(self, resource: Server, job: BaseJob, preempt: bool = True) -> None:
+    def __init__(self, resource: Server, job: ProductionJob, preempt: bool = True) -> None:
         """Initialize a priority request for server access.
 
         Args:
@@ -280,7 +280,7 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
         return self.count == 0 and self.empty
 
     @property
-    def current_jobs(self) -> tuple[BaseJob, ...]:
+    def current_jobs(self) -> tuple[ProductionJob, ...]:
         """Jobs currently occupying active server slots (also while a hook of the operation runs)."""
         return tuple(cast(ServerPriorityRequest, request).job for request in self.users)
 
@@ -304,7 +304,7 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
         return self.env.now - self.worked_time
 
     @property
-    def queueing_jobs(self) -> Iterable[BaseJob]:
+    def queueing_jobs(self) -> Iterable[ProductionJob]:
         """Iterator over jobs currently waiting in the queue."""
         return (request.job for request in self.queue)
 
@@ -317,7 +317,7 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
     def request(  # ty: ignore[incompatible-method-override]
         self,
         *,
-        job: BaseJob,
+        job: ProductionJob,
         preempt: bool = True,
     ) -> ServerPriorityRequest:
         """Request server access for a job with priority-based queueing.
@@ -334,7 +334,6 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
         """
         request = ServerPriorityRequest(self, job, preempt=preempt)
         job.servers_entry_at[self] = self.env.now
-        job.current_server = self
 
         self._update_queue_history(None)
         request.callbacks.append(self._update_queue_history)
@@ -376,7 +375,7 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
         job.servers_exit_at[self] = env.now
         return release
 
-    def process_job(self, job: BaseJob, processing_time: float) -> ProcessGenerator:
+    def process_job(self, job: ProductionJob, processing_time: float) -> ProcessGenerator:
         """Simulate processing a job for a given duration.
 
         This generator yields a timeout event for the processing duration and

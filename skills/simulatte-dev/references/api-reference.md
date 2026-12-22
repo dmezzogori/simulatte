@@ -175,7 +175,7 @@ Extends `simpy.PriorityResource`.
 - `server.worked_time: float`
 - `server.empty: bool` — whether queue is empty
 - `server.is_idle: bool` — no active users and empty queue
-- `server.current_jobs: tuple[BaseJob, ...]` — jobs occupying active slots
+- `server.current_jobs: tuple[ProductionJob, ...]` — jobs occupying active slots
 - `server.queue` — SimPy queue of waiting requests
 - `server.queueing_jobs` — iterator over jobs in queue
 

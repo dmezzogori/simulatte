@@ -686,7 +686,6 @@ class ShopFloor(Entity, kind="shopfloor"):
 
         # Job completion
         job.finished_at = finished_at = env.now
-        job.current_server = None
         job.done = True
         job._location = "done"
         del self.jobs[job]
