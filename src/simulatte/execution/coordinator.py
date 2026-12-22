@@ -169,6 +169,18 @@ class PreparedModel:
         for name in ("metadata", "layout", "runtime", "documents"):
             object.__setattr__(self, name, _mapping(getattr(self, name)))
 
+    def request(self, *, layout: str | None = None, runtime=None, **values: Any) -> ExecutionRequest:
+        """A request on this preparation; ``layout`` (a hash) and ``runtime`` replace its own."""
+        return ExecutionRequest(
+            model=self.model,
+            source_hash=self.snapshot.source.content_hash,
+            input_hash=self.snapshot.inputs.content_hash,
+            layout_hash=layout_hash("file", self.layout) if layout is None else layout,
+            layout_revision=self.revision.number,
+            runtime=self.runtime if runtime is None else runtime,
+            **values,
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class _Job:
@@ -420,19 +432,8 @@ class Coordinator:
     def _build_request(prepared, *, parameters=None, seed=0, stopping=None, level="full", kpis=()):
         selected = selected_model(prepared.metadata)
         parameters = validate_parameters(ParameterSchema.from_dict(selected["parameters"]), parameters or {})
-        return ExecutionRequest(
-            model=prepared.model,
-            source_hash=prepared.snapshot.source.content_hash,
-            input_hash=prepared.snapshot.inputs.content_hash,
-            layout_hash=layout_hash("file", prepared.layout),
-            layout_revision=prepared.revision.number,
-            parameters=parameters,
-            seed=seed,
-            stopping=selected["stopping"] if stopping is None else stopping,
-            level=level,
-            kpis=kpis,
-            runtime=prepared.runtime,
-        )
+        stopping = selected["stopping"] if stopping is None else stopping
+        return prepared.request(parameters=parameters, seed=seed, stopping=stopping, level=level, kpis=kpis)
 
     def _preparation_manifest(self, prepared, request):
         return {
