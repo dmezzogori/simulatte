@@ -161,7 +161,6 @@ Server(
     env: Environment,
     capacity: int,                              # Concurrent job slots
     shopfloor: ShopFloor | None = None,         # Auto-registers if provided
-    retain_job_history: bool = False,            # Keep list of processed jobs
     name: str | None = None,                     # Entity id (default server-<n>)
     label: str | None = None,
 )
@@ -587,7 +586,6 @@ build_immediate_release_system(
     priority_policies: Callable | None = None,
     collect_workload: bool = False,
     collect_time_series: bool = False,
-    retain_job_history: bool = False,
 ) -> BuiltSystem[None]  # (None, servers, shopfloor, router, None)
 ```
 

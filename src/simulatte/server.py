@@ -221,7 +221,6 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
         env: Environment,
         capacity: int,
         shopfloor: ShopFloor | None = None,
-        retain_job_history: bool = False,
         name: str | None = None,
         label: str | None = None,
     ) -> None:
@@ -232,7 +231,6 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
             capacity: Maximum number of jobs that can be processed simultaneously.
             shopfloor: Optional ShopFloor for automatic registration. If provided,
                 the server is added to the shopfloor's server list.
-            retain_job_history: If True, maintain a list of all processed jobs.
             name: Optional id of the server; defaults to ``server-<n>``.
             label: Optional display label; defaults to the id.
         """
@@ -245,8 +243,6 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
 
         self._last_queue_level: int = 0
         self._last_queue_level_timestamp: float = 0
-
-        self._jobs: list[BaseJob] | None = [] if retain_job_history else None
 
         env.entities.attach(self, name=name, label=label)
         # Job locations written by the queue and grant hooks, built once.
@@ -394,9 +390,6 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
         Yields:
             A SimPy timeout event for the processing duration.
         """
-        if self._jobs is not None:
-            self._jobs.append(job)
-
         env = self.env
         yield env.timeout(processing_time)
         self.worked_time += processing_time

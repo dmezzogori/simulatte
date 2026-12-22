@@ -86,19 +86,6 @@ class TestServer:
         assert job2 in queueing
         assert job1 not in queueing  # job1 is processing, not queuing
 
-    def test_process_job_with_history(self) -> None:
-        """Server with retain_job_history=True should track processed jobs."""
-        env = Environment()
-        sf = ShopFloor(env=env)
-        server = Server(env=env, capacity=1, shopfloor=sf, retain_job_history=True)
-        job = ProductionJob(env=env, sku="A", servers=[server], processing_times=[5], due_date=100)
-
-        sf.add(job)
-        env.run()
-
-        assert server._jobs is not None
-        assert job in server._jobs
-
     def test_sort_queue(self) -> None:
         """sort_queue should sort queue by priority key."""
         env = Environment()
