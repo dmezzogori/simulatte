@@ -2,11 +2,10 @@
 
 ``plant_network(geometry, config)`` builds the one network of a plant by one procedure for both orientations, any
 number of cross aisles, docks and areas, and both directions of centring: it collects the axis-aligned
-connections between named nodes (backbones, lines, aisles, rows, docks, parking and station paths), splits every
-connection at every node that lies on it, and adds each
-piece once, as two opposite arcs of its Euclidean length (a segment shared by two connections is one connection). Every
-coordinate is the float of the geometry's exact fraction, and every length the float of an exact difference, never a sum
-of floats.
+connections between named nodes (backbones, lines, aisles, rows, docks, parking and station paths), of which no two
+share a segment, splits every connection at every node that lies on it, and adds each piece as two opposite arcs of its
+Euclidean length. Every coordinate is the float of the geometry's exact fraction, and every length the float of an exact
+difference, never a sum of floats.
 
 Node ids are fixed; the parts of an id are separated by ``:``, which the entity registry accepts:
 
@@ -114,16 +113,6 @@ class PlantNetwork:
         return Explicit(self.graph, capacities=dict(self.capacities), zones=zones)
 
 
-@dataclass(frozen=True)
-class _Connection:
-    """A straight connection between two named nodes, before it is split at the nodes on it; ``passing`` for the arcs
-    of its pieces."""
-
-    a: str
-    b: str
-    passing: bool
-
-
 class _Builder:
     """The nodes and connections of a network being generated: each node once, by id and by point."""
 
@@ -131,17 +120,12 @@ class _Builder:
         self.points: dict[str, Point2] = {}
         self.roles: dict[str, NodeRole] = {}
         self.at: dict[Point2, str] = {}
-        self.connections: list[_Connection] = []
+        self.connections: list[tuple[str, str, bool]] = []  # the two ends, and whether vehicles pass along it
 
     def node(self, node_id: str, point: Point2, role: NodeRole) -> str:
-        """Add the node `node_id` at `point` with `role`, or find it when it exists with both; ``AssertionError`` naming
-        it when the id or the point is already another node's, or the node has another role."""
-        known = self.points.get(node_id)
-        if known is not None:
-            assert known == point and self.roles[node_id] == role, (
-                f"node {node_id}: generated as {role} at {point} and as {self.roles[node_id]} at {known}"
-            )
-            return node_id
+        """Add the node `node_id` at `point` with `role`; ``AssertionError`` naming it when the id or the point is
+        already a node's."""
+        assert node_id not in self.points, f"node {node_id} ({role}) is generated twice"
         other = self.at.get(point)
         assert other is None, (
             f"node {node_id} ({role}) and node {other} ({self.roles[other]}) are generated at one point {point}"
@@ -156,33 +140,27 @@ class _Builder:
         orthogonally."""
         (ax, ay), (bx, by) = self.points[a], self.points[b]
         assert (ax == bx) != (ay == by), f"connection {a} - {b} is not a straight horizontal or vertical segment"
-        self.connections.append(_Connection(a, b, passing))
+        self.connections.append((a, b, passing))
 
     def pieces(self) -> dict[tuple[str, str], bool]:
-        """Every connection split at every node on it, each piece once as ``(a, b)`` in the order found, with its
-        passing; ``AssertionError`` naming the piece when two connections share it with different passing."""
+        """Every connection split at every node on it: each piece as ``(a, b)`` in the order found, with its passing;
+        ``AssertionError`` naming a piece that two connections share."""
         rows: dict[Fraction, list[tuple[Fraction, str]]] = defaultdict(list)
         columns: dict[Fraction, list[tuple[Fraction, str]]] = defaultdict(list)
         for node_id, (x, y) in self.points.items():
             rows[y].append((x, node_id))
             columns[x].append((y, node_id))
         found: dict[tuple[str, str], bool] = {}
-        seen: dict[frozenset[str], tuple[tuple[str, str], bool]] = {}
-        for connection in self.connections:
-            (ax, ay), (bx, by) = self.points[connection.a], self.points[connection.b]
+        for a, b, passing in self.connections:
+            (ax, ay), (bx, by) = self.points[a], self.points[b]
             first, last, line = (ax, bx, rows[ay]) if ay == by else (ay, by, columns[ax])
             low, high = min(first, last), max(first, last)
             ids = [node_id for _, node_id in sorted(item for item in line if low <= item[0] <= high)]
             if first > last:
                 ids.reverse()
             for u, v in zip(ids, ids[1:], strict=False):
-                key = frozenset((u, v))
-                known = seen.get(key)
-                if known is not None:
-                    assert known[1] == connection.passing, f"piece {u} - {v}: passing and not passing"
-                    continue
-                seen[key] = ((u, v), connection.passing)
-                found[(u, v)] = connection.passing
+                assert (u, v) not in found and (v, u) not in found, f"piece {u} - {v} is in two connections"
+                found[u, v] = passing
         return found
 
 
@@ -238,7 +216,7 @@ def plant_network(geometry: PlantGeometry, config: PlantConfig, *, backbone_lane
     Raises:
         ValueError: `backbone_lanes` is neither 1 nor 2.
     """
-    # An AssertionError names a generated node two of whose roles conflict (one id or one point for two nodes):
+    # An AssertionError names a node generated twice (one id or one point for two nodes) or a piece of two connections:
     # a defect of this generator, not of the configuration.
     if backbone_lanes not in (1, 2):
         raise ValueError(f"backbone_lanes must be 1 or 2, got {backbone_lanes!r}")
