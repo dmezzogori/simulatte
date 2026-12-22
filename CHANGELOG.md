@@ -4,12 +4,105 @@ All notable changes to Simulatte are documented here.
 
 ## Unreleased
 
+### Changed
+
+- `severity` of the plant's `Problem` is `"error"` when it is not given.
+- `TrapezoidalProfile.motion` computes its values from the arguments alone. It kept those of the last `travel_time`
+  call, so `battery_degradation_fn` and `load_speed_factor_fn` are now called once more when both methods are called
+  for one segment.
+- `max_states` of `ShortestDistanceRouter` and `FastestRouter` bounds the searches a router keeps on each network, not
+  those on all networks together. It changes no route. A router used in one environment keeps as many as before; one
+  shared by several environments can keep up to that many for each.
+- The built-in routers keep and continue their searches also for a `TrafficView` of your own, since they read lengths
+  and speed limits from its `graph`.
+- `FreeFlowController` is a subclass of `TrafficController`.
+- Studio serves its WebSocket with uvicorn's `websockets-sansio` backend, so a start no longer prints the deprecation
+  warning of the older one. The `studio` extra needs `uvicorn>=0.52.1`.
+- A full disk while Studio saves a layout, or while it stores the state of a session, is reported like every other storage
+  failure of the coordinator: with the status `disk_full`, and at once.
+
+### Changed (breaking)
+
+- `validate_event` is in `simulatte.entities` instead of `simulatte.events` and takes the entity registry:
+  `validate_event(event, env.entities)`.
+- `simulatte.digest.project_event_parts` needs `kinds`, the map from the id of each live entity to its kind.
+- `simulatte.intralogistics.lanes.lane_route` takes in `lane_nodes` a mapping from each node of a lane to its `Lane`,
+  where it took a set of nodes: pass `fleet.executor.lanes`, which is new, instead of `fleet.executor.lane_nodes`. For
+  staging areas without a fleet it is `{node: lane for lane in area.lanes() for node in lane.nodes}`.
+
+### Removed (breaking)
+
+- The type aliases `simulatte.typing.Sampler` and `simulatte.typing.DiscreteDistribution`, which nothing in the library
+  used. Write `Callable[[], T]` and `dict[K, T]`.
+- `simulatte.digest.project_event` and `DigestAccumulator.feed_event_parts`: call `project_event_parts` with the parts
+  of the event, and give the result to `DigestAccumulator.feed`.
+- `simulatte.events.FIELD_OPS`.
+- `simulatte.layout.finalize_layout`: `Layout.prepare()` returns the `ResolvedLayout`.
+- The argument `placement` of `simulatte.layout.binding.ComponentKind`: leave it out. It had to repeat what the
+  layout's own table says of the kind, which is `None` for a kind of your own.
+- `PickUpListener`, `DropOffListener`, `StagingListener` and `LoadingListener` of
+  `simulatte.intralogistics.plant.holders`: protocols with one implementer each, the plant's production or its
+  coordinator.
+- `simulatte.intralogistics.travel.TravelHost`: a `TravelExecutor` runs the travels of a fleet's `MissionExecutor`, the
+  only class that had the protocol's members. The attributes `graph`, `router`, `traffic_controller`,
+  `lookahead_margin`, `parking_areas` and `service_nodes` that `fleet.executor` had for it are read from the fleet.
+- The argument `component` of `simulatte.intralogistics.travel.TravelExecutor`: messages are logged under the name of
+  its host's class, as they were without it.
+- `MissionExecutor.lane_nodes`: the nodes are the keys of `MissionExecutor.lanes`.
+- The argument `algorithm` of `ShortestDistanceRouter` and its attribute, with the A* search (`algorithm="astar"`).
+  The router searches with Dijkstra's algorithm, which was the default: it keeps its searches between requests and was
+  much faster than A*, which kept none. Both find a route of least length; among routes of equal length they could
+  choose differently. The option `--router astar` of `benchmarks/large_fleet.py` goes too.
+- `TrafficView.length` and `TrafficView.speed_limit`. Read `view.graph.length(u, v)` and
+  `view.graph.arc_between(u, v).speed_limit`. A view of your own that answered other values than its graph must show a
+  graph that has them.
+- `LayoutGraph.distance` and `LayoutGraph.path_distance`, the straight-line distances. Use `math.hypot` on the
+  coordinates of the nodes; `length` and `path_length` give the travelled length.
+
+Names of production control that had no effect, or that nothing in the library used. The digests, the KPIs, the events
+and the traces do not change. The upgrading note has a table of the replacements.
+
+- `BaseJob` and `JobType` of `simulatte.job`, and `job.job_type`: `ProductionJob` is the class of every job and has all
+  the members of `BaseJob`.
+- `job.current_server`: the server where a job on the floor waits or is processed is `job.unfinished_routing[0]`.
+- `job.rework` and `job.release_evaluations`, which the library never changed: keep such a value in a dictionary of
+  your own, by job.
+- `job.virtual_lateness`, `job.virtual_tardy`, `job.virtual_early`, `job.virtual_in_window` and
+  `job.would_be_finished_in_due_date_window`: compare `job.slack_time`, the time left to the due date.
+- `ShopFloor.maximum_wip_value` and `ShopFloor.maximum_shopfloor_jobs`, which were always 0: take the largest value of
+  `wip_ts` and `job_count_ts` of a `ShopFloorTimeSeries`.
+- `MaterialCoordinator`, the argument and attribute `material_coordinator` of `ShopFloor`, the argument and attribute
+  `material_requirements` of `ProductionJob`, and `ProductionJob.get_materials_for_operation`: a before-operation hook
+  that waits for the materials, given after the other hooks, gives the same run.
+- `ShopFloor.signal_job_finished`: the shop floor triggers `job_finished_event` itself. Register a function with
+  `on_job_finished`, or wait for the event.
+- `simulatte.shopfloor.Dispatcher`: `ShopFloor.attach_dispatcher` takes any object, as it did.
+- The argument `retain_job_history` of `Server`, `Scenario.build_floor` and `build_immediate_release_system`, which
+  filled a private list: a function given to `ShopFloor.on_processing_end` receives each job and the server it leaves.
+- `pure_job_shop_routing`, `general_flow_shop_routing` and `pure_flow_shop_routing` of `simulatte.distributions`: call
+  the classes they returned, `PureJobShopRouting`, `GeneralFlowShopRouting` and `FlowShopRouting`, with the same
+  servers.
+- `simulatte.distributions.RunningStats`: use the `statistics` module of Python.
+
 ### Fixed
 
 - `BuiltinDemand.check`, and so `build_plant`, refuses saved profiles whose construction record was made under other
   parameters also with `profile_mode` `automatic` and `concentration_mode` `advanced`, as `prepare_demand` does. With
   `profile_mode` `manual` it no longer reads a construction record that stays beside the profiles, so a prepared
   configuration switched to manual profiles is accepted after an edit of a construction parameter.
+- `LayoutBundle.from_dict` refuses a damaged bundle with `LayoutError`, as documented, in most of the cases that
+  raised a `KeyError`, a `TypeError`, an `AttributeError` or a plain `ValueError`.
+- `Fleet.assign` accepts a mission from a position of a holder of your own, whose `approach` is the position's node
+  alone, into a staging row, when that node is a junction of the row. It was refused as `unreachable`.
+- A layout file, and `reresolve_presentation`, accept a presentation edit of an entity with a generated id when the
+  network reads that entity: an obstacle, or a port with a connector. The edit was refused as a physical override, or,
+  with `passing` on the connector, as a field that schema 1.0 does not allow. Physical edits are refused as before.
+- A worker's heartbeat for the previous attempt that arrives after the next one has started no longer ends the next
+  attempt as `failed`.
+- A replay requested right after another one, on a coordinator with one free slot, no longer fails with "Every compatible
+  slot is busy; replay again when one is idle". An attempt is over when its result is published, before its slot has
+  removed the attempt's files; the slot counted as busy until then. The new replay now waits for the slot to finish.
+  It still fails when every slot has an attempt in progress or a request waiting.
 
 ## 0.20.0 — 2026-12-18
 
