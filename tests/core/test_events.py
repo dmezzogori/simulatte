@@ -10,9 +10,9 @@ from typing import Any, ClassVar
 
 import pytest
 
-from simulatte import events
+from simulatte import entities, events
 from simulatte._wire import FrozenMap, canonical_pack, freeze, pack, unpack
-from simulatte.entities import Entity, FieldSpec, StateSchema
+from simulatte.entities import Entity, EntityRegistry, FieldSpec, StateSchema
 from simulatte.environment import Environment
 from simulatte.events import (
     Op,
@@ -452,11 +452,12 @@ def test_catalog_wire_roundtrip_includes_touches() -> None:
 
 def test_debug_rejects_deltas_outside_touches(env_debug: Environment, monkeypatch: pytest.MonkeyPatch) -> None:
     kinds = {"s1": "server", "j1": "job"}
-    monkeypatch.setattr(env_debug, "_entity_kind", kinds.get)
+    monkeypatch.setattr(EntityRegistry, "kind_of", lambda self, entity_id: kinds.get(entity_id))
     seen = _record(env_debug)
 
     env_debug.emit(Ping(deltas=Deltas.build().insert("s1", "queue", 0, "j1").remove("s1", "users", "j0").done()))
-    env_debug.emit(Ping(deltas=Deltas.build().set("unknown-entity", "anything", 1).done()))  # kind unknown: skipped
+    unknown = Deltas.build().set("unknown-entity", "anything", 1).insert("unknown-entity", "anything", 0, 1).done()
+    env_debug.emit(Ping(deltas=unknown))  # kind unknown: skipped
     assert len(seen) == 2
 
     outside_field = Ping(deltas=Deltas.build().set("s1", "worked_time", 1.0).done())
@@ -586,7 +587,9 @@ def test_debug_lifecycle_ops_only_on_lifecycle_events(env_debug: Environment, mo
     isolated = Catalog()
     isolated.register(CATALOG.get("test.ping"))
     monkeypatch.setattr(events, "CATALOG", isolated)
-    monkeypatch.setattr(env_debug, "_check_lifecycle_op", lambda op: None)  # owner check only (schemas: test_entities)
+    monkeypatch.setattr(entities, "CATALOG", isolated)
+    # owner check only (schemas: test_entities)
+    monkeypatch.setattr(EntityRegistry, "check_lifecycle_op", lambda self, op: None)
 
     @event_type("entity.created")
     class _Created(DomainEvent):
@@ -641,7 +644,8 @@ def test_debug_rejects_mutable_payloads_and_delta_values(
 ) -> None:
     """Event contents are deep-immutable: debug mode rejects lists, dicts and other mutable
     containers anywhere in a payload or a delta operation, not only values that cannot be encoded."""
-    monkeypatch.setattr(env_debug, "_entity_kind", {"s1": "server", "j1": "job"}.get)
+    kinds = {"s1": "server", "j1": "job"}
+    monkeypatch.setattr(EntityRegistry, "kind_of", lambda self, entity_id: kinds.get(entity_id))
     seen = _record(env_debug)
     env_debug.emit(
         Rich(job="j", route=("a",), info=FrozenMap({"k": (1, FrozenMap({"n": 2}))}), anything=(1, FrozenMap({})))

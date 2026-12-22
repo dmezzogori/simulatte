@@ -11,7 +11,7 @@ import time
 import types
 from types import MappingProxyType
 from datetime import UTC, datetime
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Concatenate, Literal, NoReturn, ParamSpec, Protocol, TypeVar, cast, overload
@@ -21,8 +21,8 @@ from simpy.core import StopSimulation
 
 from simulatte._wire import FrozenMap, Wire, freeze
 from simulatte.digest import Fingerprint, SemanticDigest
-from simulatte.entities import KINDS, EntityRegistry, base_kinds
-from simulatte.events import DomainEvent, Event, EventBus, LogEvent, Op, RunFailed, validate_event
+from simulatte.entities import EntityRegistry, validate_event
+from simulatte.events import DomainEvent, Event, EventBus, LogEvent, RunFailed
 from simulatte.failures import Diagnosis, RunFailure, fail
 from simulatte.logsinks import LEVELS, HistorySink, JsonSink, LogSink, SQLiteSink, TextSink
 from simulatte.provenance import (
@@ -160,6 +160,7 @@ class Environment(simpy.Environment):
         self._initializers: list[Callable[[], object]] = []
         self._commands: list[tuple[Callable[..., Any], tuple[Any, ...], dict[str, Any]]] = []
         self._layout: Layout | None = None  # created by Layout(env), env.layout or activation
+        self._in_build = False  # set while _building() is open: the environment must not advance
         self._activation_started = False
         self._initializers_done = False  # set once the initializer loop of activate() finished
         self._activated = False
@@ -229,14 +230,7 @@ class Environment(simpy.Environment):
         elif event.deltas.ops:
             raise ValueError(f"{type(event).__name__} is not a DomainEvent and cannot carry deltas")
         if self._debug:
-            validate_event(
-                event,
-                entity_kind=self._entity_kind,
-                check_lifecycle=self._check_lifecycle_op,
-                collection_of=self._field_collection,
-                in_schema=self._in_schema,
-                base_kinds=base_kinds,
-            )
+            validate_event(event, self.entities)
         object.__setattr__(event, "t", self._now)
         object.__setattr__(event, "seq", self._seq)
         self._seq += 1
@@ -249,39 +243,6 @@ class Environment(simpy.Environment):
     def debug_mode(self) -> bool:
         """Whether the environment validates events and subscribers (the ``debug`` constructor argument)."""
         return self._debug
-
-    def _entity_kind(self, entity_id: str) -> str | None:
-        """Kind of the live entity `entity_id`, or None when unknown (debug validation of touches)."""
-        return self.entities.kind_of(entity_id)
-
-    def _in_schema(self, entity_id: str, field: str) -> bool:
-        """Whether `field` is declared in the state schema of the live entity's kind, whatever its wire type (debug)."""
-        kind = self.entities.kind_of(entity_id)
-        schema = None if kind is None else KINDS.get(kind)
-        return schema is not None and field in schema
-
-    def _field_collection(self, entity_id: str, field: str) -> str | None:
-        """``"list"``, ``"map"`` or ``"scalar"`` for a declared field of a live entity; None otherwise (debug)."""
-        kind = self.entities.kind_of(entity_id)
-        schema = None if kind is None else KINDS.get(kind)
-        if schema is None or field not in schema:
-            return None
-        spec = schema[field]
-        if spec.collection is not None:
-            return spec.collection
-        if spec.wire_type == "array":  # a whole array or map value: the list or map operations replay on it
-            return "list"
-        if spec.wire_type == "map":
-            return "map"
-        return None if spec.wire_type == "any" else "scalar"
-
-    def _check_lifecycle_op(self, op: Op) -> None:
-        """Validate a ``create``/``retire`` operation (debug mode).
-
-        ``create`` is checked against the schema of the kind it names, ``retire`` against the existence of
-        the addressed live entity.
-        """
-        self.entities.check_lifecycle_op(op)
 
     def _probe(self) -> tuple[int, int]:
         """(scheduled SimPy events, RNG draws) for the debug delivery check of the bus."""
@@ -432,9 +393,11 @@ class Environment(simpy.Environment):
             layout = Layout(self)
         return layout
 
-    def _guard_layout_advance(self) -> None:
+    def _guard_advance(self) -> None:
+        if self._in_build:
+            raise RuntimeError("model build must not activate, run or step the environment")
         # Activation finalized the layout for good (prepare() succeeded before it, and a finalized layout stays
-        # finalized), so an activated environment reads this one field and nothing of the layout.
+        # finalized), so an activated environment reads its own flags and nothing of the layout.
         if not self._activated and self._layout is not None:
             from simulatte.layout.lifecycle import PreparationState
             from simulatte.layout.errors import LayoutError
@@ -459,7 +422,7 @@ class Environment(simpy.Environment):
         Raises:
             RuntimeError: It is called again after a failed initializer, or from an initializer.
         """
-        self._guard_layout_advance()
+        self._guard_advance()
         if self._activated:
             return
         if self._activation_started:
@@ -513,25 +476,11 @@ class Environment(simpy.Environment):
     @contextmanager
     def _building(self):
         """Allow declaration/scheduling, but not advancing time from a model build."""
-
-        def blocked(*args, **kwargs):
-            raise RuntimeError("model build must not activate, run or step the environment")
-
-        names = ("activate", "run", "step")
-        previous = {name: self.__dict__.get(name) for name in names}
-        self.__dict__.update({name: blocked for name in names})
+        self._in_build = True
         try:
             yield
         finally:
-            for name, value in previous.items():
-                if value is None:
-                    self.__dict__.pop(name, None)
-                else:
-                    self.__dict__[name] = value
-            if self._settle_callbacks:  # at_settle() called during the build found step blocked
-                self.__dict__.setdefault("step", self._settling_step)
-            if self._failure is not None:  # a failure reported during the build stops the run all the same
-                self.__dict__["step"] = self._failed_step
+            self._in_build = False
 
     def _run_initializer(self, fn: Callable[[], object]) -> None:
         """Call `fn` with scheduling blocked, and fail if it advanced simulated time."""
@@ -561,16 +510,6 @@ class Environment(simpy.Environment):
             "(initializers must not start processes, create timeouts or trigger events)"
         )
 
-    @contextmanager
-    def _internal_scheduling(self) -> Generator[None, None, None]:
-        """Allow scheduling inside an initializer (internal; used by ``place_now`` for immediate grants)."""
-        blocked = self.__dict__.pop("schedule", None)
-        try:
-            yield
-        finally:
-            if blocked is not None:
-                self.__dict__["schedule"] = blocked
-
     def run(self, until: float | simpy.Event | None = None) -> Any:
         """Activate the environment on first use (see :meth:`activate`), then run the simulation.
 
@@ -589,7 +528,7 @@ class Environment(simpy.Environment):
         Raises:
             RunFailure: The model ended the run with :func:`~simulatte.failures.fail`.
         """
-        self._guard_layout_advance()
+        self._guard_advance()
         try:
             if not self._activated:
                 self.activate()
@@ -804,7 +743,6 @@ class Environment(simpy.Environment):
         # Without a callback, step is the class method and the hook costs nothing; the first callback shadows it with
         # the settling step on this instance.
         if not self._settle_callbacks:
-            # A model build blocks step() with its own shadow; _building() installs the settling step after it.
             self.__dict__.setdefault("step", self._settling_step)
         self._settle_callbacks.append(callback)
         if describe is not None:
@@ -916,7 +854,7 @@ class Environment(simpy.Environment):
         """
 
         if not self._activated:
-            self._guard_layout_advance()
+            self._guard_advance()
             from simulatte.layout.errors import LayoutError
 
             if self._activation_started:

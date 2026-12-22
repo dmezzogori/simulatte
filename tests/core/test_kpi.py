@@ -741,7 +741,7 @@ def test_writer_failure_propagates_on_samples(tmp_path: Path, monkeypatch: pytes
         assert rec._cond.wait_for(lambda: rec._error is not None, timeout=10)
     with pytest.raises(OSError, match="disk full"):
         collector.sample("level", 3.0)  # the next append re-raises, though it would not publish anything
-    assert rec._samples == []
+    assert rec._samples.entries == []
     with pytest.raises(OSError, match="disk full"):
         rec.close()
     assert not rec._thread.is_alive()

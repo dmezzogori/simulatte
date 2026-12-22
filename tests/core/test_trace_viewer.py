@@ -172,7 +172,7 @@ def test_observer_latency_flushes_without_a_following_event(tmp_path: Path) -> N
     with recorder._cond:
         now[0] = 2.0
         recorder._cond.notify_all()
-        assert recorder._cond.wait_for(lambda: not recorder._observers and recorder._pending == 0, timeout=5)
+        assert recorder._cond.wait_for(lambda: not recorder._observers.entries and recorder._pending == 0, timeout=5)
     assert [e.payload["value"] for e in Trace.open(path).observer_events()] == [1]
     recorder.close()
 

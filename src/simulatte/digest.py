@@ -3,7 +3,7 @@
 The *semantic projection* of a run is what two runs must share to count as the same trajectory: the
 initial state and every domain event with its deltas, without presentation fields (display-only payload
 fields and display-only state fields such as ``label``), without ``seq`` and without observer events.
-:func:`project_state` and :func:`project_event` encode the two kinds of item with the canonical MessagePack
+:func:`project_state` and :func:`project_event_parts` encode the two kinds of item with the canonical MessagePack
 of :mod:`simulatte._wire`; :class:`DigestAccumulator` feeds them to a BLAKE2b hash, and :class:`SemanticDigest`
 is the bus subscriber that does it during a run (a trace reader uses the accumulator to verify a recorded run).
 """
@@ -17,7 +17,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from simulatte._wire import FrozenMap, Wire, canonical_pack, new_packer, prepared, prepared_op, wire_time
-from simulatte.entities import KINDS
 from simulatte.entities import presentation_of as _registered_presentation
 from simulatte.events import DomainEvent, Op
 
@@ -28,7 +27,6 @@ __all__ = [
     "DigestAccumulator",
     "Fingerprint",
     "SemanticDigest",
-    "project_event",
     "project_event_parts",
     "project_state",
 ]
@@ -50,16 +48,14 @@ class Fingerprint:
 
 
 def project_state(
-    state: Mapping[str, Mapping[str, Wire]], presentation_of: Callable[[str], frozenset[str]] | None = None
+    state: Mapping[str, Mapping[str, Wire]], presentation_of: Callable[[str], frozenset[str]] = _registered_presentation
 ) -> bytes:
     """Canonical bytes of an activation snapshot without presentation fields, entities sorted by id.
 
     `state` maps entity ids to their field maps, each with the ``"$kind"`` entry (see
     :meth:`EntityRegistry.snapshot`); ``"$kind"`` is semantic and stays. `presentation_of` returns the
-    presentation fields of a kind; it defaults to the registered kinds (a trace reader passes the kinds
-    stored in the trace).
+    presentation fields of a kind; a trace reader passes the kinds stored in the trace.
     """
-    presentation_of = _registered_presentation if presentation_of is None else presentation_of
     projected: Any = {}
     for entity_id in sorted(state):
         fields = state[entity_id]
@@ -68,82 +64,36 @@ def project_state(
     return canonical_pack(projected)
 
 
-def project_event(event: DomainEvent, kinds: MutableMapping[str, str] | None = None) -> bytes:
-    """Canonical bytes of ``[ordinal, type, version, t, payload, deltas]`` for a domain event.
-
-    Presentation payload fields are removed, and so are the delta operations on presentation state fields
-    (inside a ``create`` the presentation fields are removed from the state). `seq` is not part of it.
-
-    `kinds` maps live entity ids to their kind and resolves the kind of the entity a field operation
-    addresses; it is updated by ``create`` and ``retire`` operations, in order. Without it, a field
-    operation on an entity not created by the same event counts as presentation when the field is
-    presentation in every registered kind that declares it. Delegates to :func:`project_event_parts`.
-    """
-    cls = type(event)
-    return project_event_parts(
-        event.ordinal,  # ty: ignore[invalid-argument-type]  # None before activation; encoded as nil
-        cls.type_name,
-        cls.type_version,
-        event.t,
-        {name: getattr(event, name) for name in cls.payload_fields},
-        event.deltas.ops,
-        payload_presentation=cls.presentation_fields,
-        kinds=kinds,
-    )
-
-
 def project_event_parts(
-    ordinal: int,
+    ordinal: int | None,
     type_name: str,
     version: int,
     t: float,
     payload: Mapping[str, Wire],
     ops: tuple[Op, ...],
     *,
+    kinds: MutableMapping[str, str],
     payload_presentation: frozenset[str] = frozenset(),
-    presentation_of: Callable[[str], frozenset[str]] | None = None,
-    kinds: MutableMapping[str, str] | None = None,
+    presentation_of: Callable[[str], frozenset[str]] = _registered_presentation,
 ) -> bytes:
-    """:func:`project_event` for an event given as parts, such as one read back from a trace.
+    """Canonical bytes of ``[ordinal, type, version, t, payload, deltas]`` for a domain event given as parts, such as
+    one read back from a trace.
 
-    `payload` holds every payload field; those in `payload_presentation` are removed. `presentation_of` returns
-    the presentation state fields of a kind (default: the registered kinds) and `kinds` maps live entity ids to
-    their kind, updated by ``create`` and ``retire`` operations as in :func:`project_event`; without `kinds`
-    the kind of an entity not created by the same event is inferred as described there.
+    The payload fields in `payload_presentation` are removed, and so are the delta operations on presentation state
+    fields (inside a ``create`` the presentation fields are removed from the state). `seq` is not part of it.
+
+    `kinds` maps live entity ids to their kind and resolves the kind of the entity a field operation addresses; it is
+    updated by ``create`` and ``retire`` operations, in order. `presentation_of` returns the presentation state fields
+    of a kind; a trace reader passes the kinds stored in the trace.
     """
     kept_payload = {name: value for name, value in payload.items() if name not in payload_presentation}
-    projected, _ = _project_ops(
-        ops,
-        {} if kinds is None else kinds,
-        _registered_presentation if presentation_of is None else presentation_of,
-        strict=kinds is not None,
-    )
-    item: Any = (ordinal, type_name, version, wire_time(t), kept_payload, tuple(projected))
+    projected = tuple(kept for op in ops if (kept := _project_op(op, kinds, presentation_of)) is not None)
+    item: Any = (ordinal, type_name, version, wire_time(t), kept_payload, projected)
     return canonical_pack(item)
 
 
-def _project_ops(
-    ops: tuple[Op, ...],
-    kinds: MutableMapping[str, str],
-    presentation_of: Callable[[str], frozenset[str]],
-    *,
-    strict: bool,
-) -> tuple[list[Op], bool]:
-    """The projected operations, and whether they are the operations themselves (none removed or changed)."""
-    projected: list[Op] = []
-    unchanged = True
-    for op in ops:
-        kept = _project_op(op, kinds, presentation_of, strict=strict)
-        if kept is not op:
-            unchanged = False
-        if kept is not None:
-            projected.append(kept)
-    return projected, unchanged
-
-
-def _project_op(
-    op: Op, kinds: MutableMapping[str, str], presentation_of: Callable[[str], frozenset[str]], *, strict: bool
-) -> Op | None:
+def _project_op(op: Op, kinds: MutableMapping[str, str], presentation_of: Callable[[str], frozenset[str]]) -> Op | None:
+    """`op` without presentation fields, None if it changes one; ``create`` and ``retire`` update `kinds`."""
     if not op:
         raise ValueError("an empty delta operation")
     name = op[0]
@@ -158,14 +108,7 @@ def _project_op(
         kinds.pop(op[1], None)
         return op
     kind = kinds.get(op[1])
-    if kind is None:
-        return None if not strict and _presentation_everywhere(op[2]) else op
-    return None if op[2] in presentation_of(kind) else op
-
-
-def _presentation_everywhere(field: str) -> bool:
-    specs = [schema[field] for schema in KINDS.values() if field in schema]
-    return bool(specs) and all(spec.presentation for spec in specs)
+    return None if kind is not None and op[2] in presentation_of(kind) else op
 
 
 class DigestAccumulator:
@@ -173,7 +116,7 @@ class DigestAccumulator:
 
     Every item is prefixed by its byte length as a big-endian u64. :attr:`kinds` maps the live entity ids to
     their kind: :meth:`feed_state` sets it from the ``"$kind"`` entries of the initial state, and every
-    ``create`` and ``retire`` of the events fed after it updates it, in order. This rolled map is authoritative
+    ``create`` and ``retire`` of the events projected after it updates it, in order. This rolled map is authoritative
     for the projection: whether a field operation is presentation is decided by the kind this map gives the
     addressed entity, never by a live registry or by kinds registered later. :class:`SemanticDigest` feeds it
     during a run and :meth:`simulatte.trace.Trace.verify` from a recorded trace, so both frame items the same
@@ -189,39 +132,11 @@ class DigestAccumulator:
     def feed_state(
         self,
         state: Mapping[str, Mapping[str, Wire]],
-        presentation_of: Callable[[str], frozenset[str]] | None = None,
+        presentation_of: Callable[[str], frozenset[str]] = _registered_presentation,
     ) -> None:
         """Feed the projection of the initial state (see :func:`project_state`) and reset :attr:`kinds` from it."""
         self.kinds = {entity_id: str(fields["$kind"]) for entity_id, fields in state.items()}
         self.feed(project_state(state, presentation_of))
-
-    def feed_event_parts(
-        self,
-        ordinal: int,
-        type_name: str,
-        version: int,
-        t: float,
-        payload: Mapping[str, Wire],
-        ops: tuple[Op, ...],
-        *,
-        payload_presentation: frozenset[str] = frozenset(),
-        presentation_of: Callable[[str], frozenset[str]] | None = None,
-    ) -> None:
-        """Feed the projection of an event given as parts (see :func:`project_event_parts`), resolving and
-        updating :attr:`kinds`."""
-        self.feed(
-            project_event_parts(
-                ordinal,
-                type_name,
-                version,
-                t,
-                payload,
-                ops,
-                payload_presentation=payload_presentation,
-                presentation_of=presentation_of,
-                kinds=self.kinds,
-            )
-        )
 
     def feed(self, item: bytes) -> None:
         """Feed one encoded item, prefixed by its length."""
@@ -242,7 +157,7 @@ class SemanticDigest:
 
     Events are encoded on a fast path that packs the precomputed canonical field order of each event class
     (:attr:`~simulatte.events.Event.wire_semantic`) and frozen values directly; it yields the bytes of
-    :func:`project_event` with the rolled kind map. When an event has no presentation payload field and the
+    :func:`project_event_parts` with the rolled kind map. When an event has no presentation payload field and the
     projection keeps its operations unchanged, the encoded ``payload, deltas`` tail equals what a trace recorder
     stores for the event, and :meth:`shared_tail` hands it over so ``full`` recording encodes each event once.
     """
@@ -299,7 +214,7 @@ class SemanticDigest:
         self._started = True
 
     def _on_event(self, event: DomainEvent) -> None:
-        """Project `event` and feed it: :func:`project_event` with the rolled kind map, on a fused fast path."""
+        """Project `event` and feed it: :func:`project_event_parts` with the rolled kind map, on a fused fast path."""
         if not self._started:  # events of the prelude (before the snapshot) are not part of the projection
             return
         cls = type(event)
@@ -320,7 +235,7 @@ class SemanticDigest:
             if type(op) is not tuple:
                 unchanged = False
             if op[0] in _LIFECYCLE:
-                kept = _project_op(op, kinds, _registered_presentation, strict=True)
+                kept = _project_op(op, kinds, _registered_presentation)
                 ready = prepared_op(kept)  # ty: ignore[invalid-argument-type]  # lifecycle ops are always kept
                 if ready is not op:
                     unchanged = False

@@ -165,52 +165,6 @@ def test_activate_from_initializer_raises(env: Environment) -> None:
         env.activate()
 
 
-def test_internal_scheduling_context_allowed(env: Environment) -> None:
-    resource = simpy.Resource(env, capacity=1)
-    requests: list[simpy.Event] = []
-
-    def place() -> None:
-        with env._internal_scheduling():
-            requests.append(resource.request())
-        with pytest.raises(RuntimeError, match="initializer"):
-            env.timeout(1)  # the context is narrow: scheduling is blocked again after it
-
-    env.on_activate(place)
-    env.activate()
-    (request,) = requests
-    assert request.triggered and resource.count == 1 and env.now == 0
-
-    env.run()
-    assert request.processed and env.now == 0
-
-
-def test_initializer_may_trigger_immediate_resource_grant(env: Environment) -> None:
-    resource = simpy.Resource(env, capacity=1)
-    gauge = Gauge(env)
-
-    def place() -> None:
-        with env._internal_scheduling():
-            request = resource.request()
-        assert request.triggered  # granted immediately
-        gauge.level = 1.0
-
-    env.on_activate(place)
-    env.activate()
-    assert len(resource.users) == 1 and env.initial_state[gauge.id]["level"] == 1.0
-
-    other = resource.request()
-    env.run(until=1)
-    assert not other.triggered  # the slot stays held by the placement
-
-
-def test_internal_scheduling_outside_initializers_is_noop(env: Environment) -> None:
-    with env._internal_scheduling():
-        env.timeout(1)
-    env.timeout(2)
-    env.run()
-    assert env.now == 2
-
-
 # --- initial state and projection ------------------------------------------------------------------------
 
 

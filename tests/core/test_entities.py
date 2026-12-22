@@ -400,7 +400,7 @@ def test_debug_lifecycle_ops_for_dynamically_registered_kind(env_debug: Environm
     gizmo = Gizmo()
     env_debug.entities.attach(gizmo)
     assert [type(e) for e in seen] == [EntityCreated]
-    assert env_debug._entity_kind("test_gizmo-0") == "test_gizmo" and env_debug._entity_kind("nope") is None
+    assert env_debug.entities.kind_of("test_gizmo-0") == "test_gizmo" and env_debug.entities.kind_of("nope") is None
 
     good = {"level": 2.0, "tags": ("y",), "m": {"a": 2}, "label": "g"}
     env_debug.emit(

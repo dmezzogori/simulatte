@@ -165,9 +165,6 @@ def test_nested_scheduling_guards_restore_outer_block():
         before = env.schedule
         env._run_initializer(lambda: None)
         assert env.schedule == before
-        with env._internal_scheduling():
-            env.timeout(1)
-        assert env.schedule == before
         with pytest.raises(RuntimeError):
             env.timeout(2)
     assert "schedule" not in env.__dict__
