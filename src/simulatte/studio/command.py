@@ -52,7 +52,6 @@ def server_config(app):
         http="h11",
         ws="websockets-sansio",
         ws_max_size=256 << 10,
-        ws_max_queue=16,
         ws_per_message_deflate=False,
         proxy_headers=False,
         access_log=False,
