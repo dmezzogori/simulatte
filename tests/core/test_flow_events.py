@@ -385,7 +385,7 @@ def test_job_retired_after_completion_callbacks() -> None:
 
     assert observed == [("metrics", "job", True, False), ("callback", "job", True, False)]
     assert [e.type_name for e in seen] == ["job.finished", "entity.retired"]
-    assert waiter == [(job, None)]  # a process resumed by signal_job_finished sees the retired job
+    assert waiter == [(job, None)]  # a process resumed by job_finished_event sees the retired job
     assert env.entities.kind_of(job.id) is None
     assert sf.jobs_done == [job]
 

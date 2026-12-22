@@ -46,8 +46,6 @@ how materials are supplied.
 
 ::: simulatte.shopfloor.OperationHook
 
-::: simulatte.shopfloor.Dispatcher
-
 ::: simulatte.shopfloor.WIPStrategy
 
 ::: simulatte.shopfloor.StandardWIPStrategy

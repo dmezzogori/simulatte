@@ -599,7 +599,7 @@ def test_on_processing_end_via_attach_dispatcher() -> None:
 
 
 # =============================================================================
-# Dispatcher Protocol and attach_dispatcher Tests
+# attach_dispatcher Tests
 # =============================================================================
 
 

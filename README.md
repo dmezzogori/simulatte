@@ -59,7 +59,7 @@ Simulatte is a Python library for discrete-event simulation of production planni
 ### Extensibility
 - **Operation hooks**: sync or generator-based, before/after processing (e.g., setup times, dispatching)
 - **Event callbacks**: `on_processing_end`, `on_job_finished`, `on_arrival` for reactive logic
-- **Dispatcher protocol**: one-call wiring of multi-event controllers via `attach_dispatcher()`
+- **Dispatcher objects**: one-call wiring of multi-event controllers via `attach_dispatcher()`
 - **WIP strategies**: Standard and Corrected workload estimation
 - **Custom collectors**: subclass `Collector` to compute your own metrics from events on the event bus
 

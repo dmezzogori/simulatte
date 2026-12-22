@@ -144,8 +144,6 @@ ShopFloor(
 - `shopfloor.wip: dict[Server, float]` — current WIP per server
 - `shopfloor.average_time_in_system: float`
 - `shopfloor.total_time_in_system: float`
-- `shopfloor.maximum_wip_value: float`
-- `shopfloor.maximum_shopfloor_jobs: int`
 
 **Events (for custom triggers):**
 - `shopfloor.job_processing_end` — fires when any job finishes an operation
@@ -449,9 +447,9 @@ def my_hook(
 Used with `on_before_operation` / `on_after_operation`. Can be a generator
 (use `yield`) or a plain sync function returning None.
 
-### Dispatcher
+### Dispatcher objects
 
-Optional protocol for objects that bundle multiple shopfloor hooks.
+An object that bundles several shopfloor hooks; it needs no base class.
 All methods are optional — `attach_dispatcher` wires only those present.
 
 ```python
