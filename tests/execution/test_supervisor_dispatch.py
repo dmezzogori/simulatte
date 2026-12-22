@@ -72,7 +72,7 @@ def test_busy_stale_control_and_ack_dispatch(monkeypatch):
     root._command(message("ack", {"segment": "one"}))
     assert [item[0] for item in controls] == ["cancel", "ready_ack", "ack"]
     with pytest.raises(ValueError, match="Unsupported"):
-        root._command(message("kpi"))
+        root._command(message("progress"))
     root.child = None
     root._command(message("cancel"))
 
@@ -82,14 +82,14 @@ def test_private_progress_ready_and_payload_forwarding(monkeypatch):
         message("hello", key=None),
         message("progress", {"phase": "running", "event_count": 4}),
         message("ready", {"manifest": {}}),
-        message("kpi", {"name": "jobs", "value": 2}),
+        message("trace_chunk", {"payload_bytes": 1}, payload=b"t"),
         message("artifact_fragment", {"payload_bytes": 3}, payload=b"abc"),
     ]
     root, child, output, _ = actor(monkeypatch, messages)
     root._poll_child()
     assert child.hello
     assert child.progress.heartbeat()["event_count"] == 4
-    assert [item[0] for item in output] == ["ready", "kpi", "artifact_fragment"]
+    assert [item[0] for item in output] == ["ready", "trace_chunk", "artifact_fragment"]
     assert output[-1][2]["payload"] == b"abc"
     assert all(item[2]["key"] == KEY for item in output)
 
@@ -97,7 +97,7 @@ def test_private_progress_ready_and_payload_forwarding(monkeypatch):
 @pytest.mark.parametrize(
     "messages",
     [
-        [message("kpi", key=OTHER)],
+        [message("ready", key=OTHER)],
         [message("ack")],
         [message("model_info"), message("result")],
     ],

@@ -76,7 +76,7 @@ def test_private_child_terminal_and_control_fences(monkeypatch, mode):
             command_kind = (
                 "ready_ack"
                 if mode in ("ready", "idle")
-                else "kpi"
+                else "progress"
                 if mode == "bad_control"
                 else "ack"
                 if mode == "ack"

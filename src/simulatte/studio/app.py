@@ -369,7 +369,7 @@ class StudioServer(SessionAuth):
                     self.hub.notify(kind, body, revision=revision, key=key)
                     continue
                 if slot != INTERACTIVE:
-                    # Replications and replays keep their live trace and KPI events for inspection;
+                    # Replications and replays keep their live trace events for inspection;
                     # their state and progress reach clients as experiment and replay notifications.
                     if kind == "trace_available":
                         body = {
@@ -378,10 +378,8 @@ class StudioServer(SessionAuth):
                             "url": f"/api/prefix/{key['attempt_id']}/{body['generation']}",
                             "slot": slot,
                         }
-                    elif kind in ("kpi", "diagnostics", "cleanup_error"):
-                        body = {**body, "slot": slot}
-                        if kind != "kpi":
-                            body, kind = {"kind": kind, **body}, "error"
+                    elif kind in ("diagnostics", "cleanup_error"):
+                        body, kind = {"kind": kind, **body, "slot": slot}, "error"
                     else:
                         slots_changed = slots_changed or kind in _RUN_STATES
                         continue
@@ -409,7 +407,7 @@ class StudioServer(SessionAuth):
                     body = {"kind": kind, **body}
                     kind = "error"
                 self.hub.notify(kind, self._body(body), revision=revision, key=key)
-                changed = changed or kind not in ("progress", "kpi", "trace_available")
+                changed = changed or kind not in ("progress", "trace_available")
             if slots_changed and self.hub.connections:
                 workers = await asyncio.to_thread(self.experiments.workers)
                 self.hub.notify("workers_state", self._body(workers))

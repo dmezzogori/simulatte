@@ -1153,7 +1153,7 @@ class SlotActor:
                     raise ValueError("Result before acknowledged readiness or from a preview")
                 self._publish(key, receiver, message.body["proposal"])
                 return
-            elif message.type in ("heartbeat", "diagnostics", "kpi"):
+            elif message.type in ("heartbeat", "diagnostics"):
                 c._emit(message.type, key, message.body)
             else:
                 raise ValueError("Unsupported worker notification")

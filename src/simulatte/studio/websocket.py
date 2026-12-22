@@ -276,8 +276,8 @@ class ConnectionHub:
             **({} if key is None else {"attempt_id": key["attempt_id"], "generation": key.get("generation")}),
         )
         coalesce = None
-        if kind in ("progress", "kpi", "trace_available"):
-            coalesce = (kind, None if key is None else key["attempt_id"], body.get("key"))
+        if kind in ("progress", "trace_available"):
+            coalesce = (kind, None if key is None else key["attempt_id"])
         elif kind == "experiment_progress":
             # A large progress body is an HTTP reference; keep its run identity outside it.
             coalesce = (kind, body["run_id"] if run_id is None else run_id)
