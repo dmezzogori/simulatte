@@ -36,7 +36,7 @@ The AGV's ``battery`` set by ``recharge`` is carried by ``agv.battery_changed``.
 field   site                                                                             event
 ======  ===============================================================================  ===========================
 parked  ``arrive``: the reserved vehicle takes its place                                parking.entered
-parked  ``leave``: ``_agv_requests.pop(agv)``                                            parking.left
+parked  ``leave``: the vehicle left the area's node                                      parking.left
 ======  ===============================================================================  ===========================
 
 Waits (no state): ``traffic.wait_started`` when a travel stops on a pending claim, ``traffic.wait_ended`` when the

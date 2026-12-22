@@ -2,9 +2,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
-import simpy
-import simpy.resources.resource
-
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.events import Deltas
 from simulatte.layout.binding import ComponentKind, OnNode, node_input, register_kind
@@ -54,9 +51,9 @@ class ParkingArea(OnNode, Entity, kind="parking_area"):
         self.env = env
         self.name = name
         self._node, self._pending_node = node_input(env, node, component="ParkingArea", parameter="node")
-        self._resource = simpy.Resource(env, capacity=capacity)
-        self._capacity = int(self._resource.capacity)  # a constant of the recorded state, read once
-        self._agv_requests: dict[AGV, simpy.resources.resource.Request] = {}  # the request of every place held
+        if capacity <= 0:
+            raise ValueError('"capacity" must be > 0.')
+        self._capacity = int(capacity)
         self._parked: list[AGV] = []
         self._reserved: list[AGV] = []
         self._starting: list[AGV] = []  # vehicles recorded by an arrival before activation, checked at activation
@@ -64,8 +61,7 @@ class ParkingArea(OnNode, Entity, kind="parking_area"):
 
     def snapshot(self) -> dict[str, Any]:
         """Current entity state: the ids of the parked AGVs, in order of arrival, of the AGVs holding a reservation, in
-        order of reservation, and the capacity, a constant written once in the initial state, as
-        read at construction.
+        order of reservation, and the capacity, a constant written once in the initial state.
 
         Returns:
             The state, a mapping from field name to value, as events and traces record it.
@@ -80,12 +76,12 @@ class ParkingArea(OnNode, Entity, kind="parking_area"):
     @property
     def capacity(self) -> int:
         """The number of parking places."""
-        return int(self._resource.capacity)
+        return self._capacity
 
     @property
     def available(self) -> int:
         """The places neither taken nor reserved: ``capacity - len(parked) - len(reserved)``."""
-        return self.capacity - len(self._parked) - len(self._reserved)
+        return self._capacity - len(self._parked) - len(self._reserved)
 
     @property
     def parked(self) -> tuple[AGV, ...]:
@@ -97,17 +93,12 @@ class ParkingArea(OnNode, Entity, kind="parking_area"):
         """The AGVs holding a reservation, in order of reservation."""
         return tuple(self._reserved)
 
-    def _take_place(self, agv: AGV, action: str) -> simpy.resources.resource.Request:
-        """The request of a new place for `agv`; ``ValueError``, changing nothing, when none is available or `agv`
-        holds one here."""
-        if agv in self._agv_requests:
+    def _check_place(self, agv: AGV, action: str) -> None:
+        """``ValueError`` when no place is available for `agv` or it holds one here."""
+        if agv in self._parked or agv in self._reserved:
             raise ValueError(f"{self.id}: {agv.id} already holds a place here, it cannot {action}")
         if self.available < 1:
             raise ValueError(f"{self.id}: no place is available for {agv.id} to {action}")
-        request = self._resource.request()
-        assert request.triggered  # a place is available: SimPy grants it at once
-        self._agv_requests[agv] = request
-        return request
 
     def reserve(self, agv: AGV) -> None:
         """Reserve a place for `agv`, at the decision of a move to the area; emits ``parking.reserved``.
@@ -118,7 +109,7 @@ class ParkingArea(OnNode, Entity, kind="parking_area"):
         Raises:
             ValueError: With nothing changed: no place is available, or the vehicle holds one here.
         """
-        self._take_place(agv, "reserve one")
+        self._check_place(agv, "reserve one")
         reserved = self._reserved
         reserved.append(agv)
         env = self.env
@@ -147,7 +138,7 @@ class ParkingArea(OnNode, Entity, kind="parking_area"):
         env = self.env
         build = Deltas.build()
         if not env.activated:
-            self._take_place(agv, "arrive")
+            self._check_place(agv, "arrive")
             if not self._starting:
                 env.on_activate(self._check_starting)
             self._starting.append(agv)
@@ -189,7 +180,6 @@ class ParkingArea(OnNode, Entity, kind="parking_area"):
         if agv not in self._reserved:
             raise ValueError(f"{self.id}: {agv.id} has no reserved place here")
         self._reserved.remove(agv)
-        self._resource.release(self._agv_requests.pop(agv))
         env = self.env
         if env.wants(ParkingReleased):
             env.emit(
@@ -213,7 +203,6 @@ class ParkingArea(OnNode, Entity, kind="parking_area"):
         if agv not in self._parked:
             raise KeyError(agv)
         self._parked.remove(agv)
-        self._resource.release(self._agv_requests.pop(agv))
         env = self.env
         if env.wants(ParkingLeft):
             env.emit(
@@ -222,7 +211,7 @@ class ParkingArea(OnNode, Entity, kind="parking_area"):
 
     def __repr__(self) -> str:
         node = "unbound" if self._node is None else repr(self._node.id)  # unbound until the layout is prepared
-        return f"ParkingArea(name={self.name!r}, node={node}, capacity={self._resource.capacity})"
+        return f"ParkingArea(name={self.name!r}, node={node}, capacity={self._capacity})"
 
 
 register_kind(ComponentKind("parking_area", nodes=("node",), placement="centred"))
