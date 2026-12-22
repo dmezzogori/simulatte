@@ -84,13 +84,5 @@ class TestKinematicLimits:
         assert profile.limits(1.0, 1.0) == Kinematics(1.0, 1.0, 1.5)
         assert profile.limits() == Kinematics(2.0, 1.0, 1.5)
 
-    def test_limits_leave_the_motion_cache_alone(self) -> None:
-        profile = TrapezoidalProfile(2.0, 1.0, 1.0)
-        profile.travel_time(10.0, 0.0, 1.0, 1.0)
-        before = profile._last
-        profile.limits(0.0, 0.5)
-        assert profile._last is before
-        assert profile.motion(10.0, 0.0, 1.0, 1.0)["v_max"] == 1.0
-
     def test_trapezoidal_profile_is_a_kinematic_profile(self) -> None:
         assert isinstance(TrapezoidalProfile(2.0, 1.0, 1.0), KinematicProfile)

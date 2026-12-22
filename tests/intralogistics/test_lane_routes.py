@@ -20,7 +20,7 @@ from simulatte.intralogistics.control import Controller, InvalidDecision, Stay, 
 from simulatte.intralogistics.events import AgvMoveInterrupted, AgvRouted, MissionConcluded, TrafficDeadlock
 from simulatte.intralogistics.fleet import Fleet, MissionRules
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
-from simulatte.intralogistics.lanes import lane_route, _row_junctions
+from simulatte.intralogistics.lanes import lane_route
 from simulatte.intralogistics.pallet import create_pallet
 from simulatte.intralogistics.policies import NearestIdle, RoundRobin, StayInPlace, ThresholdThenFull
 from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
@@ -187,7 +187,7 @@ def test_lane_route_composes_with_one_or_two_router_calls() -> None:
     w, _ = world(east=True)
     w.env.activate()
     fleet, agv = w.fleets["B"], w.vehicles["B-0"]
-    view, lanes = fleet.traffic_controller.view, fleet.executor.lane_nodes
+    view, lanes = fleet.traffic_controller.view, fleet.executor.lanes
     area = w.area
     assert len(lanes) == 18 and w.node("SJ0") not in lanes and w.node("SA0") in lanes
     tail = area.approach(area.position(1, 2), "drop_off")
@@ -204,7 +204,7 @@ def test_lane_route_composes_with_one_or_two_router_calls() -> None:
     assert ids(composed.nodes) == ["EB", "SB", "SJ0", "SJ1", "SA1", "P1_0", "P1_1", "P1_2"] and composed.cost == 15.0
     # with no lane nodes the router is asked once and its answer returned, whatever the head and the tail
     router.calls = 0
-    once = lane_route(router, view, RouteRequest(agv, w.node("EB"), w.node("P1_2")), lane_nodes=frozenset(), tail=tail)
+    once = lane_route(router, view, RouteRequest(agv, w.node("EB"), w.node("P1_2")), lane_nodes={}, tail=tail)
     assert once == plain and router.calls == 1
 
 
@@ -212,7 +212,7 @@ def test_lane_route_answers_none_without_a_router_call_where_no_route_has_the_sh
     w, _ = world()
     w.env.activate()
     fleet, agv = w.fleets["B"], w.vehicles["B-0"]
-    view, lanes, area = fleet.traffic_controller.view, fleet.executor.lane_nodes, w.area
+    view, lanes, area = fleet.traffic_controller.view, fleet.executor.lanes, w.area
     router = Counting()
     out_start = area.approach(area.position(0, 1), "drop_off")[::-1]  # P0_1, P0_0, SA0
     into_end = area.approach(area.position(0, 3), "pick_up")  # EA0, P0_3
@@ -244,6 +244,26 @@ def test_lane_route_answers_none_without_a_router_call_where_no_route_has_the_sh
 # --- the legs of a mission ---------------------------------------------------------------------------------------
 
 
+def test_a_leg_from_the_junction_of_a_row_enters_the_row() -> None:
+    """A holder without rows answers the position's node as its approach. When that node is a junction of the row the
+    mission drops off in, the way out of the holder is in no lane, so the leg is not refused as one that leaves a row
+    and enters it again."""
+
+    class Approached(Buffer):
+        def approach(self, position: Any, operation: Any) -> tuple[Any, ...]:
+            return (position.node,)
+
+    env = Environment(debug=True)
+    replay = FullReplay(env)
+    w = lane_world(env, aisles="two_way")
+    own = Approached(env=env, name="OWN", node=env.layout.node("SJ0"), capacity=1, initial={SKU_A: 1})
+    env.activate()
+    mission = w.fleets["B"].assign(pallet_of(own), w.area.position(0, 1), w.vehicles["B-0"])
+    env.run()
+    assert not mission.live
+    assert [leg[1] for leg in routed(replay, "B-0")][:2] == [["SRC", "SB", "SJ0"], ["SJ0", "SA0", "P0_0", "P0_1"]]
+
+
 @pytest.mark.parametrize("controller", ["reservation", "free"])
 def test_a_drop_off_enters_by_the_drop_off_side(controller: str) -> None:
     """Under either controller, the loaded leg from ``EB`` ends with the start access and the positions before
@@ -257,7 +277,7 @@ def test_a_drop_off_enters_by_the_drop_off_side(controller: str) -> None:
     (_, empty, _), (_, loaded, _) = routed(replay, "B-0")
     assert empty == ["SRC", "SB", "EB"]
     assert loaded == ["EB", "SB", "SJ0", "SJ1", "SA1", "P1_0", "P1_1", "P1_2"]
-    lane_nodes = {node.id for node in w.fleets["B"].executor.lane_nodes}
+    lane_nodes = {node.id for node in w.fleets["B"].executor.lanes}
     assert [node for node in loaded if node in lane_nodes] == ["SA1", "P1_0", "P1_1", "P1_2"]
     assert ids(w.fleets["B"].executor.head(agv)) == ["P1_2", "P1_1", "P1_0", "SA1"]
 
@@ -432,7 +452,7 @@ def test_a_pallet_on_the_vehicles_own_node_is_dispatched_and_left_by_its_head() 
         fleet.router,
         fleet.traffic_controller.view,
         RouteRequest(agv, position.node, w.sink.positions[0].node),
-        lane_nodes=fleet.executor.lane_nodes,
+        lane_nodes=fleet.executor.lanes,
         head=head,
     )
     assert out is not None and ids(out.nodes)[:4] == ["P0_1", "P0_0", "SA0", "SJ0"]
@@ -492,13 +512,13 @@ def test_a_vehicle_left_in_a_row_is_sent_out() -> None:
     assert failed.value.kind == "invalid_decision"
     assert failed.value.diagnosis.rule == "stay_on_service_node" and slot.stays == [(10.0, "B-0")]
     target = view.standard_target(agv)
-    assert target is not None and target not in w.fleets["B"].executor.lane_nodes
+    assert target is not None and target not in w.fleets["B"].executor.lanes
     assert ids(w.fleets["B"].executor.head(agv)) == ["P0_2", "P0_1", "P0_0", "SA0"]
     route = lane_route(
         w.fleets["B"].router,
         w.fleets["B"].traffic_controller.view,
         RouteRequest(agv, w.node("P0_2"), target, purpose="rest"),
-        lane_nodes=w.fleets["B"].executor.lane_nodes,
+        lane_nodes=w.fleets["B"].executor.lanes,
         head=w.fleets["B"].executor.head(agv),
     )
     assert route is not None and ids(route.nodes)[:5] == ["P0_2", "P0_1", "P0_0", "SA0", "SJ0"]
@@ -534,7 +554,7 @@ def test_a_row_held_by_a_vehicle_with_no_mission_is_not_failed_by_the_round() ->
             assert answers == [(13.0, None)] and not any(isinstance(answer, Wait) for _, answer in rest.answers)
             assert out[0][0] == 23.0 and (23.0, "B-0") in rest.freed
         assert out[0][1][:2] == ["SA0", "SJ0"]
-        assert b.current_node not in w.fleets["B"].executor.lane_nodes and not w.fleets["B"].executor.head(b)
+        assert b.current_node not in w.fleets["B"].executor.lanes and not w.fleets["B"].executor.head(b)
 
 
 @pytest.mark.parametrize("kind", ["reroute", "step_aside"])
@@ -610,7 +630,7 @@ def test_a_step_aside_avoids_only_the_junctions_of_the_row_its_travel_enters(tai
 
 
 def test_the_junctions_of_a_row_are_its_lanes_junctions() -> None:
-    """``_row_junctions`` from either access node of each row gives the row's ``Lane.junctions``, in a two-way lane
+    """``tail_junctions`` from either access node of each row gives the row's ``Lane.junctions``, in a two-way lane
     world with a node ``X`` joined both ways to the position ``P1_1``, which the lane resolution accepts and which is
     no junction; for a node that is not a lane node it gives none."""
     env = Environment()
@@ -624,13 +644,12 @@ def test_the_junctions_of_a_row_are_its_lanes_junctions() -> None:
     )
     env.activate()
     lanes = w.area.lanes()
-    lane_nodes = frozenset(node for lane in lanes for node in lane.nodes)
-    resolved = w.fleets["B"].graph
+    resolved, travels = w.fleets["B"].graph, w.fleets["B"].executor.travels
     assert len(lanes) == 3 and w.node("X") in resolved.neighbors(w.node("P1_1"))
     for lane in lanes:
         for access in (lane.nodes[0], lane.nodes[-1]):
-            assert _row_junctions(resolved, lane_nodes, access) == frozenset(lane.junctions)
-    assert _row_junctions(resolved, lane_nodes, w.node("SB")) == frozenset()
+            assert travels.tail_junctions((access,)) == frozenset(lane.junctions)
+    assert travels.tail_junctions((w.node("SB"),)) == frozenset()
 
 
 def test_a_mission_given_up_on_the_access_node_stands_out_its_delay_there_and_retries_by_its_head() -> None:
@@ -697,7 +716,7 @@ def test_a_command_given_during_a_move_out_of_a_row_starts_with_the_rest_of_the_
     replay = FullReplay(env)
     w, fleet, agv, station = battery_world(env)
     env.activate()
-    view, lanes = w.coordinator.view, fleet.executor.lane_nodes
+    view, lanes = w.coordinator.view, fleet.executor.lanes
     fleet.assign(pallet_of(w.source), w.area.position(0, 2), agv)
     env.run(until=11.0)
     fleet.send(agv, w.node("SRT"), "rest")
@@ -1175,7 +1194,7 @@ def test_the_view_composes_the_costs_of_positions() -> None:
         fleet.router,
         fleet.traffic_controller.view,
         RouteRequest(c, w.node("SNK"), target.node),
-        lane_nodes=fleet.executor.lane_nodes,
+        lane_nodes=fleet.executor.lanes,
         tail=area.approach(target, "drop_off"),
     )
     assert composed is not None and composed.cost == 17.0
@@ -1199,7 +1218,7 @@ def test_the_view_composes_the_costs_of_positions() -> None:
         w.fleets["B"].router,
         w.fleets["B"].traffic_controller.view,
         RouteRequest(b, head[0], w.node("SNK")),
-        lane_nodes=w.fleets["B"].executor.lane_nodes,
+        lane_nodes=w.fleets["B"].executor.lanes,
         head=head,
     )
     assert out is not None and view.route_cost(b, view.node(b), w.node("SNK")) == out.cost

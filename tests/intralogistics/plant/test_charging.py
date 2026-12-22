@@ -794,7 +794,7 @@ def test_no_travel_is_longer_than_the_bound_of_the_reserve(scenario: Callable[[]
     plant = build_plant(env, config, controller=named_controller(config), demand=builtin_demand(composer=composer))
     env.activate()
     fleet = plant.fleets["C"]
-    lanes, graph, view = fleet.executor.lane_nodes, fleet.graph, fleet.traffic_controller.view
+    lanes, graph, view = fleet.executor.lanes, fleet.graph, fleet.traffic_controller.view
     ends: list[tuple[tuple[Any, ...], tuple[Any, ...], Any]] = [
         ((), (), node) for node in graph.nodes if node not in lanes
     ]

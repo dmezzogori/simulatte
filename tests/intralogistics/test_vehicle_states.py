@@ -1,16 +1,15 @@
-"""The eight exclusive vehicle states and the explicit travel host of the travel executor.
+"""The eight exclusive vehicle states and the host of the travel executor.
 
 A vehicle is in exactly one state at a time, and its durations sum to the observed time. The travel executor enters
 ``TRAFFIC_WAIT`` when a claim leaves it waiting and restores the state it found when the wait ends; a recharge waits for
-the station's place in ``CHARGING_WAIT`` and charges in ``CHARGING``. The executor reads nothing of
-whatever runs its travels beyond the members of :class:`~simulatte.intralogistics.travel.TravelHost`.
+the station's place in ``CHARGING_WAIT`` and charges in ``CHARGING``.
 """
 
 from __future__ import annotations
 
 import ast
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -33,11 +32,12 @@ from simulatte.intralogistics.events import (
 )
 from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import LayoutGraph, Node
+from simulatte.intralogistics.lanes import Lane
 from simulatte.intralogistics.policies import StayInPlace
 from simulatte.intralogistics.routing import Route, RouteRequest, Router, ShortestDistanceRouter
 from simulatte.intralogistics.traffic import FreeFlowController, Reaction, TrafficController, TrafficView, TrafficWait
 from simulatte.intralogistics.traffic_policy import WaitOnly
-from simulatte.intralogistics.travel import TravelExecutor, TravelHost, TravelOutcome
+from simulatte.intralogistics.travel import TravelExecutor, TravelOutcome
 from tests.intralogistics.traffic_support import FullReplay, line, t_layout, vehicle, world
 
 EIGHT = {
@@ -178,63 +178,24 @@ def test_utilization_counts_the_five_busy_states() -> None:
 # The travel host
 
 
-def _host_members() -> set[str]:
-    tree = ast.parse(Path(travel_module.__file__).read_text(encoding="utf-8"))
-    (protocol,) = [node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "TravelHost"]
-    return {node.name for node in protocol.body if isinstance(node, ast.FunctionDef)}
+class MinimalHost:
+    """What the travel executor reads of a mission executor and of its fleet, in one object, and nothing else: it runs
+    travels without missions."""
 
-
-def test_the_executor_reads_its_host_only() -> None:
-    """``travel.py`` names no attribute of its host outside the members of ``TravelHost``, whether the host is held as
-    ``host`` or as an attribute ``host``, and no identifier of the module names a fleet."""
-    members = _host_members()
-    assert members == {
+    __slots__ = (
+        "departures",
         "env",
+        "fleet",
         "graph",
-        "router",
-        "traffic_controller",
         "lookahead_margin",
         "parking_areas",
-        "service_nodes",
-        "lane_nodes",
-        "head",
-        "departed",
-        "may_give_up",
-        "give_ups",
-    }
-    tree = ast.parse(Path(travel_module.__file__).read_text(encoding="utf-8"))
-    read: set[str] = set()
-    names: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute):
-            names.add(node.attr)
-            value = node.value
-            if (isinstance(value, ast.Name) and value.id == "host") or (
-                isinstance(value, ast.Attribute) and value.attr == "host"
-            ):
-                read.add(node.attr)
-        elif isinstance(node, ast.Name):
-            names.add(node.id)
-        elif isinstance(node, ast.arg):
-            names.add(node.arg)
-        elif isinstance(node, (ast.FunctionDef, ast.ClassDef)):
-            names.add(node.name)
-        elif isinstance(node, ast.alias):
-            names.add(node.asname or node.name)
-        elif isinstance(node, ast.keyword) and node.arg is not None:
-            names.add(node.arg)
-    assert read, "the executor reads its host through `host`"
-    assert read <= members, read - members
-    assert not {name for name in names if "fleet" in name.lower()}
-
-
-class MinimalHost:
-    """A travel host with the members of ``TravelHost`` and nothing else: what runs travels without a coordinator."""
-
-    __slots__ = ("departures", "env", "graph", "lookahead_margin", "parking_areas", "router", "traffic_controller")
+        "router",
+        "traffic_controller",
+    )
 
     def __init__(self, env: Environment, graph: LayoutGraph, controller: TrafficController, router: Router) -> None:
         self.env = env
+        self.fleet = self
         self.graph = graph
         self.traffic_controller = controller
         self.router = router
@@ -247,8 +208,8 @@ class MinimalHost:
         return frozenset()
 
     @property
-    def lane_nodes(self) -> frozenset[Node]:
-        return frozenset()
+    def lanes(self) -> Mapping[Node, Lane]:
+        return {}
 
     def head(self, agv: AGV) -> tuple[Node, ...]:
         return ()
@@ -279,9 +240,7 @@ def minimal_world() -> tuple[Environment, MinimalHost, AGV, dict[str, Node], Ful
 def test_a_minimal_host_drives_a_travel_with_the_expected_arrival_times() -> None:
     env, host, agv, nodes, replay = minimal_world()
     executor = TravelExecutor(host)
-    checked: TravelHost = host  # a minimal class is a TravelHost
-    assert checked is host
-    assert executor.component == "MinimalHost"  # without a component, the host's class name
+    assert executor.component == "MinimalHost"  # the host's class name
     outcomes: list[object] = []
 
     def run() -> ProcessGenerator:
@@ -311,8 +270,8 @@ def test_a_minimal_hosts_lanes_compose_its_travel(where: str, monkeypatch: pytes
     if where == "head":
         monkeypatch.setattr(MinimalHost, "head", lambda self, agv: (nodes["PARK"], nodes["C1"]))
     if where in ("lane", "lane_tail"):
-        lanes = frozenset({nodes["C2"]} if where == "lane" else {nodes["C2"], nodes["LINE_IN"]})
-        monkeypatch.setattr(MinimalHost, "lane_nodes", property(lambda self: lanes))
+        lanes = dict.fromkeys([nodes["C2"]] if where == "lane" else [nodes["C2"], nodes["LINE_IN"]], object())
+        monkeypatch.setattr(MinimalHost, "lanes", property(lambda self: lanes))
     outcomes: list[object] = []
 
     def run() -> ProcessGenerator:
@@ -406,8 +365,8 @@ def test_the_mission_executor_is_the_host_of_its_fleets_travels() -> None:
     agv = AGV(env=env, agv_type=vehicle(), agv_id="A", initial_node=declared.ref("N0"))
     fleet = Fleet(env=env, graph=declared.graph, vehicles=[agv])
     env.activate()
-    host: TravelHost = fleet.executor
-    assert host.lane_nodes == frozenset()
+    host = fleet.executor
+    assert host.lanes == {}
     assert host.head(agv) == ()
     assert fleet.vehicles == (agv,)
     assert host.may_give_up(agv, 1.0) is False  # neither a mission nor a move

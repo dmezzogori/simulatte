@@ -4,18 +4,26 @@
 ``{"name", "t_start", "t_end", "description", "samples"}`` where ``samples`` is a list of ``[time, fraction]``
 pairs, or ``null`` for a description that is invalid and must fall back to linear. Valid cases come from
 profiles built by :func:`arc_profile` (the four-phase case is built by hand, since one arc profile has at most
-three phases); the sample fractions are computed from :meth:`ArcProfile.position`, independently of the
-evaluators. Both ``motion_fraction`` (Python) and ``motionProgress`` (TypeScript) are tested against the file.
+three phases); the sample fractions are computed from the profile with ``position`` of
+``tests/intralogistics/motion_support.py``, independently of the evaluators. Both ``motion_fraction`` of that module and
+``motionProgress`` (TypeScript) are tested against the file.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
 from simulatte.intralogistics.kinematics import ArcProfile, Kinematics, arc_profile
+
+ROOT = Path(__file__).resolve().parents[3]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from tests.intralogistics.motion_support import position  # noqa: E402
 
 PATH = Path(__file__).resolve().parent / "piecewise.json"
 KIN = Kinematics(v_max=1.5, accel=0.8, decel=0.6)
@@ -32,7 +40,7 @@ def _valid(name: str, profile: ArcProfile, t_start: float) -> dict[str, Any]:
         "t_start": t_start,
         "t_end": t_start + duration,
         "description": profile.description(),
-        "samples": [[time, profile.position(e) / profile.length] for time, e in zip(times, elapsed, strict=True)],
+        "samples": [[time, position(profile, e) / profile.length] for time, e in zip(times, elapsed, strict=True)],
     }
 
 

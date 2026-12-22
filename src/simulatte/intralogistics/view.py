@@ -320,19 +320,16 @@ class View:
             RunFailure: ``battery_depleted``, for a vehicle whose battery is empty.
         """
         # A node the vehicle made way from is left out because, sent back there to rest, it would be asked to make way
-        # again by the vehicle it made way for, without end. A node with no route to the next decided travel is left
-        # out and the search made again (MissionExecutor.reaches_next).
+        # again by the vehicle it made way for, without end.
         agv._fail_if_emptied(moving=True)
         fleet = self._fleet(agv)
         exclude = {
             area.node for area in fleet.parking_areas if not parking or self.on_service_node(agv, area.node)
         } | self.made_way_from(agv)
-        executor = fleet.executor
-        while True:
-            target = travel.standard_target(executor, agv, idle=True, purpose="rest", exclude=frozenset(exclude))
-            if target is None or executor.reaches_next(agv, target):
-                return target
-            exclude.add(target)
+        host = fleet.executor
+        return travel.reaching_target(
+            host, agv, lambda node: host.reaches_next(agv, node), exclude=exclude, idle=True, purpose="rest"
+        )
 
     def made_way_from(self, agv: AGV) -> frozenset[Node]:
         """The nodes `agv` made way from in its current chain of make-way moves.
@@ -539,9 +536,9 @@ class View:
         # from there: the vehicle leaves by the side it entered, as Fleet.assign composes it.
         agv._fail_if_emptied()
         fleet = self._fleet(agv)
-        lane_nodes = fleet.executor.lane_nodes
+        lanes = fleet.executor.lanes
         start, goal = _node(origin), _node(destination)
-        if lane_nodes and start in lane_nodes and start == fleet.start_node(agv):  # leaves its row by its own way
+        if lanes and start in lanes and start == fleet.start_node(agv):  # leaves its row by its own way
             way_out = fleet.executor.head(agv)
             head = way_out[way_out.index(start) :] if start in way_out else ()
         elif isinstance(origin, Position):
@@ -553,16 +550,16 @@ class View:
             if isinstance(destination, Position)
             else ()
         )
-        if lane_nodes and ((start in lane_nodes and not head) or (goal in lane_nodes and not tail)):
+        if lanes and ((start in lanes and not head) or (goal in lanes and not tail)):
             return None  # a node of a lane that is not the vehicle's, or not reached by an approach
         if start != goal and agv._stranded_on_station():  # at 0 on its station: it can charge, not move
             return None
         request = RouteRequest(agv, start, goal, load_weight, purpose=purpose)
         if start == goal:  # on its goal: no leg to travel, whatever the approaches
             head = tail = ()
-            lane_nodes = frozenset()
+            lanes = {}
         view = fleet.traffic_controller.view
-        return lane_route(fleet.router, view, request, lane_nodes=lane_nodes, head=head, tail=tail)
+        return lane_route(fleet.router, view, request, lane_nodes=lanes, head=head, tail=tail)
 
     # Facilities
 

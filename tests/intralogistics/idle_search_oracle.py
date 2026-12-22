@@ -32,8 +32,9 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
 
     from simulatte.intralogistics.agv import AGV
+    from simulatte.intralogistics.fleet import Fleet
+    from simulatte.intralogistics.mission import MissionExecutor
     from simulatte.intralogistics.routing import Route
-    from simulatte.intralogistics.travel import TravelHost
 
 
 def _require_current_node(agv: AGV) -> Node:
@@ -45,7 +46,7 @@ def _require_current_node(agv: AGV) -> Node:
     return agv.current_node
 
 
-def oracle_check_route(fleet: TravelHost, route: Route, origin: Node, destination: Node) -> None:
+def oracle_check_route(fleet: Fleet, route: Route, origin: Node, destination: Node) -> None:
     """Raise `ValueError`, naming the router's class, unless `route` is a simple path of arcs from `origin` to
     `destination` through the nodes of the fleet's graph themselves: an AGV moves to canonical nodes only, so a node
     equal to the graph's and another object is refused here, before any move."""
@@ -79,7 +80,7 @@ def oracle_check_route(fleet: TravelHost, route: Route, origin: Node, destinatio
 
 
 def oracle_standard_target(
-    fleet: TravelHost,
+    fleet: Fleet,
     agv: AGV,
     *,
     concerned: Sequence[AGV] = (),
@@ -192,7 +193,7 @@ def _describe_outcome(outcome: tuple[str, Any]) -> str:
     return "found no node" if value is None else f"found {value.id}"
 
 
-def controller_state(fleet: TravelHost) -> Any:
+def controller_state(fleet: Fleet) -> Any:
     """What the search may not change, as comparable values: for a ``ReservationController`` its counters, its queue,
     its pending claims and the holdings of its ledger; for every controller the state of every entity of the
     environment (vehicles, facilities, segments, zones)."""
@@ -213,10 +214,10 @@ def controller_state(fleet: TravelHost) -> Any:
 
 class CheckedSearches:
     """While active (a context manager), every call of the library's standard search calls the search under test and
-    :func:`oracle_standard_target` with the same arguments, the search under test first, and raises
-    :class:`SearchMismatch` (an ``AssertionError`` naming the call) when one returns another node (by identity) than
-    the other, when one raises and the other does not, or when both raise exceptions of different types. Otherwise it
-    returns the answer of the search under test, or raises its exception.
+    :func:`oracle_standard_target` (given the fleet of the host) with the same arguments, the search under test first,
+    and raises :class:`SearchMismatch` (an ``AssertionError`` naming the call) when one returns another node (by
+    identity) than the other, when one raises and the other does not, or when both raise exceptions of different types.
+    Otherwise it returns the answer of the search under test, or raises its exception.
 
     The search under test is reached through every binding of the name ``standard_target`` in a module of
     ``simulatte`` (``travel.py`` uses it under that name, and ``fleet.py`` imports it); `bindings` lists the modules.
@@ -271,8 +272,9 @@ class CheckedSearches:
         for name in self.bindings:
             sys.modules[name].standard_target = self._library  # type: ignore[attr-defined]
 
-    def __call__(self, fleet: TravelHost, agv: AGV, **options: Any) -> Node | None:
+    def __call__(self, host: MissionExecutor, agv: AGV, **options: Any) -> Node | None:
         assert self._search is not None, "use CheckedSearches as a context manager"
+        fleet = host.fleet
         search = self._search
         self.searches += 1
         self.by_purpose[options.get("purpose", "step_aside")] += 1
@@ -280,7 +282,7 @@ class CheckedSearches:
         start = 0 if calls is None else len(calls)
         before = controller_state(fleet) if self._pure else None
         costs: list[object] = []
-        answer = _outcome(lambda: self._observed(fleet, costs, lambda: search(fleet, agv, **options)))
+        answer = _outcome(lambda: self._observed(fleet, costs, lambda: search(host, agv, **options)))
         middle = 0 if calls is None else len(calls)
         if self._pure:
             self._compare_state(before, fleet, "the search under test", agv, options)
@@ -307,7 +309,7 @@ class CheckedSearches:
         return value
 
     @staticmethod
-    def _observed(fleet: TravelHost, costs: list[object], call: Callable[[], Node | None]) -> Node | None:
+    def _observed(fleet: Fleet, costs: list[object], call: Callable[[], Node | None]) -> Node | None:
         """Run `call` with the router's ``route`` shadowed on the instance (its type unchanged) by one that keeps the
         cost of each route it returns in `costs`."""
         router = fleet.router
@@ -342,7 +344,7 @@ class CheckedSearches:
             return f"the search {_describe_outcome(answer)}, the oracle {_describe_outcome(expected)}"
         return None
 
-    def _compare_state(self, before: Any, fleet: TravelHost, who: str, agv: AGV, options: dict[str, Any]) -> None:
+    def _compare_state(self, before: Any, fleet: Fleet, who: str, agv: AGV, options: dict[str, Any]) -> None:
         if controller_state(fleet) != before:
             self._fail(agv, options, f"{who} changed the state of the controller or of an entity")
 

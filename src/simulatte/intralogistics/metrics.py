@@ -18,7 +18,7 @@ of floats is exactly rounded (``math.fsum``).
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, ClassVar, cast
+from typing import TYPE_CHECKING, ClassVar
 
 from simulatte._optional import import_optional
 
@@ -53,7 +53,6 @@ if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Mapping
 
     from simulatte.events import Event
-    from simulatte.intralogistics.coordinator import Coordinator
     from simulatte.intralogistics.fleet import Fleet
     from simulatte.intralogistics.graph import Node
     from simulatte.kpi import Window
@@ -181,7 +180,7 @@ class FleetTimeSeries(Collector):
         collector sees, then kept from the events."""
         count = self._open_requests
         if count is None:
-            coordinator = cast("Coordinator | None", self._fleet._coordinator)
+            coordinator = self._fleet._coordinator
             if coordinator is None:
                 return
             count = len(coordinator.requests)

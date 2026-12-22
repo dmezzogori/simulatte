@@ -61,10 +61,6 @@ BUSY_STATES = frozenset(
 )
 """The states that count as utilized (:meth:`AGV.utilization`)."""
 
-_UNPOWERED = frozenset({AGVState.CHARGING})
-"""The states in which idle power does not drain: the charge only. A vehicle waiting for a place at a station
-(``CHARGING_WAIT``) may stand anywhere for any time, so its idle power drains as in any other state."""
-
 
 def _always(item: Pallet | Position) -> bool:
     return True
@@ -506,10 +502,10 @@ class AGV(Entity, kind="agv"):
         env = self.env
         old_state = self._state
         if self.agv_type.idle_power:  # time spent charging does not drain: account up to the charge, resume after it
-            if new_state in _UNPOWERED:
-                if old_state not in _UNPOWERED:
+            if new_state is AGVState.CHARGING:
+                if old_state is not AGVState.CHARGING:
                     self.accrue_idle_power()
-            elif old_state in _UNPOWERED:
+            elif old_state is AGVState.CHARGING:
                 self._accrued_at = env.now
         elapsed = env.now - self._state_entered_at
         self.state_durations[old_state] += elapsed
@@ -540,7 +536,7 @@ class AGV(Entity, kind="agv"):
             return
         now = self.env.now
         since = self._accrued_at
-        if self._state in _UNPOWERED or now == since:
+        if self._state is AGVState.CHARGING or now == since:
             self._accrued_at = now
             return
         before = battery.level
@@ -575,7 +571,7 @@ class AGV(Entity, kind="agv"):
         of a charging station of its fleet does not fail: it can charge there without moving, and the query answers
         that no route leads anywhere else (:meth:`_stranded_on_station`); a request to move it fails."""
         battery = self.battery
-        if battery is None or self.motion is not None or self._state in _UNPOWERED:
+        if battery is None or self.motion is not None or self._state is AGVState.CHARGING:
             return
         power = self.agv_type.idle_power
         drain = power * (self.env.now - self._accrued_at) if power else 0.0
@@ -587,7 +583,7 @@ class AGV(Entity, kind="agv"):
             return
         if drain:
             self.accrue_idle_power()
-        self._depleted(Depleted(battery.level, 0.0), "idle" if drain else "empty", "travel", None, 0.0, ())
+        self._depleted(Depleted(battery.level, 0.0), "idle" if drain else "empty", "travel", None, 0.0)
 
     def _on_own_station(self) -> bool:
         """Whether the vehicle stands on the node of a charging station of its fleet."""
@@ -623,7 +619,7 @@ class AGV(Entity, kind="agv"):
         if battery is None:
             return None
         power, level = self.agv_type.idle_power, battery.level
-        if not power or self.motion is not None or self._state in _UNPOWERED:
+        if not power or self.motion is not None or self._state is AGVState.CHARGING:
             return level
         return max(0.0, level - power * (self.env.now - self._accrued_at))
 
@@ -649,7 +645,7 @@ class AGV(Entity, kind="agv"):
             battery.consume(idle)
         except Depleted:
             battery.level = before  # the arc's drain is not kept either: no event reports it
-            self._depleted(Depleted(before, energy + idle), "idle", purpose, arc, distance, ())
+            self._depleted(Depleted(before, energy + idle), "idle", purpose, arc, distance)
         self._accrued_at = self.env.now
 
     def _consume(
@@ -660,20 +656,18 @@ class AGV(Entity, kind="agv"):
         purpose: str = "travel",
         arc: tuple[Node, Node] | None = None,
         distance: float = 0.0,
-        route: Sequence[Node] = (),
     ) -> None:
         """Drain `amount` of energy from the battery (``Battery.consume``), or fail the run with ``battery_depleted``
         when the drain would take the level below zero.
 
         `cause` is ``"arc"`` (the depletion of the arc `arc`, of `distance` metres), ``"idle"`` (idle power),
         ``"service"`` (the drain of a service phase) or ``"empty"`` (a level of 0 at rest found by a decision that looks
-        at the vehicle's route, :meth:`_fail_if_emptied`, with 0 needed); `purpose` is the travel's, or ``"service"``;
-        `route` is the travel's remaining planned route, by default (empty) the one of the travel under way, which is
-        read only when the drain fails. The level, the vehicle's node, its motion and its holdings are left as they
-        are. The diagnosis names the vehicle, its holdings in the traffic controller's ledger (when it has one), and
-        in ``detail`` the level before the drain, the energy needed, the cause, the id of the vehicle's mission in
-        progress (None without one; also the diagnosis' ``missions``), the purpose, the arc as ``"<u id>-><v id>"``
-        (None without one), the distance, the node ids of the route and the vehicle's node. Only for a vehicle with a
+        at the vehicle's route, :meth:`_fail_if_emptied`, with 0 needed); `purpose` is the travel's, or ``"service"``.
+        The level, the vehicle's node, its motion and its holdings are left as they are. The diagnosis names the
+        vehicle, its holdings in the traffic controller's ledger (when it has one), and in ``detail`` the level before
+        the drain, the energy needed, the cause, the id of the vehicle's mission in progress (None without one; also the
+        diagnosis' ``missions``), the purpose, the arc as ``"<u id>-><v id>"`` (None without one), the distance, the
+        node ids of the remaining route of the travel under way and the vehicle's node. Only for a vehicle with a
         battery: without one nothing drains, and no caller asks.
         """
         battery = self.battery
@@ -681,7 +675,7 @@ class AGV(Entity, kind="agv"):
         try:
             battery.consume(amount)
         except Depleted as depleted:
-            self._depleted(depleted, cause, purpose, arc, distance, route)
+            self._depleted(depleted, cause, purpose, arc, distance)
 
     def _depleted(
         self,
@@ -690,7 +684,6 @@ class AGV(Entity, kind="agv"):
         purpose: str,
         arc: tuple[Node, Node] | None,
         distance: float,
-        route: Sequence[Node],
     ) -> NoReturn:
         """Fail the run for the drain `depleted` refused (:meth:`_consume`)."""
         env, node = self.env, self._current_node
@@ -711,7 +704,7 @@ class AGV(Entity, kind="agv"):
             "purpose": purpose,
             "arc": None if arc is None else f"{arc[0].id}->{arc[1].id}",
             "distance": distance,
-            "route": tuple(step.id for step in (route or self._remaining_route())),
+            "route": tuple(step.id for step in self._remaining_route()),
             "node": None if node is None else node.id,
         }
         where = f"on {detail['arc']}" if arc is not None else f"at {detail['node']}"

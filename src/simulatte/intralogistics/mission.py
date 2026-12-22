@@ -4,15 +4,15 @@ A :class:`Mission` moves one pallet from its position to a destination position 
 with an id (``mission-<n>``, counted from 0 per environment), not a registry entity: what happens to it is
 recorded as events and in the ``mission`` and ``queue`` of the vehicle that carries it out.
 
-A :class:`MissionExecutor` belongs to one :class:`~simulatte.intralogistics.fleet.Fleet`. It is the
-:class:`~simulatte.intralogistics.travel.TravelHost` of the fleet's travels and runs, for each vehicle, one activity
-at a time: a mission, a move without a pallet or a charge. The fleet validates its commands and then asks the executor
-to apply them; the executor takes no decision of its own.
+A :class:`MissionExecutor` belongs to one :class:`~simulatte.intralogistics.fleet.Fleet`. It runs, for each vehicle, one
+activity at a time: a mission, a move without a pallet or a charge. The fleet validates its commands and then asks the
+executor to apply them; the executor takes no decision of its own.
 """
 
 from __future__ import annotations
 
 import weakref
+from collections import defaultdict
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
@@ -32,7 +32,7 @@ from simulatte.intralogistics.routing import RouteRequest
 from simulatte.intralogistics.travel import TravelExecutor, TravelOutcome
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping
 
     from simpy.events import ProcessGenerator
 
@@ -41,12 +41,10 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.charging import ChargingStation
     from simulatte.intralogistics.coordinator import TransportRequest
     from simulatte.intralogistics.fleet import Fleet, SendPurpose
-    from simulatte.intralogistics.graph import LayoutGraph, Node
+    from simulatte.intralogistics.graph import Node
     from simulatte.intralogistics.lanes import Lane
     from simulatte.intralogistics.pallet import Operation, Pallet, Phase, Position
     from simulatte.intralogistics.parking import ParkingArea
-    from simulatte.intralogistics.routing import Router
-    from simulatte.intralogistics.traffic import TrafficController
 
 __all__ = ["Mission", "MissionExecutor", "MissionState"]
 
@@ -65,8 +63,6 @@ class MissionState(Enum):
     CONCLUDED = "concluded"
     REVOKED = "revoked"
 
-
-_OVER = frozenset({MissionState.CONCLUDED, MissionState.REVOKED})
 
 _COUNTS: weakref.WeakKeyDictionary[Environment, list[int]] = weakref.WeakKeyDictionary()
 """The next mission number of each environment."""
@@ -146,7 +142,7 @@ class Mission:
     @property
     def live(self) -> bool:
         """Whether the mission is neither concluded nor revoked."""
-        return self.state not in _OVER
+        return self.state not in (MissionState.CONCLUDED, MissionState.REVOKED)
 
     def wire(self) -> dict[str, Any]:
         """The mission as the vehicle's recorded ``mission`` field holds it.
@@ -189,35 +185,11 @@ class _Charge:
         self.delay: object | None = None  # the retry delay in progress after a give-up; its identity tells a later one
 
 
-class _Delay:
-    """The retry delay of a mission given up; its identity tells a delay that was cut short from a later one."""
-
-    __slots__ = ("mission",)
-
-    def __init__(self, mission: Mission) -> None:
-        self.mission = mission
-
-
-class _Where(NamedTuple):
-    """The ids a service's events name."""
-
-    holder: str
-    position: str
-    agv: str
-    mission: str
-
-
 class _Entry(NamedTuple):
-    """A lane and the in-row path from one of its access nodes to a position (a tail)."""
+    """The in-row path from an access node of a lane to a position (a tail), and the junction of that access node."""
 
-    lane: Lane
     tail: tuple[Node, ...]
-
-    @property
-    def junction(self) -> Node:
-        """The junction of the tail's access node."""
-        lane = self.lane
-        return lane.junctions[0] if self.tail[0] == lane.nodes[0] else lane.junctions[1]
+    junction: Node
 
 
 class _Ended(NamedTuple):
@@ -240,7 +212,6 @@ class _Vehicle:
         "ended",
         "entry",
         "give_ups",
-        "origin",
         "parked",
         "pending",
         "preempted",
@@ -261,13 +232,12 @@ class _Vehicle:
         self.pending: Mission | None = None  # the mission that starts where an interrupted move comes to rest
         self.preempted = False  # the move in progress was interrupted
         self.travelling = False  # the move's process has started its travel, which an interrupt now stops
-        self.delay: _Delay | None = None  # the retry delay in progress
+        self.delay: object | None = None  # the retry delay of a mission in progress; its identity tells a later one
         self.retry: float | None = None  # the delay of the give-up the travel in progress was allowed
-        self.origin: Node | None = None  # the node the move in progress started from
         self.ended: _Ended | None = None  # the last move, unless it was cut short or another move was sent since
         self.give_ups = 0  # the give-ups of moves since the last move or mission that completed
-        self.entry: _Entry | None = None  # the lane the vehicle entered and the tail it entered by, until it leaves
-        self.trip: _Entry | None = None  # the lane and the tail of the travel in progress, while it runs
+        self.entry: _Entry | None = None  # the tail by which the vehicle entered its row, until it leaves the row
+        self.trip: _Entry | None = None  # the tail of the travel in progress, while it runs
 
 
 class MissionExecutor:
@@ -276,10 +246,9 @@ class MissionExecutor:
     Each :class:`~simulatte.intralogistics.fleet.Fleet` makes one, as ``fleet.executor``; you do not build one, and you
     do not call its commands. The fleet validates every command and then asks the executor to apply it
     (:meth:`start`, :meth:`move`, :meth:`charge`, :meth:`revoked`); the executor takes no decision of its own. It runs
-    one activity at a time per vehicle and is the :class:`~simulatte.intralogistics.travel.TravelHost` of the fleet's
-    travels, so the travel executor calls :meth:`departed`, :meth:`may_give_up` and :meth:`give_ups` while it moves a
-    vehicle. Its queries are read by the fleet and the view: use :class:`~simulatte.intralogistics.fleet.Fleet`
-    and :class:`~simulatte.intralogistics.view.View` instead.
+    one activity at a time per vehicle; the travel executor calls :meth:`departed`, :meth:`may_give_up` and
+    :meth:`give_ups` while it moves a vehicle. Its queries are read by the fleet and the view: use
+    :class:`~simulatte.intralogistics.fleet.Fleet` and :class:`~simulatte.intralogistics.view.View` instead.
 
     Args:
         fleet: The fleet whose vehicles it runs.
@@ -295,20 +264,19 @@ class MissionExecutor:
 
     def __init__(self, fleet: Fleet) -> None:
         self.fleet = fleet
+        self.env = fleet.env
         self.travels = TravelExecutor(self)
         """The travel executor of the fleet's travels."""
-        self._vehicles: dict[AGV, _Vehicle] = {}
-        self._lanes: dict[Node, Lane] | None = None  # the lane of each lane node, computed at activation
-        self._lane_nodes: frozenset[Node] = frozenset()
-        fleet.env.on_activate(self._parked_at_start)
+        self._vehicles: defaultdict[AGV, _Vehicle] = defaultdict(_Vehicle)
+        self._lanes: dict[Node, Lane] | None = None  # what `lanes` answers, computed at activation
+        self.env.on_activate(self._parked_at_start)
 
     def _parked_at_start(self) -> None:
         """Activation initializer: a vehicle that a parking area of the fleet recorded on its place before activation
         (``ParkingArea.arrive``) holds it until it departs. The lanes of the environment's holders are resolved, and a
         vehicle that stands on a node of a lane raises ``ValueError`` naming it and the lane: it would have no side it
         entered by."""
-        lanes = self._lanes = self._find_lanes()
-        self._lane_nodes = frozenset(lanes)
+        lanes = self._lanes = live_lanes(self.env)
         for agv in self.fleet.vehicles:
             node = agv.current_node
             lane = None if node is None else lanes.get(node)
@@ -319,49 +287,15 @@ class MissionExecutor:
         for agv in self.fleet.vehicles:
             for area in areas:
                 if agv in area.parked:
-                    self._record(agv).parked = area
+                    self._vehicles[agv].parked = area
 
-    def _find_lanes(self) -> dict[Node, Lane]:
-        """The lane of each node of a lane of a live holder of the environment."""
-        return live_lanes(self.env)
-
-    # TravelHost
+    # What the travel executor asks
 
     @property
-    def env(self) -> Environment:
-        return self.fleet.env
-
-    @property
-    def graph(self) -> LayoutGraph:
-        return self.fleet.graph
-
-    @property
-    def router(self) -> Router:
-        return self.fleet.router
-
-    @property
-    def traffic_controller(self) -> TrafficController:
-        return self.fleet.traffic_controller
-
-    @property
-    def lookahead_margin(self) -> float:
-        return self.fleet.lookahead_margin
-
-    @property
-    def parking_areas(self) -> Sequence[ParkingArea]:
-        return self.fleet.parking_areas
-
-    @property
-    def service_nodes(self) -> frozenset[Node]:
-        return self.fleet.service_nodes
-
-    @property
-    def lane_nodes(self) -> frozenset[Node]:
-        """The nodes of every lane of the environment's holders (``Holder.lanes``), computed at activation; before
-        activation, those of the live holders now."""
-        if self._lanes is None:
-            return frozenset(self._find_lanes())
-        return self._lane_nodes
+    def lanes(self) -> Mapping[Node, Lane]:
+        """The lane of each node of a lane of the environment's holders (``Holder.lanes``), computed at activation;
+        before activation, those of the live holders now."""
+        return live_lanes(self.env) if self._lanes is None else self._lanes
 
     def head(self, agv: AGV) -> tuple[Node, ...]:
         """The way out of its staging row that the next travel of `agv` starts with.
@@ -375,8 +309,7 @@ class MissionExecutor:
         """
         # A travel with a tail records the tail when the vehicle moves from the junction onto the tail's access node;
         # the record is cleared when the vehicle moves from that access node to its junction (departed).
-        record = self._vehicles.get(agv)
-        entry = None if record is None else record.entry
+        entry = self._vehicles[agv].entry
         if entry is None:
             return ()
         tail = entry.tail
@@ -401,7 +334,7 @@ class MissionExecutor:
         # goes along that tail (into the row: a route that ends with a tail enters its access node from the junction
         # and leaves it for the row, and any other route leaves it for the junction). A departure from the junction of
         # the travel's tail records that tail (the next node of such a route is the access node).
-        record = self._record(agv)
+        record = self._vehicles[agv]
         entry, trip = record.entry, record.trip
         if entry is not None and node == entry.tail[0] and not (trip is not None and trip.tail[0] == node):
             record.entry = None  # out of the row, to its junction
@@ -411,13 +344,13 @@ class MissionExecutor:
         if area is not None and area.node == node:
             record.parked = None
             area.leave(agv)
-            self._raise(Trigger.PLACE_FREED, area)
+            self._freed(area)
         charge = record.charge
         if charge is not None and charge.phase == "done" and charge.station.node == node:
             record.charge = None
             station = charge.station
             granted = station.leave(agv)
-            self._raise(Trigger.PLACE_FREED, station)
+            self._freed(station)
             if granted is not None:
                 owner = granted.fleet
                 assert owner is not None  # a station's queue holds the requests of fleets' vehicles
@@ -437,8 +370,8 @@ class MissionExecutor:
         Returns:
             True when the vehicle is on a mission, a move or a charge's travel and carries no pallet.
         """
-        record = self._vehicles.get(agv)
-        if agv.loaded or record is None or record.activity not in ("mission", "move", "charge"):
+        record = self._vehicles[agv]
+        if agv.loaded or record.activity not in ("mission", "move", "charge"):
             return False
         if record.activity != "move":
             record.retry = retry_after
@@ -458,9 +391,7 @@ class MissionExecutor:
         mission = agv.mission
         if mission is not None:
             return mission.give_ups
-        record = self._vehicles.get(agv)
-        if record is None:
-            return 0
+        record = self._vehicles[agv]
         if record.activity == "move":
             return record.give_ups
         charge = record.charge
@@ -478,8 +409,7 @@ class MissionExecutor:
         Returns:
             True for a mission in progress, a move, or a charge travelling or charging.
         """
-        record = self._vehicles.get(agv)
-        return record is not None and record.activity in ("mission", "move", "charge")
+        return self._vehicles[agv].activity in ("mission", "move", "charge")
 
     def moving(self, agv: AGV) -> bool:
         """Whether `agv` is on a rest or make-way move, which a mission or a charge may interrupt.
@@ -490,8 +420,8 @@ class MissionExecutor:
         Returns:
             True while such a move is under way.
         """
-        record = self._vehicles.get(agv)
-        return record is not None and record.activity == "move" and record.purpose in ("rest", "make_way")
+        record = self._vehicles[agv]
+        return record.activity == "move" and record.purpose in ("rest", "make_way")
 
     def charging(self, agv: AGV) -> bool:
         """Whether `agv` has a charge.
@@ -502,8 +432,7 @@ class MissionExecutor:
         Returns:
             True from the charge command until the vehicle leaves the station's node.
         """
-        record = self._vehicles.get(agv)
-        return record is not None and record.charge is not None
+        return self._vehicles[agv].charge is not None
 
     def delayed(self, agv: AGV) -> bool:
         """Whether `agv` stands out the retry delay of a give-up.
@@ -518,9 +447,7 @@ class MissionExecutor:
         Returns:
             True while the delay runs.
         """
-        record = self._vehicles.get(agv)
-        if record is None:
-            return False
+        record = self._vehicles[agv]
         charge = record.charge
         return record.delay is not None or (charge is not None and charge.delay is not None)
 
@@ -552,8 +479,7 @@ class MissionExecutor:
 
     def _ended_now(self, agv: AGV) -> _Ended | None:
         """How the last move of `agv` ended, when it ended at the current time on the node where the vehicle stands."""
-        record = self._vehicles.get(agv)
-        ended = None if record is None else record.ended
+        ended = self._vehicles[agv].ended
         if ended is None or ended.time != float(self.env.now) or agv.current_node != ended.node:
             return None
         return ended
@@ -573,9 +499,7 @@ class MissionExecutor:
         Returns:
             Whether a route exists; True for a vehicle with no such work, and when `node` is the goal.
         """
-        record = self._vehicles.get(agv)
-        if record is None:
-            return True
+        record = self._vehicles[agv]
         tail: tuple[Node, ...] = ()
         charge = record.charge
         if charge is not None and charge.phase in ("queued", "reserved"):
@@ -588,8 +512,9 @@ class MissionExecutor:
         if goal == node:
             return True
         request = RouteRequest(agv, node, goal, 0.0, purpose=purpose)
-        view = self.traffic_controller.view
-        return lane_route(self.router, view, request, lane_nodes=self.lane_nodes, tail=tail) is not None
+        fleet = self.fleet
+        view = fleet.traffic_controller.view
+        return lane_route(fleet.router, view, request, lane_nodes=self.lanes, tail=tail) is not None
 
     def waiting_to_charge(self, agv: AGV) -> bool:
         """Whether `agv` stands still in ``CHARGING_WAIT`` with a charge.
@@ -601,8 +526,7 @@ class MissionExecutor:
             True while its request is queued at a full station, or while its charge's travel, given up, stands out the
                 retry delay with its place reserved.
         """
-        record = self._vehicles.get(agv)
-        return record is not None and record.activity == "queued"
+        return self._vehicles[agv].activity == "queued"
 
     # Commands, applied for the fleet once it validated them
 
@@ -622,7 +546,7 @@ class MissionExecutor:
         agv = mission.agv
         if mission.state is not MissionState.CONFIRMED or not agv.queue or agv.queue[0] is not mission:
             raise ValueError(f"{mission.id} is not the next mission of {agv.id}")
-        record = self._record(agv)
+        record = self._vehicles[agv]
         if record.activity == "move":
             self._preempt(agv, record, mission)
             return
@@ -649,14 +573,14 @@ class MissionExecutor:
         Raises:
             ValueError: The vehicle has a mission, a move or a charge in progress.
         """
-        record = self._record(agv)
+        record = self._vehicles[agv]
         if record.activity in ("mission", "move", "charge"):
             raise ValueError(f"{agv.id} cannot move: its {record.activity} is in progress")
         record.area = next((a for a in self.fleet.parking_areas if a.node == target and agv in a.reserved), None)
         record.activity, record.purpose, record.preempted = "move", purpose, False
-        record.origin, record.ended = agv.current_node, None
+        origin, record.ended = agv.current_node, None
         agv.transition_to(AGVState.UNLOADED_TRAVEL)
-        record.process = self.env.process(self._move(agv, target, purpose, record))
+        record.process = self.env.process(self._move(agv, origin, target, purpose, record))
 
     def charge(self, agv: AGV, station: ChargingStation, until: float) -> None:
         """Charge `agv` at `station`, as :meth:`Fleet.charge <simulatte.intralogistics.fleet.Fleet.charge>` validated
@@ -676,7 +600,7 @@ class MissionExecutor:
         Raises:
             ValueError: The vehicle has a charge, or a mission in progress.
         """
-        record = self._record(agv)
+        record = self._vehicles[agv]
         if record.charge is not None or record.activity in ("mission", "charge", "queued"):
             raise ValueError(f"{agv.id} cannot charge now")
         record.delay = None
@@ -700,7 +624,7 @@ class MissionExecutor:
         Args:
             agv: A vehicle of the fleet whose charge request was queued.
         """
-        record = self._record(agv)
+        record = self._vehicles[agv]
         charge = record.charge
         assert charge is not None and charge.phase == "queued"
         charge.phase = "reserved"
@@ -723,44 +647,41 @@ class MissionExecutor:
             head: Whether it was the first of its vehicle's queue.
         """
         agv = mission.agv
-        record = self._vehicles.get(agv)
-        if record is not None and record.pending is mission:
+        record = self._vehicles[agv]
+        if record.pending is mission:
             record.pending = None
-        if record is not None and record.delay is not None and record.delay.mission is mission:
+        if head and record.delay is not None:  # the delay is that of the first mission of the queue
             record.delay = None
             if record.activity is None:  # on a make-way move it is idle where the move ends
                 agv.transition_to(AGVState.IDLE)
                 self._idle_or_ready(agv)
-        elif head and (record is None or record.activity is None):
+        elif head and record.activity is None:
             self._idle_or_ready(agv)
 
     # Vehicles
 
-    def _record(self, agv: AGV) -> _Vehicle:
-        record = self._vehicles.get(agv)
-        if record is None:
-            record = self._vehicles[agv] = _Vehicle()
-        return record
-
-    def _raise(self, trigger: Trigger, subject: object) -> None:
+    def _freed(self, place: ParkingArea | ChargingStation) -> None:
+        """A place of `place` is free again: ``PLACE_FREED`` for the coordinator, if there is one."""
         coordinator = self.fleet._coordinator
         if coordinator is not None:
+            coordinator.raise_trigger(Trigger.PLACE_FREED, place)
+
+    def _stands(self, agv: AGV, trigger: Trigger, subject: object) -> None:
+        """`agv` stands still: `trigger` is raised or, without a coordinator, the traffic controller is told."""
+        coordinator = self.fleet._coordinator
+        if coordinator is None:
+            self.fleet.traffic_controller.idle(agv)
+        else:
             coordinator.raise_trigger(trigger, subject)
 
     def _idle_or_ready(self, agv: AGV) -> None:
         """`agv` is ``IDLE`` with nothing in progress: with a queued mission it is ready (the next mission starts at
         once without a coordinator, else ``VEHICLE_READY``); otherwise it is idle (``VEHICLE_IDLE``, and without a
         coordinator the traffic controller is told)."""
-        coordinator = self.fleet._coordinator
-        if agv.queue:
-            if coordinator is None:
-                self.start(agv.queue[0])
-            else:
-                coordinator.raise_trigger(Trigger.VEHICLE_READY, agv)
-        elif coordinator is None:
-            self.traffic_controller.idle(agv)
+        if agv.queue and self.fleet._coordinator is None:
+            self.start(agv.queue[0])
         else:
-            coordinator.raise_trigger(Trigger.VEHICLE_IDLE, agv)
+            self._stands(agv, Trigger.VEHICLE_READY if agv.queue else Trigger.VEHICLE_IDLE, agv)
 
     def passing(self, origin: Position) -> frozenset[Node]:
         """The nodes on which a move interrupted for a mission that picks up at `origin` does not come to rest.
@@ -791,7 +712,7 @@ class MissionExecutor:
         if area is not None:
             record.area = None
             area.release(agv, "preempted")
-            self._raise(Trigger.PLACE_FREED, area)
+            self._freed(area)
         process = record.process
         if record.preempted:
             return
@@ -811,23 +732,23 @@ class MissionExecutor:
         record: _Vehicle,
         goal: Node,
         *,
-        loaded: bool,
         purpose: str,
-        state: AGVState,
+        loaded: bool = False,
         tail: tuple[Node, ...] = (),
     ) -> ProcessGenerator:
-        """A travel of `agv` to `goal` in the vehicle state `state`, ending with `tail`; nothing changes for a vehicle
-        on the goal, whatever the tail (it stays in its row, if it is in one). A router that finds no route for it
-        raises ``ValueError`` naming the router (raised by the travel). The delay of a give-up allowed during the
+        """A travel of `agv` to `goal` in the travel state that `loaded` says, ending with `tail`; nothing changes for a
+        vehicle on the goal, whatever the tail (it stays in its row, if it is in one). A router that finds no route for
+        it raises ``ValueError`` naming the router (raised by the travel). The delay of a give-up allowed during the
         travel is kept only when the travel gives up."""
         if agv.current_node == goal:
             return TravelOutcome.ARRIVED
+        state = AGVState.LOADED_TRAVEL if loaded else AGVState.UNLOADED_TRAVEL
         if agv.state is not state:
             agv.transition_to(state)
         outcome: TravelOutcome | None = None
-        lanes = self._lanes
-        lane = None if not tail or lanes is None else lanes.get(tail[0])
-        record.trip = None if lane is None else _Entry(lane, tail)
+        lane = self.lanes.get(tail[0]) if tail else None
+        if lane is not None:
+            record.trip = _Entry(tail, lane.junctions[0 if tail[0] == lane.nodes[0] else 1])
         try:
             outcome = yield from self.travels.travel(agv, goal, loaded=loaded, purpose=purpose, tail=tail)
         finally:
@@ -838,17 +759,18 @@ class MissionExecutor:
 
     # Moves
 
-    def _move(self, agv: AGV, target: Node, purpose: SendPurpose, record: _Vehicle) -> ProcessGenerator:
-        state = AGVState.UNLOADED_TRAVEL
+    def _move(
+        self, agv: AGV, origin: Node | None, target: Node, purpose: SendPurpose, record: _Vehicle
+    ) -> ProcessGenerator:
         outcome = None  # pre-empted: the vehicle is at rest where the interrupt brought it, or never left
         if not record.preempted:
             record.travelling = True
             try:
-                outcome = yield from self._travel(agv, record, target, loaded=False, purpose=purpose, state=state)
+                outcome = yield from self._travel(agv, record, target, purpose=purpose)
             except simpy.Interrupt:
                 pass
         if outcome is not None:  # a move that ended by itself, not cut short
-            record.ended = _Ended(float(self.env.now), record.origin, agv.current_node, purpose)
+            record.ended = _Ended(float(self.env.now), origin, agv.current_node, purpose)
             record.give_ups = 0 if outcome is TravelOutcome.ARRIVED else record.give_ups + 1  # until a move arrives
         area = record.area
         if area is not None:
@@ -858,7 +780,7 @@ class MissionExecutor:
                 record.parked = area
             else:
                 area.release(agv, "stopped")
-                self._raise(Trigger.PLACE_FREED, area)
+                self._freed(area)
         record.activity = record.purpose = record.process = None
         record.preempted = record.travelling = False
         pending, record.pending = record.pending, None
@@ -890,15 +812,11 @@ class MissionExecutor:
             return
         record.activity = "queued"
         agv.transition_to(AGVState.CHARGING_WAIT)
-        if self.fleet._coordinator is None:
-            self.traffic_controller.idle(agv)
-        else:
-            self._raise(Trigger.VEHICLE_IDLE, agv)
+        self._stands(agv, Trigger.VEHICLE_IDLE, agv)
 
     def _charging(self, agv: AGV, record: _Vehicle, charge: _Charge) -> ProcessGenerator:
         station = charge.station
-        state = AGVState.UNLOADED_TRAVEL
-        outcome = yield from self._travel(agv, record, station.node, loaded=False, purpose="charging", state=state)
+        outcome = yield from self._travel(agv, record, station.node, purpose="charging")
         if outcome is TravelOutcome.GAVE_UP:
             self._charge_returned(agv, record, charge)
             return
@@ -920,10 +838,7 @@ class MissionExecutor:
         record.activity = "queued"
         agv.transition_to(AGVState.CHARGING_WAIT)
         delay = charge.delay = object()
-        if self.fleet._coordinator is None:
-            self.traffic_controller.idle(agv)
-        else:
-            self._raise(Trigger.VEHICLE_IDLE, agv)
+        self._stands(agv, Trigger.VEHICLE_IDLE, agv)
         self.env.timeout(retry).callbacks.append(lambda _: self._charge_retry(agv, charge, delay))
 
     def _charge_retry(self, agv: AGV, charge: _Charge, delay: object) -> None:
@@ -942,18 +857,10 @@ class MissionExecutor:
         retry, record.retry = record.retry, None
         if retry is None:
             raise RuntimeError(
-                f"{type(self.traffic_controller).__name__} ended a travel of {agv.id} with GaveUp without asking its "
-                "give_up hook"
+                f"{type(self.fleet.traffic_controller).__name__} ended a travel of {agv.id} with GaveUp without asking "
+                "its give_up hook"
             )
         return retry
-
-    def _refuse_give_up(self, agv: AGV, outcome: TravelOutcome) -> None:
-        """Fail loudly when a travel that may not give up ended with ``GAVE_UP``: only a controller that ends a travel
-        with ``GaveUp`` without asking the ``give_up`` hook can cause it."""
-        if outcome is TravelOutcome.GAVE_UP:
-            raise RuntimeError(
-                f"{type(self.traffic_controller).__name__} ended a travel of {agv.id} that may not give up with GaveUp"
-            )
 
     # Missions
 
@@ -1000,21 +907,19 @@ class MissionExecutor:
     def _mission(self, mission: Mission, record: _Vehicle) -> ProcessGenerator:
         agv, origin, destination = mission.agv, mission.origin, mission.destination
         tail = origin.holder.approach(origin, "pick_up")
-        state = AGVState.UNLOADED_TRAVEL
-        outcome = yield from self._travel(
-            agv, record, origin.node, loaded=False, purpose="travel", state=state, tail=tail
-        )
+        outcome = yield from self._travel(agv, record, origin.node, purpose="travel", tail=tail)
         if outcome is TravelOutcome.GAVE_UP:
             self._returned(mission, record)
             return
         yield from self._service(mission, "pick_up")
         self._state(mission, MissionState.LOADED_TRAVEL, "picked_up")
         tail = destination.holder.approach(destination, "drop_off")
-        state = AGVState.LOADED_TRAVEL
-        outcome = yield from self._travel(
-            agv, record, destination.node, loaded=True, purpose="travel", state=state, tail=tail
-        )
-        self._refuse_give_up(agv, outcome)
+        outcome = yield from self._travel(agv, record, destination.node, purpose="travel", loaded=True, tail=tail)
+        if outcome is TravelOutcome.GAVE_UP:  # the give_up hook refuses it: the controller did not ask
+            raise RuntimeError(
+                f"{type(self.fleet.traffic_controller).__name__} ended a travel of {agv.id} that may not give up with "
+                "GaveUp"
+            )
         yield from self._service(mission, "drop_off")
         self._conclude(mission, record)
 
@@ -1067,14 +972,11 @@ class MissionExecutor:
             )
         record.activity = None
         agv.transition_to(AGVState.TRAFFIC_WAIT)  # the travel's state came back with the give-up: the delay is a wait
-        delay = record.delay = _Delay(mission)
-        if self.fleet._coordinator is None:
-            self.traffic_controller.idle(agv)
-        else:
-            self._raise(Trigger.MISSION_RETURNED, mission)
+        delay = record.delay = object()
+        self._stands(agv, Trigger.MISSION_RETURNED, mission)
         env.timeout(retry).callbacks.append(lambda _: self._retry(agv, delay))
 
-    def _retry(self, agv: AGV, delay: _Delay) -> None:
+    def _retry(self, agv: AGV, delay: object) -> None:
         """The retry delay `delay` of `agv` ended: unless it was cut short, the vehicle is ``IDLE`` and ready, at once
         or, on a make-way move, where the move ends."""
         record = self._vehicles[agv]
@@ -1120,13 +1022,13 @@ class MissionExecutor:
         reported = request is not None or any(
             phase is not None for phase in (service.before, service.after, service.leave)
         )
-        where = _Where(holder.id, position.id, agv.id, mission.id) if reported else None
-        if where is not None:
+        where = position if reported else None
+        if reported:
             holder._begin_service(position, agv, mission, operation)
         yield from self._phase(mission, service.before, where)
         duration = service.extra + base
         if duration > 0:
-            self._report_phase(where, "base", duration, 0.0)
+            self._report_phase(mission, where, "base", duration, 0.0)
             yield env.timeout(duration)
         if pick:
             position._take(agv)
@@ -1140,30 +1042,33 @@ class MissionExecutor:
         if service.leave is not None:
             self._state(mission, MissionState.LEAVING, "dropped_off")
             yield from self._phase(mission, service.leave, where)
-        if where is not None:
+        if reported:
             holder._end_service(position, agv, mission, operation)
         if lock is not None and request is not None:
             lock.release(request)
 
-    def _phase(self, mission: Mission, phase: Phase | None, where: _Where | None) -> ProcessGenerator:
-        """One timed phase of a service, then the drain of its distance; nothing for a phase of duration 0."""
+    def _phase(self, mission: Mission, phase: Phase | None, where: Position | None) -> ProcessGenerator:
+        """One timed phase of a service (at `where` when it reports its events), then the drain of its distance;
+        nothing for a phase of duration 0."""
         if phase is None or phase.duration == 0:
             return
-        self._report_phase(where, phase.name, phase.duration, phase.distance)
+        self._report_phase(mission, where, phase.name, phase.duration, phase.distance)
         yield self.env.timeout(phase.duration)
         if phase.distance > 0:
             self._drain(mission, phase)
 
-    def _report_phase(self, where: _Where | None, name: str, duration: float, distance: float) -> None:
-        """``service.phase`` for a phase that starts now, of a service that reports its events (`where`)."""
+    def _report_phase(
+        self, mission: Mission, where: Position | None, name: str, duration: float, distance: float
+    ) -> None:
+        """``service.phase`` for a phase that starts now at `where`; nothing without it."""
         env = self.env
         if where is not None and env.wants(ServicePhase):
             env.emit(
                 ServicePhase(
-                    holder=where.holder,
-                    position=where.position,
-                    agv=where.agv,
-                    mission=where.mission,
+                    holder=where.holder.id,
+                    position=where.id,
+                    agv=mission.agv.id,
+                    mission=mission.id,
                     phase=name,
                     duration=duration,
                     distance=distance,

@@ -120,9 +120,9 @@ a slot the user fills, and is validated before it is applied.
 - **Coordinator and slots** (`coordinator.py`, `control.py`, `view.py`, `policies.py`): one `Coordinator` per
   environment runs the decision round when a trigger was raised. Slots read the `View` only. An invalid decision
   fails the run with a `RunFailure` and a diagnosis.
-- **Travel and lanes** (`travel.py`, `lanes.py`): the travel executor reads only its `TravelHost`. Every router call
-  of the fleet layer goes through `lane_route`, which joins the router's route with the path inside a staging row;
-  routers know nothing of rows.
+- **Travel and lanes** (`travel.py`, `lanes.py`): the travel executor moves the vehicles of one fleet for the fleet's
+  `MissionExecutor`. Every router call of the fleet layer goes through `lane_route`, which joins the router's route
+  with the path inside a staging row; routers know nothing of rows.
 - **Traffic** (`traffic.py`, `network.py`, `reservation.py`, `traffic_*.py`): `FreeFlowController` is the default;
   `ReservationController` enforces occupancy under a `TrafficPolicy`.
 - **Routing** (`routing.py`; `route_search.py` is internal): the routers keep searches between requests. A kept

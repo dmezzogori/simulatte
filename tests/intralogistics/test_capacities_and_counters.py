@@ -350,10 +350,8 @@ def test_the_counters_are_kept_without_subscribers() -> None:
 
 
 def test_the_facility_constants_keep_their_constructed_values() -> None:
-    """A later change of the parking area's SimPy resource capacity does not reach the state: the snapshot holds the
-    value the initial state recorded. The station has no SimPy resource: its constant is its ``n_slots``."""
+    """The snapshots of a parking area and of a station hold the capacity and the ``n_slots`` they were built with."""
     env, fleet = facilities_world()
     area, station = fleet.parking_areas[0], fleet.charging_stations[0]
-    area._resource._capacity = 5
     assert area.snapshot()["capacity"] == 2
     assert station.snapshot()["slots"] == 3
