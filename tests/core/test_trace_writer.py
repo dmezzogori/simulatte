@@ -1019,7 +1019,7 @@ def test_kpi_latency_publishes_without_close(
     clock.now += 1.5
     with rec._cond:
         rec._cond.notify_all()
-        assert rec._cond.wait_for(lambda: not rec._samples and rec._pending == 0, timeout=10)
+        assert rec._cond.wait_for(lambda: not rec._samples.entries and rec._pending == 0, timeout=10)
     records = _read(path)
     # Full recording may publish the same event's observer batch after its KPI.
     # The latency contract requires the sample before close, not a last-record type.
@@ -1100,7 +1100,11 @@ def test_infinite_latency_waits_for_explicit_flush_without_losing_observers_or_s
     real_wait = rec._cond.wait
 
     def wait(timeout: float | None = None) -> bool:
-        if threading.current_thread() is not threading.main_thread() and rec._observers and rec._samples:
+        if (
+            threading.current_thread() is not threading.main_thread()
+            and rec._observers.entries
+            and rec._samples.entries
+        ):
             assert timeout is None
             waiting.set()
         return real_wait(timeout)
@@ -1109,8 +1113,8 @@ def test_infinite_latency_waits_for_explicit_flush_without_losing_observers_or_s
     env.emit(KpiSample(kpi="queue", scope="shop", value=2.0))
     assert waiting.wait(10)
     assert not _of(_read(path), RecordType.KPI)
-    rec._flush_samples()
-    rec._flush_samples()  # Another publisher may already have drained the buffer.
+    rec._flush(rec._samples)
+    rec._flush(rec._samples)  # Another publisher may already have drained the buffer.
     rec.close()
     records = _read(path)
     (kpi,) = _of(records, RecordType.KPI)

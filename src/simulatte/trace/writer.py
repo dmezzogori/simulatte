@@ -7,11 +7,12 @@ The recorder writes one trace file per environment. Two threads share the work:
   already encoded an event's ``payload, deltas`` tail (no presentation field involved), that tail is reused, so
   each event is encoded once. It seals the buffer itself when the event-count, byte or simulated-time
   limit of :class:`ChunkLimits` is reached. Before activation the buffer becomes a ``PRELUDE`` record, after
-  it a ``CHUNK``.
+  it a ``CHUNK``. Observer events and KPI samples each have a buffer of their own, with the same limits except
+  the simulated-time one.
 - ``kpi.sample`` events are encoded as ``[seq, t, "<scope id>/<kpi>", value]`` and published in ``KPI``
   records of ``{"samples": [...]}`` after the initial state, each time the event-count or byte limit is reached
   and when the recorder closes; the scalars follow in a last ``KPI`` record ``{"scalars": {...}}``.
-- The **writer thread** seals the open buffer when it has been open longer than the latency limit, whatever
+- The **writer thread** seals a buffer when it has been open longer than the latency limit, whatever
   the simulation does, and serves the single FIFO publication queue: it writes every record of the file
   (header, prelude, initial state, catalog extensions, each chunk followed by its committing index, KPI,
   footer) in queue order. It builds each chunk's start snapshot from its own replay state (the initial state
@@ -33,7 +34,7 @@ import time
 import zlib
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -111,17 +112,23 @@ class ChunkLimits:
 
 
 @dataclass(slots=True)
-class _Batch:
-    """A sealed buffer: encoded events and, for chunks, their deltas for the writer's replay state."""
+class _Buffer:
+    """Encoded items that become one record of type `rtype` when a limit seals the buffer.
+
+    `first` and `last` are the cursors of the first and last item, `size` the bytes of the items. `deltas` holds the
+    deltas of the domain events, for the writer's replay state.
+    """
 
     rtype: RecordType
-    entries: list[bytes]
-    deltas: list[Deltas]
-    first: tuple[float, int]
-    last: tuple[float, int]
-    epoch: int
-    size: int
-    phase: str | None = None
+    phase: str = "prelude"  # written to an OBSERVERS record
+    held: bool = False  # no limit seals it: its record may not precede the initial state
+    entries: list[bytes] = field(default_factory=list)
+    deltas: list[Deltas] = field(default_factory=list)
+    first: tuple[float, int] = (0.0, -1)
+    last: tuple[float, int] = (0.0, -1)
+    size: int = 0
+    opened_at: float = 0.0
+    epoch: int = 0  # the catalog epoch when it was sealed
 
 
 def _frozen_op(op: Any) -> Op:
@@ -254,24 +261,9 @@ class TraceRecorder:
         self._error: BaseException | None = None
         self._epoch = 0
         self._chunks_written = 0
-        self._buf_type = RecordType.PRELUDE
-        self._entries: list[bytes] = []
-        self._deltas: list[Deltas] = []
-        self._buf_bytes = 0
-        self._first: tuple[float, int] = (0.0, -1)
-        self._last: tuple[float, int] = (0.0, -1)
-        self._opened_at = 0.0
-
-        self._observers: list[bytes] = []
-        self._observer_bytes = 0
-        self._observer_opened_at = 0.0
-        self._observer_first: tuple[float, int] = (0.0, -1)
-        self._observer_last: tuple[float, int] = (0.0, -1)
-
-        self._samples: list[bytes] = []
-        self._sample_bytes = 0
-        self._samples_opened_at = 0.0
-        self._samples_ready = False  # publish only after INITIAL has been queued
+        self._events = _Buffer(RecordType.PRELUDE)
+        self._observers = _Buffer(RecordType.OBSERVERS)
+        self._samples = _Buffer(RecordType.KPI, held=True)
 
         # Simulation thread only.
         self._closed = False
@@ -300,7 +292,7 @@ class TraceRecorder:
         self._digest.share_tails()
         env.request_projection(self._on_initial_state)
         if level == "full":
-            self._subscription = env.bus.subscribe(self._on_recordable, "**")
+            self._subscription = env.bus.subscribe(self._on_event, "**")
         self._sample_subscription = env.bus.subscribe(self._on_sample, (KpiSample,))
         env._recorders.append(self)
 
@@ -308,77 +300,50 @@ class TraceRecorder:
     # Simulation thread
     # -------------------------------------------------------------------------
 
-    def _on_recordable(self, event: Event) -> None:
-        if isinstance(event, DomainEvent):
-            self._on_event(event)
-        else:
-            self._on_observer(event)
-
-    def _on_observer(self, event: Event) -> None:
-        if self._error is not None:
-            raise self._error
-        cls = type(event)
-        raw: Any = (
-            event.seq,
-            None,
-            cls.type_name,
-            wire_time(event.t),
-            {name: getattr(event, name) for name in cls.payload_fields},
-            (),
-        )
-        entry = pack(raw)
-        if len(entry) > self._limits.max_event_bytes:
-            self._oversized(cls.type_name, event.seq, len(entry))
-        interrupted: BaseException | None = None
-        try:
-            if cls.type_name not in self._known_types:
-                self._extend_catalog(types=(cls.type_name,))
-        except BaseException as exc:
-            interrupted = exc
+    def _append(self, buffer: _Buffer, entry: bytes, cursor: tuple[float, int], deltas: Deltas | None = None) -> None:
+        """Add an encoded item to `buffer`, and publish the buffer when it reaches the count or byte limit."""
+        limits = self._limits
+        sealed = None
         with self._cond:
-            if not self._observers:
-                self._observer_first = (wire_time(event.t), event.seq)
-                self._observer_opened_at = self._clock()
-                self._cond.notify_all()
-            self._observers.append(entry)
-            self._observer_bytes += len(entry)
-            self._observer_last = (wire_time(event.t), event.seq)
-            full = len(self._observers) >= self._limits.max_events or self._observer_bytes >= self._limits.max_bytes
-            batch = self._seal_observers_locked() if full else None
-        if batch is not None:
-            self._enqueue("batch", batch.size, batch)
-        if interrupted is not None:
-            raise interrupted
+            entries = buffer.entries
+            if not entries:
+                buffer.first = cursor
+                buffer.opened_at = self._clock()
+                self._cond.notify_all()  # the writer starts timing the latency limit
+            entries.append(entry)
+            if deltas is not None:
+                buffer.deltas.append(deltas)
+            buffer.size += len(entry)
+            buffer.last = cursor
+            if (len(entries) >= limits.max_events or buffer.size >= limits.max_bytes) and not buffer.held:
+                sealed = self._seal_locked(buffer)
+        if sealed is not None:
+            self._enqueue("batch", sealed.size, sealed)
 
-    def _seal_observers_locked(self) -> _Batch:
-        batch = _Batch(
-            RecordType.OBSERVERS,
-            self._observers,
-            [],
-            self._observer_first,
-            self._observer_last,
-            self._epoch,
-            self._observer_bytes,
-            "prelude" if self._buf_type is RecordType.PRELUDE else "simulation",
-        )
-        self._observers = []
-        self._observer_bytes = 0
-        return batch
-
-    def _flush_observers(self) -> None:
+    def _flush(self, buffer: _Buffer) -> None:
+        """Publish what `buffer` holds, if anything: the writer thread may have sealed it on latency."""
         with self._cond:
-            batch = self._seal_observers_locked() if self._observers else None
-        if batch is not None:
-            self._enqueue("batch", batch.size, batch)
+            sealed = self._seal_locked(buffer) if buffer.entries else None
+        if sealed is not None:
+            self._enqueue("batch", sealed.size, sealed)
+
+    def _seal_locked(self, buffer: _Buffer) -> _Buffer:
+        """Empty `buffer` and return what it held (the caller holds the lock and checked it is not empty)."""
+        sealed = dataclasses.replace(buffer, epoch=self._epoch)
+        buffer.entries, buffer.deltas, buffer.size = [], [], 0
+        return sealed
 
     def _diagnostic(self, message: str, **extra: Any) -> None:
         for sink in self._env.sinks:
             sink.diagnostic(float(self._env.now), message, **extra)
 
-    def _on_event(self, event: DomainEvent) -> None:
+    def _on_event(self, event: Event) -> None:
         error = self._error  # read without the lock: a writer error set meanwhile is raised by the next event
         if error is not None:
             raise error
+        if not isinstance(event, DomainEvent):
+            self._on_observer(event)
+            return
         cls = type(event)
         name = cls.type_name
         deltas = event.deltas
@@ -416,35 +381,36 @@ class TraceRecorder:
                 if new_kinds:
                     self._extend_catalog(kinds=new_kinds)
             window = limits.max_sim_window
-            # Read without the lock; benign, since the seal below re-checks the buffer under it.
-            if self._entries and (
-                self._buf_bytes + size > limits.max_bytes or (window is not None and t - self._first[0] >= window)
+            # Read without the lock; benign, since _flush re-checks the buffer under it.
+            buffer = self._events
+            if buffer.entries and (
+                buffer.size + size > limits.max_bytes or (window is not None and t - buffer.first[0] >= window)
             ):
-                # Publish the full buffer before opening the next one, so the writer never sees them out of order.
-                with self._cond:
-                    batch = self._seal_locked() if self._entries else None
-                if batch is not None:  # pragma: no branch - None only if the writer sealed it first (latency)
-                    self._enqueue("batch", batch.size, batch)
+                self._flush(buffer)  # before the next one opens, so the writer never sees them out of order
         except BaseException as exc:
             interrupted = exc
-        sealed = None
-        with self._cond:
-            entries = self._entries
-            if not entries:
-                self._first = (t, seq)
-                self._opened_at = self._clock()
-                self._cond.notify_all()  # the writer starts timing the latency limit
-            entries.append(entry)
-            self._deltas.append(deltas)
-            self._buf_bytes += size
-            self._last = (t, seq)
-            if len(entries) >= limits.max_events or self._buf_bytes >= limits.max_bytes:
-                sealed = self._seal_locked()
-        if self._buf_type is RecordType.CHUNK:
+        if self._events.rtype is RecordType.CHUNK:
             self._last_seq = seq
             self._last_t = t
-        if sealed is not None:
-            self._enqueue("batch", sealed.size, sealed)
+        self._append(self._events, entry, (t, seq), deltas)
+        if interrupted is not None:
+            raise interrupted
+
+    def _on_observer(self, event: Event) -> None:
+        cls = type(event)
+        t = wire_time(event.t)
+        payload = {name: getattr(event, name) for name in cls.payload_fields}
+        raw: Any = (event.seq, None, cls.type_name, t, payload, ())
+        entry = pack(raw)
+        if len(entry) > self._limits.max_event_bytes:
+            self._oversized(cls.type_name, event.seq, len(entry))
+        interrupted: BaseException | None = None
+        try:
+            if cls.type_name not in self._known_types:
+                self._extend_catalog(types=(cls.type_name,))
+        except BaseException as exc:
+            interrupted = exc
+        self._append(self._observers, entry, (t, event.seq))
         if interrupted is not None:
             raise interrupted
 
@@ -453,23 +419,13 @@ class TraceRecorder:
         error = self._error  # read without the lock, as in _on_event
         if error is not None:
             raise error
-        if self._selected_kpis is not None and f"{event.scope}/{event.kpi}" not in self._selected_kpis:
+        key = f"{event.scope}/{event.kpi}"
+        if self._selected_kpis is not None and key not in self._selected_kpis:
             return
-        if self._samples_ready:
+        if not self._samples.held:
             self._sync_kpi_declarations()
-        entry = pack((event.seq, wire_time(event.t), f"{event.scope}/{event.kpi}", event.value))
-        with self._cond:
-            if not self._samples:
-                self._samples_opened_at = self._clock()
-                self._cond.notify_all()
-            self._samples.append(entry)
-            self._sample_bytes += len(entry)
-            limits = self._limits
-            flush = self._samples_ready and (
-                len(self._samples) >= limits.max_events or self._sample_bytes >= limits.max_bytes
-            )
-        if flush:
-            self._flush_samples()
+        t = wire_time(event.t)
+        self._append(self._samples, pack((event.seq, t, key, event.value)), (t, event.seq))
 
     def _sync_kpi_declarations(self) -> None:
         collectors = self._env._collectors
@@ -495,20 +451,6 @@ class TraceRecorder:
             }
             payload = pack(record)
             self._enqueue("record", len(payload), (RecordType.KPI, payload))
-
-    def _seal_samples_locked(self) -> bytes:
-        samples, self._samples = self._samples, []
-        self._sample_bytes = 0
-        # Each thread needs its own MessagePack packer.
-        return b"".join([b"\x81", pack("samples"), new_packer().pack_array_header(len(samples)), *samples])
-
-    def _flush_samples(self) -> None:
-        """Publish the buffered KPI samples as a ``KPI`` record ``{"samples": [...]}``."""
-        with self._cond:
-            if not self._samples:
-                return
-            payload = self._seal_samples_locked()
-        self._enqueue("record", len(payload), (RecordType.KPI, payload))
 
     def _oversized(self, name: str, seq: int, size: int) -> None:
         message = (
@@ -541,12 +483,10 @@ class TraceRecorder:
         """Activation: publish the prelude, then the ``INITIAL`` record; later events go to chunks."""
         if self._closed:
             return
-        self._flush_observers()
-        with self._cond:
-            batch = self._seal_locked() if self._entries else None
-            self._buf_type = RecordType.CHUNK
-        if batch is not None:
-            self._enqueue("batch", batch.size, batch)
+        self._flush(self._observers)
+        prelude, self._events = self._events, _Buffer(RecordType.CHUNK)
+        self._observers.phase = "simulation"
+        self._flush(prelude)
         new_kinds = {str(fields["$kind"]) for fields in state.values()} - self._known_kinds
         if new_kinds:
             self._extend_catalog(kinds=new_kinds)
@@ -572,24 +512,8 @@ class TraceRecorder:
         self._enqueue("initial", len(payload), (payload, replay))
         self._sync_kpi_declarations()
         with self._cond:
-            self._samples_ready = True
+            self._samples.held = False
             self._cond.notify_all()
-
-    def _seal_locked(self) -> _Batch:
-        """Take the open buffer as a batch (the caller holds the lock and checked it is not empty)."""
-        batch = _Batch(
-            rtype=self._buf_type,
-            entries=self._entries,
-            deltas=self._deltas,
-            first=self._first,
-            last=self._last,
-            epoch=self._epoch,
-            size=self._buf_bytes,
-        )
-        self._entries = []
-        self._deltas = []
-        self._buf_bytes = 0
-        return batch
 
     def _check_pending_size(self, size: int) -> None:
         if self._strict_pending and size > self._max_pending:
@@ -692,14 +616,8 @@ class TraceRecorder:
         env = self._env
         cond = self._cond
         try:
-            self._flush_observers()
-            with cond:
-                batch = self._seal_locked() if self._entries else None
-                cond.notify_all()
-            if batch is not None:
-                self._enqueue("batch", batch.size, batch)
-            if self._samples:
-                self._flush_samples()
+            for buffer in (self._observers, self._events, self._samples):
+                self._flush(buffer)
             self._sync_kpi_declarations()
             fingerprint = env.fingerprint()
             kpis: Any = {
@@ -776,7 +694,7 @@ class TraceRecorder:
                 cond.notify_all()
 
     def _next_item_locked(self) -> _Item | None:
-        """The next item to write, sealing the open buffer on latency while the queue is empty."""
+        """The next item to write, sealing a buffer on latency while the queue is empty."""
         cond = self._cond
         latency = self._limits.max_latency_s
         while True:
@@ -785,35 +703,18 @@ class TraceRecorder:
             if self._stop:
                 return None
             timeout = None
-            if self._entries:
-                remaining = self._opened_at + latency - self._clock()
+            for buffer in (self._events, self._observers, self._samples):
+                if not buffer.entries or buffer.held:
+                    continue
+                remaining = buffer.opened_at + latency - self._clock()
                 if remaining <= 0:
                     # The queue is empty, so admitting the batch respects both backpressure rules.
-                    batch = self._seal_locked()
                     assert self._pending == 0
-                    self._check_pending_size(batch.size)
-                    self._pending = batch.size
-                    self._peak_pending = max(self._peak_pending, batch.size)
-                    return ("batch", batch.size, batch)
-                timeout = remaining if math.isfinite(remaining) else None
-            if self._observers:
-                remaining = self._observer_opened_at + latency - self._clock()
-                if remaining <= 0:
-                    batch = self._seal_observers_locked()
-                    self._check_pending_size(batch.size)
-                    self._pending = batch.size
-                    self._peak_pending = max(self._peak_pending, batch.size)
-                    return ("batch", batch.size, batch)
-                if math.isfinite(remaining):
-                    timeout = remaining if timeout is None else min(timeout, remaining)
-            if self._samples_ready and self._samples:
-                remaining = self._samples_opened_at + latency - self._clock()
-                if remaining <= 0:
-                    payload = self._seal_samples_locked()
-                    self._check_pending_size(len(payload))
-                    self._pending = len(payload)
-                    self._peak_pending = max(self._peak_pending, len(payload))
-                    return ("record", len(payload), (RecordType.KPI, payload))
+                    sealed = self._seal_locked(buffer)
+                    self._check_pending_size(sealed.size)
+                    self._pending = sealed.size
+                    self._peak_pending = max(self._peak_pending, sealed.size)
+                    return ("batch", sealed.size, sealed)
                 if math.isfinite(remaining):
                     timeout = remaining if timeout is None else min(timeout, remaining)
             cond.wait(timeout)
@@ -846,7 +747,7 @@ class TraceRecorder:
         f.commit()
         return False
 
-    def _write_batch(self, batch: _Batch) -> None:
+    def _write_batch(self, batch: _Buffer) -> None:
         f = self._file
         first: Any = batch.first
         last: Any = batch.last
@@ -861,6 +762,9 @@ class TraceRecorder:
                 batch.entries,
             )
             self._offset += write_record(f, RecordType.OBSERVERS, body)
+            return
+        if batch.rtype is RecordType.KPI:
+            self._offset += write_record(f, RecordType.KPI, self._frame([], batch.entries, "samples"))
             return
         if batch.rtype is RecordType.PRELUDE:
             body = self._frame([("first", pack(first)), ("last", pack(last))], batch.entries)
@@ -897,14 +801,14 @@ class TraceRecorder:
         for deltas in batch.deltas:
             apply_deltas(replay, deltas)
 
-    def _frame(self, fields: list[tuple[str, bytes]], entries: list[bytes]) -> bytes:
-        """A MessagePack map of pre-encoded `fields` plus ``"events"``, the array of pre-encoded `entries`."""
+    def _frame(self, fields: list[tuple[str, bytes]], entries: list[bytes], name: str = "events") -> bytes:
+        """A MessagePack map of pre-encoded `fields` plus `name`, the array of pre-encoded `entries`."""
         packer = self._packer
         parts = [packer.pack_map_header(len(fields) + 1)]
         for key, value in fields:
             parts.append(pack(key))
             parts.append(value)
-        parts.append(pack("events"))
+        parts.append(pack(name))
         parts.append(packer.pack_array_header(len(entries)))
         parts.extend(entries)
         return b"".join(parts)
