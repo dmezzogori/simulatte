@@ -437,17 +437,28 @@ def _same(given: Any, computed: Decimal) -> bool:
         return False
 
 
+def _saved_problems(config: PlantConfig, composition: Profiles, specs: tuple[ProfileSpec, ...]) -> list[Problem]:
+    """What is wrong with `specs`, the saved profiles of automatic mode: they are checked as ``validate`` checks manual
+    ones (it reads profiles only in manual mode) and compared with their construction record, when there is one."""
+    skus = [sku.id for sku in config.demand.skus] if isinstance(config.demand.skus, tuple) else None
+    checker = _Validator(config, True)
+    advanced = composition.concentration_mode == "advanced"
+    checker.manual_profiles(specs, None if skus is None else set(skus), advanced=advanced)
+    if composition.construction is not None and skus is not None:
+        checker.problems += _construction_problems(composition, specs, composition.construction, skus)
+    return checker.problems
+
+
 def _profiles_problems(config: PlantConfig, composition: Profiles) -> list[Problem]:
-    """What the generator needs of profiles. In automatic mode, the saved profiles and their
-    construction record, the saved profiles checked as ``validate`` checks manual ones (it reads them only in
-    manual mode); every profile with its ``alpha``; in simplified mode, a calibration that is not stale."""
-    demand = config.demand
+    """What the generator needs of profiles. In automatic mode, the saved profiles and their construction record, both
+    without a problem (:func:`_saved_problems`); every profile with its ``alpha``; in simplified mode, a calibration
+    that is not stale."""
     specs = composition.profiles
     automatic = composition.profile_mode == "automatic"
     advanced = composition.concentration_mode == "advanced"
     problems: list[Problem] = []
-    if automatic and (composition.construction is None or specs is None):
-        missing = [name for name in ("construction", "profiles") if getattr(composition, name) is None]
+    missing = [name for name in ("construction", "profiles") if automatic and getattr(composition, name) is None]
+    if missing:
         problems.append(
             _problem(
                 f"{_BASE}.{missing[0]}",
@@ -461,14 +472,8 @@ def _profiles_problems(config: PlantConfig, composition: Profiles) -> list[Probl
     if not isinstance(specs, tuple):
         return problems
     if automatic:
-        known = {record.id for record in demand.skus} if isinstance(demand.skus, tuple) else None
-        checker = _Validator(config, True)
-        checker.manual_profiles(specs, known, advanced=advanced)
-        problems.extend(checker.problems)
-        if composition.construction is not None and isinstance(demand.skus, tuple):
-            skus = [record.id for record in demand.skus]
-            problems.extend(_construction_problems(composition, specs, composition.construction, skus))
-    if not (automatic and advanced):  # there manual_profiles has reported an absent alpha already
+        problems += _saved_problems(config, composition, specs)
+    if not (automatic and advanced):  # there _saved_problems has reported an absent alpha already
         for i, spec in enumerate(specs):
             if isinstance(spec, ProfileSpec) and spec.alpha is None:
                 problems.append(
@@ -481,7 +486,7 @@ def _profiles_problems(config: PlantConfig, composition: Profiles) -> list[Probl
                     )
                 )
     if composition.concentration_mode == "simplified" and all(isinstance(spec, ProfileSpec) for spec in specs):
-        problems.extend(_calibration_problems(composition, specs, demand.Q))
+        problems.extend(_calibration_problems(composition, specs, config.demand.Q))
     return problems
 
 
@@ -862,10 +867,14 @@ def prepare_demand(config: PlantConfig, *, composer: Composer | None = None) -> 
     records = c.demand.skus
     Q = c.demand.Q
     assert records is not None and Q is not None
-    record: ConstructionRecord | None = None
-    constructed = False
-    if composition.profile_mode == "automatic":
-        if composition.profiles is not None and composition.construction is None:
+    automatic = composition.profile_mode == "automatic"
+    specs, record = composition.profiles, composition.construction if automatic else None
+    constructed = specs is None  # in automatic mode only: validate refuses manual mode without profiles
+    if specs is None:
+        construction = construct_profiles(config)
+        specs, record = construction.profiles, construction.record
+    elif automatic:
+        if record is None:
             raise ConfigError(
                 [
                     _problem(
@@ -877,22 +886,9 @@ def prepare_demand(config: PlantConfig, *, composer: Composer | None = None) -> 
                     )
                 ]
             )
-        if composition.profiles is None:
-            construction = construct_profiles(config)
-            specs, record, constructed = construction.profiles, construction.record, True
-        else:
-            specs, record = composition.profiles, composition.construction
-            assert record is not None
-            checker = _Validator(c, True)
-            checker.manual_profiles(
-                specs, {r.id for r in records}, advanced=composition.concentration_mode == "advanced"
-            )
-            stale = _construction_problems(composition, specs, record, [r.id for r in records])
-            if checker.problems or stale:
-                raise ConfigError([*checker.problems, *stale])
-    else:
-        assert composition.profiles is not None
-        specs = composition.profiles
+        problems = _saved_problems(c, composition, specs)
+        if problems:
+            raise ConfigError(problems)
     if composition.concentration_mode == "advanced":
         absent = [
             _problem(
