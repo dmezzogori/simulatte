@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from simulatte.entities import Entity, FieldSpec, StateSchema
-from simulatte.intralogistics.pallet import Holder, Position
+from simulatte.intralogistics.pallet import POSITION_FIELDS, Holder, Position
 from simulatte.layout.binding import ComponentKind, node_input, pending, readonly, register_kind
 
 if TYPE_CHECKING:
@@ -35,15 +35,7 @@ class Stand(Holder, Entity, kind="stand"):
         RuntimeError: The environment is already activated.
     """
 
-    state_schema: ClassVar[StateSchema] = StateSchema(
-        {
-            "pallets": FieldSpec("str", collection="map"),
-            "skus": FieldSpec("str", collection="map"),
-            "reserved": FieldSpec("str", collection="map"),
-            "exits": FieldSpec("str", collection="map"),
-            "capacity": FieldSpec("int"),
-        }
-    )
+    state_schema: ClassVar[StateSchema] = StateSchema({**POSITION_FIELDS, "capacity": FieldSpec("int")})
 
     def __init__(self, *, env: Environment, name: str, node: NodeRef | PortRef, label: str | None = None) -> None:
         if env.activated:
@@ -82,25 +74,7 @@ class Stand(Holder, Entity, kind="stand"):
         Returns:
             The state, a mapping from field name to value, as events and traces record it.
         """
-        pallets: dict[str, str] = {}
-        skus: dict[str, str] = {}
-        reserved: dict[str, str] = {}
-        exits: dict[str, str] = {}
-        for position in self.positions:  # none yet while the entity is being attached
-            if (pallet := position.pallet) is not None:
-                pallets[position.id], skus[position.id] = pallet.id, pallet.sku.id
-            if (mission := position.reserved_by) is not None:
-                reserved[position.id] = mission.id
-            if (mission := position.exit_reserved_by) is not None:
-                exits[position.id] = mission.id
-        return {
-            "pallets": pallets,
-            "skus": skus,
-            "reserved": reserved,
-            "exits": exits,
-            "capacity": 1,
-            "label": self.label,
-        }
+        return {**self._positions_state(), "capacity": 1, "label": self.label}
 
     def __repr__(self) -> str:
         node = "unbound" if self._node is None else repr(self._node.id)  # unbound until the layout is prepared

@@ -20,6 +20,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, Literal
 
 from simulatte._wire import FrozenMap, freeze
+from simulatte.entities import FieldSpec
 from simulatte.events import Deltas
 from simulatte.intralogistics.control import Trigger, raise_on
 from simulatte.intralogistics.events import (
@@ -57,6 +58,10 @@ __all__ = [
 
 Operation = Literal["pick_up", "drop_off"]
 """What a vehicle does at a position."""
+
+POSITION_FIELDS = {name: FieldSpec("str", collection="map") for name in ("pallets", "skus", "reserved", "exits")}
+"""The recorded fields that the events of a :class:`Position` change. A holder's state schema starts with them, and
+its snapshot with their values, ``Holder._positions_state``."""
 
 
 class PositionState(Enum):
@@ -454,6 +459,22 @@ class Holder:
             position: The position that changed.
             pallet: The pallet moved.
         """
+
+    def _positions_state(self) -> dict[str, dict[str, str]]:
+        """Library use: the values of :data:`POSITION_FIELDS` now, each a map from position id to the id of the pallet,
+        of its SKU, of the mission reserving the position or of the mission taking its pallet."""
+        pallets: dict[str, str] = {}
+        skus: dict[str, str] = {}
+        reserved: dict[str, str] = {}
+        exits: dict[str, str] = {}
+        for position in self.positions:  # none yet while the entity is being attached
+            if (pallet := position.pallet) is not None:
+                pallets[position.id], skus[position.id] = pallet.id, pallet.sku.id
+            if (mission := position.reserved_by) is not None:
+                reserved[position.id] = mission.id
+            if (mission := position.exit_reserved_by) is not None:
+                exits[position.id] = mission.id
+        return {"pallets": pallets, "skus": skus, "reserved": reserved, "exits": exits}
 
     def _begin_service(
         self, position: Position, agv: AGV, mission: Mission, operation: Operation, *, deltas: Deltas = Deltas.EMPTY

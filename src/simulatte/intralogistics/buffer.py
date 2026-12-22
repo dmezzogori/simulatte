@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.intralogistics.pallet import (
+    POSITION_FIELDS,
     Holder,
     Operation,
     Pallet,
@@ -57,15 +58,7 @@ class Buffer(Holder, Entity, kind="buffer"):
         label: Optional display label; defaults to the id.
     """
 
-    state_schema: ClassVar[StateSchema] = StateSchema(
-        {
-            "pallets": FieldSpec("str", collection="map"),
-            "skus": FieldSpec("str", collection="map"),
-            "reserved": FieldSpec("str", collection="map"),
-            "exits": FieldSpec("str", collection="map"),
-            "capacity": FieldSpec("int"),
-        }
-    )
+    state_schema: ClassVar[StateSchema] = StateSchema({**POSITION_FIELDS, "capacity": FieldSpec("int")})
 
     def __init__(
         self,
@@ -134,25 +127,7 @@ class Buffer(Holder, Entity, kind="buffer"):
         Returns:
             The state, a mapping from field name to value, as events and traces record it.
         """
-        pallets: dict[str, str] = {}
-        skus: dict[str, str] = {}
-        reserved: dict[str, str] = {}
-        exits: dict[str, str] = {}
-        for position in self.positions:
-            if (pallet := position.pallet) is not None:
-                pallets[position.id], skus[position.id] = pallet.id, pallet.sku.id
-            if (mission := position.reserved_by) is not None:
-                reserved[position.id] = mission.id
-            if (mission := position.exit_reserved_by) is not None:
-                exits[position.id] = mission.id
-        return {
-            "pallets": pallets,
-            "skus": skus,
-            "reserved": reserved,
-            "exits": exits,
-            "capacity": self.capacity,
-            "label": self.label,
-        }
+        return {**self._positions_state(), "capacity": self.capacity, "label": self.label}
 
     def available(self, sku: SKU) -> Pallet | None:
         """The first pallet of `sku` that can be requested.

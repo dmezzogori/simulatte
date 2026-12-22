@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.intralogistics.control import register_rules
 from simulatte.intralogistics.lanes import SIDES, Lane, Side, resolve_lanes
-from simulatte.intralogistics.pallet import Holder, Operation, Position, PositionState
+from simulatte.intralogistics.pallet import POSITION_FIELDS, Holder, Operation, Position, PositionState
 from simulatte.layout.auto import outline_box, unit_vector
 from simulatte.layout.binding import ComponentKind, node_input, pending, register_kind
 from simulatte.layout.errors import LayoutError
@@ -96,10 +96,7 @@ class StagingArea(Holder, Entity, kind="staging_area"):
 
     state_schema: ClassVar[StateSchema] = StateSchema(
         {
-            "pallets": FieldSpec("str", collection="map"),
-            "skus": FieldSpec("str", collection="map"),
-            "reserved": FieldSpec("str", collection="map"),
-            "exits": FieldSpec("str", collection="map"),
+            **POSITION_FIELDS,
             "capacity": FieldSpec("int"),
             "rows": FieldSpec("int"),
             "columns": FieldSpec("int"),
@@ -391,22 +388,8 @@ class StagingArea(Holder, Entity, kind="staging_area"):
         Returns:
             The state, a mapping from field name to value, as events and traces record it.
         """
-        pallets: dict[str, str] = {}
-        skus: dict[str, str] = {}
-        reserved: dict[str, str] = {}
-        exits: dict[str, str] = {}
-        for position in self.positions:  # none yet while the entity is being attached
-            if (pallet := position.pallet) is not None:
-                pallets[position.id], skus[position.id] = pallet.id, pallet.sku.id
-            if (mission := position.reserved_by) is not None:
-                reserved[position.id] = mission.id
-            if (mission := position.exit_reserved_by) is not None:
-                exits[position.id] = mission.id
         return {
-            "pallets": pallets,
-            "skus": skus,
-            "reserved": reserved,
-            "exits": exits,
+            **self._positions_state(),
             "capacity": self.capacity,
             "rows": self.rows,
             "columns": self.columns,

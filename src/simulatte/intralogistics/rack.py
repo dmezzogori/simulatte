@@ -22,7 +22,7 @@ from simulatte._wire import wire_float
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.events import Deltas
 from simulatte.intralogistics.control import register_rules
-from simulatte.intralogistics.pallet import Holder, Operation, Phase, Position, Service
+from simulatte.intralogistics.pallet import POSITION_FIELDS, Holder, Operation, Phase, Position, Service
 from simulatte.layout.auto import outline_box, unit_vector
 from simulatte.layout.binding import ComponentKind, node_input, pending, readonly, register_kind
 from simulatte.layout.errors import LayoutError
@@ -104,10 +104,7 @@ class Rack(Holder, Entity, kind="rack"):
 
     state_schema: ClassVar[StateSchema] = StateSchema(
         {
-            "pallets": FieldSpec("str", collection="map"),
-            "skus": FieldSpec("str", collection="map"),
-            "reserved": FieldSpec("str", collection="map"),
-            "exits": FieldSpec("str", collection="map"),
+            **POSITION_FIELDS,
             "serving": FieldSpec("str", collection="map"),
             "capacity": FieldSpec("int"),
             "levels": FieldSpec("float", collection="list"),
@@ -412,22 +409,8 @@ class Rack(Holder, Entity, kind="rack"):
         Returns:
             The state, a mapping from field name to value, as events and traces record it.
         """
-        pallets: dict[str, str] = {}
-        skus: dict[str, str] = {}
-        reserved: dict[str, str] = {}
-        exits: dict[str, str] = {}
-        for position in self.positions:  # none yet while the entity is being attached
-            if (pallet := position.pallet) is not None:
-                pallets[position.id], skus[position.id] = pallet.id, pallet.sku.id
-            if (mission := position.reserved_by) is not None:
-                reserved[position.id] = mission.id
-            if (mission := position.exit_reserved_by) is not None:
-                exits[position.id] = mission.id
         return {
-            "pallets": pallets,
-            "skus": skus,
-            "reserved": reserved,
-            "exits": exits,
+            **self._positions_state(),
             "serving": dict(self._serving),
             "capacity": self.capacity,
             "levels": [wire_float(height) for height in self.levels],

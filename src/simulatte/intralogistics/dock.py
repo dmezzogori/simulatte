@@ -18,7 +18,7 @@ from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.events import Deltas
 from simulatte.intralogistics.control import Trigger, raise_on, register_rules
 from simulatte.intralogistics.events import TruckArrived, TruckDeparted
-from simulatte.intralogistics.pallet import Holder, Operation, Phase, Position, Service, remove_pallet
+from simulatte.intralogistics.pallet import POSITION_FIELDS, Holder, Operation, Phase, Position, Service, remove_pallet
 from simulatte.intralogistics.speed import KinematicProfile
 from simulatte.layout.auto import facility_direction, outline_box
 from simulatte.layout.binding import ComponentKind, node_input, pending, readonly, register_kind
@@ -170,10 +170,7 @@ class Truck(Holder, Entity, kind="truck"):
 
     state_schema: ClassVar[StateSchema] = StateSchema(
         {
-            "pallets": FieldSpec("str", collection="map"),
-            "skus": FieldSpec("str", collection="map"),
-            "reserved": FieldSpec("str", collection="map"),
-            "exits": FieldSpec("str", collection="map"),
+            **POSITION_FIELDS,
             "capacity": FieldSpec("int"),
             "dock": FieldSpec("str"),
             "inside": FieldSpec("str", nullable=True),
@@ -394,23 +391,9 @@ class Truck(Holder, Entity, kind="truck"):
         Returns:
             The state, a mapping from field name to value, as events and traces record it.
         """
-        pallets: dict[str, str] = {}
-        skus: dict[str, str] = {}
-        reserved: dict[str, str] = {}
-        exits: dict[str, str] = {}
-        for position in self.positions:  # none yet while the entity is being attached
-            if (pallet := position.pallet) is not None:
-                pallets[position.id], skus[position.id] = pallet.id, pallet.sku.id
-            if (mission := position.reserved_by) is not None:
-                reserved[position.id] = mission.id
-            if (mission := position.exit_reserved_by) is not None:
-                exits[position.id] = mission.id
         inside = self._inside
         return {
-            "pallets": pallets,
-            "skus": skus,
-            "reserved": reserved,
-            "exits": exits,
+            **self._positions_state(),
             "capacity": self.capacity,
             "dock": self.dock.id,
             "inside": None if inside is None else inside.id,
