@@ -30,8 +30,7 @@ look up an argument or the id of a generated node.
 - `passing=True` lets opposite traffic pass on the arc, under traffic control at the cost of a
   [passing speed](traffic.md#passing-speed) when the controller has one.
 - `speed_limit` is positive and finite, and caps the speed on the arc.
-- `graph.length(u, v)` and `graph.path_length(path)` use the travelled length; `distance` and
-  `path_distance` the straight line.
+- `graph.length(u, v)` and `graph.path_length(path)` give the travelled length.
 - `graph.subdivide(max_length)` returns a graph whose longer arcs are cut into equal pieces. It refuses a
   graph that a layout built.
 - Two nodes at the same position cannot be joined. Model a lift or a transfer point as a small offset between

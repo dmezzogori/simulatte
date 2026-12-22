@@ -2,31 +2,29 @@
 
 from __future__ import annotations
 
-import heapq
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
-from simulatte.intralogistics.graph import LayoutGraph
+from simulatte.intralogistics.graph import arc_direction
 from simulatte.intralogistics.route_search import (
-    _BUILT_IN_VIEWS,
     DEFAULT_MAX_STATES,
     LengthSearch,
     SearchStates,
     TimedSearch,
     TurningSearch,
-    continued,
-    reusable,
+    index_of,
 )
 from simulatte.intralogistics.speed import KinematicProfile
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Sequence
+    from collections.abc import Sequence
 
     from simulatte.intralogistics.agv import AGV, AGVType
-    from simulatte.intralogistics.graph import Arc, Node
+    from simulatte.intralogistics.graph import Node
     from simulatte.intralogistics.kinematics import Kinematics
     from simulatte.intralogistics.network import Resource
+    from simulatte.intralogistics.route_search import Allowed, Penalty
     from simulatte.intralogistics.traffic import TrafficView
 
 
@@ -93,16 +91,6 @@ _HEADING_TOLERANCE = 1e-9
 """Heading changes below this many radians are taken as 0."""
 
 
-def arc_direction(source: Node, target: Node) -> float:
-    """The direction of the chord from `source` to `target` in radians.
-
-    The two nodes of an arc of a resolved network never share a position, so
-    every such arc has a direction. For two nodes at one position, which a graph built by hand and given to a router
-    directly can still hold, it returns 0.0, the ``atan2`` of a zero vector.
-    """
-    return math.atan2(target.y - source.y, target.x - source.x)
-
-
 def heading_change(heading: float, direction: float) -> float:
     """The change in ``[0, pi]`` from `heading` to `direction`. A change below :data:`_HEADING_TOLERANCE` is 0: rounding
     in the coordinates of collinear nodes is not a turn."""
@@ -126,122 +114,24 @@ def heading_changes(nodes: Sequence[Node], heading: float | None) -> tuple[float
     return tuple(changes)
 
 
-class _Leg:
-    """The leg from `source` to `target` of a graph that is not exactly a :class:`LayoutGraph`, whose ``length`` asks
-    the graph's own ``length`` when it is read: a search reads it where the search over such a graph always called
-    ``graph.length``."""
-
-    __slots__ = ("graph", "source", "target")
-
-    def __init__(self, graph: LayoutGraph, source: Node, target: Node) -> None:
-        self.graph, self.source, self.target = graph, source, target
-
-    @property
-    def length(self) -> float:
-        return self.graph.length(self.source, self.target)
-
-
-def _outgoing(graph: LayoutGraph) -> Callable[[Node], Iterable[tuple[Node, Any]]]:
-    """How a search reads the legs leaving a node of `graph`: ``graph.outgoing`` for a graph that is exactly a
-    :class:`LayoutGraph`; for any other graph object (a subclass, which may answer ``neighbors`` or ``length``
-    differently, or an object that only has those two) ``graph.neighbors`` once per expansion, each neighbour with a
-    :class:`_Leg` that asks ``graph.length`` when its length is read."""
-    if type(graph) is LayoutGraph:
-        return graph.outgoing
-
-    def legs(node: Node) -> list[tuple[Node, _Leg]]:
-        return [(neighbor, _Leg(graph, node, neighbor)) for neighbor in graph.neighbors(node)]
-
-    return legs
-
-
-def shortest_path(
-    graph: LayoutGraph,
-    origin: Node,
-    destination: Node,
-    *,
-    allowed: Callable[[Node, Node], bool] | None = None,
-    heuristic: bool = False,
-    weight: Callable[[Node, Node], float] | None = None,
-    penalty: Callable[[Node, Node, float], float] | None = None,
-) -> tuple[tuple[Node, ...], float] | None:
-    """The path of least summed arc length, or ``None``; ties break by node id.
-
-    ``allowed(u, v)`` returning false excludes the leg from ``u`` to ``v``. With ``heuristic`` the search is A* with
-    the chord distance to the destination, which never overestimates because an arc is never shorter than its chord.
-    ``weight(u, v)``, non-negative, replaces the arc length as the cost of a leg; it is not meant for ``heuristic``,
-    whose estimate is a length. ``penalty(u, v, t)``, non-negative, is added to the cost of the leg from ``u`` to ``v``
-    when it is expanded at the accumulated cost ``t``; infinite excludes the leg. A penalty makes the answer a
-    heuristic: a leg costs differently at different ``t``, which a shortest-path search does not account for.
-    """
-    if origin == destination:
-        return (origin,), 0.0
-
-    def estimate(node: Node) -> float:
-        return math.hypot(destination.x - node.x, destination.y - node.y) if heuristic else 0.0
-
-    outgoing = _outgoing(graph)
-    best: dict[Node, float] = {origin: 0.0}
-    previous: dict[Node, Node] = {}
-    heap: list[tuple[float, str, float, Node]] = [(estimate(origin), origin.id, 0.0, origin)]
-    while heap:
-        _, _, cost, node = heapq.heappop(heap)
-        if node == destination:
-            path = [node]
-            while path[-1] in previous:
-                path.append(previous[path[-1]])
-            path.reverse()
-            return tuple(path), cost
-        if cost > best[node]:
-            continue
-        for neighbor, arc in outgoing(node):
-            if allowed is not None and not allowed(node, neighbor):
-                continue
-            extra = 0.0 if penalty is None else penalty(node, neighbor, cost)
-            if extra == math.inf:
-                continue
-            new_cost = cost + (arc.length if weight is None else weight(node, neighbor)) + extra
-            if new_cost < best.get(neighbor, math.inf):
-                best[neighbor] = new_cost
-                previous[neighbor] = node
-                heapq.heappush(heap, (new_cost + estimate(neighbor), neighbor.id, new_cost, neighbor))
-    return None
-
-
 class ShortestDistanceRouter:
     """Router whose cost is the length of the route; the default router of a fleet.
 
     It minimises the summed length of the arcs, and ties break by node id. A leg that needs an avoided resource, or
     enters an avoided node, is excluded.
 
-    With ``"dijkstra"`` the router keeps the search from an origin and continues it for the next destination asked
-    from there; the answer is the one a new search gives. The kept searches hold up to about 25 MB per 1,000 nodes
-    with the default `max_states`: pass a smaller one for a large graph.
+    The router keeps the search from an origin and continues it for the next destination asked from there; the answer
+    is the one a new search gives. The kept searches of a graph hold up to about 25 MB per 1,000 nodes with the default
+    `max_states`: pass a smaller one for a large graph.
 
     Args:
-        algorithm: ``"dijkstra"``, or ``"astar"`` for A* with the straight-line distance, which keeps no search.
-        max_states: The most searches the router keeps, the least recently used discarded beyond it; 0 keeps none.
-
-    Raises:
-        ValueError: `algorithm` is neither of the two.
+        max_states: The most searches the router keeps on one graph, the least recently used discarded beyond it; 0
+            keeps none.
     """
 
-    # A request is answered from a kept search only when it avoids nothing and is made on a built-in view of a
-    # layout-built graph, from the graph's own node.
-    # Memory of the kept searches, measured with tracemalloc on CPython 3.14 on lattices of 2,562 to 22,562 nodes: a
-    # search by length takes 21 to 22 bytes per node settled everywhere, the kept costs included, and at most 24.7 at
-    # any point. A kept search also keeps the cost of each route it has answered, so a destination asked again gets the
-    # float computed the first time, not a new sum. A graph searched also holds, shared by its searches, an index of 270
-    # to 305 bytes per node.
+    _states: SearchStates | None = None  # None for a subclass that does not call this constructor
 
-    _states: SearchStates[LengthSearch] | None = None  # None for a subclass that does not call this constructor
-
-    def __init__(
-        self, algorithm: Literal["dijkstra", "astar"] = "dijkstra", *, max_states: int = DEFAULT_MAX_STATES
-    ) -> None:
-        if algorithm not in ("dijkstra", "astar"):
-            raise ValueError(f"unknown algorithm {algorithm!r}")
-        self.algorithm = algorithm
+    def __init__(self, *, max_states: int = DEFAULT_MAX_STATES) -> None:
         self._states = SearchStates(max_states)
 
     def route(self, request: RouteRequest, view: TrafficView) -> Route | None:
@@ -256,64 +146,59 @@ class ShortestDistanceRouter:
         """
         return self._route(request, view, None)
 
-    def _route(
-        self, request: RouteRequest, view: TrafficView, penalty: Callable[[Node, Node, float], float] | None
-    ) -> Route | None:
-        """The route with `penalty` added to the cost of each leg (see :func:`shortest_path`), for
-        :class:`CongestionAwareRouter`; its cost is the path length plus the penalties of its legs."""
-        return self._search(request, view, penalty, self._states)
+    def _route(self, request: RouteRequest, view: TrafficView, penalty: Penalty | None) -> Route | None:
+        """The route with `penalty` added to the cost of each leg, for :class:`CongestionAwareRouter`; its cost is the
+        path length plus the penalties of its legs."""
+        return _search(request, view, penalty, self._states, None)
 
-    def _search(
-        self,
-        request: RouteRequest,
-        view: TrafficView,
-        penalty: Callable[[Node, Node, float], float] | None,
-        states: SearchStates[LengthSearch] | None,
-    ) -> Route | None:
-        """:meth:`_route`, continuing a search kept in `states` where the request allows it (no penalty, Dijkstra,
-        :func:`~simulatte.intralogistics.route_search.reusable`)."""
-        graph = view.graph
-        if (
-            penalty is None
-            and states is not None
-            and states.max_states
-            and self.algorithm == "dijkstra"
-            and reusable(graph, request, view)
-        ):
-            origin = request.origin
-            destination = request.destination
-            found = continued(
-                states,
-                graph,
-                ("dijkstra", id(origin)),
-                lambda: LengthSearch(graph, origin),
-                lambda search: search.reach(destination, graph.path_length),  # the cost computed once per destination
-            )
-            return None if found is None else Route(*found)
-        found = shortest_path(
-            graph,
-            request.origin,
-            request.destination,
-            allowed=_leg_filter(request.avoid, view),
-            heuristic=self.algorithm == "astar",
-            penalty=penalty,
-        )
-        if found is None:
-            return None
-        path = found[0]
+
+def _search(
+    request: RouteRequest,
+    view: TrafficView,
+    penalty: Penalty | None,
+    states: SearchStates | None,
+    timing: _Timing | None,
+) -> Route | None:
+    """The route of least time by `timing`, or of least length without one, plus the `penalty` of each leg.
+
+    The search is one kept in `states`, and kept again, for a request that avoids nothing, carries no penalty and starts
+    from a graph's own node (:func:`~simulatte.intralogistics.route_search.index_of`), if its timing has a key; any
+    other request has a search of its own."""
+    graph, origin, destination = view.graph, request.origin, request.destination
+    allowed = _leg_filter(request.avoid, view)
+    index, own = index_of(graph, origin)
+    key = None
+    if own and allowed is None and penalty is None and states is not None:
+        key = ("length", id(origin)) if timing is None else timing.key(origin)
+    kept = key is not None
+
+    def make() -> Any:
+        if timing is None:
+            return LengthSearch(index, origin, allowed, penalty, kept=kept)
+        if timing.turning:
+            return TurningSearch(index, origin, timing.heading, timing.agv_type, allowed, penalty, kept=kept)
+        return TimedSearch(index, origin, timing.agv_type, allowed, penalty, kept=kept)
+
+    def length_of(path: tuple[Node, ...]) -> float:
         cost = graph.path_length(path)  # an fsum, as every other user of route cost computes it
-        if penalty is not None:
-            extras, reached = [], 0.0
-            for u, v in zip(path, path[1:]):
-                extras.append(extra := penalty(u, v, reached))
-                reached = reached + graph.length(u, v) + extra  # as the search accumulated it
-            cost += math.fsum(extras)
-        return Route(path, cost)
+        if penalty is None:
+            return cost
+        extras, reached = [], 0.0
+        for u, v in zip(path, path[1:]):
+            extras.append(extra := penalty(u, v, reached))
+            reached = reached + graph.length(u, v) + extra  # as the search accumulated it
+        return cost + math.fsum(extras)
+
+    def ask(search: Any) -> tuple[tuple[Node, ...], float] | None:
+        return search.reach(destination, length_of if timing is None else timing)
+
+    found = states.continued(graph, key, make, ask) if kept and states is not None else ask(make())
+    return None if found is None else Route(*found)
 
 
-def _leg_filter(avoid: frozenset[Resource], view: TrafficView) -> Callable[[Node, Node], bool] | None:
-    """The `allowed` argument of :func:`shortest_path` for a request's `avoid`: a leg is excluded when its end node or
-    any resource of ``view.resources(u, v)`` is avoided; None when nothing is."""
+def _leg_filter(avoid: frozenset[Resource], view: TrafficView) -> Allowed | None:
+    """The `allowed` argument of a search for a request's `avoid`: a leg is left out when its end node or any resource
+    of ``view.resources(u, v)`` is avoided; None when nothing is."""
     if not avoid:
         return None
 
@@ -321,10 +206,6 @@ def _leg_filter(avoid: frozenset[Resource], view: TrafficView) -> Callable[[Node
         return v not in avoid and not any(resource in avoid for resource in view.resources(u, v))
 
     return allowed
-
-
-_State = tuple["Node", "Node | None"]
-"""A state of the turning search: a node and the node the arc that entered it came from (None at the origin)."""
 
 
 _EXACT_INT = 2**53
@@ -344,7 +225,7 @@ class _Timing:
     its ``turn_time`` only. An AGV at the origin is at rest too: the first turn costs ``turn_time`` only.
     """
 
-    def __init__(self, agv: AGV, load_weight: float, view: TrafficView) -> None:
+    def __init__(self, agv: AGV, load_weight: float) -> None:
         self.agv_type: AGVType = agv.agv_type
         self.profile = self.agv_type.speed_profile
         self.load_weight = load_weight
@@ -355,7 +236,6 @@ class _Timing:
             self.level = 1.0
         else:
             self.level = level / battery.capacity if battery.capacity > 0 else 0.0
-        self.view = view
         self.kin = (
             checked_limits(self.profile, load_weight, self.level)
             if isinstance(self.profile, KinematicProfile)
@@ -365,34 +245,7 @@ class _Timing:
         self.turn_time = self.agv_type.turn_time
         self.corner_speed = self.agv_type.corner_speed if self.kin is not None else None
         self.turning = self.turn_time is not None or self.corner_speed is not None
-        self._built_in_view = type(view) in _BUILT_IN_VIEWS
-        self.arcs: LayoutGraph | None = None  # the graph whose arcs are read, if any: see `read_arcs_of`
-        self._legs: dict[tuple[Node, Node], tuple[float, float]] = {}
-
-    def read_arcs_of(self, graph: LayoutGraph) -> None:
-        """Read the lengths and speed limits of the legs from the arcs of `graph`, the view's graph, where they are
-        the view's answers: when the view is exactly one of the two built-in views and the graph exactly a
-        :class:`LayoutGraph`. Otherwise (and until this is called) the view is asked."""
-        self.arcs = graph if self._built_in_view and type(graph) is LayoutGraph else None
-
-    def leg(self, u: Node, v: Node, arc: Arc | None = None) -> tuple[float, float]:
-        """The time of the arc from `u` to `v` and its speed cap ``min(v_max, speed_limit)`` (infinite if no limits).
-
-        The length and the speed limit are the view's. Where they are those of the arc (see :meth:`read_arcs_of`),
-        the arc is read instead: `arc` if the caller has it, else the graph's (off the graph, where there is none, the
-        view is asked and raises as it does)."""
-        leg = self._legs.get((u, v))
-        if leg is None:
-            graph = self.arcs
-            if graph is not None and arc is None:
-                arc = graph.arc_between(u, v)
-            if graph is not None and arc is not None:
-                length, limit = arc.length, arc.speed_limit
-                assert length is not None
-            else:
-                length, limit = self.view.length(u, v), self.view.speed_limit(u, v)
-            leg = self._legs[(u, v)] = self.time_of(length, limit)
-        return leg
+        self.heading = agv.heading
 
     def time_of(self, length: float, limit: float | None) -> tuple[float, float]:
         """The time of a leg of `length` and speed limit `limit` (None: none) and its speed cap ``min(v_max, limit)``
@@ -410,11 +263,12 @@ class _Timing:
             )
         return (time, math.inf)
 
-    def turn(self, angle: float | None, cap_in: float | None, cap_out: float) -> float:
-        """The time a turn of `angle` costs between arcs of caps `cap_in` (None: at rest) and `cap_out`; an unknown
-        angle turns for free."""
-        if angle is None:
+    def turn(self, heading: float | None, direction: float, cap_in: float | None, cap_out: float) -> float:
+        """The time of the turn from `heading` into a leg of `direction`, between arcs of caps `cap_in` (None: at rest)
+        and `cap_out`; from an unknown heading (None) it is free."""
+        if heading is None:
             return 0.0
+        angle = heading_change(heading, direction)
         wait = 0.0 if self.turn_time is None else checked_turning(self.agv_type, "turn_time", angle)
         if self.kin is None or cap_in is None:
             return wait
@@ -427,23 +281,9 @@ class _Timing:
             return wait
         return wait + (u - c) ** 2 / (2 * u) * (1 / self.kin.accel + 1 / self.kin.decel)
 
-    def step(
-        self, u: Node, v: Node, heading: float | None, cap_in: float | None, arc: Arc | None = None
-    ) -> tuple[float, float | None, float]:
-        """The cost of leaving `u` for `v` (along `arc`, if the caller has it) after entering it with `heading` and
-        speed cap `cap_in` (None at rest), and the heading and cap after the leg."""
-        time, cap = self.leg(u, v, arc)
-        direction = arc_direction(u, v)
-        return self.turn_from(heading, direction, cap_in, cap) + time, direction, cap
-
-    def turn_from(self, heading: float | None, direction: float, cap_in: float | None, cap_out: float) -> float:
-        """The time of the turn from `heading` (None: unknown) into a leg of `direction`, between arcs of caps `cap_in`
-        (None: at rest) and `cap_out`."""
-        return self.turn(None if heading is None else heading_change(heading, direction), cap_in, cap_out)
-
-    def key(self, origin: Node, heading: float | None) -> tuple[Any, ...] | None:
-        """The key of the kept search that answers this timing's requests from `origin` with `heading`: everything the
-        time of a leg or a turn depends on besides the graph, and last the types of its numbers.
+    def key(self, origin: Node) -> tuple[Any, ...] | None:
+        """The key of the kept search that answers this timing's requests from `origin`: everything the time of a leg or
+        a turn depends on besides the graph, and last the types of its numbers.
 
         - ``("timed", id(origin), v_max, types)``: limits, no turning model; a leg's time depends on ``v_max``.
         - ``("turning", id(origin), heading, id(agv_type), v_max, accel, decel, types)``: limits and a turning model; a
@@ -462,7 +302,7 @@ class _Timing:
         0 has no route, a ``decel`` of 0 is refused for a vehicle that can move); the two zeros of the heading give the
         same heading change.
         """
-        kin = self.kin
+        kin, heading = self.kin, self.heading
         if kin is None:
             numbers: tuple[Any, ...] = (self.load_weight, self.level)
             key: tuple[Any, ...] = ("profile", id(origin), heading if self.turning else None, id(self.agv_type))
@@ -480,84 +320,6 @@ class _Timing:
         if kin is None and any(number == 0.0 and math.copysign(1.0, number) < 0 for number in numbers):
             return None  # a load or a level of -0.0
         return (*key, *numbers, tuple(type(number) for number in counted))
-
-    def path_cost(
-        self,
-        nodes: Sequence[Node],
-        heading: float | None,
-        penalty: Callable[[Node, Node, float], float] | None = None,
-    ) -> float:
-        """The cost of the walk `nodes`, as the search accumulates it: each leg's time, then its `penalty`."""
-        cost, cap_in = 0.0, None
-        for u, v in zip(nodes, nodes[1:]):
-            before = cost
-            time, heading, cap_in = self.step(u, v, heading, cap_in)
-            cost += time
-            if penalty is not None:
-                cost += penalty(u, v, before)
-        return cost
-
-    def search(
-        self,
-        graph: LayoutGraph,
-        origin: Node,
-        destination: Node,
-        heading: float | None,
-        allowed: Callable[[Node, Node], bool] | None,
-        penalty: Callable[[Node, Node, float], float] | None = None,
-    ) -> tuple[tuple[Node, ...], float] | None:
-        """Dijkstra over the states (node, node the entering arc came from), for a turn costs by the arc that enters the
-        node. Ties break by cost, then node id, then the id of the node the entering arc came from. `penalty` is as for
-        :func:`shortest_path`; an excluded leg is not costed at all."""
-        outgoing = _outgoing(graph)
-        start: _State = (origin, None)
-        best: dict[_State, float] = {start: 0.0}
-        previous: dict[_State, _State] = {}
-        heap: list[tuple[float, str, str, _State]] = [(0.0, origin.id, "", start)]
-        while heap:
-            cost, _, _, state = heapq.heappop(heap)
-            node, before = state
-            if node == destination:
-                path = [node]
-                while state in previous:
-                    state = previous[state]
-                    path.append(state[0])
-                nodes = tuple(reversed(path))
-                if len(set(nodes)) != len(nodes):  # a perverse turn time made a loop pay: cut it, as a route is simple
-                    nodes = _without_loops(nodes)
-                    cost = self.path_cost(nodes, heading, penalty)
-                return nodes, cost
-            if cost > best[state]:
-                continue
-            if before is None:
-                entering, cap_in = heading, None
-            else:
-                entering, cap_in = arc_direction(before, node), self.leg(before, node)[1]
-            for neighbor, arc in outgoing(node):
-                if neighbor == before or (allowed is not None and not allowed(node, neighbor)):
-                    continue  # no simple route goes back to the node it came from
-                extra = 0.0 if penalty is None else penalty(node, neighbor, cost)
-                if extra == math.inf:
-                    continue
-                time, _, _ = self.step(node, neighbor, entering, cap_in, arc)
-                new_cost = cost + time + extra
-                key: _State = (neighbor, node)
-                if new_cost < best.get(key, math.inf):
-                    best[key] = new_cost
-                    previous[key] = state
-                    heapq.heappush(heap, (new_cost, neighbor.id, node.id, key))
-        return None
-
-
-def _without_loops(path: Sequence[Node]) -> tuple[Node, ...]:
-    """`path` with every loop cut at the first visit of the node it returns to."""
-    kept: list[Node] = []
-    for node in path:
-        if node in kept:
-            del kept[kept.index(node) + 1 :]
-        else:
-            kept.append(node)
-    return tuple(kept)
 
 
 def checked_limits(profile: KinematicProfile, load_weight: float, battery_level: float) -> Kinematics:
@@ -605,29 +367,20 @@ class FastestRouter:
 
     The router keeps one search per origin and continues it for the next request; the answer is the one a new search
     gives. ``limits``, ``corner_speed``, ``turn_time`` and ``travel_time`` must be pure functions. The kept searches
-    hold up to about 17 MB per 1,000 nodes with the default `max_states`, or 42 MB per 1,000 arcs with turns: pass a
-    smaller `max_states` for a large graph.
+    of a graph hold up to about 17 MB per 1,000 nodes with the default `max_states`, or 42 MB per 1,000 arcs with
+    turns: pass a smaller `max_states` for a large graph.
 
     Args:
-        max_states: The most searches the router keeps, the least recently used discarded beyond it; 0 keeps none.
+        max_states: The most searches the router keeps on one graph, the least recently used discarded beyond it; 0
+            keeps none.
     """
 
     # With turns, the route is the least-cost walk cut to a simple path, so it is not guaranteed to be the least-cost
     # simple path, and a node is never left for the node the vehicle came from. Ties break by node id. A search is
-    # kept for everything its times depend on, so vehicles whose limits follow the battery level give every level a
-    # search of its own.
-    # A request with a vehicle continues the search kept for everything its times depend on: for a profile with limits
-    # the origin and v_max, with a turning model also the heading at the origin, the AGV type, accel and decel; for a
-    # profile without limits the origin, the AGV type, the load, the battery level and, with a turning model, the
-    # heading. A request is answered from a kept search only if those values are floats or ints (an int and an equal
-    # float never share a search) and the load and the level are not -0.0; a request of CongestionAwareRouter that
-    # carries a penalty never is. Memory, measured with tracemalloc on CPython 3.14 on lattices of 2,562 to 22,562
-    # nodes: a search by time without a turning model takes 13 to 14 bytes per node settled everywhere and at most 16.7
-    # at any point, a search by length 21 to 22 and at most 24.7, and a search with a turning model 32 bytes per
-    # directed arc settled everywhere and at most 40.5. A graph searched by time also holds, shared by its searches, an
-    # index of 270 to 305 bytes per node and a table of about 210 bytes per arc.
+    # kept for everything its times depend on (`_Timing.key`), so vehicles whose limits follow the battery level give
+    # every level a search of its own.
 
-    _states: SearchStates[Any] | None = None  # None for a subclass that does not call this constructor
+    _states: SearchStates | None = None  # None for a subclass that does not call this constructor
 
     def __init__(self, *, max_states: int = DEFAULT_MAX_STATES) -> None:
         self._states = SearchStates(max_states)
@@ -649,50 +402,15 @@ class FastestRouter:
         """
         return self._route(request, view, None)
 
-    def _route(
-        self, request: RouteRequest, view: TrafficView, penalty: Callable[[Node, Node, float], float] | None
-    ) -> Route | None:
-        """The route with `penalty` added to the cost of each leg (see :func:`shortest_path`), for
-        :class:`CongestionAwareRouter`; its cost is the time plus the penalties of its legs."""
-        agv, origin, destination = request.agv, request.origin, request.destination
-        if agv is None or origin == destination:
-            return _BY_LENGTH._search(request, view, None, self._states if agv is None else None)
-        timing = _Timing(agv, request.load_weight, view)
-        if timing.stalled:
-            return None
-        graph = view.graph
-        states = self._states
-        if penalty is None and states is not None and states.max_states and reusable(graph, request, view):
-            heading = agv.heading
-            key = timing.key(origin, heading)
-            if key is not None:
-                agv_type = None if key[0] == "timed" else timing.agv_type  # kept alive while its id is in a key
-                make: Callable[[], TimedSearch | TurningSearch] = (
-                    (lambda: TurningSearch(graph, origin, heading, agv_type))
-                    if timing.turning
-                    else (lambda: TimedSearch(graph, origin, agv_type))
-                )
-                found = continued(states, graph, key, make, lambda search: search.reach(destination, timing))
-                return None if found is None else Route(*found)
-        allowed = _leg_filter(request.avoid, view)
-        timing.read_arcs_of(graph)
-        if timing.turning:
-            found = timing.search(graph, origin, destination, agv.heading, allowed, penalty)
-        else:
-            found = shortest_path(
-                graph,
-                origin,
-                destination,
-                allowed=allowed,
-                weight=lambda u, v: timing.leg(u, v)[0],
-                penalty=penalty,
-            )
-        return None if found is None else Route(*found)
-
-
-_BY_LENGTH = ShortestDistanceRouter(max_states=0)
-"""The search by length of :class:`FastestRouter`'s requests that are routed by length; it keeps no search itself, a
-fastest router keeps its own."""
+    def _route(self, request: RouteRequest, view: TrafficView, penalty: Penalty | None) -> Route | None:
+        """The route with `penalty` added to the cost of each leg, for :class:`CongestionAwareRouter`; its cost is the
+        time plus the penalties of its legs."""
+        if request.agv is None:
+            return _search(request, view, None, self._states, None)
+        if request.origin == request.destination:
+            return Route((request.origin,), 0.0)
+        timing = _Timing(request.agv, request.load_weight)
+        return None if timing.stalled else _search(request, view, penalty, self._states, timing)
 
 
 class _Congestion:

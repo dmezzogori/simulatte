@@ -212,7 +212,7 @@ def test_explicit_direction_deduplication_and_limits():
             generate_base_network(values({"type": "explicit", "nodes": nodes, "arcs": arcs}), limits=limits)
 
 
-def test_frozen_graph_is_canonical_readonly_and_preserves_neighbor_order():
+def test_frozen_graph_is_canonical_and_preserves_neighbor_order():
     from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 
     a, b, c = Node("A", 0, 0), Node("B", 1, 0), Node("C", 0, 1)
@@ -224,10 +224,6 @@ def test_frozen_graph_is_canonical_readonly_and_preserves_neighbor_order():
     before = tuple(graph._adjacency)
     assert graph.neighbors(unknown) == [] and graph.arc_between(unknown, a) is None
     assert tuple(graph._adjacency) == before
-    with pytest.raises(TypeError):
-        graph._adjacency[a][b] = Arc(a, b)
-    with pytest.raises(TypeError):
-        graph._nodes[a] = None
     for nodes, arcs, message in [
         ([a, a], [], "duplicate node"),
         ([a, b], [Arc(Node("A", 0, 0), b, False)], "canonical"),

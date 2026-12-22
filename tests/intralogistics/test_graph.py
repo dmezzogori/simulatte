@@ -1,9 +1,6 @@
 from __future__ import annotations
 
 import math
-import operator
-from collections.abc import Callable
-from typing import Any
 
 import pytest
 
@@ -79,19 +76,6 @@ class TestLayoutGraph:
         assert graph.neighbors(n1) == [n2]
         assert graph.neighbors(n2) == []
 
-    def test_distance(self) -> None:
-        n1 = Node(id="A", x=0.0, y=0.0)
-        n2 = Node(id="B", x=3.0, y=4.0)
-        graph = LayoutGraph([n1, n2], [Arc(source=n1, target=n2)])
-        assert graph.distance(n1, n2) == pytest.approx(5.0)
-
-    def test_distance_not_connected_raises(self) -> None:
-        n1 = Node(id="A", x=0.0, y=0.0)
-        n2 = Node(id="B", x=1.0, y=0.0)
-        graph = LayoutGraph([n1, n2], [])
-        with pytest.raises(ValueError, match="not connected"):
-            graph.distance(n1, n2)
-
     def test_arc_between(self) -> None:
         nodes, graph = self._make_line_graph()
         arc = graph.arc_between(nodes[0], nodes[1])
@@ -125,26 +109,6 @@ class TestLayoutGraph:
         result2 = graph.nodes
         assert result1 == result2
         assert result1 is not graph._nodes
-
-
-class TestPathDistance:
-    def test_single_arc_distance(self) -> None:
-        n1 = Node(id="A", x=0.0, y=0.0)
-        n2 = Node(id="B", x=3.0, y=4.0)
-        assert LayoutGraph.path_distance([n1, n2]) == pytest.approx(5.0)
-
-    def test_multi_arc_distance(self) -> None:
-        n1 = Node(id="A", x=0.0, y=0.0)
-        n2 = Node(id="B", x=3.0, y=0.0)
-        n3 = Node(id="C", x=3.0, y=4.0)
-        assert LayoutGraph.path_distance([n1, n2, n3]) == pytest.approx(7.0)
-
-    def test_single_node_returns_zero(self) -> None:
-        n1 = Node(id="A", x=0.0, y=0.0)
-        assert LayoutGraph.path_distance([n1]) == 0.0
-
-    def test_empty_path_returns_zero(self) -> None:
-        assert LayoutGraph.path_distance([]) == 0.0
 
 
 class TestArcLength:
@@ -204,7 +168,6 @@ class TestArcLength:
         graph = LayoutGraph([a, b, c], [Arc(a, b, length=2.0), Arc(b, c)])
         assert graph.path_length([a, b, c]) == 3.0
         assert graph.path_length([a]) == 0.0
-        assert graph.distance(a, b) == 1.0
 
 
 class TestSubdivide:
@@ -270,8 +233,7 @@ class TestSubdivide:
 
 
 class TestLayoutBuiltGraphIsReadOnly:
-    """A graph built by the layout resolves its adjacency into containers that refuse every change, and its lookups cost
-    what an explicit graph's do."""
+    """No public name of a graph built by the layout changes it, and asking for an unknown node does not either."""
 
     def _frozen(self) -> tuple[Node, Node, Node, LayoutGraph]:
         a, b, c = Node("A", 0.0, 0.0), Node("B", 1.0, 0.0), Node("C", 0.0, 1.0)
@@ -281,42 +243,6 @@ class TestLayoutBuiltGraphIsReadOnly:
             c,
             LayoutGraph._from_layout([a, b, c], [Arc(a, c, False, 2), Arc(a, b, False, 1), Arc(b, a, False, 3)]),
         )
-
-    def test_every_mutation_of_the_nodes_and_the_adjacency_raises(self) -> None:
-        a, b, c, graph = self._frozen()
-        extra = Arc(c, a, False)
-        containers: list[Any] = [graph._nodes, graph._adjacency, graph._adjacency[a], graph._adjacency[b]]
-        mutations: list[Callable[[Any], object]] = [
-            lambda d: operator.setitem(d, a, extra),
-            lambda d: operator.delitem(d, a),
-            lambda d: d.clear(),
-            lambda d: d.__init__({c: extra}),
-            lambda d: d.pop(a, None),
-            lambda d: d.popitem(),
-            lambda d: d.setdefault(c, extra),
-            lambda d: d.update({c: extra}),
-            lambda d: operator.ior(d, {c: extra}),
-        ]
-        snapshot = (dict(graph._nodes), {node: dict(edges) for node, edges in graph._adjacency.items()})
-        for container in containers:
-            for mutate in mutations:
-                with pytest.raises(TypeError, match="read-only"):
-                    mutate(container)
-        assert (dict(graph._nodes), {node: dict(edges) for node, edges in graph._adjacency.items()}) == snapshot
-        assert graph.nodes == (a, b, c)
-
-    def test_the_plain_containers_the_lookups_read_agree_with_the_read_only_ones(self) -> None:
-        a, b, c, graph = self._frozen()
-        assert type(graph._lookup) is dict and all(type(edges) is dict for edges in graph._lookup.values())
-        assert list(graph._lookup) == list(graph._adjacency) == list(graph._nodes) == [a, b, c]
-        for node in graph._adjacency:
-            assert list(graph._lookup[node].items()) == list(graph._adjacency[node].items())
-            assert graph.neighbors(node) == list(graph._adjacency[node])
-            for other in graph._nodes:
-                assert graph.arc_between(node, other) is graph._adjacency[node].get(other)
-        assert not any(plain is shown for plain, shown in zip(graph._lookup.values(), graph._adjacency.values()))
-        explicit = LayoutGraph([a, b], [Arc(a, b)])
-        assert explicit._lookup is explicit._adjacency  # a graph written by the user reads what it shows
 
     def test_the_public_surface_does_not_change_it(self) -> None:
         a, b, c, graph = self._frozen()
@@ -342,7 +268,7 @@ class TestLayoutBuiltGraphIsReadOnly:
     def test_a_graph_written_by_the_user_stays_mutable(self) -> None:
         a, b = Node("A", 0.0, 0.0), Node("B", 1.0, 0.0)
         graph = LayoutGraph([a, b], [Arc(a, b)])
-        graph._adjacency[a].clear()  # as before: only layout-built graphs refuse
+        graph._adjacency[a].clear()  # no public name changes it
         assert graph.neighbors(a) == []
         assert graph.subdivide(0.5).nodes[:2] == (a, b)
 

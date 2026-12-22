@@ -446,9 +446,6 @@ def _checked_idle_run(
     def builtin() -> Any:
         if "weighted" in variants and router == "congestion":
             return CongestionAwareRouter(base=ShortestDistanceRouter(), wait_weight=WEIGHTED_WAIT_WEIGHT)
-        if "astar" in variants and router != "fastest":
-            astar = ShortestDistanceRouter("astar")
-            return astar if router == "shortest" else CongestionAwareRouter(base=astar)
         return {"shortest": ShortestDistanceRouter, "fastest": FastestRouter, "congestion": CongestionAwareRouter}[
             router
         ]()

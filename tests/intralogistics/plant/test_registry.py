@@ -103,7 +103,7 @@ def test_policy_takes_parameters() -> None:
     """``policy(slot, name, **params)`` passes the parameters to the class."""
     charging = policy("charging", "ThresholdThenFull", threshold=0.3)
     assert isinstance(charging, ThresholdThenFull) and charging.threshold == 0.3
-    assert policy("routing", "ShortestDistanceRouter", algorithm="astar").algorithm == "astar"
+    assert policy("routing", "ShortestDistanceRouter", max_states=7)._states.max_states == 7
 
 
 def test_energy_aware_by_name_takes_the_plants_reserve() -> None:

@@ -29,15 +29,6 @@ class ReservationView:
     def graph(self) -> LayoutGraph:
         return self._controller.network.graph
 
-    def length(self, u: Node, v: Node) -> float:
-        return self.graph.length(u, v)
-
-    def speed_limit(self, u: Node, v: Node) -> float | None:
-        arc = self.graph.arc_between(u, v)
-        if arc is None:
-            raise ValueError(f"Nodes {u.id} and {v.id} are not connected by an arc")
-        return arc.speed_limit
-
     def capacity(self, node: Node) -> int:
         return self._controller.network.capacity(node)
 

@@ -34,10 +34,9 @@ A router has one method, `route(request, view)`, which returns a `Route` or `Non
 
 ## ShortestDistanceRouter
 
-`ShortestDistanceRouter(algorithm="dijkstra", *, max_states=1024)`
+`ShortestDistanceRouter(*, max_states=1024)`
 
-Minimises the summed travelled length of the arcs. Ties break by node id. `algorithm="astar"` searches with
-A*.
+Minimises the summed travelled length of the arcs. Ties break by node id.
 
 ## FastestRouter
 
@@ -83,8 +82,10 @@ lists them.
 the next request can use it; the answers are the same as without it. `ShortestDistanceRouter` keeps one
 search per origin, and `FastestRouter` one per origin and per value of what its times depend on, such as the
 vehicle's maximum speed. A request that avoids something is searched afresh and not kept.
-`max_states` is the most searches a router keeps, 1,024 by default, the least recently used discarded first;
-`0` keeps none. Lower it when memory matters on a large network.
+
+`max_states` is the most searches a router keeps on one network, 1,024 by default, the least recently used
+discarded first; `0` keeps none. A router that serves several environments keeps up to that many for each, as long
+as the environment's network exists. Lower it when memory matters on a large network.
 
 ## The cost of a decision
 
@@ -97,9 +98,9 @@ The stock slots rank candidates by route cost and ask the router for each candid
 | `ThresholdThenFull`, `EnergyAware` | the vehicle's route to each station |
 | a rest or make-way move through the [standard search](traffic.md#the-standard-search) | a route to every candidate node of the network |
 
-With the built-in routers the candidates asked from one origin share one search. A router of your own, A*,
-and a `CongestionAwareRouter` request that carries a penalty pay one search per candidate, which on a large
-network with frequent decisions can dominate the run time.
+With the built-in routers the candidates asked from one origin share one search. A router of your own, and a
+`CongestionAwareRouter` request that carries a penalty, pay one search per candidate, which on a large network with
+frequent decisions can dominate the run time.
 
 `benchmarks/large_fleet.py` runs 100 vehicles on a network of 2,562 nodes under `ReservationController` and
 is the place to measure a router of your own.
@@ -114,7 +115,7 @@ Any object with `route(request, view)` is a router.
   or NaN cost.
 - Honour `request.avoid`, resources and nodes: reroutes and the routes around staging rows depend on it.
 - Read the graph from `view.graph`. `LayoutGraph.outgoing(node)` gives the arcs leaving a node with their
-  targets, and `graph.length(u, v)` the travelled length.
+  targets, each arc with its `speed_limit`, and `graph.length(u, v)` the travelled length.
 - If the router keeps results between requests, key them by everything the answer depends on, keep nothing
   read from traffic, and bound what is kept.
 

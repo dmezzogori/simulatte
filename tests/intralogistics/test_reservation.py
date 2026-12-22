@@ -1300,11 +1300,10 @@ class TestView:
         view = w.controller.view
         n0, n1, n2 = w.nodes["N0"], w.nodes["N1"], w.nodes["N2"]
         assert w.declared is not None and view.graph is w.declared.canonical_graph()
-        assert view.length(n0, n1) == 10.0
-        assert view.speed_limit(n0, n1) == 1.5
-        assert view.speed_limit(n1, n2) is None
+        assert view.graph.length(n0, n1) == 10.0
+        assert [arc.speed_limit for _, arc in view.graph.outgoing(n1)] == [1.5, None]
         with pytest.raises(ValueError, match="not connected"):
-            view.speed_limit(n0, n2)
+            view.graph.length(n0, n2)
         assert view.capacity(n1) == 1
         assert view.resources(n0, n1) == (w.seg("N0", "N1"), n1)
         assert view.mean_hold(n1) == 0.0

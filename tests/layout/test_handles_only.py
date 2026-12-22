@@ -302,10 +302,8 @@ PHYSICAL = (
     "nodes",
     "neighbors",
     "arc_between",
-    "distance",
     "length",
     "path_length",
-    "path_distance",
     "shortest_path",
     "subdivide",
 )

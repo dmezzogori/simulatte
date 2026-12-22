@@ -21,7 +21,7 @@ import sys
 import time
 import weakref
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
@@ -40,7 +40,7 @@ from simulatte.intralogistics.route_search import (
     SearchStates,
     TimedSearch,
     TurningSearch,
-    reusable,
+    index_of,
 )
 from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
 from simulatte.intralogistics.traffic import Disposition, FreeFlowController, TrafficView, _FreeFlowView
@@ -92,6 +92,10 @@ def copy(node: Node) -> Node:
     return duplicate
 
 
+def length_search(graph: LayoutGraph, origin: Node) -> LengthSearch:
+    return LengthSearch(index_of(graph, origin)[0], origin)
+
+
 def path_to(search: LengthSearch, graph: LayoutGraph, destination: Node) -> tuple[Node, ...] | None:
     """The path `search` answers for `destination` (its cost computed by ``graph.path_length``)."""
     found = search.reach(destination, graph.path_length)
@@ -129,7 +133,7 @@ def test_a_continued_search_gives_the_oracles_path_in_any_order_of_destinations(
             "decreasing": [outside, *without, *reversed(by_distance)],
         }
         for name, order in orders.items():
-            search = LengthSearch(graph, origin)
+            search = length_search(graph, origin)
             for destination in order:
                 asked = (destination, copy(destination)) if name == "random" else (destination, destination)
                 for question in asked:
@@ -155,7 +159,7 @@ def test_the_sample_of_worlds_has_destinations_without_a_route() -> None:
     counted = 0
     for seed in WORLD_SEEDS[:40]:
         graph = world_graph(seed)
-        search = LengthSearch(graph, graph.nodes[0])
+        search = length_search(graph, graph.nodes[0])
         counted += sum(path_to(search, graph, node) is None for node in graph.nodes)
     assert counted > 0
 
@@ -173,7 +177,7 @@ def one_way() -> tuple[LayoutGraph, dict[str, Node]]:
 def test_a_destination_outside_the_graph_or_without_a_route_is_none_before_and_after_others() -> None:
     graph, n = one_way()
     outside, equal = Node("outside", 50.0, 50.0), copy(n["C"])
-    search = LengthSearch(graph, n["A"])
+    search = length_search(graph, n["A"])
     assert oracle_shortest_path(graph, n["A"], n["D"]) is None
     assert path_to(search, graph, n["D"]) is None and path_to(search, graph, outside) is None
     want = oracle_shortest_path(graph, n["A"], equal)
@@ -181,7 +185,7 @@ def test_a_destination_outside_the_graph_or_without_a_route_is_none_before_and_a
     assert same_path(path_to(search, graph, equal), want)
     assert same_path(path_to(search, graph, n["B"]), oracle_shortest_path(graph, n["A"], n["B"]))
     assert path_to(search, graph, n["D"]) is None and path_to(search, graph, outside) is None
-    later = LengthSearch(graph, n["A"])
+    later = length_search(graph, n["A"])
     assert same_path(path_to(later, graph, n["B"]), oracle_shortest_path(graph, n["A"], n["B"]))
     assert (
         path_to(later, graph, n["D"]) is None
@@ -193,17 +197,20 @@ def test_a_destination_outside_the_graph_or_without_a_route_is_none_before_and_a
 def test_a_search_from_an_equal_copy_starts_its_paths_with_the_copy_as_the_oracles_search_does() -> None:
     graph, n = built_mesh()
     origin = copy(n["N00"])
-    search = LengthSearch(graph, origin)
+    search = length_search(graph, origin)
     for node in graph.nodes:
         want = oracle_shortest_path(graph, origin, node)
         assert same_path(path_to(search, graph, node), want)
     assert path_to(search, graph, n["N00"]) == (origin,) and path_to(search, graph, n["N00"])[0] is origin  # type: ignore[index]
 
 
-def test_a_search_from_a_node_outside_the_graph_is_refused() -> None:
-    graph, _ = built_mesh()
-    with pytest.raises(ValueError, match="node 'nowhere' is not in the graph"):
-        LengthSearch(graph, Node("nowhere", 0.0, 0.0))
+def test_a_node_outside_the_graph_has_a_route_to_itself_only() -> None:
+    graph, n = built_mesh()
+    view, nowhere = free_view(graph), Node("nowhere", 0.0, 0.0)
+    for router, agv in ((ShortestDistanceRouter(), None), (FastestRouter(), None), (FastestRouter(), driver(cart()))):
+        assert ask(router, view, nowhere, copy(nowhere), agv=agv) == Route((nowhere,), 0.0)
+        assert ask(router, view, nowhere, n["N00"], agv=agv) is None
+        assert states_of(router) == 0
 
 
 def test_a_search_is_continued_only_as_far_as_the_farthest_destination_asked() -> None:
@@ -220,7 +227,7 @@ def test_a_search_is_continued_only_as_far_as_the_farthest_destination_asked() -
 
         return pop
 
-    search = LengthSearch(graph, origin)
+    search = length_search(graph, origin)
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(route_search, "heappop", counting(route_search.heappop, "continued"))
         patch.setattr(heapq, "heappop", counting(heapq.heappop, "oracle"))
@@ -241,9 +248,24 @@ def line_graph(name: str = "G") -> LayoutGraph:
     return LayoutGraph([a, b], [Arc(a, b)])
 
 
+def get(states: SearchStates, graph: LayoutGraph, key: Any, value: Any) -> Any:
+    """The state of `key` on `graph`, `value` if there is none."""
+    return states.continued(graph, key, lambda: value, lambda state: state)
+
+
+def collect_until(done: Callable[[], bool]) -> bool:
+    """Collect garbage until `done`, at most ten times: whether it became so. A collector that traces may take more than
+    one collection to free an object and to tell its weak references."""
+    for _ in range(10):
+        if done():
+            return True
+        gc.collect()
+    return done()
+
+
 class TestSearchStates:
     def test_a_state_is_made_once_per_key_and_kept(self) -> None:
-        states: SearchStates[object] = SearchStates(4)
+        states = SearchStates(4)
         graph = line_graph()
         made: list[object] = []
 
@@ -251,102 +273,109 @@ class TestSearchStates:
             made.append(object())
             return made[-1]
 
-        first = states.get(graph, ("k", 1), make)
-        assert states.get(graph, ("k", 1), make) is first and made == [first] and len(states) == 1
-        assert states.get(graph, ("k", 2), make) is not first and len(states) == 2
+        def asked(key: Any) -> object:
+            return states.continued(graph, key, make, lambda state: state)
+
+        first = asked(("k", 1))
+        assert asked(("k", 1)) is first and made == [first] and len(states) == 1
+        assert asked(("k", 2)) is not first and len(states) == 2
 
     def test_the_least_recently_used_state_is_discarded_beyond_the_bound(self) -> None:
-        states: SearchStates[str] = SearchStates(3)
+        states = SearchStates(3)
         graph = line_graph()
         for key in "abc":
-            states.get(graph, key, lambda key=key: key)
-        states.get(graph, "a", lambda: "again")  # a is now the most recently used
-        states.get(graph, "d", lambda: "d")
+            get(states, graph, key, key)
+        get(states, graph, "a", "again")  # a is now the most recently used
+        get(states, graph, "d", "d")
         assert len(states) == 3
-        assert states.get(graph, "b", lambda: "b made again") == "b made again"  # b went, not a
-        assert states.get(graph, "a", lambda: "a made again") == "a"
-        assert states.get(graph, "c", lambda: "c made again") == "c made again"  # c went when b came back
+        assert get(states, graph, "b", "b made again") == "b made again"  # b went, not a
+        assert get(states, graph, "a", "a made again") == "a"
+        assert get(states, graph, "c", "c made again") == "c made again"  # c went when b came back
 
-    def test_the_bound_counts_the_states_of_every_graph(self) -> None:
-        states: SearchStates[str] = SearchStates(2)
+    def test_the_bound_counts_the_states_of_each_graph(self) -> None:
+        states = SearchStates(2)
         one, two = line_graph("one"), line_graph("two")
-        assert states.get(one, "k", lambda: "one") == "one"
-        assert states.get(two, "k", lambda: "two") == "two"  # the same key on another graph is another state
+        assert get(states, one, "k", "one") == "one"
+        assert get(states, two, "k", "two") == "two"  # the same key on another graph is another state
         assert len(states) == 2
-        states.get(two, "l", lambda: "two l")
-        assert len(states) == 2 and states.get(one, "k", lambda: "one again") == "one again"
+        for key in "lm":
+            get(states, two, key, f"two {key}")
+        assert len(states) == 3 and get(states, one, "k", "one again") == "one"
+        assert get(states, two, "k", "two again") == "two again"
 
-    @pytest.mark.parametrize("first", ["len", "get", "discard"])
+    @pytest.mark.parametrize("first", ["len", "get"])
     def test_the_states_of_a_graph_go_with_the_graph(self, first: str) -> None:
-        """They are dropped at the next use of the store, whichever it is."""
-        states: SearchStates[str] = SearchStates(8)
+        states = SearchStates(8)
         kept, dropped = line_graph("kept"), line_graph("dropped")
         for key in "abc":
-            states.get(dropped, key, lambda key=key: key)
-        states.get(kept, "a", lambda: "kept")
-        assert len(states) == 4 and len(states._watches) == 2
+            get(states, dropped, key, key)
+        get(states, kept, "a", "kept")
+        assert len(states) == 4 and len(states._states) == 2
         del dropped
-        gc.collect()
+        assert collect_until(lambda: len(states._states) == 1)
         if first == "get":
-            assert states.get(kept, "b", lambda: "b") == "b" and len(states._states) == 2
-        elif first == "discard":
-            states.discard(kept, "b")
-            assert len(states._states) == 1
-        assert len(states) == len(states._states) == (2 if first == "get" else 1)
-        assert states.get(kept, "a", lambda: "made again") == "kept" and len(states._watches) == 1
+            assert get(states, kept, "b", "b") == "b"
+        assert len(states) == (2 if first == "get" else 1)
+        assert get(states, kept, "a", "made again") == "kept" and len(states._states) == 1
 
     def test_a_store_that_is_collected_before_its_graph_leaves_the_graph_alone(self) -> None:
         graph = line_graph()
-        states: SearchStates[str] = SearchStates(2)
-        states.get(graph, "a", lambda: "a")
+        states = SearchStates(2)
+        get(states, graph, "a", "a")
         del states
         gc.collect()
         del graph
         gc.collect()  # the graph's callback finds no store
 
-    def test_a_discarded_state_is_made_again(self) -> None:
-        states: SearchStates[str] = SearchStates(2)
+    def test_a_state_whose_request_raised_is_made_again(self) -> None:
+        states = SearchStates(2)
         graph, other = line_graph(), line_graph("other")
-        states.get(graph, "a", lambda: "a")
-        states.discard(graph, "a")
-        states.discard(graph, "never made")
-        states.discard(other, "a")  # a graph the store has never seen
-        assert len(states) == 0 and states.get(graph, "a", lambda: "made again") == "made again"
 
-    def test_take_removes_a_state_and_put_keeps_it_as_the_most_recently_used(self) -> None:
-        states: SearchStates[str] = SearchStates(2)
-        graph, other = line_graph(), line_graph("other")
-        assert states.take(other, "a") is None  # a graph the store has never seen
-        states.put(graph, "a", "a")
-        states.put(graph, "b", "b")
-        assert states.take(graph, "a") == "a" and states.take(graph, "a") is None and len(states) == 1
-        states.put(graph, "a", "a again")
-        states.put(graph, "b", "b again")  # in place of the one there, and now the most recently used
-        states.put(graph, "c", "c")  # beyond the bound: "a again" goes
-        assert len(states) == 2 and states.take(graph, "a") is None
-        assert states.take(graph, "b") == "b again" and states.take(graph, "c") == "c"
-        empty: SearchStates[str] = SearchStates(0)
-        empty.put(graph, "a", "a")
-        assert len(empty) == 0 and empty.take(graph, "a") is None
+        def refuse(state: str) -> None:
+            raise ArithmeticError(state)
 
-    def test_a_graph_collected_between_take_and_put_loses_its_states_at_the_put(self) -> None:
-        """A request's user code can run between the two; the states of a graph collected then are dropped at the
-        put, as at any other use of the store."""
-        states: SearchStates[str] = SearchStates(8)
-        kept, dropped = line_graph("kept"), line_graph("dropped")
-        states.put(dropped, "a", "a")
-        states.put(kept, "a", "kept")
-        taken = states.take(kept, "a")
-        del dropped
-        gc.collect()
-        states.put(kept, "a", taken)  # type: ignore[arg-type]
-        assert len(states._states) == 1 and len(states._watches) == 1
+        get(states, graph, "a", "a")
+        for asked, key, state in ((graph, "a", "a"), (graph, "never made", "new"), (other, "a", "new")):
+            with pytest.raises(ArithmeticError, match=state):
+                states.continued(asked, key, lambda: "new", refuse)
+        assert len(states) == 0 and get(states, graph, "a", "made again") == "made again"
+
+    def test_a_state_is_out_of_the_store_while_it_is_asked_and_goes_back_as_the_most_recently_used(self) -> None:
+        states = SearchStates(2)
+        graph = line_graph()
+
+        def outer(state: str) -> str:
+            assert len(states) == 0
+            assert get(states, graph, "a", "inner") == "inner"
+            assert get(states, graph, "b", "b") == "b"
+            return state
+
+        assert states.continued(graph, "a", lambda: "outer", outer) == "outer"  # in place of "inner", after "b"
+        assert len(states) == 2
+        get(states, graph, "c", "c")  # beyond the bound: "b" goes
+        assert get(states, graph, "a", "made again") == "outer" and get(states, graph, "c", "made again") == "c"
+        assert len(states) == 2
+
+    def test_a_graph_collected_while_a_state_is_asked_loses_its_states(self) -> None:
+        """A request's user code can run meanwhile; the state asked is kept."""
+        states = SearchStates(8)
+        kept, dropped = line_graph("kept"), [line_graph("dropped")]
+        get(states, dropped[0], "a", "a")
+        get(states, kept, "a", "kept")
+
+        def drop(state: str) -> str:
+            dropped.clear()
+            assert collect_until(lambda: len(states._states) == 1)
+            return state
+
+        assert states.continued(kept, "a", lambda: "made again", drop) == "kept"
+        assert len(states) == len(states._states) == 1
 
     def test_a_bound_of_zero_keeps_nothing(self) -> None:
-        states: SearchStates[str] = SearchStates(0)
+        states = SearchStates(0)
         graph = line_graph()
-        assert states.get(graph, "a", lambda: "a") == "a"
-        assert states.get(graph, "a", lambda: "made again") == "made again" and len(states) == 0
+        assert get(states, graph, "a", "a") == "a"
+        assert get(states, graph, "a", "made again") == "made again" and len(states) == 0
 
     @pytest.mark.parametrize("bound", [-1, 1.5, True, "8"])
     def test_the_bound_is_a_non_negative_integer(self, bound: Any) -> None:
@@ -366,6 +395,11 @@ def views() -> list[tuple[str, TrafficView, dict[str, Node]]]:
 
 def states_of(router: Any) -> int:
     return len(router._states)
+
+
+def kept_by(router: Any) -> dict[Any, Any]:
+    """The searches `router` keeps, by graph and key."""
+    return {(id(graph), key): search for graph, kept in router._states._states.items() for key, search in kept.items()}
 
 
 def ask(router: Any, view: TrafficView, origin: Node, destination: Node, **fields: Any) -> Route | None:
@@ -399,11 +433,11 @@ class TestEligibility:
         assert ask(router, hand, nodes[0], nodes[-1], agv=None) is not None
         assert states_of(router) == 0
 
-    def test_a_view_that_is_not_built_in_is_searched_as_in_the_oracle(
+    def test_a_view_that_is_not_built_in_is_answered_from_the_state_of_its_graph(
         self, kind: str, view: TrafficView, n: dict[str, Node]
     ) -> None:
-        """A route by length reads only ``view.graph``, so the routes are equal whether a state is used or not: the
-        count of states shows it is not, for a wrapper and for a subclass of the view's own class."""
+        """A route by length reads only ``view.graph``, whatever the view: a wrapper and a subclass of the view's own
+        class share the state of the view they are made from."""
 
         class Wrapper:
             def __init__(self, inner: TrafficView) -> None:
@@ -419,7 +453,7 @@ class TestEligibility:
         for other in (Wrapper(view), derived):
             for destination in n.values():
                 ask(router, other, n["N00"], destination, agv=None)  # type: ignore[arg-type]
-        assert states_of(router) == 0
+        assert states_of(router) == 1
         ask(router, view, n["N00"], n["N44"], agv=None)
         assert states_of(router) == 1
 
@@ -451,28 +485,6 @@ class TestEligibility:
         assert ask(router, view, n["N00"], outside, agv=None) is None
         route = ask(router, view, n["N00"], twin, agv=None)
         assert route is not None and route.nodes[-1] is n["N34"] and states_of(router) == 1
-
-    def test_astar_is_searched_as_in_the_oracle(self, kind: str, view: TrafficView, n: dict[str, Node]) -> None:
-        router = ShortestDistanceRouter("astar")
-        for destination in n.values():
-            ask(router, view, n["N00"], destination, agv=None)
-        assert states_of(router) == 0
-
-    def test_the_algorithm_is_read_at_each_request(self, kind: str, view: TrafficView, n: dict[str, Node]) -> None:
-        router = ShortestDistanceRouter()
-        ask(router, view, n["N00"], n["N22"], agv=None)
-        router.algorithm = "astar"
-        for destination in n.values():
-            ask(router, view, n["N00"], destination, agv=None)
-            ask(router, view, n["N11"], destination, agv=None)
-        assert states_of(router) == 1  # A* used none, and made none
-        router.algorithm = "dijkstra"
-        ask(router, view, n["N00"], n["N44"], agv=None)
-        assert states_of(router) == 1
-        later = ShortestDistanceRouter("astar")
-        later.algorithm = "dijkstra"
-        ask(later, view, n["N00"], n["N44"], agv=None)
-        assert states_of(later) == 1
 
     def test_more_origins_than_the_bound(self, kind: str, view: TrafficView, n: dict[str, Node]) -> None:
         router = ShortestDistanceRouter(max_states=3)
@@ -517,7 +529,6 @@ def test_the_default_bound() -> None:
     assert DEFAULT_MAX_STATES >= 512
     assert ShortestDistanceRouter()._states.max_states == DEFAULT_MAX_STATES
     assert FastestRouter()._states.max_states == DEFAULT_MAX_STATES
-    assert routing._BY_LENGTH._states.max_states == 0
 
 
 @pytest.mark.parametrize("router", [ShortestDistanceRouter, FastestRouter])
@@ -531,7 +542,7 @@ def test_a_subclass_that_does_not_call_the_constructor_searches_as_in_the_oracle
 
     class Own(ShortestDistanceRouter):
         def __init__(self) -> None:
-            self.algorithm = "dijkstra"
+            pass
 
     class Faster(FastestRouter):
         def __init__(self) -> None:
@@ -552,7 +563,7 @@ class TestFastestRouterByLength:
         router = FastestRouter()
         for destination in [n["N44"], n["N12"], copy(n["N30"]), Node("outside", 9.0, 9.0), n["N03"], n["N44"]]:
             ask(router, view, n["N00"], destination, agv=None)
-        assert states_of(router) == 1 and states_of(routing._BY_LENGTH) == 0
+        assert states_of(router) == 1
         ask(router, view, n["N00"], n["N00"], agv=None)
         assert states_of(router) == 1
 
@@ -569,14 +580,14 @@ class TestFastestRouterByLength:
         route = ask(router, view, n["N22"], n["N22"], agv=agv)  # a request with an AGV makes no state by length
         assert route == Route((n["N22"],), 0.0) and states_of(router) == 0
 
-    def test_the_by_length_router_keeps_nothing_across_fastest_routers(self) -> None:
+    def test_two_fastest_routers_keep_states_of_their_own(self) -> None:
         graph, n = built_mesh()
         view = free_view(graph)
         one, two = FastestRouter(), FastestRouter(max_states=0)
         for destination in n.values():
             ask(one, view, n["N00"], destination, agv=None)
             ask(two, view, n["N00"], destination, agv=None)
-        assert states_of(one) == 1 and states_of(two) == 0 and states_of(routing._BY_LENGTH) == 0
+        assert states_of(one) == 1 and states_of(two) == 0
 
 
 class TestCongestionAwareOverShortestDistance:
@@ -664,26 +675,45 @@ def test_a_subclass_of_the_layout_graph_gives_the_oracles_routes(cls: type[Layou
             ask(router, view, origin, destination, agv=None)
 
 
-# --- the four conditions, directly ---------------------------------------------------------------------------------
+# --- the conditions on the graph and the origin, directly ----------------------------------------------------------
 
 
-def test_reusable_holds_the_four_conditions() -> None:
+def test_a_search_may_be_kept_from_the_own_nodes_of_a_graph_a_layout_built() -> None:
     graph, n = built_mesh()
-    view = free_view(graph)
-    request = RouteRequest(None, n["N00"], n["N44"])
-    assert reusable(graph, request, view)
-    assert not reusable(graph, dataclasses.replace(request, avoid=frozenset({n["N11"]})), view)
-    assert not reusable(graph, dataclasses.replace(request, origin=copy(n["N00"])), view)
-    assert not reusable(graph, dataclasses.replace(request, origin=Node("outside", 9.0, 9.0)), view)
+    index, kept = index_of(graph, n["N00"])
+    assert kept and index.nodes == list(graph.nodes)
+    assert index_of(graph, n["N44"]) == (index, True)  # one index for every origin
+    assert index_of(graph, copy(n["N00"])) == (index, False)
+    outside = Node("outside", 9.0, 9.0)
+    alone, kept = index_of(graph, outside)
+    assert not kept and alone.nodes == [outside]
     hand, nodes = mesh()
-    assert not reusable(hand, RouteRequest(None, nodes[0], nodes[1]), free_view(hand))
-    assert not reusable(graph, request, SimpleNamespace(graph=graph))  # type: ignore[arg-type]
-    assert not reusable(graph, request, type("Sub", (_FreeFlowView,), {})(None))  # type: ignore[arg-type]
+    first, kept = index_of(hand, nodes[0])
+    assert not kept and index_of(hand, nodes[0])[0] is not first
+    subclassed, m = sealed(LongerInto)
+    assert not index_of(subclassed, m["N00"])[1]
     reservation, _ = reservation_view(mesh()[0])
     assert type(reservation) is ReservationView
     resolved = reservation.graph
     origin = next(node for node in resolved.nodes if node.id == "N00")
-    assert reusable(resolved, RouteRequest(None, origin, origin), reservation)
+    assert index_of(resolved, origin)[1]
+
+
+@pytest.mark.unchecked_bundles  # the fixture that checks every layout bundle keeps each prepared layout, and its graph
+def test_a_graph_is_freed_with_what_the_searches_keep_of_it() -> None:
+    """Neither the index of a graph nor a kept search holds the graph: once nothing else does it is freed, and with it
+    its index and the searches the routers kept."""
+    routers = (ShortestDistanceRouter(), FastestRouter())
+    graph, n = built_mesh()
+    for agv in (None, *(driver(kind_type(kind), heading=0.0) for kind in KINDS)):
+        for router in routers:
+            ask(router, free_view(graph), n["N00"], n["N44"], agv=agv)
+    assert [states_of(router) for router in routers] == [1, 1 + len(KINDS)]
+    held = [weakref.ref(graph), weakref.ref(n["N22"])]
+    held += [weakref.ref(search._best) for router in routers for search in kept_by(router).values()]
+    del graph, n
+    assert collect_until(lambda: all(ref() is None for ref in held))
+    assert collect_until(lambda: all(not router._states._states for router in routers))
 
 
 # --- what can be raised inside a continued search -------------------------------------------------------------
@@ -765,14 +795,14 @@ def test_a_route_is_a_new_object_at_each_request() -> None:
 def used_routers() -> list[Any]:
     return [
         ShortestDistanceRouter(),
-        ShortestDistanceRouter("astar", max_states=7),
+        ShortestDistanceRouter(max_states=7),
         FastestRouter(max_states=5),
         CongestionAwareRouter(base=ShortestDistanceRouter(max_states=3), wait_weight=0.0),
         CongestionAwareRouter(),
     ]
 
 
-def stores(router: Any) -> list[SearchStates[Any]]:
+def stores(router: Any) -> list[SearchStates]:
     """The stores of `router`, and of its base for a congestion-aware one."""
     return [router.base._states] if isinstance(router, CongestionAwareRouter) else [router._states]
 
@@ -793,9 +823,8 @@ def test_a_pickled_or_deep_copied_router_has_its_settings_and_no_state(how: str,
     for router in used_routers():
         if used:
             answer_all(router, view, n)
-            astar = isinstance(router, ShortestDistanceRouter) and router.algorithm == "astar"
             assert [len(store) for store in stores(router)] == [
-                0 if astar else min(len(n), store.max_states) for store in stores(router)
+                min(len(n), store.max_states) for store in stores(router)
             ]
         clone = pickle.loads(pickle.dumps(router)) if how == "pickle" else copying.deepcopy(router)
         assert type(clone) is type(router)
@@ -807,8 +836,6 @@ def test_a_pickled_or_deep_copied_router_has_its_settings_and_no_state(how: str,
                 router.horizon,
                 type(router.base),
             )
-        if isinstance(router, ShortestDistanceRouter):
-            assert clone.algorithm == router.algorithm
         answer_all(clone, view, n)
         other, m = built_mesh()  # another environment's graph of equal nodes
         answer_all(clone, free_view(other), m)
@@ -856,7 +883,7 @@ def test_a_parallel_runner_takes_a_builder_that_carries_a_used_router() -> None:
 
 
 def test_the_bound_of_a_store_is_fixed_at_construction() -> None:
-    states: SearchStates[str] = SearchStates(2)
+    states = SearchStates(2)
     with pytest.raises(AttributeError):
         states.max_states = 1  # type: ignore[misc]
     assert states.max_states == 2
@@ -1143,13 +1170,13 @@ def test_a_walk_cut_to_a_simple_path_is_answered_as_in_the_oracle_before_and_aft
     graph, n = built_octagon()
     view = free_view(graph)
     walks: list[tuple[Node, ...]] = []
-    cut = routing._without_loops
+    cut = route_search._without_loops
 
     def spy(path: Any) -> tuple[Node, ...]:
         walks.append(tuple(path))
         return cut(path)
 
-    monkeypatch.setattr(routing, "_without_loops", spy)
+    monkeypatch.setattr(route_search, "_without_loops", spy)
     agv = driver(kind_type(kind, turn_time=lambda angle: 100.0 if angle > 1.0 else 0.0), heading=heading)
     router = FastestRouter()
     for name in [*order, *order]:
@@ -1161,17 +1188,14 @@ def test_a_walk_cut_to_a_simple_path_is_answered_as_in_the_oracle_before_and_aft
 
 
 @pytest.mark.parametrize("kind", ["turn_time", "plain_turning"])
-def test_a_search_from_a_node_outside_the_graph_or_to_its_origin(kind: str) -> None:
+def test_a_search_to_its_origin(kind: str) -> None:
     graph, n = built_mesh()
     agv = driver(kind_type(kind), heading=0.0)
-    timing = routing._Timing(agv, 0.0, free_view(graph))
-    for search in (TimedSearch(graph, n["N22"]), TurningSearch(graph, n["N22"], 0.0)):
+    timing = routing._Timing(agv, 0.0)
+    index, _ = index_of(graph, n["N22"])
+    for search in (TimedSearch(index, n["N22"]), TurningSearch(index, n["N22"], 0.0)):
         assert search.reach(n["N22"], timing) == ((n["N22"],), 0.0)
         assert search.reach(copy(n["N22"]), timing) == ((n["N22"],), 0.0)
-    with pytest.raises(ValueError, match="node 'nowhere' is not in the graph"):
-        TimedSearch(graph, Node("nowhere", 0.0, 0.0))
-    with pytest.raises(ValueError, match="node 'nowhere' is not in the graph"):
-        TurningSearch(graph, Node("nowhere", 0.0, 0.0), None)
 
 
 # --- the user's callables are called only with the arguments the oracle's search uses ---------------------------------
@@ -1337,7 +1361,7 @@ class Signed(float):
 
 def numbers_of(router: Any) -> list[tuple[type, ...]]:
     """The types of the numbers of every key the router keeps (the last item of a key by time)."""
-    return [key[-1] for _, key in router._states._states if key[0] != "dijkstra"]
+    return [key[-1] for _, key in kept_by(router) if key[0] != "length"]
 
 
 def test_the_numbers_of_a_key_are_floats_or_ints_each_in_its_own_state() -> None:
@@ -1375,6 +1399,25 @@ def test_the_numbers_of_a_key_are_floats_or_ints_each_in_its_own_state() -> None
     assert states_of(router) == 2
 
 
+@pytest.mark.parametrize("kind", ["limits", "turn_time", "corner_speed", "both"])
+def test_limits_that_are_no_floats_round_as_in_the_oracle(kind: str) -> None:
+    """Single-precision limits: the times of the legs and of the turns are rounded to single precision where they are
+    computed from them, with and without a penalty. No search is kept for such a vehicle."""
+    numpy = pytest.importorskip("numpy")
+    graph, n = built_mesh()
+    view = free_view(graph)
+    limits = Kinematics(*(numpy.float32(value) for value in (1.3, 0.6, 0.7)))
+    agv = driver(limited(lambda load, level: limits, kind), heading=0.7)
+    router = CongestionAwareRouter(wait_weight=1.7)
+    single = 0
+    for origin in n.values():
+        for destination in n.values():
+            ask(router, view, origin, destination, agv=agv)
+            route = ask(router.base, view, origin, destination, agv=agv)
+            single += route is not None and type(route.cost) is numpy.float32
+    assert single > 300 and states_of(router.base) == 0
+
+
 def test_the_librarys_trapezoidal_profile_with_an_int_deceleration_is_answered_from_a_kept_search() -> None:
     """``TrapezoidalProfile(1.5, 0.5, 1)`` passes its deceleration through as the ``int`` 1: with a turning model the
     requests are answered from one kept search, as the oracle answers them."""
@@ -1387,9 +1430,9 @@ def test_the_librarys_trapezoidal_profile_with_an_int_deceleration_is_answered_f
     made: list[Any] = []
     original = route_search.TurningSearch.__init__
 
-    def counting(self: Any, *args: Any) -> None:
+    def counting(self: Any, *args: Any, **options: Any) -> None:
         made.append(self)
-        original(self, *args)
+        original(self, *args, **options)
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(route_search.TurningSearch, "__init__", counting)
@@ -1641,23 +1684,26 @@ class Scaled:
 
 
 @pytest.mark.parametrize("kind", KINDS)
-def test_a_view_that_is_not_built_in_or_something_to_avoid_makes_no_search_by_time(kind: str) -> None:
-    """A view written by the user, a subclass of the free-flow view (both answer differently from the graph) and a
-    request with something to avoid are searched as in the oracle: each answer is the oracle's and no state is made."""
+def test_something_to_avoid_makes_no_search_by_time_and_a_view_of_another_graph_its_own(kind: str) -> None:
+    """A request with something to avoid is searched on its own. A view written by the user and a subclass of the
+    free-flow view that show another graph over the same nodes are answered from the searches of that graph. Each answer
+    is the oracle's."""
     graph, n = built_mesh()
     view = free_view(graph)
-    subclass = type("Sub", (_FreeFlowView,), {"length": lambda self, u, v: 2.0 * super(subclass, self).length(u, v)})
-    derived = subclass.__new__(subclass)
-    derived.__dict__.update(view.__dict__)
     agv = driver(kind_type(kind), heading=0.0)
     router = FastestRouter()
     for destination in n.values():
         ask(router, view, n["N00"], destination, agv=agv, avoid=frozenset({n["N11"]}))
-        ask(router, _ScaledView(view), n["N00"], destination, agv=agv)  # type: ignore[arg-type]
-        ask(router, derived, n["N00"], destination, agv=agv)
     assert states_of(router) == 0
-    ask(router, view, n["N00"], n["N44"], agv=agv)
+    scaled = _ScaledView(view)
+    subclass = type("Sub", (_FreeFlowView,), {"graph": property(lambda self: scaled.graph)})
+    for destination in n.values():
+        ask(router, scaled, n["N00"], destination, agv=agv)  # type: ignore[arg-type]
+        ask(router, subclass(None), n["N00"], destination, agv=agv)
     assert states_of(router) == 1
+    for destination in n.values():
+        ask(router, view, n["N00"], destination, agv=agv)
+    assert states_of(router) == 2
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -1796,13 +1842,11 @@ def test_limits_that_raise_are_sampled_before_any_state_is_looked_up() -> None:
             if destination is n["N00"]:
                 ask(router, view, n["N00"], destination, agv=agv, load_weight=load)  # the same node: no limits sampled
                 continue
-            kept = list(router._states._states.values())
+            kept = list(kept_by(router).values())
             if load > 5.0:
                 with pytest.raises(ValueError, match="decel must not be negative"):
                     ask(router, view, n["N00"], destination, agv=agv, load_weight=load)
-                assert list(router._states._states.values()) == kept and all(
-                    a is b for a, b in zip(router._states._states.values(), kept, strict=True)
-                )
+                assert all(a is b for a, b in zip(kept_by(router).values(), kept, strict=True))
             else:
                 ask(router, view, n["N00"], destination, agv=agv, load_weight=load)
     assert states_of(router) == 1
@@ -1929,13 +1973,13 @@ def test_a_request_with_a_penalty_neither_makes_nor_uses_a_state_of_the_base(bas
     for destination in n.values():
         ask(router, view, n["N00"], destination, agv=None)
         ask(weightless, view, n["N00"], destination, agv=agv)
-    kept = dict(router.base._states._states)
+    kept = kept_by(router.base)
     assert len(kept) == (2 if base is FastestRouter else 1)
     for origin in (n["N00"], n["N44"]):
         for destination in n.values():
             ask(router, view, origin, destination, agv=agv)
-    assert router.base._states._states == kept
-    assert all(router.base._states._states[key] is state for key, state in kept.items())
+    assert kept_by(router.base) == kept
+    assert all(kept_by(router.base)[key] is state for key, state in kept.items())
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -1994,7 +2038,7 @@ def counted_path_lengths(graph: LayoutGraph) -> Iterator[Counter[tuple[str, str]
         del graph.path_length
 
 
-BY_LENGTH = ShortestDistanceRouter()  # read by the oracle for its type and algorithm only
+BY_LENGTH = ShortestDistanceRouter()  # read by the oracle for its type only
 
 
 def sweep_kept_costs(graph: LayoutGraph, origins: list[Node], rng: random.Random) -> None:
@@ -2034,7 +2078,7 @@ def sweep_kept_costs(graph: LayoutGraph, origins: list[Node], rng: random.Random
                         route = router.route(RouteRequest(None, origin, destination), view)
                         assert same_route(route, expected[destination]), (name, type(router), origin, destination)
                 assert calls == Counter({(origin.id, node.id): 1 for node in reached})
-                (search,) = router._states._states.values()
+                (search,) = kept_by(router).values()
                 assert sum(not math.isnan(cost) for cost in search._costs) == len(reached)
 
 
@@ -2101,7 +2145,7 @@ def test_a_cost_of_zero_is_kept_and_a_cost_that_is_nan_is_computed_again(cost: f
         calls.append(path)
         return cost
 
-    search = LengthSearch(graph, n["N00"])
+    search = length_search(graph, n["N00"])
     for destination in (n["N00"], n["N44"], n["N00"], copy(n["N00"]), n["N44"], copy(n["N44"])):
         found = search.reach(destination, cost_of)
         assert found is not None and found[0][-1] is n[destination.id]
@@ -2111,7 +2155,7 @@ def test_a_cost_of_zero_is_kept_and_a_cost_that_is_nan_is_computed_again(cost: f
 
 def test_a_cost_of_that_raises_keeps_nothing() -> None:
     graph, n = built_mesh()
-    search = LengthSearch(graph, n["N00"])
+    search = length_search(graph, n["N00"])
 
     def refusing(path: tuple[Node, ...]) -> float:
         raise OverflowError("intermediate overflow in fsum")
@@ -2145,7 +2189,7 @@ def test_a_discarded_state_keeps_no_cost(router_type: Any, how: str) -> None:
     router = original = router_type(max_states=1) if how == "bound" else router_type()
     near, far = n["N01"], n["N44"]
     ask(router, view, n["N00"], near, agv=None)
-    (search,) = router._states._states.values()
+    (search,) = kept_by(router).values()
     costs = weakref.ref(search._costs)
     del search
     if how == "bound":
@@ -2230,7 +2274,7 @@ def test_a_congestion_aware_router_over_a_shortest_distance_base_reads_a_kept_co
         patch.setattr(_FreeFlowView, "disposition", lambda self, agv: Disposition.MOVING)
         patch.setattr(_FreeFlowView, "mean_hold", lambda self, resource: 3.0)
         lengths = {node: ask(base, view, n["N00"], node, agv=None) for node in destinations}
-        (search,) = base._states._states.values()
+        (search,) = kept_by(base).values()
         kept = bytes(search._costs)
         with counted_path_lengths(graph) as calls:
             for _ in range(3):

@@ -470,7 +470,7 @@ class TestBuildSimpleSystemNames:
 def test_builder_passes_traffic_controller_router_and_length_through(env: Environment) -> None:
     from simulatte.intralogistics import FreeFlowController, ShortestDistanceRouter, build_simple_system
 
-    controller, router = FreeFlowController(), ShortestDistanceRouter("astar")
+    controller, router = FreeFlowController(), ShortestDistanceRouter()
     system = build_simple_system(env, traffic_controller=controller, router=router, agv_length=1.5, layout=env.layout)
     fleet = system.fleet
     assert fleet.traffic_controller is controller and fleet.router is router
@@ -480,7 +480,7 @@ def test_builder_passes_traffic_controller_router_and_length_through(env: Enviro
     other = Environment()
     default = build_simple_system(other, layout=other.layout)
     assert isinstance(default.fleet.traffic_controller, FreeFlowController)
-    assert isinstance(default.fleet.router, ShortestDistanceRouter) and default.fleet.router.algorithm == "dijkstra"
+    assert isinstance(default.fleet.router, ShortestDistanceRouter)
     assert default.agvs[0].agv_type.length is None
 
 

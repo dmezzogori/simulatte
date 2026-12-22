@@ -131,7 +131,7 @@ class Neighbours:
         origin, destination = request.origin, request.destination
         if view.graph.arc_between(origin, destination) is None:
             return None
-        return Route((origin, destination), view.length(origin, destination))
+        return Route((origin, destination), view.graph.length(origin, destination))
 
 
 class SubRouter(ShortestDistanceRouter):
@@ -174,9 +174,6 @@ class OtherGraph:
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._view, name)
-
-    def length(self, u: Node, v: Node) -> float:
-        return self._graph.length(u, v)
 
 
 @contextmanager
@@ -782,7 +779,7 @@ class TestWorlds:
 
     @pytest.mark.parametrize("variant", [v for v in IDLE_VARIANTS if v != "shared"])
     def test_the_imposed_variants_give_the_plain_loops_node(self, variant: str) -> None:
-        routers = {"astar": ("shortest", "congestion"), "weighted": ("congestion",)}.get(variant, ROUTERS)
+        routers = ("congestion",) if variant == "weighted" else ROUTERS
         runs = list(checked_idle_worlds([LIGHT], variants=(variant,), routers=routers))
         assert len(runs) == len(routers)
         assert all(run.searches > 0 for run in runs)

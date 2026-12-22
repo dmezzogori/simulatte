@@ -62,6 +62,16 @@ def chord_length(ax: float, ay: float, bx: float, by: float) -> float:
     return math.hypot(bx - ax, by - ay)
 
 
+def arc_direction(source: Node, target: Node) -> float:
+    """The direction of the chord from `source` to `target` in radians.
+
+    The two nodes of an arc of a resolved network never share a position, so every such arc has a direction. For two
+    nodes at one position, which a graph built by hand and given to a router directly can still hold, it returns 0.0,
+    the ``atan2`` of a zero vector.
+    """
+    return math.atan2(target.y - source.y, target.x - source.x)
+
+
 @dataclass(frozen=True)
 class Arc:
     """An arc between two nodes of a :class:`LayoutGraph`.
@@ -164,29 +174,6 @@ class NodeBinding(Entity, kind="node"):
         return f"NodeBinding(id={self.id!r})"
 
 
-class _ReadOnlyDict(dict):
-    """A dict that refuses every change once built: the containers a layout-built graph shows.
-
-    The mutating methods and ``__init__`` raise ``TypeError``; build one with :meth:`of`. Reading it is a ``dict``
-    read, but CPython takes a slower path for a subclass, so the graph's own lookups use plain dicts built from the
-    same data (``LayoutGraph._lookup``). The unbound ``dict`` methods can still change one; that is not a public path.
-    """
-
-    __slots__ = ()
-
-    def _refuse(self, *args: object, **kwargs: object) -> Any:
-        raise TypeError("a layout-built graph is read-only")
-
-    __init__ = __setitem__ = __delitem__ = __ior__ = _refuse
-    clear = pop = popitem = setdefault = update = _refuse
-
-    @classmethod
-    def of(cls, data: dict[Any, Any]) -> _ReadOnlyDict:
-        container = dict.__new__(cls)
-        dict.update(container, data)
-        return container
-
-
 class LayoutGraph:
     """A network written by hand: nodes and the arcs between them.
 
@@ -208,8 +195,6 @@ class LayoutGraph:
     def __init__(self, nodes: Iterable[Node], arcs: Iterable[Arc]) -> None:
         self._nodes: dict[Node, None] = dict.fromkeys(nodes)  # insertion-ordered
         self._adjacency: dict[Node, dict[Node, Arc]] = defaultdict(dict)
-        # What `neighbors` and `arc_between` read: the adjacency itself, but for a layout-built graph.
-        self._lookup: dict[Node, dict[Node, Arc]] = self._adjacency
         for arc in arcs:
             _check_pair(arc, self._adjacency[arc.target].get(arc.source))
             self._adjacency[arc.source][arc.target] = arc
@@ -239,10 +224,8 @@ class LayoutGraph:
             adjacency[arc.source][arc.target] = arc
             _check_pair(arc, adjacency[arc.target].get(arc.source))
         graph = cls((), ())
-        # The graph shows read-only containers and reads plain dicts of the same data, which nothing changes.
-        graph._nodes = _ReadOnlyDict.of(dict.fromkeys(ordered))
-        graph._adjacency = _ReadOnlyDict.of({node: _ReadOnlyDict.of(edges) for node, edges in adjacency.items()})
-        graph._lookup = adjacency
+        graph._nodes = dict.fromkeys(ordered)
+        graph._adjacency = adjacency
         graph._outgoing = {node: tuple(edges.items()) for node, edges in adjacency.items()}
         graph._layout_frozen = True
         return graph
@@ -262,7 +245,7 @@ class LayoutGraph:
             The nodes, in the order in which the arcs were added; empty for a node outside the graph.
         """
         try:
-            return list(self._lookup[node])
+            return list(self._adjacency[node])
         except KeyError:  # only a layout-built graph raises: a node outside it has no neighbors
             return []
 
@@ -281,7 +264,7 @@ class LayoutGraph:
         outgoing = self._outgoing
         if outgoing is not None:
             return outgoing.get(node, ())
-        return tuple(self._lookup[node].items())  # like `neighbors`, adds an empty entry for an unknown node
+        return tuple(self._adjacency[node].items())  # like `neighbors`, adds an empty entry for an unknown node
 
     def arc_between(self, source: Node, target: Node) -> Arc | None:
         """Return the arc from ``source`` to ``target``.
@@ -297,26 +280,9 @@ class LayoutGraph:
             The arc, or ``None`` when no arc runs from ``source`` to ``target``.
         """
         try:
-            return self._lookup[source].get(target)
+            return self._adjacency[source].get(target)
         except KeyError:
             return None
-
-    def distance(self, source: Node, target: Node) -> float:
-        """Return the straight-line distance between two nodes joined by an arc.
-
-        Args:
-            source: The node the arc leaves.
-            target: The node the arc reaches.
-
-        Returns:
-            The distance, in metres.
-
-        Raises:
-            ValueError: No arc runs from ``source`` to ``target``.
-        """
-        if self.arc_between(source, target) is None:
-            raise ValueError(f"Nodes {source.id} and {target.id} are not connected by an arc")
-        return math.hypot(target.x - source.x, target.y - source.y)
 
     def length(self, source: Node, target: Node) -> float:
         """Return the travelled length of the arc from ``source`` to ``target``.
@@ -409,18 +375,6 @@ class LayoutGraph:
                 pieces.append(Arc(a, b, arc.bidirectional, arc.speed_limit, piece, arc.passing))
         return LayoutGraph(nodes, pieces)
 
-    @staticmethod
-    def path_distance(path: list[Node]) -> float:
-        """Return the straight-line length of a path, whatever its arcs.
-
-        Args:
-            path: The nodes of the path, in order.
-
-        Returns:
-            The sum of the straight-line distances between consecutive nodes, in metres.
-        """
-        return math.fsum(math.hypot(path[i + 1].x - path[i].x, path[i + 1].y - path[i].y) for i in range(len(path) - 1))
-
     def shortest_path(self, source: Node, target: Node) -> list[Node] | None:
         """Return the path of least travelled length from ``source`` to ``target``; ties break by node id.
 
@@ -431,7 +385,7 @@ class LayoutGraph:
         Returns:
             The nodes of the path, both ends included, or ``None`` when ``target`` cannot be reached.
         """
-        from simulatte.intralogistics.routing import shortest_path
+        from simulatte.intralogistics.route_search import LengthSearch, index_of
 
-        found = shortest_path(self, source, target)
+        found = LengthSearch(index_of(self, source)[0], source).reach(target, self.path_length)
         return None if found is None else list(found[0])

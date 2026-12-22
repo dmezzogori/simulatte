@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import math
 import os
 import random
@@ -24,14 +25,8 @@ from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.kinematics import Kinematics
 from simulatte.intralogistics.network import Claim, ClaimItem, Corridor, Segment, Zone
 from simulatte.intralogistics.reservation import ReservationController
-from simulatte.intralogistics.routing import (
-    Route,
-    Router,
-    RouteRequest,
-    ShortestDistanceRouter,
-    _Timing,
-    shortest_path,
-)
+from simulatte.intralogistics.route_search import LengthSearch, TimedSearch, index_of
+from simulatte.intralogistics.routing import Route, Router, RouteRequest, ShortestDistanceRouter
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.traffic import FreeFlowController, Reroute, TrafficView, _FreeFlowView
 from simulatte.intralogistics.traffic_view import ReservationView
@@ -49,8 +44,6 @@ from tests.intralogistics.traffic_support import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-
-ALGORITHMS = ["dijkstra", "astar"]
 
 
 def grid() -> tuple[dict[str, Node], LayoutGraph]:
@@ -88,93 +81,92 @@ def reservation_view(graph: LayoutGraph, **network: Any) -> tuple[TrafficView, d
     return controller.view, {node.id: node for node in resolved.nodes}
 
 
-def ask(algorithm: str, view: TrafficView, origin: Node, destination: Node, **fields: Any) -> Route | None:
+def ask(view: TrafficView, origin: Node, destination: Node, **fields: Any) -> Route | None:
     request = RouteRequest(agv=None, origin=origin, destination=destination, **fields)
-    return ShortestDistanceRouter(algorithm).route(request, view)  # type: ignore[arg-type]
+    return ShortestDistanceRouter().route(request, view)
 
 
-@pytest.mark.parametrize("algorithm", ALGORITHMS)
 class TestShortestDistanceRouter:
-    def test_shortest_path_ties_by_node_id(self, algorithm: str) -> None:
+    def test_shortest_path_ties_by_node_id(self) -> None:
         nodes, graph = grid()
-        route = ask(algorithm, free_view(graph), nodes["A"], nodes["D"])
+        route = ask(free_view(graph), nodes["A"], nodes["D"])
         assert route == Route((nodes["A"], nodes["B"], nodes["D"]), 2.0)
 
-    def test_no_path(self, algorithm: str) -> None:
+    def test_no_path(self) -> None:
         graph = build(Environment(), [("A", 0, 0), ("B", 1, 0)], []).canonical_graph()
         nodes = {node.id: node for node in graph.nodes}
-        assert ask(algorithm, free_view(graph), nodes["A"], nodes["B"]) is None
+        assert ask(free_view(graph), nodes["A"], nodes["B"]) is None
 
-    def test_same_node(self, algorithm: str) -> None:
+    def test_same_node(self) -> None:
         nodes, graph = grid()
-        assert ask(algorithm, free_view(graph), nodes["A"], nodes["A"]) == Route((nodes["A"],), 0.0)
+        assert ask(free_view(graph), nodes["A"], nodes["A"]) == Route((nodes["A"],), 0.0)
 
-    def test_avoid_node(self, algorithm: str) -> None:
+    def test_avoid_node(self) -> None:
         nodes, graph = grid()
-        route = ask(algorithm, free_view(graph), nodes["A"], nodes["D"], avoid=frozenset({nodes["B"]}))
+        route = ask(free_view(graph), nodes["A"], nodes["D"], avoid=frozenset({nodes["B"]}))
         assert route is not None
         assert route.nodes == (nodes["A"], nodes["C"], nodes["D"])
 
-    def test_avoid_makes_unreachable(self, algorithm: str) -> None:
+    def test_avoid_makes_unreachable(self) -> None:
         nodes, graph = grid()
         avoid = frozenset({nodes["B"], nodes["C"]})
-        assert ask(algorithm, free_view(graph), nodes["A"], nodes["D"], avoid=avoid) is None
+        assert ask(free_view(graph), nodes["A"], nodes["D"], avoid=avoid) is None
 
-    def test_origin_is_never_excluded(self, algorithm: str) -> None:
+    def test_origin_is_never_excluded(self) -> None:
         nodes, graph = grid()
-        route = ask(algorithm, free_view(graph), nodes["A"], nodes["B"], avoid=frozenset({nodes["A"]}))
+        route = ask(free_view(graph), nodes["A"], nodes["B"], avoid=frozenset({nodes["A"]}))
         assert route == Route((nodes["A"], nodes["B"]), 1.0)
 
-    def test_stale_heap_entry(self, algorithm: str) -> None:
+    def test_stale_heap_entry(self) -> None:
         a, b, c, d = (Node("A", 0.0, 0.0), Node("B", 1.0, 0.0), Node("C", 1.1, 0.1), Node("D", 2.0, 0.0))
         arcs = [Arc(a, b), Arc(a, c), Arc(b, c), Arc(b, d), Arc(c, d)]
         graph = LayoutGraph([a, b, c, d], arcs)
-        route = ask(algorithm, free_view(graph), a, d)
+        route = ask(free_view(graph), a, d)
         assert route is not None
         assert route.nodes[0] == a
         assert route.nodes[-1] == d
         assert route.cost == pytest.approx(graph.path_length(route.nodes))
 
-    def test_cost_uses_explicit_arc_length(self, algorithm: str) -> None:
+    def test_cost_uses_explicit_arc_length(self) -> None:
         a, b, c = Node("A", 0.0, 0.0), Node("B", 10.0, 0.0), Node("C", 5.0, 5.0)
         arcs = [Arc(a, b, length=50.0), Arc(a, c), Arc(c, b)]
         graph = LayoutGraph([a, b, c], arcs)
-        route = ask(algorithm, free_view(graph), a, b)
+        route = ask(free_view(graph), a, b)
         assert route is not None
         assert route.nodes == (a, c, b)
         assert route.cost == pytest.approx(graph.path_length(route.nodes))
 
-    def test_cost_is_the_path_length_of_the_route(self, algorithm: str) -> None:
+    def test_cost_is_the_path_length_of_the_route(self) -> None:
         """The cost is ``graph.path_length`` (an fsum), not the running sum of the search: 0.1 + 0.2 + 0.3."""
         nodes = [Node(name, 0.05 * i, 0.0) for i, name in enumerate("ABCD")]
         arcs = [Arc(u, v, length=length) for u, v, length in zip(nodes[:-1], nodes[1:], (0.1, 0.2, 0.3), strict=True)]
         graph = LayoutGraph(nodes, arcs)
-        route = ask(algorithm, free_view(graph), nodes[0], nodes[-1])
+        route = ask(free_view(graph), nodes[0], nodes[-1])
         assert route is not None
         assert 0.1 + 0.2 + 0.3 != 0.6
         assert route.cost == graph.path_length(route.nodes) == 0.6
 
-    def test_avoid_segment(self, algorithm: str) -> None:
+    def test_avoid_segment(self) -> None:
         view, nodes = reservation_view(grid()[1])
         segment = view.resources(nodes["A"], nodes["B"])[0]
         assert isinstance(segment, Segment)
-        route = ask(algorithm, view, nodes["A"], nodes["D"], avoid=frozenset({segment}))
+        route = ask(view, nodes["A"], nodes["D"], avoid=frozenset({segment}))
         assert route is not None
         assert route.nodes == (nodes["A"], nodes["C"], nodes["D"])
 
-    def test_avoid_zone(self, algorithm: str) -> None:
+    def test_avoid_zone(self) -> None:
         view, nodes = reservation_view(grid()[1], zones={"z": {"members": [("A", "B")]}})
         (zone,) = [resource for resource in view.resources(nodes["A"], nodes["B"]) if isinstance(resource, Zone)]
-        route = ask(algorithm, view, nodes["A"], nodes["D"], avoid=frozenset({zone}))
+        route = ask(view, nodes["A"], nodes["D"], avoid=frozenset({zone}))
         assert route is not None
         assert route.nodes == (nodes["A"], nodes["C"], nodes["D"])
 
-    def test_avoid_corridor(self, algorithm: str) -> None:
+    def test_avoid_corridor(self) -> None:
         view, nodes = reservation_view(two_junction_corridor(Environment()).canonical_graph())
         corridor = view.resources(nodes["a"], nodes["b"])[0]
         assert isinstance(corridor, Corridor)
-        assert ask(algorithm, view, nodes["J1"], nodes["J2"]) is not None
-        assert ask(algorithm, view, nodes["J1"], nodes["J2"], avoid=frozenset({corridor})) is None
+        assert ask(view, nodes["J1"], nodes["J2"]) is not None
+        assert ask(view, nodes["J1"], nodes["J2"], avoid=frozenset({corridor})) is None
 
 
 class TestSearch:
@@ -183,8 +175,8 @@ class TestSearch:
 
     def test_allowed_excludes_legs(self) -> None:
         nodes, graph = grid()
-        found = shortest_path(graph, nodes["A"], nodes["D"], allowed=lambda u, v: v != nodes["B"])
-        assert found == ((nodes["A"], nodes["C"], nodes["D"]), 2.0)
+        search = LengthSearch(index_of(graph, nodes["A"])[0], nodes["A"], allowed=lambda u, v: v != nodes["B"])
+        assert search.reach(nodes["D"], graph.path_length) == ((nodes["A"], nodes["C"], nodes["D"]), 2.0)
 
     def test_request_defaults(self) -> None:
         nodes, _ = grid()
@@ -199,17 +191,11 @@ class TestSearch:
         assert LayoutGraph([nodes["A"], island], []).shortest_path(nodes["A"], island) is None
 
 
-def test_unknown_algorithm_is_rejected() -> None:
-    with pytest.raises(ValueError, match="unknown algorithm"):
-        ShortestDistanceRouter("bfs")  # type: ignore[arg-type]
-
-
-@pytest.mark.parametrize("algorithm", ALGORITHMS)
-def test_improved_node_leaves_a_stale_entry(algorithm: str) -> None:
+def test_improved_node_leaves_a_stale_entry() -> None:
     a, b, c, d = Node("A", 0.0, 0.0), Node("B", 1.0, 0.0), Node("C", 2.0, 0.0), Node("D", 3.0, 0.0)
     arcs = [Arc(a, c, length=10.0), Arc(a, b, length=1.0), Arc(b, c, length=1.0), Arc(c, d, length=20.0)]
     graph = LayoutGraph([a, b, c, d], arcs)
-    route = ask(algorithm, free_view(graph), a, d)
+    route = ask(free_view(graph), a, d)
     assert route == Route((a, b, c, d), 22.0)
 
 
@@ -632,22 +618,53 @@ def assert_alike(got: tuple[tuple[Node, ...], float] | None, want: tuple[tuple[N
 SEARCH_OPTIONS: dict[str, dict[str, Any]] = {
     "plain": {},
     "allowed": {"allowed": lambda u, v: not (v.x == 2.0 and v.y in (1.0, 3.0)) and (u.y, v.y) != (0.0, 1.0)},
-    "weight": {"weight": lambda u, v: 0.7 * abs(v.x - u.x) + 1.3 * abs(v.y - u.y) + 0.1},
+    "timed": {"time_of": lambda length, limit: 0.7 * length + (1.3 if limit is None else 0.4 / limit)},
     "penalty": {
         "penalty": lambda u, v, t: math.inf if (v.x, v.y) == (2.0, 2.0) else 0.5 * math.exp(-t / 3.0) * (v.y == 1.0)
     },
-    "heuristic": {"heuristic": True},
     "raising": {"allowed": lambda u, v: refuse(f"no leg {u.id} -> {v.id}") if (u.x, v.x) == (2.0, 3.0) else True},
     "together": {
         "allowed": lambda u, v: (u.x, v.x) != (1.0, 2.0),
         "penalty": lambda u, v, t: 0.25 * math.exp(-t / 2.0) if v.x == 3.0 else 0.0,
-        "heuristic": True,
     },
-    "weighed_and_penalised": {
-        "weight": lambda u, v: 1.0 + 0.5 * (u.x + v.y) % 1.5,
+    "timed_and_penalised": {
+        "time_of": lambda length, limit: 1.0 + 0.5 * (length + (limit or 0.7)) % 1.5,
         "penalty": lambda u, v, t: 0.3 if u.y == 2.0 else 0.0,
     },
 }
+"""The options of a search over the nodes; ``time_of(length, limit)`` is the time of a leg, its length without one."""
+
+
+def searched(
+    graph: LayoutGraph,
+    origin: Node,
+    destination: Node,
+    *,
+    allowed: Any = None,
+    penalty: Any = None,
+    time_of: Callable[[float, float | None], float] | None = None,
+) -> tuple[tuple[Node, ...], float] | None:
+    """The path that a search made for this request alone finds, and the cost it accumulated on the way."""
+    index, _ = index_of(graph, origin)
+    if time_of is not None:
+        timing: Any = SimpleNamespace(time_of=lambda length, limit: (time_of(length, limit), math.inf))
+        return TimedSearch(index, origin, None, allowed, penalty, kept=False).reach(destination, timing)
+    search = LengthSearch(index, origin, allowed, penalty, kept=False)
+    found = search.reach(destination, lambda path: 0.0)
+    return None if found is None else (found[0], search._best[index.positions[destination]])
+
+
+def oracles(
+    graph: LayoutGraph, origin: Node, destination: Node, *, time_of: Any = None, **options: Any
+) -> tuple[tuple[Node, ...], float] | None:
+    """The answer of the oracle's search to the same request."""
+
+    def weight(u: Node, v: Node) -> float:
+        arc = graph.arc_between(u, v)
+        assert arc is not None
+        return time_of(graph.length(u, v), arc.speed_limit)
+
+    return oracle_shortest_path(graph, origin, destination, weight=None if time_of is None else weight, **options)
 
 
 def refuse(message: str) -> Any:
@@ -666,8 +683,8 @@ def outcome(call: Callable[[], Any]) -> tuple[str, Any]:
 
 @pytest.mark.parametrize("option", list(SEARCH_OPTIONS))
 def test_a_direct_search_gives_the_oracles_answer(option: str) -> None:
-    """``shortest_path`` called outside the routers, on a graph written by hand and on one built by the layout, with
-    each of its options, answers every pair of nodes (and nodes outside the graph) as the baseline's search does, and
+    """A search made outside the routers, on a graph written by hand and on one built by the layout, with each of its
+    options, answers every pair of nodes (and nodes outside the graph) as the baseline's search does, and
     raises the same exception where a callable fails part-way through it."""
     options = SEARCH_OPTIONS[option]
     outside = Node("outside", 9.0, 9.0)
@@ -675,8 +692,8 @@ def test_a_direct_search_gives_the_oracles_answer(option: str) -> None:
         found = raised = 0
         for origin in [*nodes, outside]:
             for destination in [*nodes, outside]:
-                kind, got = outcome(lambda: shortest_path(graph, origin, destination, **options))
-                expected_kind, want = outcome(lambda: oracle_shortest_path(graph, origin, destination, **options))
+                kind, got = outcome(lambda: searched(graph, origin, destination, **options))
+                expected_kind, want = outcome(lambda: oracles(graph, origin, destination, **options))
                 assert kind == expected_kind
                 if kind == "raised":
                     assert got == want
@@ -701,45 +718,42 @@ def test_the_graphs_own_shortest_path_gives_the_oracles_path() -> None:
                     assert all(a is b for a, b in zip(path, found[0], strict=True))
 
 
-class _Reweighing:
-    """Lengths and speed limits that differ from the graph's: doubled lengths on the left of the mesh, every speed limit
-    halved (0.7 where an arc has none). Mixed into a view, it is asked before the view it extends."""
-
-    def length(self, u: Node, v: Node) -> float:
-        length = super().length(u, v)  # type: ignore[misc]
-        return 2.0 * length if u.x + v.x < 4.0 else length
-
-    def speed_limit(self, u: Node, v: Node) -> float | None:
-        limit = super().speed_limit(u, v)  # type: ignore[misc]
-        return 0.7 if limit is None else 0.5 * limit
+def reweighed(graph: LayoutGraph) -> LayoutGraph:
+    """A graph of the same nodes and arcs as `graph`: doubled lengths on the left of the mesh, every speed limit halved
+    (0.7 where an arc has none)."""
+    arcs = []
+    for u in graph.nodes:
+        for v, arc in graph.outgoing(u):
+            length = graph.length(u, v) * (2.0 if u.x + v.x < 4.0 else 1.0)
+            arcs.append(Arc(u, v, False, 0.7 if arc.speed_limit is None else 0.5 * arc.speed_limit, length))
+    return LayoutGraph(graph.nodes, arcs)
 
 
-class _Forwarding:
-    """A view that forwards everything to another, and is none of the built-in view classes."""
+class _ReweighedView:
+    """A view written by the user, none of the built-in classes: it forwards everything but its graph to another."""
 
     def __init__(self, view: TrafficView) -> None:
         self._view = view
+        self.graph = reweighed(view.graph)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._view, name)
 
-    def length(self, u: Node, v: Node) -> float:
-        return self._view.length(u, v)
 
-    def speed_limit(self, u: Node, v: Node) -> float | None:
-        return self._view.speed_limit(u, v)
+class _ReweighedFreeFlow(_FreeFlowView):
+    """A subclass of the free-flow view that shows another graph."""
 
-
-class _ReweighedView(_Reweighing, _Forwarding):
-    """A view written by the user that answers differently from the graph."""
+    @functools.cached_property
+    def graph(self) -> LayoutGraph:  # type: ignore[override]
+        return reweighed(super().graph)
 
 
-class _ReweighedFreeFlow(_Reweighing, _FreeFlowView):
-    """A subclass of the free-flow view that answers differently from the graph."""
+class _ReweighedReservation(ReservationView):
+    """A subclass of the reservation view that shows another graph."""
 
-
-class _ReweighedReservation(_Reweighing, ReservationView):
-    """A subclass of the reservation view that answers differently from the graph."""
+    @functools.cached_property
+    def graph(self) -> LayoutGraph:  # type: ignore[override]
+        return reweighed(super().graph)
 
 
 TIMED_TYPES: dict[str, Callable[[], AGVType]] = {
@@ -779,12 +793,12 @@ def costs_and_paths(routes: list[Route | None]) -> list[tuple[float, tuple[str, 
 @pytest.mark.parametrize("agv_type", list(TIMED_TYPES))
 @pytest.mark.parametrize("router", [FastestRouter, CongestionAwareRouter])
 @pytest.mark.parametrize("kind", ["written", "subclass"])
-def test_a_view_that_is_not_built_in_is_asked_for_lengths_and_speed_limits(
+def test_a_view_that_is_not_built_in_is_asked_for_its_graph(
     kind: str, router: Callable[[], Router], agv_type: str
 ) -> None:
     """A view that is not exactly one of the two built-in classes, written by the user or a subclass of one of them,
-    may answer differently from the graph: the router asks it, as the baseline does, and the answers differ from
-    those on the view it wraps or extends (so a router that read the arc instead would differ from the oracle)."""
+    may show another graph than the view it wraps or extends: the router searches the graph it shows, as the baseline
+    does, and the answers differ from those on the other view."""
     for base, nodes in base_views():
         if kind == "written":
             view: TrafficView = _ReweighedView(base)  # type: ignore[assignment]
@@ -840,26 +854,6 @@ def test_a_callable_that_fails_part_way_through_a_search_raises_the_oracles_exce
         assert raised > 50
 
 
-def test_a_leg_outside_the_graph_raises_as_the_view_does() -> None:
-    """Off the graph a built-in view raises from ``length``; the timing of a built-in view raises the same error."""
-    graph, nodes = mesh()
-    agv = Vehicle("V", cart(), SimpleNamespace(level=1.0, capacity=1.0), None)
-    far = Node("far", 9.0, 9.0)
-    for view in (free_view(graph), _ReweighedView(free_view(graph))):
-        timing = _Timing(agv, 0.0, view)  # type: ignore[arg-type]
-        timing.read_arcs_of(graph)
-        assert (timing.arcs is graph) == (type(view) is _FreeFlowView)
-        with pytest.raises(ValueError, match="Nodes N00 and far are not connected by an arc"):
-            timing.leg(nodes[0], far)
-
-
-def test_the_free_flow_view_has_no_speed_limit_off_the_graph() -> None:
-    """The free-flow view raises for the limit of two nodes no arc joins, as for their length."""
-    graph, nodes = mesh()
-    with pytest.raises(ValueError, match="Nodes N00 and far are not connected by an arc"):
-        free_view(graph).speed_limit(nodes[0], Node("far", 9.0, 9.0))
-
-
 def opposed_mesh() -> tuple[LayoutGraph, list[Node]]:
     """A 4 x 4 grid written by hand in which every pair of neighbours is joined by two one-way arcs of one length and
     different speed limits (drawn from :data:`MESH_SEED`): a leg read the wrong way round has the wrong limit."""
@@ -889,29 +883,23 @@ def test_opposite_one_way_arcs_of_different_speed_limits_give_the_oracles_routes
         assert sum(route is not None for route in routes) > 100
 
 
-def excluded_where_refused(u: Node, v: Node, t: float) -> float:
-    """A penalty that excludes every leg into the third column, and no other."""
-    return math.inf if v.x == 2.0 else 0.0
-
-
 def test_a_leg_excluded_by_its_penalty_is_not_costed() -> None:
-    """A leg that the penalty excludes is never weighed: a weight that would raise for it is not called."""
+    """A leg that the penalty excludes is never timed: a time that would raise for it is not asked."""
 
-    def weight(u: Node, v: Node) -> float:
-        return refuse(f"weighed {u.id} -> {v.id}") if v.x == 2.0 else 1.0 + 0.25 * v.y
+    def time_of(length: float, limit: float | None) -> float:
+        return refuse(f"timed {length!r} at {limit!r}") if length > 1.45 else 1.0 + 0.25 * length
 
     for graph, nodes in meshes():
+
+        def excluded_where_refused(u: Node, v: Node, t: float, graph: LayoutGraph = graph) -> float:
+            return math.inf if graph.length(u, v) > 1.45 else 0.0
+
         found = 0
         for origin in nodes:
             for destination in nodes:
-                kind, got = outcome(
-                    lambda: shortest_path(graph, origin, destination, weight=weight, penalty=excluded_where_refused)
-                )
-                expected_kind, want = outcome(
-                    lambda: oracle_shortest_path(
-                        graph, origin, destination, weight=weight, penalty=excluded_where_refused
-                    )
-                )
+                options: dict[str, Any] = {"time_of": time_of, "penalty": excluded_where_refused}
+                kind, got = outcome(lambda: searched(graph, origin, destination, **options))
+                expected_kind, want = outcome(lambda: oracles(graph, origin, destination, **options))
                 assert (kind, expected_kind) == ("answered", "answered")
                 assert_alike(got, want)
                 found += got is not None and len(got[0]) > 2
@@ -928,7 +916,7 @@ def test_a_leg_excluded_by_its_penalty_is_not_timed(turning: bool) -> None:
     for view, nodes in base_views():
 
         def long_excluded(u: Node, v: Node, t: float, view: TrafficView = view) -> float:
-            return math.inf if view.length(u, v) > 1.3 else 0.0
+            return math.inf if view.graph.length(u, v) > 1.3 else 0.0
 
         found = 0
         for origin in nodes[::2]:
@@ -1021,12 +1009,12 @@ def driver(agv_type: AGVType | None) -> Vehicle | None:
 
 @pytest.mark.parametrize("graph_kind", list(NOT_EXACT))
 def test_a_graph_that_is_not_exactly_a_layout_graph_is_searched_through_its_own_methods(graph_kind: str) -> None:
-    """``shortest_path`` (and a subclass's own ``shortest_path``) reads such a graph's ``neighbors`` and ``length``,
-    and every router, with and without a turning model, answers every pair of nodes as the oracle does."""
+    """A search (and a subclass's own ``shortest_path``) reads such a graph's ``neighbors`` and ``length``, and every
+    router, with and without a turning model, answers every pair of nodes as the oracle does."""
     graph = NOT_EXACT[graph_kind]()
     for origin in (A, B, C, D):
         for destination in (A, B, C, D):
-            assert_alike(shortest_path(graph, origin, destination), oracle_shortest_path(graph, origin, destination))
+            assert_alike(searched(graph, origin, destination), oracles(graph, origin, destination))
             if isinstance(graph, LayoutGraph):
                 found = oracle_shortest_path(graph, origin, destination)
                 path = graph.shortest_path(origin, destination)
@@ -1238,7 +1226,7 @@ class TestCongestionAwareRouter:
         assert isinstance(router, Router)
         assert isinstance(router.base, FastestRouter)
         assert (router.wait_weight, router.horizon) == (1.0, 60.0)
-        base = ShortestDistanceRouter("astar")
+        base = ShortestDistanceRouter()
         assert CongestionAwareRouter(base, wait_weight=0.5, horizon=10.0).base is base
 
     def test_arguments_are_validated(self) -> None:
@@ -1357,11 +1345,7 @@ class TestCongestionAwareRouter:
         assert CongestionAwareRouter().route(request, crowd) == FastestRouter().route(request, crowd)  # type: ignore[arg-type]
         assert not crowd.blockers_reads
 
-    @pytest.mark.parametrize(
-        "base",
-        [FastestRouter(), ShortestDistanceRouter(), ShortestDistanceRouter("astar")],
-        ids=["fastest", "dijkstra", "astar"],
-    )
+    @pytest.mark.parametrize("base", [FastestRouter(), ShortestDistanceRouter()], ids=["fastest", "shortest"])
     @pytest.mark.parametrize("turning", [False, True])
     def test_congestion_router_equals_base_without_traffic(self, base: Router, turning: bool) -> None:
         """Whatever the view reports, as long as nothing is inadmissible the route and its cost are the base's."""
@@ -1377,11 +1361,10 @@ class TestCongestionAwareRouter:
         assert fastest(octa, x, y, sharp, router=CongestionAwareRouter(base)) == fastest(octa, x, y, sharp, router=base)
         assert a in fastest(octa, x, y, sharp, router=base).nodes  # type: ignore[union-attr]
 
-    @pytest.mark.parametrize("algorithm", ALGORITHMS)
-    def test_a_shortest_distance_base_costs_lengths_and_penalties(self, algorithm: str) -> None:
+    def test_a_shortest_distance_base_costs_lengths_and_penalties(self) -> None:
         graph, n = arms()
         crowd = Crowd(graph, {("S", "P"): ((n["P"], (H1,)),)}, holds={n["P"]: 3.0})
-        router = CongestionAwareRouter(ShortestDistanceRouter(algorithm), horizon=1000.0)
+        router = CongestionAwareRouter(ShortestDistanceRouter(), horizon=1000.0)
         route = fastest(graph, n["S"], n["E"], view=crowd, router=router)
         assert route is not None and route.nodes == (n["S"], n["P"], n["E"])
         assert route.cost == pytest.approx(20.0 + 3.0, rel=1e-12)

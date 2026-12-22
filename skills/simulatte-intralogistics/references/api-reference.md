@@ -59,11 +59,8 @@ class LayoutGraph:
     def nodes(self) -> tuple[Node, ...]: ...  # insertion order
     def neighbors(self, node: Node) -> list[Node]: ...
     def arc_between(self, source: Node, target: Node) -> Arc | None: ...
-    def distance(self, source: Node, target: Node) -> float: ...  # chord, requires arc
     def length(self, source: Node, target: Node) -> float: ...  # travelled arc length, requires arc
     def path_length(self, path) -> float: ...  # sum of arc lengths
-    @staticmethod
-    def path_distance(path: list[Node]) -> float: ...  # sum of chords
     def shortest_path(self, source: Node, target: Node) -> list[Node] | None: ...  # Dijkstra by arc length
     def subdivide(self, max_length: float) -> LayoutGraph: ...  # split long arcs; new nodes "<a>~<b>#<k>"
 ```
@@ -91,10 +88,10 @@ class Router(Protocol):
     def route(self, request: RouteRequest, view: TrafficView) -> Route | None: ...
 
 
-ShortestDistanceRouter(algorithm="dijkstra", *, max_states=1024)  # or "astar"; default router; cost = path length
+ShortestDistanceRouter(*, max_states=1024)  # default router; cost = path length
 FastestRouter(*, max_states=1024)  # cost = travel time with the AGV's limits, speed limits, turn_time / corner_speed
 CongestionAwareRouter(base=FastestRouter(), wait_weight=1.0, horizon=60.0)  # heuristic; base exactly one of the two
-# Dijkstra and FastestRouter keep at most max_states searches (one per origin and key; 0 keeps none); a count, not
+# The first two keep at most max_states searches on each network (one per origin and key; 0 keeps none); a count, not
 # memory: set it lower on a large layout. CongestionAwareRouter's searches are its base's.
 ```
 
