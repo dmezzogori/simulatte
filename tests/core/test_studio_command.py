@@ -44,10 +44,8 @@ def test_studio_cli_keeps_missing_fields_for_forms():
 
 
 def test_uvicorn_configuration_uses_bounded_backend_explicitly():
-    from uvicorn.protocols.websockets.websockets_impl import WebSocketProtocol
-
     config = server_config(object())
-    assert config.ws is WebSocketProtocol and config.loop == "asyncio"
+    assert config.ws == "websockets-sansio" and config.loop == "asyncio"
     assert config.ws_max_size == 256 << 10 and config.ws_max_queue == 16
     assert not config.ws_per_message_deflate and not config.proxy_headers
     assert not config.access_log and not config.reload and config.workers == 1

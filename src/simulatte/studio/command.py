@@ -8,7 +8,6 @@ import threading
 import webbrowser
 
 import uvicorn
-from uvicorn.protocols.websockets.websockets_impl import WebSocketProtocol
 
 from simulatte.execution.command import _stopping
 from simulatte.execution.coordinator import Coordinator, selected_model
@@ -45,13 +44,13 @@ def configure(args):
 
 
 def server_config(app):
-    # The alias "websockets" will change meaning in Uvicorn. This backend's
-    # bounded receive queue is part of our transport contract.
+    # The backend is named, since Uvicorn's default can change. This one stops reading from the socket while a message
+    # waits for the app, so a client can queue no more than one read of the socket (256 KiB).
     return uvicorn.Config(
         app,
         loop="asyncio",
         http="h11",
-        ws=WebSocketProtocol,
+        ws="websockets-sansio",
         ws_max_size=256 << 10,
         ws_max_queue=16,
         ws_per_message_deflate=False,

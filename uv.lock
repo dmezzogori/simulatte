@@ -1580,7 +1580,7 @@ requires-dist = [
     { name = "starlette", marker = "extra == 'studio'", specifier = ">=0.48" },
     { name = "tabulate", specifier = ">=0.9.0" },
     { name = "tqdm", specifier = ">=4.67.1" },
-    { name = "uvicorn", marker = "extra == 'studio'", specifier = ">=0.35" },
+    { name = "uvicorn", marker = "extra == 'studio'", specifier = ">=0.52.1" },
     { name = "watchfiles", marker = "extra == 'studio'", specifier = ">=1.1" },
     { name = "websockets", marker = "extra == 'studio'", specifier = ">=15" },
 ]
