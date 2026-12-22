@@ -248,7 +248,7 @@ def test_replay_is_accepted_while_the_slot_cleans_up_after_the_previous_one(tmp_
         identity = kpi_original(coordinator, n=3).key.request_id
         actor = coordinator._actors["local-1"]
         cleaning, finish = threading.Event(), threading.Event()
-        remove, wait = m._remove, coordinator.wait
+        remove, wait = m.remove_tree, coordinator.wait
 
         def held(path):
             if threading.current_thread() is actor.thread:
@@ -265,7 +265,7 @@ def test_replay_is_accepted_while_the_slot_cleans_up_after_the_previous_one(tmp_
             finish.set()
             return wait(key, timeout=timeout)
 
-        monkeypatch.setattr(m, "_remove", held)
+        monkeypatch.setattr(m, "remove_tree", held)
         # The result is published, and the replay returns, before the slot removes the attempt's snapshot.
         first = coordinator.replay(identity, timeout=20)
         assert cleaning.wait(20)

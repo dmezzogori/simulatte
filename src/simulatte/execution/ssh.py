@@ -39,14 +39,11 @@ class SshTransport(_PipeTransport):
     """One ssh client per slot; the remote supervisor's stdin EOF ends its children."""
 
     @classmethod
-    def start(cls, spec: WorkerSpec, *, runtime: RuntimeSnapshot, python: str, ssh_binary: str = "ssh") -> SshTransport:
-        def argv(command: str) -> list[str]:
-            return [ssh_binary, *_argv(spec, command)[1:]]
-
+    def start(cls, spec: WorkerSpec, *, runtime: RuntimeSnapshot, python: str) -> SshTransport:
         sha = runtime.archive_sha256
         try:
             probe = subprocess.run(
-                argv(scripts.probe_script(spec.cache, sha)),
+                _argv(spec, scripts.probe_script(spec.cache, sha)),
                 capture_output=True,
                 stdin=subprocess.DEVNULL,
                 env=ssh_environment(),
@@ -60,10 +57,10 @@ class SshTransport(_PipeTransport):
                 "probe_failed", f"ssh probe of {spec.name} failed (exit {probe.returncode}): {_tail(probe.stderr)}"
             )
         if probe.returncode == 1:
-            cls._stage(spec, runtime, argv)
+            cls._stage(spec, runtime)
         command = scripts.bootstrap_script(spec.cache, sha, python, spec.uv, spec.name, runtime.content_hash)
         process = subprocess.Popen(
-            argv(command),
+            _argv(spec, command),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -77,13 +74,13 @@ class SshTransport(_PipeTransport):
         return cls(process, channel)
 
     @staticmethod
-    def _stage(spec: WorkerSpec, runtime: RuntimeSnapshot, argv) -> None:
+    def _stage(spec: WorkerSpec, runtime: RuntimeSnapshot) -> None:
         sha = runtime.archive_sha256
         with runtime.archive.open("rb") as stream:
             length = runtime.archive.stat().st_size
             try:
                 done = subprocess.run(
-                    argv(scripts.stage_script(spec.cache, sha, length)),
+                    _argv(spec, scripts.stage_script(spec.cache, sha, length)),
                     stdin=stream,
                     capture_output=True,
                     env=ssh_environment(),

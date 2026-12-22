@@ -28,7 +28,7 @@ import unicodedata
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
-from simulatte.execution.hashing import canonical_hash
+from simulatte.execution.hashing import canonical_hash, file_sha256
 from simulatte._wire import pack, unpack, freeze
 from simulatte.execution.schema import _hash
 from simulatte.execution.durability import replace_durable, sync_directory
@@ -267,6 +267,13 @@ def local_package_roots(root: Path, config: Mapping, distributions=None) -> tupl
     return tuple(sorted(roots))
 
 
+def _excluded(project: ProjectSpec, name: str) -> bool:
+    """Whether ``name`` lies in a reserved directory or matches ``bundle.exclude``."""
+    return not _RESERVED.isdisjoint(PurePosixPath(name).parts) or any(
+        fnmatch.fnmatchcase(name, pattern) for pattern in project.exclude
+    )
+
+
 def _candidates(project: ProjectSpec) -> set[str]:
     names = set()
     if project.git:
@@ -290,13 +297,7 @@ def _candidates(project: ProjectSpec) -> set[str]:
                 names.add(path.relative_to(project.root).as_posix())
     if (project.root / "pyproject.toml").is_file():
         names.add("pyproject.toml")
-    return {
-        name
-        for name in names
-        if not set(PurePosixPath(name).parts) & _RESERVED
-        and name != project.layout
-        and not any(fnmatch.fnmatchcase(name, pattern) for pattern in project.exclude)
-    }
+    return {name for name in names if name != project.layout and not _excluded(project, name)}
 
 
 def _non_source(project: ProjectSpec, name: str) -> bool:
@@ -317,10 +318,7 @@ def non_source_members(project: ProjectSpec) -> tuple[str, ...]:
     names.update(
         name
         for name in project.layouts
-        if name != project.layout
-        and (project.root / name).is_file()
-        and not set(PurePosixPath(name).parts) & _RESERVED
-        and not any(fnmatch.fnmatchcase(name, pattern) for pattern in project.exclude)
+        if name != project.layout and (project.root / name).is_file() and not _excluded(project, name)
     )
     _validate_names(names)
     return tuple(sorted(names, key=lambda n: n.encode("utf-8")))
@@ -389,11 +387,6 @@ def _copy(root: Path, name: str, destination: Path | None, remaining: int) -> En
     return Entry(name, size, digest.hexdigest(), bool(before.st_mode & 0o111), link)
 
 
-def _digest_file(path: Path) -> str:
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
 def _write_tar(path: Path, members) -> str:
     """Normalized PAX archive (given order, uid/gid 0, mtime 0, 0644/0755); returns its SHA-256."""
     with tarfile.open(path, "w", format=tarfile.PAX_FORMAT) as target:
@@ -408,7 +401,7 @@ def _write_tar(path: Path, members) -> str:
                 target.addfile(info, content)
     with open(path, "r+b") as stream:
         os.fsync(stream.fileno())
-    return _digest_file(path)
+    return file_sha256(path)
 
 
 def _publish(project: ProjectSpec, entries: tuple[Entry, ...], tree: Path, kind: str) -> SourceSnapshot:
@@ -421,7 +414,7 @@ def _publish(project: ProjectSpec, entries: tuple[Entry, ...], tree: Path, kind:
     try:
         digest = _write_tar(Path(temporary), [(entry, tree / entry.path) for entry in entries])
         if archive.exists():
-            if _digest_file(archive) != digest:
+            if file_sha256(archive) != digest:
                 raise ValueError("Stored snapshot archive hash mismatch")
         else:
             replace_durable(Path(temporary), archive)
@@ -478,7 +471,7 @@ def capture_source(project: ProjectSpec) -> SourceSnapshot:
 
 
 def _extract(source: SourceSnapshot, destination: Path) -> None:
-    if _digest_file(source.archive) != source.archive_hash:
+    if file_sha256(source.archive) != source.archive_hash:
         raise ValueError("Snapshot archive hash mismatch")
     expected = {entry.path: entry for entry in source.entries}
     seen = set()
@@ -498,7 +491,7 @@ def _extract(source: SourceSnapshot, destination: Path) -> None:
                 raise ValueError("Missing regular archive payload")
             with content, target.open("xb") as sink:
                 shutil.copyfileobj(content, sink, 1 << 20)
-            if _digest_file(target) != entry.sha256:
+            if file_sha256(target) != entry.sha256:
                 raise ValueError("Snapshot member hash mismatch")
             target.chmod(0o755 if entry.executable else 0o644)
     if seen != set(expected):
@@ -513,11 +506,7 @@ def capture_inputs(source: SourceSnapshot, declarations: tuple[str, ...]) -> Sna
         raise ValueError("Configured layout cannot also be a declared input")
     if len(names) > project.max_files:
         raise ValueError("Snapshot file limit exceeded")
-    if any(
-        any(fnmatch.fnmatchcase(name, pattern) for pattern in project.exclude)
-        or set(PurePosixPath(name).parts) & _RESERVED
-        for name in names
-    ):
+    if any(_excluded(project, name) for name in names):
         raise ValueError("Declared input conflicts with bundle excludes")
     with tempfile.TemporaryDirectory(dir=project.root / ".simulatte", prefix="inputs-") as temporary:
         tree = Path(temporary)
@@ -597,7 +586,7 @@ def load_source(project: ProjectSpec, identity: str, *, kind: str = "source") ->
         if canonical_hash(f"{kind}-manifest-v1", [e.to_dict() for e in entries]) != identity:
             raise ValueError("Snapshot manifest hash mismatch")
         _hash(data["archive_hash"])
-        if _digest_file(archive) != data["archive_hash"]:
+        if file_sha256(archive) != data["archive_hash"]:
             raise ValueError("Snapshot archive hash mismatch")
         return SourceSnapshot(project, entries, archive, identity, data["archive_hash"])
     except (OSError, TypeError, KeyError) as error:

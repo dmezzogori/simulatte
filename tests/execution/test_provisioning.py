@@ -26,8 +26,8 @@ from simulatte.execution.provisioning import (
     RemoteError,
     archive_names,
     extract_archive,
-    remove_tree,
 )
+from simulatte.execution.durability import remove_tree
 from simulatte.execution.references import write_document
 from simulatte.execution.runtime import RuntimeChanged, provisioning_spec_hash, verify_runtime
 from simulatte.execution.slots import SlotConfig
@@ -706,7 +706,7 @@ def test_a_bad_staged_tar_is_an_error_not_a_wedge(tmp_path, tools):
 
 
 def test_attempt_cleanup_failure_never_raises(tmp_path, monkeypatch):
-    from simulatte.execution import provisioning, supervisor
+    from simulatte.execution import supervisor
 
     child = supervisor.ChildProcess.__new__(supervisor.ChildProcess)
     for name in ("process", "connection", "channel", "stream", "attempt_dir"):
@@ -717,7 +717,7 @@ def test_attempt_cleanup_failure_never_raises(tmp_path, monkeypatch):
     def refuse(path):
         raise PermissionError("read-only cache")
 
-    monkeypatch.setattr(provisioning, "remove_tree", refuse)
+    monkeypatch.setattr(supervisor, "remove_tree", refuse)
     child.close()
     assert child.cleanup_failed and child.remote_dir is None
     assert b"attempt cleanup failed: read-only cache" in child.diagnostics.tail("stderr")

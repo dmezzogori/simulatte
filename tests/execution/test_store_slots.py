@@ -637,7 +637,7 @@ def test_prune_keeps_referenced_results_and_survives_interruption(tmp_path, monk
             raise OSError("interrupted prune")
 
         with monkeypatch.context() as patch:
-            patch.setattr(m, "_remove", crash)
+            patch.setattr(m, "remove_tree", crash)
             with pytest.raises(OSError, match="interrupted"):
                 store.prune()
         for attempt in expected:

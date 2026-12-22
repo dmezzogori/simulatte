@@ -16,21 +16,17 @@ import time
 
 from simulatte.execution.control import Control, Cancelled, AttemptTimeout
 from simulatte.execution.diagnostics import Diagnostics, Progress
+from simulatte.execution.durability import remove_tree
 from simulatte.execution.process import ContainedProcess
-from simulatte.execution.schema import AttemptKey, _plain
+from simulatte.execution.schema import _plain
 from simulatte.execution.transport import FramedChannel
 
 __all__ = ["Control", "Cancelled", "AttemptTimeout", "Diagnostics", "Progress", "Supervisor"]
 
 
-def _key(message):
-    value = message.envelope
-    return AttemptKey(value["request_id"], value["attempt_id"], value["generation"])
-
-
 class ChildProcess:
     def __init__(self, command, *, cache=None):
-        self.key = _key(command)
+        self.key = command.key
         self.started = time.monotonic()
         self.cancel_at = None
         self.terminated = False
@@ -161,8 +157,6 @@ class ChildProcess:
         if self.attempt_dir is not None:
             self.attempt_dir.cleanup()
         if self.remote_dir is not None:
-            from simulatte.execution.provisioning import remove_tree
-
             try:
                 remove_tree(self.remote_dir)
             except OSError as error:
@@ -198,7 +192,7 @@ class Supervisor:
     def _stage(self, message):
         from simulatte.execution.provisioning import RemoteError
 
-        key = _key(message)
+        key = message.key
         try:
             if self.cache is None:
                 raise RemoteError("staging_unavailable", "This worker has no staging cache")
@@ -220,7 +214,7 @@ class Supervisor:
     def _fragment(self, message):
         from simulatte.execution.provisioning import RemoteError
 
-        key = _key(message)
+        key = message.key
         if self.upload is None or self.upload[0] != key or message.body.get("sha256") != self.upload[1].sha256:
             return  # Fragments still in flight after a failed upload; the attempt already failed.
         upload = self.upload[1]
@@ -244,7 +238,7 @@ class Supervisor:
     def _provision(self, message):
         from simulatte.execution.provisioning import RemoteError
 
-        key = _key(message)
+        key = message.key
         if self.cache is None:
             self._reply("error", {"code": "staging_unavailable", "message": "This worker has no cache"}, key)
             return
@@ -274,7 +268,7 @@ class Supervisor:
         if message.type == "hello":
             return
         if message.type in ("inspect", "run"):
-            key = _key(message)
+            key = message.key
             if self.child is not None:
                 self.channel.send(
                     "error", {"code": "worker_busy", "message": "One local execution slot is active"}, key=key
@@ -291,7 +285,7 @@ class Supervisor:
         elif message.type == "provision":
             self._provision(message)
         elif message.type in ("cancel", "ready_ack", "ack"):
-            if self.child is None or _key(message) != self.child.key:
+            if self.child is None or message.key != self.child.key:
                 return
             if message.type == "cancel":
                 self.child.cancel()
@@ -330,7 +324,7 @@ class Supervisor:
             if message.type == "hello" and not child.hello:
                 child.hello = True
                 continue
-            if _key(message) != child.key:
+            if message.key != child.key:
                 raise ValueError("Child attempt fence mismatch")
             if message.type in ("model_info", "result", "error", "cancelled"):
                 if child.proposal is not None:

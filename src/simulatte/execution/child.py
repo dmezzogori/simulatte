@@ -10,14 +10,8 @@ import traceback
 
 from simulatte.execution.control import Control, Cancelled, AttemptTimeout
 from simulatte.execution.references import read_document
-from simulatte.execution.schema import AttemptKey
 from simulatte.execution.transport import FramedChannel
 from simulatte.failures import RunFailure
-
-
-def key_of(message):
-    value = message.envelope
-    return AttemptKey(value["request_id"], value["attempt_id"], value["generation"])
 
 
 def serve(config, connection) -> int:
@@ -32,7 +26,7 @@ def serve(config, connection) -> int:
     try:
         channel.receive(10)  # The supervisor's hello.
         command = channel.receive(10)
-        key = key_of(command)
+        key = command.key
         if command.type not in ("inspect", "run"):
             raise ValueError("Expected one inspect or run command")
         timeout = command.body.get("timeout")
@@ -50,7 +44,7 @@ def serve(config, connection) -> int:
             while not stopped.is_set():
                 try:
                     message = channel.receive(0.1)
-                    if key_of(message) != key:
+                    if message.key != key:
                         continue
                     if message.type == "cancel":
                         control.cancel()
