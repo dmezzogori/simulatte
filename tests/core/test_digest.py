@@ -6,7 +6,7 @@ import math
 import os
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, MutableMapping
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -14,11 +14,26 @@ import pytest
 
 from simulatte._wire import FrozenMap, canonical_pack, unpack
 from simulatte.builders import build_immediate_release_system
-from simulatte.digest import DigestAccumulator, Fingerprint, SemanticDigest, project_event, project_state
+from simulatte.digest import DigestAccumulator, Fingerprint, SemanticDigest, project_event_parts, project_state
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.environment import Environment
 from simulatte.events import Deltas, DomainEvent, event_type
 from simulatte.scenario import Scenario
+
+
+def project_event(event: DomainEvent, kinds: MutableMapping[str, str]) -> bytes:
+    """The projection of `event` built from its parts, to compare with the fast path of the live digest."""
+    cls = type(event)
+    return project_event_parts(
+        event.ordinal,
+        cls.type_name,
+        cls.type_version,
+        event.t,
+        {name: getattr(event, name) for name in cls.payload_fields},
+        event.deltas.ops,
+        kinds=kinds,
+        payload_presentation=cls.presentation_fields,
+    )
 
 
 class Dial(Entity, kind="test_digest_dial"):
@@ -212,26 +227,12 @@ def test_creation_projection_drops_presentation_state() -> None:
     env.bus.subscribe(created.append, "*")
     Dial(env, name="late", label="Late", note="hidden")
     (event,) = created
-    item = unpack(project_event(event))
+    item = unpack(project_event(event, {}))
     assert isinstance(item, tuple)
     assert item[1] == "entity.created"
     assert item[4] == FrozenMap({"entity": "late", "kind": "test_digest_dial"})  # label payload removed
     assert item[5] == (("create", "late", "test_digest_dial", FrozenMap({"setting": 1.0})),)
-    assert canonical_pack(item) == project_event(event)
-
-
-def test_standalone_projection_infers_presentation_fields_of_unknown_entities() -> None:
-    env = Environment(seed=1)
-    seen: list[DomainEvent] = []
-    env.bus.subscribe(seen.append, "*")
-    SemanticDigest.attach(env)
-    dial = Dial(env, name="dial")
-    env.activate()
-    _turn(env, dial, 4.0, label="L")
-    turned = seen[-1]
-    # no kind map: "label" is presentation in every kind, "setting" is not
-    item: Any = unpack(project_event(turned))
-    assert item[5] == (("set", "dial", "setting", 4.0),)
+    assert canonical_pack(item) == project_event(event, {})
 
 
 def test_projection_rolls_the_kind_map_over_create_and_retire() -> None:
@@ -436,7 +437,6 @@ def test_shared_tail_only_for_events_without_presentation() -> None:
 
 def test_create_projection_accepts_plain_state_maps() -> None:
     from simulatte._wire import freeze
-    from simulatte.digest import project_event_parts
 
     state = {"setting": 1.0, "note": "n", "label": "L"}
 

@@ -27,7 +27,7 @@ from types import MappingProxyType
 from typing import Any, BinaryIO, Literal, NamedTuple, TypeAlias, TypeVar, cast
 
 from simulatte._wire import MAX_SAFE_INT, FrozenMap, Wire, unpack, wire_equal
-from simulatte.digest import DigestAccumulator, Fingerprint
+from simulatte.digest import DigestAccumulator, Fingerprint, project_event_parts
 from simulatte.entities import StateSchema
 from simulatte.events import CatalogEntry, Deltas, Op, apply_deltas
 from simulatte.kpi import KPI, RECORDED_FIELDS
@@ -865,15 +865,18 @@ class Trace:
                         f.name for f in entry.fields if f.presentation
                     )
                 _decoded(
-                    lambda event=event, entry=entry, hidden=hidden: digest.feed_event_parts(
-                        cast(int, event.ordinal),
-                        event.type,
-                        entry.version,
-                        event.t,
-                        event.payload,
-                        event.deltas,
-                        payload_presentation=hidden,
-                        presentation_of=presentation_of,
+                    lambda event=event, entry=entry, hidden=hidden: digest.feed(
+                        project_event_parts(
+                            event.ordinal,
+                            event.type,
+                            entry.version,
+                            event.t,
+                            event.payload,
+                            event.deltas,
+                            kinds=digest.kinds,
+                            payload_presentation=hidden,
+                            presentation_of=presentation_of,
+                        )
                     ),
                     f"event seq {event.seq}",
                 )
