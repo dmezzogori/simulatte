@@ -791,12 +791,10 @@ def test_the_b_phase_does_not_depend_on_observers() -> None:
     assert order.committed(p1.sku) == 0 and plant.coordinator.commitment(p2) is None
 
 
-def test_the_rules_without_a_commitment_or_a_coordinator() -> None:
-    """``PlantRules`` unbound checks nothing and notifies nothing; a B mission confirmed under other rules (no
-    commitment) and given another pallet under the plant's commits nothing; ``access_area`` names the area of a row's
-    access node only."""
+def test_the_rules_without_a_commitment() -> None:
+    """A B mission confirmed under other rules (no commitment) and given another pallet under the plant's commits
+    nothing; ``access_area`` names the area of a row's access node only."""
     from simulatte.intralogistics.fleet import MissionRules
-    from simulatte.intralogistics.plant import PlantRules
 
     plant, (p1, p2) = ready_b(SEED + 13, "S1", "S1")
     fleet = plant.fleets["B"]
@@ -808,11 +806,6 @@ def test_the_rules_without_a_commitment_or_a_coordinator() -> None:
     fleet.replace_pallet(mission, p2)
     assert plant.coordinator.commitment(p2) is None and plant.orders()[0].committed(p1.sku) == 0
 
-    unbound = PlantRules()
-    assert unbound.check_replace(mission, p1) is None
-    unbound.confirmed(mission)
-    unbound.replaced(mission, p1)
-    unbound.departed(b, b.current_node)
     lane = plant.areas[0].lane(2)
     access_area = plant.coordinator.access_area
     assert access_area(lane.nodes[0]) is plant.areas[0] and access_area(lane.nodes[-1]) is plant.areas[0]

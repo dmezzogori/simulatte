@@ -19,7 +19,6 @@ import pytest
 import simpy
 
 import simulatte.intralogistics.plant as plant_package
-from simulatte.environment import Environment
 from simulatte.intralogistics.events import MissionConcluded, PalletCreated, PalletMoved
 from simulatte.intralogistics.mission import Mission
 from simulatte.intralogistics.pallet import Pallet, Position, live_pallets, remove_pallet
@@ -587,23 +586,6 @@ def test_the_stand_of_a_line_is_a_stand_and_the_line_is_built_before_activation(
     assert line.node.id == "L1" and stand.node.id == "L1"
     with pytest.raises(RuntimeError, match="before activation"):
         ProductionLine(env=plant.env, name="line-late", node=plant.env.layout.node("L1"), stand=stand, index=2)
-
-
-def test_a_stand_that_cannot_forward_its_pick_ups_is_refused() -> None:
-    from simulatte.intralogistics.plant.production import Production
-    from simulatte.intralogistics.stand import Stand
-
-    env = Environment(seed=SEED + 13)
-    stand = Stand(env=env, name="stand-x", node=env.layout.node("N"))
-    line = ProductionLine(env=env, name="line-x", node=env.layout.node("N"), stand=stand, index=1)
-
-    class Stub:
-        env = None
-
-    stub: Any = Stub()
-    stub.env = env
-    with pytest.raises(TypeError, match="LineStand"):
-        Production(stub, [line], {})
 
 
 def test_batch_is_a_plain_object() -> None:

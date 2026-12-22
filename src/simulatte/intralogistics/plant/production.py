@@ -32,7 +32,6 @@ from simulatte.intralogistics.plant.events import (
     ProductionStarted,
 )
 from simulatte.intralogistics.plant.exact import exact
-from simulatte.intralogistics.plant.holders import LineStand
 from simulatte.layout.binding import ComponentKind, OnNode, node_input, register_kind
 
 if TYPE_CHECKING:
@@ -42,9 +41,9 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.pallet import Pallet, Position
     from simulatte.intralogistics.plant.config import PlantConfig
     from simulatte.intralogistics.plant.coordinator import PlantCoordinator
+    from simulatte.intralogistics.plant.holders import LineStand
     from simulatte.intralogistics.plant.orders import ShippingOrder
     from simulatte.intralogistics.sku import SKU
-    from simulatte.intralogistics.stand import Stand
     from simulatte.layout.refs import NodeRef, PortRef
 
 __all__ = ["Batch", "BatchState", "LineState", "Production", "ProductionLine", "choose_line", "production_times"]
@@ -102,16 +101,15 @@ class ProductionLine(OnNode, Entity, kind="production_line"):
         env: Environment,
         name: str,
         node: NodeRef | PortRef,
-        stand: Stand,
+        stand: LineStand,
         index: int,
-        label: str | None = None,
     ) -> None:
         if env.activated:
             raise RuntimeError("ProductionLine: a production line is built before activation")
         self.env = env
         self.name = name
         self._node, self._pending_node = node_input(env, node, component="ProductionLine", parameter="node")
-        self.stand: Stand = stand
+        self.stand = stand
         """The stand on which the line creates its pallets."""
         self.index = index
         """The line's index, from 1, as in ``L<i>``."""
@@ -120,7 +118,7 @@ class ProductionLine(OnNode, Entity, kind="production_line"):
         self._since = float(env.now)
         self._until: float | None = None
         self._pallet: Pallet | None = None
-        env.entities.attach(self, name=name, label=label)
+        env.entities.attach(self, name=name)
 
     @property
     def state(self) -> LineState:
@@ -268,8 +266,7 @@ class _Queued:
 class Production:
     """The plant's production over `lines`, sorted by index, for the coordinator `coordinator`.
 
-    `times` maps each SKU id to its pallet production time. It becomes the listener of the stand of each line, which
-    must be a :class:`~simulatte.intralogistics.plant.holders.LineStand` (``TypeError`` otherwise)."""
+    `times` maps each SKU id to its pallet production time. It becomes the listener of the stand of each line."""
 
     def __init__(
         self, coordinator: PlantCoordinator, lines: Sequence[ProductionLine], times: Mapping[str, float]
@@ -282,10 +279,7 @@ class Production:
         self._queue: list[_Queued] = []
         self._batches: list[Batch] = []
         for line in self.lines:
-            stand = line.stand
-            if not isinstance(stand, LineStand):
-                raise TypeError(f"Production: the stand of {line.id} is a LineStand, got {type(stand).__name__}")
-            stand._listener = self
+            line.stand._listener = self
 
     def batches(self) -> tuple[Batch, ...]:
         """Every batch of a released order, in the order the orders were released and then by composition."""

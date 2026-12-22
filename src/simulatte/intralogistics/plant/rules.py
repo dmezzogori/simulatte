@@ -47,8 +47,7 @@ def mission_type(origin: Pallet | Position) -> MissionType | None:
 
 
 class PlantRules(MissionRules):
-    """The mission rules of one plant, given to every fleet that ``build_plant`` makes and bound to its coordinator
-    (:meth:`bind`); until it is bound it checks nothing.
+    """The mission rules of one plant, which every fleet that ``build_plant`` makes shares.
 
     ``check_assign``, called by ``Fleet.assign`` after the fleet's own checks, the type's ``compatible`` and both
     holders' ``check_reachable`` (so a vehicle whose type refuses the pallet or the destination gets ``incompatible``,
@@ -99,23 +98,18 @@ class PlantRules(MissionRules):
     and before the reservation, for a C vehicle under either management: every C mission of its queue is revoked
     through the fleet, the last first (each ``mission.revoked`` and ``MISSION_REVOKED``; the pallets stay committed in
     staging), then its dedication ends (``dedication.ended``, ``charging``). An A or B vehicle keeps its queue.
+
+    Args:
+        coordinator: The plant's coordinator, which holds the orders, the commitments and the dedications.
     """
 
-    def __init__(self) -> None:
-        self._coordinator: PlantCoordinator | None = None  # the coordinator the rules are bound to, private
-
-    def bind(self, coordinator: PlantCoordinator) -> None:
-        """Bind the rules to the plant's `coordinator`, once (``ValueError`` for a second binding)."""
-        if self._coordinator is not None:
-            raise ValueError(f"PlantRules.bind: the rules are bound to {self._coordinator.id} already")
-        self._coordinator = coordinator
+    def __init__(self, coordinator: PlantCoordinator) -> None:
+        self._coordinator = coordinator  # private: no policy may reach the coordinator through a fleet
 
     def check_assign(
         self, fleet: Fleet, pallet: Pallet, destination: Position, agv: AGV, after: Mission | None
     ) -> str | None:
         coordinator = self._coordinator
-        if coordinator is None:
-            return None
         kind = mission_type(pallet)
         if kind is None:
             return None
@@ -160,8 +154,6 @@ class PlantRules(MissionRules):
 
     def check_replace(self, mission: Mission, pallet: Pallet) -> str | None:
         coordinator = self._coordinator
-        if coordinator is None:
-            return None
         if mission_type(mission.origin) != "B":
             return "not_b_mission"
         if pallet.sku != mission.pallet.sku:
@@ -174,8 +166,6 @@ class PlantRules(MissionRules):
 
     def confirmed(self, mission: Mission) -> None:
         coordinator = self._coordinator
-        if coordinator is None:
-            return
         kind = mission_type(mission.origin)
         if kind == "B":
             order = coordinator.order_of(cast("StagingArea", mission.destination.holder))
@@ -187,10 +177,9 @@ class PlantRules(MissionRules):
 
     def revoked(self, mission: Mission) -> None:
         coordinator = self._coordinator
-        if coordinator is not None:
-            if mission_type(mission.origin) == "B":  # a revoked C mission's pallet stays committed
-                coordinator._release_commitment(mission.pallet, mission, "revoked")
-            coordinator.raise_trigger(PlantTrigger.MISSION_REVOKED, mission)
+        if mission_type(mission.origin) == "B":  # a revoked C mission's pallet stays committed
+            coordinator._release_commitment(mission.pallet, mission, "revoked")
+        coordinator.raise_trigger(PlantTrigger.MISSION_REVOKED, mission)
 
     def replaced(self, mission: Mission, previous: Pallet) -> None:
         """The B mission `mission` took another pallet; the commitment moves from `previous` to it in one step
@@ -201,16 +190,12 @@ class PlantRules(MissionRules):
         triggers see the pallet at the same instant. A ``fleet.replace_pallet`` called outside the round asks no slot:
         a slot sees the pallet the next time it is asked, for a trigger of its own."""
         coordinator = self._coordinator
-        if coordinator is None:
-            return
         order = coordinator._release_commitment(previous, mission, "replaced")
         if order is not None:
             coordinator._commit(mission.pallet, order, mission)
 
     def charging(self, agv: AGV) -> None:
         coordinator = self._coordinator
-        if coordinator is None:
-            return
         fleet = coordinator.fleet_of("C")
         if agv.fleet is not fleet:
             return  # an A or B vehicle sent to charge keeps its queued missions; only a C vehicle's are revoked
@@ -220,15 +205,12 @@ class PlantRules(MissionRules):
         coordinator._end_dedication(agv, "charging")
 
     def concluded(self, mission: Mission) -> None:
-        coordinator = self._coordinator
         truck = mission.destination.holder
-        if coordinator is not None and isinstance(truck, Truck):
-            coordinator.loaded(truck)
+        if isinstance(truck, Truck):
+            self._coordinator.loaded(truck)
 
     def departed(self, agv: AGV, node: Node) -> None:
         coordinator = self._coordinator
-        if coordinator is None:
-            return
         area = coordinator.access_area(node)
         if area is not None:
             coordinator.raise_trigger(PlantTrigger.ROW_LEFT, area)

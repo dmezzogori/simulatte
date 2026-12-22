@@ -267,12 +267,9 @@ def test_area_assignment_refusals(case: str, rule: str) -> None:
 
 
 def test_a_staging_area_of_the_plant_forwards_its_drop_offs() -> None:
-    """The coordinator refuses a staging area that does not forward its drop-offs; a ``ShippingArea`` with no listener
-    forwards nothing."""
+    """The staging areas of a plant are ``ShippingArea``s; one with no listener forwards nothing."""
     from simulatte.environment import Environment
-    from simulatte.intralogistics.plant import builder as builder_module
     from simulatte.intralogistics.plant.holders import ShippingArea
-    from simulatte.intralogistics.staging import StagingArea
 
     config = sr01_config().replace("run.seed", SEED + 3)
     plant = plant_of(config)
@@ -282,14 +279,6 @@ def test_a_staging_area_of_the_plant_forwards_its_drop_offs() -> None:
     alone = ShippingArea(env=env, name="area-alone", rows=[[node("X")]], access=[(node("I"), node("O"))])
     pallet = create_pallet(plant.racks[0].positions[0], plant.coordinator.skus["S1"])
     alone.dropped_off(alone.positions[0], pallet)  # no listener: nothing happens
-
-    monkeypatch = pytest.MonkeyPatch()
-    try:
-        monkeypatch.setattr(builder_module, "ShippingArea", StagingArea)
-        with pytest.raises(TypeError, match="ShippingArea"):
-            plant_of(config)
-    finally:
-        monkeypatch.undo()
 
 
 # --- The staging columns -------------------------------------------------------------------------------------------

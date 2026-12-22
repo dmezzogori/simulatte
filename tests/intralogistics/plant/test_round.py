@@ -711,31 +711,23 @@ def test_a_revocation_raises_mission_revoked() -> None:
     ]
 
 
-def test_the_rules_bind_once_and_check_nothing_unbound(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``PlantRules`` checks nothing until it is bound, and is bound once; ``mission_type`` reads the holder; a
-    ``WarehouseRack`` with no listener forwards nothing; the coordinator refuses a rack that cannot forward its
-    drop-offs."""
+def test_the_fleets_share_the_rules_of_the_coordinator() -> None:
+    """Every fleet of a plant has the same ``PlantRules``, those of its coordinator; ``mission_type`` reads the holder;
+    a ``WarehouseRack`` with no listener forwards nothing."""
     from simulatte.intralogistics.plant import PlantRules, mission_type
-    from simulatte.intralogistics.plant import builder as builder_module
     from simulatte.intralogistics.plant.holders import WarehouseRack
-    from simulatte.intralogistics.rack import Rack
 
     config = sr01_config().replace("run.seed", SEED + 13)
     plant = plant_of(config)
     rules = plant.fleets["A"].rules
     assert isinstance(rules, PlantRules) and rules._coordinator is plant.coordinator
     assert all(fleet.rules is rules for fleet in plant.fleets.values())
-    with pytest.raises(ValueError, match="bound"):
-        rules.bind(plant.coordinator)
     rack = plant.racks[0]
     assert isinstance(rack, WarehouseRack) and type(rack).kind == "rack"
     pallet = create_pallet(rack.positions[0], plant.coordinator.skus["S1"])
     origins = (pallet, plant.stands[0].position, plant.areas[0].positions[0])
     assert [mission_type(origin) for origin in origins] == ["B", "A", "C"]
-    unbound = PlantRules()
     b = plant.fleets["B"].vehicles[0]
-    assert unbound.check_assign(plant.fleets["A"], pallet, plant.areas[0].positions[0], b, None) is None
-    unbound.revoked(cast("Any", None))  # nothing to raise it on
     remove_pallet(pallet)
     assert mission_type(pallet) is None
     assert rules.check_assign(plant.fleets["A"], pallet, rack.positions[0], b, None) is None  # no type: no rule
@@ -745,10 +737,6 @@ def test_the_rules_bind_once_and_check_nothing_unbound(monkeypatch: pytest.Monke
     env = Environment(seed=SEED + 13)
     alone = WarehouseRack(env=env, name="rack-alone", aisle=[env.layout.node("N")], levels=[0.0])
     alone.dropped_off(alone.positions[0], pallet)  # no listener: nothing happens
-
-    monkeypatch.setattr(builder_module, "WarehouseRack", Rack)
-    with pytest.raises(TypeError, match="WarehouseRack"):
-        plant_of(config)
 
 
 # --- rest under a joint controller, slot types, the view ----------------------------------------------------------
