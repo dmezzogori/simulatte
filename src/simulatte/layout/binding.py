@@ -1,4 +1,4 @@
-"""Constructor preflight and the ordered installation of layout graph consumers."""
+"""Constructor preflight, the base of the components on one node and the ordered installation of graph consumers."""
 
 from __future__ import annotations
 
@@ -65,7 +65,8 @@ def graph_input(env: Environment, value: Any, *, component: str) -> tuple[Layout
     return None, value
 
 
-def pending(component: Any, field: str, use: str = "reading") -> None:
+def pending(component: Any, field: str, use: str = "reading") -> NoReturn:
+    """Raise `LayoutNotReady`: `field` of `component` holds handles that preparation has not bound yet."""
     env = getattr(component, "env", None) or component._env
     raise LayoutNotReady(
         f"{type(component).__name__}.{field} is unresolved while {env._layout._coordinator.state.value}: it is bound "
@@ -80,6 +81,26 @@ def readonly(field: str) -> NoReturn:
     raise LayoutError(
         f"{field} is read-only: it is bound from the layout's handles", code="lifecycle-error", path=("bindings", field)
     )
+
+
+class OnNode:
+    """The base of the components bound to one node: the `node` they read. Their constructor sets ``_node`` and
+    ``_pending_node`` from :func:`node_input`, and their :class:`ComponentKind` names the field ``node``."""
+
+    _node: Node | None
+    _pending_node: NodeRef | PortRef | None
+
+    @property
+    def node(self) -> Node:
+        """The component's node, a canonical node of the layout's network; read-only. Reading it raises
+        ``LayoutNotReady`` until the layout is prepared."""
+        if self._node is None:
+            pending(self, "node")
+        return self._node
+
+    @node.setter
+    def node(self, value: Node) -> None:
+        readonly("node")
 
 
 Placement = Literal["beside", "centred", "outlined"]

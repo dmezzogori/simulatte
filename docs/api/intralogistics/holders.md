@@ -43,8 +43,12 @@ reached, and where a vehicle stands to serve it.
 ## Buffer and stand
 
 ::: simulatte.intralogistics.Buffer
+    options:
+      inherited_members: [node]
 
 ::: simulatte.intralogistics.Stand
+    options:
+      inherited_members: [node]
 
 
 ## Rack
@@ -72,5 +76,7 @@ Each row of a staging area is a lane that one vehicle enters at a time.
 ## Dock and truck
 
 ::: simulatte.intralogistics.Dock
+    options:
+      inherited_members: [node]
 
 ::: simulatte.intralogistics.Truck

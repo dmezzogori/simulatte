@@ -37,6 +37,8 @@ a run report.
 ## Lines, batches and orders
 
 ::: simulatte.intralogistics.plant.ProductionLine
+    options:
+      inherited_members: [node]
 
 ::: simulatte.intralogistics.plant.Batch
 

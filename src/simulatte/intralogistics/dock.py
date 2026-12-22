@@ -21,7 +21,7 @@ from simulatte.intralogistics.events import TruckArrived, TruckDeparted
 from simulatte.intralogistics.pallet import POSITION_FIELDS, Holder, Operation, Phase, Position, Service, remove_pallet
 from simulatte.intralogistics.speed import KinematicProfile
 from simulatte.layout.auto import facility_direction, outline_box
-from simulatte.layout.binding import ComponentKind, node_input, pending, readonly, register_kind
+from simulatte.layout.binding import ComponentKind, OnNode, node_input, register_kind
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -44,7 +44,7 @@ def _real(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
-class Dock(Entity, kind="dock"):
+class Dock(OnNode, Entity, kind="dock"):
     """A place for one truck, with the node at which a vehicle enters the truck.
 
     The dock's node is a service node, though the trucks arrive after activation. Its recorded state holds the truck
@@ -93,18 +93,6 @@ class Dock(Entity, kind="dock"):
         self.length, self.width = float(length), float(width)
         self._truck: Truck | None = None
         env.entities.attach(self, name=name, label=label)
-
-    @property
-    def node(self) -> Node:
-        """The node at which a vehicle enters the truck, a canonical node of the layout's network; read-only."""
-        if self._pending_node is not None:
-            pending(self, "node")
-        assert self._node is not None
-        return self._node
-
-    @node.setter
-    def node(self, value: Node) -> None:
-        readonly("node")
 
     @property
     def truck(self) -> Truck | None:

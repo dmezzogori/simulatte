@@ -259,9 +259,8 @@ class Fleet(Entity, kind="fleet"):
     @property
     def graph(self) -> LayoutGraph:
         """The graph the fleet's travels run on: the layout's resolved graph."""
-        if self._pending_graph is not None:
+        if self._graph is None:
             pending(self, "graph")
-        assert self._graph is not None
         return self._graph
 
     @graph.setter

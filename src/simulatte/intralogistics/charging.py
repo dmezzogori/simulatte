@@ -8,7 +8,7 @@ from simpy.events import ProcessGenerator
 from simulatte._wire import wire_float
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.events import Deltas
-from simulatte.layout.binding import ComponentKind, node_input, pending, readonly, register_kind
+from simulatte.layout.binding import ComponentKind, OnNode, node_input, register_kind
 from simulatte.intralogistics.events import (
     AgvBatteryChanged,
     ChargingEnded,
@@ -24,7 +24,6 @@ if TYPE_CHECKING:
     from simulatte.environment import Environment
     from simulatte.layout.refs import NodeRef, PortRef
     from simulatte.intralogistics.agv import AGV
-    from simulatte.intralogistics.graph import Node
     from simulatte.rng import SamplerDescription
 
 
@@ -39,7 +38,7 @@ class StationUse:
     places: int
 
 
-class ChargingStation(Entity, kind="charging_station"):
+class ChargingStation(OnNode, Entity, kind="charging_station"):
     """A battery charging facility on a node of the network, with a number of places.
 
     A place is reserved when a charge is decided (:meth:`reserve`), taken on arrival (:meth:`arrive`) and freed when
@@ -106,17 +105,6 @@ class ChargingStation(Entity, kind="charging_station"):
             if recharge_time is None
             else env.bind(recharge_time, kind="contextual", stream=f"{self.id}/recharge", owner=self.id)
         )
-
-    @property
-    def node(self) -> Node:
-        if self._pending_node is not None:
-            pending(self, "node")
-        assert self._node is not None
-        return self._node
-
-    @node.setter
-    def node(self, value: Node) -> None:
-        readonly("node")
 
     @property
     def n_slots(self) -> int:

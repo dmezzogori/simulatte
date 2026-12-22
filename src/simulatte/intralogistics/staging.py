@@ -223,9 +223,8 @@ class StagingArea(Holder, Entity, kind="staging_area"):
         raise ValueError(f"StagingArea {self.id!r}: operation must be 'pick_up' or 'drop_off', got {operation!r}")
 
     def _node(self, index: int) -> Node:
-        if self._pending_positions is not None:
+        if self._positions is None:
             pending(self, "positions")
-        assert self._positions is not None
         return self._positions[index]
 
     # Lanes

@@ -17,20 +17,19 @@ from simulatte.intralogistics.pallet import (
     create_pallet,
     remove_pallet,
 )
-from simulatte.layout.binding import ComponentKind, node_input, pending, readonly, register_kind
+from simulatte.layout.binding import ComponentKind, OnNode, node_input, register_kind
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
     from simulatte.environment import Environment
     from simulatte.intralogistics.agv import AGV, AGVType
-    from simulatte.intralogistics.graph import Node
     from simulatte.intralogistics.sku import SKU
     from simulatte.layout.refs import NodeRef, PortRef
     from simulatte.rng import SamplerDescription
 
 
-class Buffer(Holder, Entity, kind="buffer"):
+class Buffer(Holder, OnNode, Entity, kind="buffer"):
     """Positions served from one node, with a capacity; optionally an endless source or an endless sink of pallets.
 
     A buffer has no internal geometry and its node is a service node.
@@ -108,18 +107,6 @@ class Buffer(Holder, Entity, kind="buffer"):
             made = (sku for sku, count in initial.items() for _ in range(count))
             for position, sku in zip(self.positions, made, strict=False):
                 create_pallet(position, sku)
-
-    @property
-    def node(self) -> Node:
-        """The service node of every position, a canonical node of the layout's network; read-only."""
-        if self._pending_node is not None:
-            pending(self, "node")
-        assert self._node is not None
-        return self._node
-
-    @node.setter
-    def node(self, value: Node) -> None:
-        readonly("node")
 
     def snapshot(self) -> dict[str, Any]:
         """Current entity state: for each occupied or reserved position its pallet, SKU and reserving missions.

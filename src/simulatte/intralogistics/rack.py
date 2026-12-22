@@ -266,17 +266,13 @@ class Rack(Holder, Entity, kind="rack"):
         """
         if type(vertical) is not int or not 0 <= vertical < self.verticals:
             raise ValueError(f"Rack {self.id!r}: vertical must be an int in [0, {self.verticals}), got {vertical!r}")
-        if self._pending_aisle is not None:
-            pending(self, "aisle")
-        assert self._aisle is not None
-        return self._aisle[vertical]
+        return self.aisle[vertical]
 
     @property
     def aisle(self) -> tuple[Node, ...]:
         """The aisle node of each vertical, in order; read-only."""
-        if self._pending_aisle is not None:
+        if self._aisle is None:
             pending(self, "aisle")
-        assert self._aisle is not None
         return self._aisle
 
     @aisle.setter
