@@ -18,8 +18,6 @@ the rules each command checks.
     options:
       show_if_no_docstring: true
 
-::: simulatte.intralogistics.MissionExecutor
-
 ::: simulatte.intralogistics.MissionRules
 
 ::: simulatte.intralogistics.SendPurpose
