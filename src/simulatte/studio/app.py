@@ -3,18 +3,17 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import asynccontextmanager
 from dataclasses import asdict
+from functools import partial
 import hashlib
 import json
-import mimetypes
-from pathlib import Path
 import re
 import sqlite3
 
 from starlette.applications import Starlette
 from starlette.responses import Response, StreamingResponse
-from starlette.routing import Route, WebSocketRoute
+from starlette.routing import WebSocketRoute
 
 from simulatte.execution import scheduler
 from simulatte.execution.layout_files import read_layout_file, backup_layout, stage_layout
@@ -25,9 +24,9 @@ from simulatte.execution.store import INTERACTIVE, RevisionConflict, StaleAttemp
 from simulatte.layout.io import parse_layout
 from simulatte.layout.layers import FileLayer
 from simulatte.layout.types import LayoutLimits
-from simulatte.studio.auth import SessionAuth, response_headers
-from simulatte.studio.experiments import ExperimentCommands, parse_results_query, prefix, replays, report, run_summary
-from simulatte.studio.http import ImmutableFile, RangeSource, References, parse_range
+from simulatte.studio.auth import LocalServer, response_headers
+from simulatte.studio.experiments import ExperimentCommands, prefix, replays, run_summary
+from simulatte.studio.http import ImmutableFile, RangeSource, References
 from simulatte.studio.lifecycle import ProjectSession
 from simulatte.studio.websocket import (
     EXPERIMENT_COMMANDS,
@@ -43,12 +42,21 @@ from simulatte.studio.websocket import (
 _RUN_STATES = ("queued", "ready", "result", "cancelled", "failed", "lost", "disk_full", "validation_failed")
 
 
-class StudioServer(SessionAuth):
+def _json(value, status=200, headers=None):
+    return Response(
+        json.dumps(json_values(value), allow_nan=False),
+        status_code=status,
+        media_type="application/json",
+        headers={**response_headers(), **(headers or {})},
+    )
+
+
+class StudioServer(LocalServer):
+    methods = ("GET", "HEAD", "PUT")
+
     def __init__(self, coordinator, port, static, *, timeout=None, configure=None, watcher=None, workers_error=None):
-        super().__init__(port, mode="studio")
+        super().__init__(port, static, mode="studio")
         self.coordinator = coordinator
-        self.static = Path(static)
-        self.allowed = set(json.loads((self.static / "manifest.json").read_text(encoding="utf-8"))["assets"])
         self.timeout = timeout
         self.progress = None
         self._unbound_layout = None
@@ -59,10 +67,18 @@ class StudioServer(SessionAuth):
         self.commands = asyncio.Lock()
         self.http_commands = CommandCache()
         self.hub = ConnectionHub(self, self.command, self.state)
+        # A parameter takes the rest of the path: its endpoint, not the router, refuses a wrong address.
         self.app = Starlette(
             routes=[
                 WebSocketRoute("/ws", self.hub.handle),
-                Route("/{path:path}", self.request, methods=["GET", "HEAD", "PUT"]),
+                self.route("/bootstrap", self.bootstrap, query=True),
+                self.api("/api/state", self.get_state),
+                self.api("/api/references/{identity:path}", self.get_reference),
+                self.api("/api/prefix/{address:path}", self.get_prefix),
+                self.api("/api/layout", partial(self.put_layout, save=True), methods=("PUT",)),
+                self.api("/api/layout/validate", partial(self.put_layout, save=False), methods=("PUT",)),
+                self.api("/api/{path:path}", self.unknown),
+                self.route("/{path:path}", self.asset),
             ],
             lifespan=self.lifespan,
         )
@@ -105,7 +121,7 @@ class StudioServer(SessionAuth):
 
     _prefix = staticmethod(prefix)
 
-    def snapshot(self, peer=None):
+    def snapshot(self):
         co = self.coordinator
         with co._condition, co.store._mutex:
             inputs = co.inputs.state
@@ -177,10 +193,6 @@ class StudioServer(SessionAuth):
             }
             view = co.store.presentation_view(revision=revision) if revision is not None else None
             last_good = co.store.presentation_view(committed_only=True)
-            selected = None if peer is None else peer.selected_view
-            selected_view = (
-                None if selected is None else co.store.presentation_view(revision=selected, committed_only=True)
-            )
         # Outside the locks: listing reads Git membership. Watcher errors are reported on their own.
         try:
             members = non_source_members(co.project)
@@ -191,12 +203,10 @@ class StudioServer(SessionAuth):
         state["metadata"] = None if metadata is None else self.references.put(metadata)
         state["view"] = self._view(view)
         state["last_good"] = self._view(last_good)
-        if selected is not None:
-            state["selected_view"] = self._view(selected_view)
         return state
 
-    async def state(self, peer):
-        return self._body(await asyncio.to_thread(self.snapshot, peer))
+    async def state(self):
+        return self._body(await asyncio.to_thread(self.snapshot))
 
     def _check_revision(self, raw):
         revision = None if raw is None else Revision(**raw)
@@ -204,11 +214,11 @@ class StudioServer(SessionAuth):
             raise RevisionConflict("Project revision changed; reload before editing")
         return revision
 
-    def _command(self, message, peer):
+    def _command(self, message):
         kind, body = message["type"], message["body"]
         co = self.coordinator
         if kind == "state.get":
-            return {"ok": True, "state": self.snapshot(peer)}
+            return {"ok": True, "state": self.snapshot()}
         if kind == "layout.get":
             with co._condition:
                 if co.inputs.state is None:
@@ -250,13 +260,6 @@ class StudioServer(SessionAuth):
                 if not co.cancel(key):
                     raise StaleAttempt("Attempt is no longer active")
                 return {"ok": True, "key": asdict(key)}
-            if kind == "view.select":
-                target = Revision(**body["revision"])
-                view = co.store.presentation_view(revision=target, committed_only=True)
-                if view is None:
-                    raise ValueError("Only an indexed committed view can be selected")
-                peer.selected_view = target
-                return {"ok": True, "view": self._view(view)}
         if kind == "params.set":
             reviewing = self.session.status["phase"] == "error"
             state = co.inputs.apply(base, body, auto_run=not reviewing, timeout=self.timeout)
@@ -264,76 +267,83 @@ class StudioServer(SessionAuth):
                 co.submit(state.request, state.revision, timeout=self.timeout)
                 self.session._status("ready")
             return {"ok": True, "revision": asdict(state.revision)}
-        if kind == "layout.validate":
-            validation = co.inputs.preview_layout(base, body, timeout=self.timeout or 30)
-            return {
-                "ok": True,
-                "revision": asdict(validation.revision),
-                "requires_rerun": validation.requires_rerun,
-                "layout": None if validation.bundle is None else self.references.put(validation.bundle.to_dict()),
-                "changed_paths": validation.changed_paths,
-            }
-        if kind == "layout.write" and co.inputs.state is None:
-            with co._condition:
-                self._check_revision(message["revision"])
-                if self._unbound_layout is None or self._unbound_layout[0] != base:
-                    raise RevisionConflict("Read the failed layout before repairing it")
-                captured = self._unbound_layout[1]
-                try:
-                    captured.layer()
-                except ValueError:
-                    pass
-                else:
-                    raise ValueError("Wait for model metadata before editing a valid layout")
-                with stage_layout(co.project.root, co.project.layout, FileLayer(body)) as staged:
-                    backup_layout(co.store, captured)
-                    staged.replace(expected=captured)
-                    revision = co.store.create_revision(
-                        {"layout_repair": staged.replacement.digest}, expected=base, revoke_active=True
-                    )
-                self._unbound_layout = None
-            return {"ok": True, "revision": asdict(revision)}
-        if kind == "layout.write":
-            state = co.inputs.write_layout(base, body, timeout=self.timeout)
-            return {"ok": True, "revision": asdict(state.revision)}
         raise ValueError("Unsupported Studio command")
 
-    async def command(self, message, peer):
-        # Preview is read-only and independently bounded. Do not block run.cancel
-        # or another tab's revision change while a model builds its preview.
-        # Experiment commands fence on run and store state, not on the project revision.
-        unlocked = message["type"] == "layout.validate" or message["type"] in EXPERIMENT_COMMANDS
-        async with nullcontext() if unlocked else self.commands:
+    def _validate_layout(self, revision, layer):
+        validation = self.coordinator.inputs.preview_layout(
+            self._check_revision(revision), layer, timeout=self.timeout or 30
+        )
+        return {
+            "ok": True,
+            "revision": asdict(validation.revision),
+            "requires_rerun": validation.requires_rerun,
+            "layout": None if validation.bundle is None else self.references.put(validation.bundle.to_dict()),
+            "changed_paths": validation.changed_paths,
+        }
+
+    def _write_layout(self, revision, layer):
+        """Save the layout of the prepared model, or replace the invalid file that stopped its inspection."""
+        co = self.coordinator
+        if co.inputs.state is not None:
+            state = co.inputs.write_layout(self._check_revision(revision), layer, timeout=self.timeout)
+            return {"ok": True, "revision": asdict(state.revision)}
+        with co._condition:
+            base = self._check_revision(revision)
+            if self._unbound_layout is None or self._unbound_layout[0] != base:
+                raise RevisionConflict("Read the failed layout before repairing it")
+            captured = self._unbound_layout[1]
             try:
-                if message["type"] in EXPERIMENT_COMMANDS:
-                    return self._body(await asyncio.to_thread(self.experiments, message["type"], message["body"]))
-                if message["type"] == "project.rescan":
-                    body = message["body"]
-                    if set(body) - {"retry"} or type(body.get("retry", False)) is not bool:
-                        raise ValueError("Rescan accepts only a retry boolean")
-                    base = self._check_revision(message["revision"])
-                    await self.session.rescan(retry=body.get("retry", False), expected=base)
-                    return {"ok": True}
-                outcome = await asyncio.to_thread(self._command, message, peer)
-                if message["type"] == "layout.write" and self.coordinator.inputs.state is None:
-                    await self.session.rescan(retry=True)
-                return self._body(outcome)
-            except (ValueError, KeyError, TypeError, OSError, RuntimeError, sqlite3.Error) as error:
-                code = (
-                    "revision_conflict"
-                    if isinstance(error, RevisionConflict)
-                    else "stale_attempt"
-                    if isinstance(error, StaleAttempt)
-                    else "validation_failed"
-                    if isinstance(error, (ValueError, KeyError, TypeError))
-                    else "failed"
+                captured.layer()
+            except ValueError:
+                pass
+            else:
+                raise ValueError("Wait for model metadata before editing a valid layout")
+            with stage_layout(co.project.root, co.project.layout, FileLayer(layer)) as staged:
+                backup_layout(co.store, captured)
+                staged.replace(expected=captured)
+                repaired = co.store.create_revision(
+                    {"layout_repair": staged.replacement.digest}, expected=base, revoke_active=True
                 )
-                revision = self.coordinator.store.current_revision()
-                return {
-                    "ok": False,
-                    "error": {"code": code, "message": str(error)[:4096]},
-                    "revision": None if revision is None else asdict(revision),
-                }
+            self._unbound_layout = None
+        return {"ok": True, "revision": asdict(repaired)}
+
+    async def _rescan(self, message):
+        body = message["body"]
+        if set(body) - {"retry"} or type(body.get("retry", False)) is not bool:
+            raise ValueError("Rescan accepts only a retry boolean")
+        base = self._check_revision(message["revision"])
+        await self.session.rescan(retry=body.get("retry", False), expected=base)
+        return {"ok": True}
+
+    async def command(self, message):
+        kind = message["type"]
+        if kind in EXPERIMENT_COMMANDS:  # They fence on run and store state, not on the project revision.
+            return await self._outcome(asyncio.to_thread(self.experiments, kind, message["body"]))
+        async with self.commands:
+            if kind == "project.rescan":
+                return await self._outcome(self._rescan(message))
+            return await self._outcome(asyncio.to_thread(self._command, message))
+
+    async def _outcome(self, answer):
+        """What ``answer`` returns, or the error that the browser shows instead."""
+        try:
+            return self._body(await answer)
+        except (ValueError, KeyError, TypeError, OSError, RuntimeError, sqlite3.Error) as error:
+            code = (
+                "revision_conflict"
+                if isinstance(error, RevisionConflict)
+                else "stale_attempt"
+                if isinstance(error, StaleAttempt)
+                else "validation_failed"
+                if isinstance(error, (ValueError, KeyError, TypeError))
+                else "failed"
+            )
+            revision = self.coordinator.store.current_revision()
+            return {
+                "ok": False,
+                "error": {"code": code, "message": str(error)[:4096]},
+                "revision": None if revision is None else asdict(revision),
+            }
 
     async def _pump(self):
         co = self.coordinator
@@ -369,21 +379,12 @@ class StudioServer(SessionAuth):
                     self.hub.notify(kind, body, revision=revision, key=key)
                     continue
                 if slot != INTERACTIVE:
-                    # Replications and replays keep their live trace events for inspection;
-                    # their state and progress reach clients as experiment and replay notifications.
-                    if kind == "trace_available":
-                        body = {
-                            **body,
-                            "attempt": key["attempt_id"],
-                            "url": f"/api/prefix/{key['attempt_id']}/{body['generation']}",
-                            "slot": slot,
-                        }
-                    elif kind in ("diagnostics", "cleanup_error"):
-                        body, kind = {"kind": kind, **body, "slot": slot}, "error"
-                    else:
-                        slots_changed = slots_changed or kind in _RUN_STATES
-                        continue
-                    self.hub.notify(kind, self._body(body), revision=revision, key=key)
+                    # The state and progress of replications and replays reach clients as experiment and replay
+                    # notifications, and their traces can be opened once committed. Only their errors are passed on.
+                    if kind in ("diagnostics", "cleanup_error"):
+                        body = {"kind": kind, **body, "slot": slot}
+                        self.hub.notify("error", self._body(body), revision=revision, key=key)
+                    slots_changed = slots_changed or kind in _RUN_STATES
                     continue
                 if kind == "trace_available":
                     body = {
@@ -412,7 +413,10 @@ class StudioServer(SessionAuth):
                 workers = await asyncio.to_thread(self.experiments.workers)
                 self.hub.notify("workers_state", self._body(workers))
             if changed and self.hub.connections:
-                await self._broadcast_state()
+                peers = tuple(self.hub.connections)
+                state = await self.state()
+                for peer in peers:
+                    self.hub.send(peer, "state", state)
             await asyncio.sleep(0.05)
 
     def _run_state(self, event):
@@ -441,16 +445,6 @@ class StudioServer(SessionAuth):
                 (key["attempt_id"], key["request_id"], key["generation"]),
             ).fetchone()
         return None if row is None else ({"number": row["number"], "digest": row["digest"]}, row["slot"])
-
-    async def _broadcast_state(self):
-        # A pinned selection is per peer; the shared snapshot serves everyone else.
-        shared = None
-        for peer in tuple(self.hub.connections):
-            if peer.selected_view is None:
-                shared = await self.state(None) if shared is None else shared
-                self.hub.send(peer, "state", shared)
-            else:
-                self.hub.send(peer, "state", await self.state(peer))
 
     def _range_source(self, attempt, generation):
         if re.fullmatch(r"[a-f0-9]{32}", attempt) is None or not generation.isdecimal():
@@ -509,129 +503,76 @@ class StudioServer(SessionAuth):
 
         return RangeSource(files, length, authorize=authorize), f'"{attempt}:{generation}:{length}:{digest}"'
 
-    async def request(self, request):
-        headers = response_headers()
+    def refuse(self, message, status, headers=None):
+        return _json({"error": message}, status, headers)
 
-        def response(value, status=200):
-            return Response(
-                json.dumps(json_values(value), allow_nan=False),
-                status_code=status,
-                media_type="application/json",
-                headers=headers,
-            )
+    def api(self, path, endpoint, *, methods=("GET", "HEAD")):
+        """A route for a browser with the session secret, where the errors of ``endpoint`` become the answers below."""
 
-        if not self.headers_valid(request, require_origin=request.method == "PUT"):
-            return response({"error": "Invalid host or origin"}, 403)
-        path = request.path_params["path"]
-        if path == "bootstrap" and request.method != "PUT":
-            return self.bootstrap(request)
-        results = path.startswith("api/experiments/") and path.endswith("/results")
-        if request.url.query and not results:
-            return response({"error": "Unknown resource"}, 404)
-        if path.startswith("api/"):
-            if not self.authenticated(request):
-                return response({"error": "Open a fresh terminal link"}, 403)
+        async def answered(request):
             try:
-                if path == "api/state" and request.method in ("GET", "HEAD"):
-                    return response(await asyncio.to_thread(self.snapshot))
-                if results and request.method in ("GET", "HEAD"):
-                    run_id = path.removeprefix("api/experiments/").removesuffix("/results")
-                    if re.fullmatch(r"[a-f0-9]{64}", run_id) is None:
-                        return response({"error": "Unknown experiment run"}, 404)
-                    options = parse_results_query(request.query_params)
-                    try:
-                        # Bounded: the report caps its listed missing replications.
-                        document = await asyncio.to_thread(report, self.coordinator.store, run_id, **options)
-                    except KeyError:
-                        return response({"error": "Unknown experiment run"}, 404)
-                    return response(document)
-                if path.startswith("api/references/") and request.method in ("GET", "HEAD"):
-                    identity = path.removeprefix("api/references/")
-                    data = self.references.get(identity)
-                    headers.update({"ETag": f'"{identity}"', "Content-Length": str(len(data))})
-                    if request.method == "HEAD":
-                        return Response(media_type="application/json", headers=headers)
-                    return StreamingResponse(
-                        (data[offset : offset + (1 << 20)] for offset in range(0, len(data), 1 << 20)),
-                        media_type="application/json",
-                        headers=headers,
-                    )
-                if path.startswith("api/prefix/") and request.method in ("GET", "HEAD"):
-                    pieces = path.split("/")
-                    if len(pieces) != 4:
-                        raise KeyError("Unknown prefix")
-                    source, etag = await asyncio.to_thread(self._range_source, *pieces[2:])
-                    if request.headers.get("if-match", etag) != etag:
-                        return response({"error": "Trace identity changed"}, 412)
-                    try:
-                        start, end, status = parse_range(request.headers.get("range"), source.length)
-                    except ValueError:
-                        headers["Content-Range"] = f"bytes */{source.length}"
-                        return response({"error": "Invalid range"}, 416)
-                    await asyncio.to_thread(source.validate, start, end)
-                    headers.update(
-                        {
-                            "ETag": etag,
-                            "Content-Length": str(end - start + 1),
-                            "Accept-Ranges": "bytes",
-                            "Content-Type": "application/octet-stream",
-                        }
-                    )
-                    if status == 206:
-                        headers["Content-Range"] = f"bytes {start}-{end}/{source.length}"
-                    if request.method == "HEAD":
-                        return Response(status_code=status, headers=headers)
-                    return StreamingResponse(source.chunks(start, end), status_code=status, headers=headers)
-                if path in ("api/layout", "api/layout/validate") and request.method == "PUT":
-                    for name in ("x-simulatte-command", "x-simulatte-revision"):
-                        if len(request.headers.getlist(name)) != 1:
-                            raise ValueError("Layout PUT requires unique command and revision headers")
-                    raw = bytearray()
-                    async for chunk in request.stream():
-                        if len(raw) + len(chunk) > LayoutLimits().max_file_bytes:
-                            return response({"error": "Layout byte limit exceeded"}, 413)
-                        raw.extend(chunk)
-                    layer = parse_layout(bytes(raw)).to_dict()
-                    message = {
-                        "v": 1,
-                        "type": "layout.validate" if path.endswith("/validate") else "layout.write",
-                        "id": request.headers.get("x-simulatte-command", ""),
-                        "revision": json.loads(request.headers.get("x-simulatte-revision", "null")),
-                        "body": layer,
-                    }
-                    if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", message["id"]) is None:
-                        raise ValueError("Layout PUT requires a command id")
-                    if message["type"] == "layout.validate":
-                        return response(await self.command(message, None))
-                    # HTTP retries use the same content-bound identity as websocket mutations.
-                    async with self.commands:
-                        result = self.http_commands.get(message)
-                        if result is None:
-                            result = await asyncio.to_thread(self._command, message, None)
-                            self.http_commands.put(message, result)
-                    return response(result)
+                return await endpoint(request)
             except StaleAttempt:
-                return response({"error": "Provisional trace was invalidated"}, 410)
+                return self.refuse("Provisional trace was invalidated", 410)
             except RevisionConflict:
                 current = self.coordinator.store.current_revision()
-                return response(
+                return _json(
                     {"error": "revision_conflict", "revision": None if current is None else asdict(current)}, 409
                 )
             except KeyError:
-                return response({"error": "Reference unavailable; resynchronize state"}, 410)
+                return self.refuse("Reference unavailable; resynchronize state", 410)
             except (ValueError, TypeError, OSError) as error:
-                return response({"error": str(error)[:4096]}, 400)
-            return response({"error": "Unknown resource"}, 404)
-        name = path or "index.html"
-        if request.method == "PUT" or name not in self.allowed or ".." in Path(name).parts:
-            return response({"error": "Unknown resource"}, 404)
-        asset = self.static / name
-        if not asset.resolve().is_relative_to(self.static.resolve()):
-            return response({"error": "Unknown resource"}, 404)
-        data = asset.read_bytes()
-        headers["Content-Length"] = str(len(data))
-        return Response(
-            data if request.method == "GET" else b"",
-            media_type=mimetypes.guess_type(name)[0] or "application/octet-stream",
-            headers=headers,
-        )
+                return self.refuse(str(error)[:4096], 400)
+
+        return self.route(path, answered, methods=methods, locked="Open a fresh terminal link")
+
+    async def unknown(self, request):
+        return self.refuse("Unknown resource", 404)
+
+    async def get_state(self, request):
+        return _json(await asyncio.to_thread(self.snapshot))
+
+    async def get_reference(self, request):
+        identity = request.path_params["identity"]
+        data = self.references.get(identity)
+        headers = {**response_headers(), "ETag": f'"{identity}"', "Content-Length": str(len(data))}
+        if request.method == "HEAD":
+            return Response(media_type="application/json", headers=headers)
+        chunks = (data[offset : offset + (1 << 20)] for offset in range(0, len(data), 1 << 20))
+        return StreamingResponse(chunks, media_type="application/json", headers=headers)
+
+    async def get_prefix(self, request):
+        attempt, _, generation = request.path_params["address"].partition("/")
+        source, etag = await asyncio.to_thread(self._range_source, attempt, generation)
+        if request.headers.get("if-match", etag) != etag:
+            return self.refuse("Trace identity changed", 412)
+        raw = request.headers.get("range")
+        return await self.ranged(request, raw, source.length, etag, source.chunks, validate=source.validate)
+
+    async def put_layout(self, request, *, save):
+        for name in ("x-simulatte-command", "x-simulatte-revision"):
+            if len(request.headers.getlist(name)) != 1:
+                raise ValueError("Layout PUT requires unique command and revision headers")
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > LayoutLimits().max_file_bytes:
+                return self.refuse("Layout byte limit exceeded", 413)
+            raw.extend(chunk)
+        layer = parse_layout(bytes(raw)).to_dict()
+        message = {
+            "id": request.headers["x-simulatte-command"],
+            "revision": json.loads(request.headers["x-simulatte-revision"]),
+            "body": layer,
+        }
+        if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", message["id"]) is None:
+            raise ValueError("Layout PUT requires a command id")
+        if not save:
+            # Read-only, so it takes no lock: run.cancel does not wait while the model builds its preview.
+            return _json(await self._outcome(asyncio.to_thread(self._validate_layout, message["revision"], layer)))
+        # A retry repeats the id and the content, and gets the outcome of the first request.
+        async with self.commands:
+            result = self.http_commands.get(message)
+            if result is None:
+                result = await asyncio.to_thread(self._write_layout, message["revision"], layer)
+                self.http_commands.put(message, result)
+        return _json(result)

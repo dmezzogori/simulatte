@@ -19,11 +19,11 @@ def connected():
     auth = SessionAuth(8123)
     calls = []
 
-    async def dispatch(message, peer):
+    async def dispatch(message):
         calls.append(message)
         return {"ok": True, "count": len(calls)}
 
-    async def state(peer):
+    async def state():
         return {"revision": None}
 
     hub = ConnectionHub(auth, dispatch, state)
@@ -172,7 +172,7 @@ def test_unexpected_transport_callback_failure_closes_with_internal_error(connec
 def test_initial_state_precedes_notifications_emitted_while_snapshot_is_read(connected):
     auth, hub, calls, client = connected
 
-    async def state(peer):
+    async def state():
         hub.notify("progress", {"value": 1})
         return {"snapshot": True}
 
@@ -223,7 +223,7 @@ def test_slow_socket_closes_even_when_network_send_is_blocked(shutdown):
             async def close(self, *, code):
                 self.closed = code
 
-        async def state(peer):
+        async def state():
             return {}
 
         hub = ConnectionHub(auth, state, state)

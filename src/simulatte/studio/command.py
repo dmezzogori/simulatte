@@ -3,9 +3,6 @@
 from __future__ import annotations
 
 import socket
-import sys
-import threading
-import webbrowser
 
 import uvicorn
 
@@ -16,7 +13,7 @@ from simulatte.execution.snapshot import discover_project
 from simulatte.execution.workers import load_workers
 from simulatte.model import ParameterSchema, parse_parameters
 from simulatte.studio.app import StudioServer
-from simulatte.studio.server import assets
+from simulatte.studio.server import announce, assets
 
 
 def configure(args):
@@ -85,21 +82,5 @@ def serve_studio(args):
                 configure=configure(args),
                 workers_error=workers_error,
             )
-            print(
-                f"Simulatte Studio: {studio.origin}\nCtrl-C to stop. Enter link for a fresh one-time browser link.",
-                flush=True,
-            )
-            link = studio.link()
-            if args.no_browser:
-                print(link, flush=True)
-            elif not webbrowser.open(link):
-                print("Browser could not open. Enter link below, or restart with --no-browser.", flush=True)
-
-            def terminal():
-                for line in sys.stdin:
-                    if line.strip() == "link":
-                        print(studio.link(), flush=True)
-
-            if sys.stdin.isatty():
-                threading.Thread(target=terminal, daemon=True).start()
+            announce(studio, "Simulatte Studio", no_browser=args.no_browser)
             uvicorn.Server(server_config(studio.app)).run(sockets=[sock])

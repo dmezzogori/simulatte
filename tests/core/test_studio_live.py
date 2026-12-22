@@ -42,6 +42,15 @@ def wait_state(client, headers, predicate):
     pytest.fail("Studio state did not converge")
 
 
+def put_headers(server, revision, identity):
+    return {
+        "X-Simulatte-Session": server.secret,
+        "Origin": server.origin,
+        "X-Simulatte-Revision": json.dumps(revision),
+        "X-Simulatte-Command": identity,
+    }
+
+
 def response(socket, identity):
     while True:
         message = socket.receive_json()
@@ -239,16 +248,16 @@ def test_initial_http_routes_and_large_references_remain_authenticated(tmp_path)
         assert client.get("/escape").status_code == 404
         import asyncio
 
-        result = asyncio.run(server.command({"type": "layout.get", "body": {}}, None))
+        result = asyncio.run(server.command({"type": "layout.get", "body": {}}))
         assert result["ok"] and result["revision"] is None
         (coordinator.project.root / "layout.json").write_text("{")
-        result = asyncio.run(server.command({"type": "layout.get", "body": {}}, None))
+        result = asyncio.run(server.command({"type": "layout.get", "body": {}}))
         assert not json.loads(server.references.get(result["layout"]["id"]))["valid"]
     finally:
         coordinator.close()
 
 
-def test_command_outcomes_view_selection_and_original_notification_revision(tmp_path):
+def test_command_outcomes_and_original_notification_revision(tmp_path):
     from tests.execution.test_inputs import PRESENTATION_MODEL
 
     coordinator, server = setup(tmp_path, PRESENTATION_MODEL)
@@ -268,23 +277,24 @@ def test_command_outcomes_view_selection_and_original_notification_revision(tmp_
                     )
                     return response(socket, identity)
 
+                def put(path, layer, identity):
+                    return client.put(path, json=layer, headers=put_headers(server, state["revision"], identity)).json()
+
                 assert send("state.get", {}, "state")["state"]["revision"] == state["revision"]
                 assert send("project.rescan", {}, "rescan")["ok"]
                 assert send("project.rescan", {"retry": True}, "retry")["ok"]
                 assert not send("project.rescan", {"retry": 1}, "invalid_retry")["ok"]
                 assert len(client.get("/api/state", headers=headers).json()["results"]) == 1
                 assert send("layout.get", {}, "layout")["ok"]
-                assert send("layout.validate", {"schema_version": "1.0"}, "validate")["requires_rerun"] is False
-                assert send("view.select", {"revision": state["revision"]}, "select")["view"]["committed"]
-                assert send("state.get", {}, "selected")["state"]["selected_view"]["committed"]
+                assert put("/api/layout/validate", {"schema_version": "1.0"}, "validate")["requires_rerun"] is False
+                assert send("state.get", {}, "view")["state"]["view"]["committed"]
                 coordinator._emit("resync", None, {})
                 while (message := socket.receive_json())["type"] != "state":
                     pass
-                assert message["body"]["selected_view"]["committed"]
-                assert not send("view.select", {"revision": {"number": 999, "digest": "a" * 64}}, "missing")["ok"]
+                assert message["body"]["view"]["committed"]
                 assert not send("run.start", {"parameters": {}}, "bad_run")["ok"]
                 assert not send("run.cancel", {}, "bad_cancel")["ok"]
-                assert send("layout.write", {"schema_version": "1.0"}, "write")["ok"]
+                assert put("/api/layout", {"schema_version": "1.0"}, "write")["ok"]
                 key = state["results"][0]["key"]
                 newer = coordinator.store.create_revision({"changed": True}, revoke_active=True)
                 coordinator._emit("heartbeat", AttemptKey("a" * 64, "a" * 32, 999), {"phase": "obsolete"})
@@ -382,7 +392,7 @@ def test_layout_get_returns_the_captured_base_not_unobserved_disk_bytes(tmp_path
             "placements": {"machine": {"kind": "server", "visual": {"color": "#ff0000"}}},
         }
         (coordinator.project.root / "layout.json").write_text(json.dumps(external))
-        result = asyncio.run(server.command({"type": "layout.get", "body": {}}, None))
+        result = asyncio.run(server.command({"type": "layout.get", "body": {}}))
         shown = json.loads(server.references.get(result["layout"]["id"]))
         assert result["revision"] == asdict(bound.revision)
         assert shown["layer"] == captured
@@ -451,17 +461,22 @@ def test_initial_invalid_layout_can_be_repaired_with_exact_backup(tmp_path):
                 socket.send_json({"v": 1, "type": "layout.get", "id": "get", "revision": state["revision"], "body": {}})
                 loaded = response(socket, "get")
                 assert not client.get(loaded["layout"]["url"], headers=headers).json()["valid"]
+                repaired = client.put(
+                    "/api/layout",
+                    json={"schema_version": "1.0"},
+                    headers=put_headers(server, loaded["revision"], "repair"),
+                ).json()
+                assert repaired["ok"]
                 socket.send_json(
                     {
                         "v": 1,
-                        "type": "layout.write",
-                        "id": "repair",
-                        "revision": loaded["revision"],
-                        "body": {"schema_version": "1.0"},
+                        "type": "project.rescan",
+                        "id": "rescan",
+                        "revision": repaired["revision"],
+                        "body": {"retry": True},
                     }
                 )
-                repaired = response(socket, "repair")
-                assert repaired["ok"]
+                assert response(socket, "rescan")["ok"]
             ready = wait_state(client, headers, lambda value: bool(value["results"]))
             assert ready["startup"]["phase"] == "ready"
             identity = backup_layout(coordinator.store, LayoutFile("layout.json", raw))
@@ -480,23 +495,19 @@ def test_unbound_layout_repair_requires_captured_invalid_bytes_and_current_file(
     coordinator, server = setup(tmp_path)
     try:
         base = coordinator.store.create_revision({"preparing": True})
-        command = {
-            "type": "layout.write",
-            "revision": {"number": base.number, "digest": base.digest},
-            "body": {"schema_version": "1.0"},
-        }
+        repair = {"number": base.number, "digest": base.digest}, {"schema_version": "1.0"}
         with pytest.raises(RevisionConflict, match="Read the failed layout"):
-            server._command(command, None)
-        server._command({"type": "layout.get", "body": {}}, None)
+            server._write_layout(*repair)
+        server._command({"type": "layout.get", "body": {}})
         with pytest.raises(ValueError, match="valid layout"):
-            server._command(command, None)
+            server._write_layout(*repair)
         path = coordinator.project.root / "layout.json"
         path.write_bytes(b"{invalid")
         server._unbound_layout = None
-        server._command({"type": "layout.get", "body": {}}, None)
+        server._command({"type": "layout.get", "body": {}})
         path.write_bytes(b"{changed")
         with pytest.raises(RevisionConflict, match="changed on disk"):
-            server._command(command, None)
+            server._write_layout(*repair)
         assert path.read_bytes() == b"{changed"
     finally:
         coordinator.close()
