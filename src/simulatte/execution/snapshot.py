@@ -608,18 +608,16 @@ def load_source(project: ProjectSpec, identity: str, *, kind: str = "source") ->
 class RuntimeSnapshot:
     """The frozen trusted package (``root``, identity ``content_hash``) and its remote archive form.
 
-    ``supervisor_deps`` holds pure-Python copies of the supervisor's third-party imports. It is a
-    supervisor-only import root: execution children never receive it, so models run on the
-    project's own locked dependencies. ``archive`` (``simulatte/`` plus ``supervisor-deps/``) is
-    what remote hosts stage under ``<cache>/runtime/<archive_sha256>``.
+    ``archive`` is what remote hosts stage under ``<cache>/runtime/<archive_sha256>``: ``simulatte/`` and
+    ``supervisor-deps/``, pure-Python copies of the supervisor's third-party imports. The second is a
+    supervisor-only import root: execution children never receive it, so models run on the project's own locked
+    dependencies.
     """
 
     root: Path
     content_hash: str
     archive: Path
     archive_sha256: str
-    supervisor_deps: Path
-    supervisor_distributions: tuple[tuple[str, str], ...]
 
 
 # The remote supervisor's third-party import closure. msgpack's C accelerator is optional; its
@@ -669,7 +667,19 @@ def _supervisor_members(name: str) -> tuple[str, list[tuple[str, Path, str]]]:
     return version, members
 
 
-def _freeze_supervisor_deps(tools: Path) -> tuple[Path, tuple[tuple[str, str], ...], list[Entry]]:
+def _install(tree: Path, entries: list[Entry], destination: Path, modified: str) -> None:
+    """Move ``tree`` read-only to its content-addressed ``destination``, or verify the copy that is there."""
+    if destination.exists():
+        if any(_copy(destination, entry.path, None, 1 << 30) != entry for entry in entries):
+            raise ValueError(modified)
+        return
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    for entry in entries:
+        (tree / entry.path).chmod(0o555 if entry.executable else 0o444)
+    os.replace(tree, destination)
+
+
+def _freeze_supervisor_deps(tools: Path) -> tuple[Path, list[Entry]]:
     with tempfile.TemporaryDirectory(dir=tools, prefix="deps-") as temporary:
         tree = Path(temporary) / "tree"
         entries = []
@@ -689,17 +699,8 @@ def _freeze_supervisor_deps(tools: Path) -> tuple[Path, tuple[tuple[str, str], .
         # Content-addressed apart from the package tree: upgrading the environment's msgpack or
         # simpy yields a new directory instead of rewriting a published one.
         destination = tools / "supervisor-deps" / identity
-        if not destination.exists():
-            destination.parent.mkdir(exist_ok=True)
-            for path in tree.rglob("*"):
-                if path.is_file():
-                    path.chmod(0o444)
-            os.replace(tree, destination)
-        else:
-            for entry in entries:
-                if _copy(destination, entry.path, None, 1 << 30) != entry:
-                    raise ValueError("Supervisor dependency cache was modified")
-    return destination, tuple(distributions), entries
+        _install(tree, entries, destination, "Supervisor dependency cache was modified")
+    return destination, entries
 
 
 def _runtime_archive(tools: Path, root: Path, entries, deps: Path, deps_entries) -> tuple[Path, str]:
@@ -759,37 +760,22 @@ def freeze_runtime(package: Path, project_root: Path) -> RuntimeSnapshot:
     _validate_names(names)
     if len(names) > 100_000:
         raise ValueError("Runtime file limit exceeded")
-    project = ProjectSpec(root, f"{package.name}/__init__.py", "layout.json", (), (), (".",), False)
+    tools = cache / "tools"
     with tempfile.TemporaryDirectory(dir=cache, prefix="runtime-") as temporary:
-        tree = Path(temporary)
+        tree = Path(temporary) / "tree"
         entries = []
-        remaining = project.max_bytes
+        remaining = 1 << 30
         for name in names:
             entry = _copy(package.parent, name, tree / name, remaining)
             entries.append(entry)
             remaining -= entry.size
-        for entry in entries:
-            if _copy(package.parent, entry.path, None, project.max_bytes) != entry:
-                raise SnapshotChanged("Trusted runtime changed during capture")
-        captured = _publish(project, tuple(entries), tree, "runtime")
-    destination = cache / "tools" / captured.content_hash
-    if not destination.exists():
-        destination.parent.mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=destination.parent) as temporary:
-            staged = Path(temporary) / "tree"
-            staged.mkdir()
-            _extract(captured, staged)
-            for path in staged.rglob("*"):
-                if path.is_file():
-                    path.chmod(0o555 if path.stat().st_mode & 0o111 else 0o444)
-            os.replace(staged, destination)
-    else:
-        for entry in entries:
-            if _copy(destination, entry.path, None, project.max_bytes) != entry:
-                raise ValueError("Trusted runtime cache was modified")
-    tools = destination.parent
-    deps, distributions, deps_entries = _freeze_supervisor_deps(tools)
+        if any(_copy(package.parent, entry.path, None, 1 << 30) != entry for entry in entries):
+            raise SnapshotChanged("Trusted runtime changed during capture")
+        content_hash = canonical_hash("runtime-manifest-v1", [entry.to_dict() for entry in entries])
+        destination = tools / content_hash
+        _install(tree, entries, destination, "Trusted runtime cache was modified")
+    deps, deps_entries = _freeze_supervisor_deps(tools)
     archive, archive_sha256 = _runtime_archive(tools, destination, entries, deps, deps_entries)
     if (package / "execution" / "supervisor.py").is_file():
         _check_supervisor(destination, deps, archive.with_suffix(".verified"))
-    return RuntimeSnapshot(destination, captured.content_hash, archive, archive_sha256, deps, distributions)
+    return RuntimeSnapshot(destination, content_hash, archive, archive_sha256)

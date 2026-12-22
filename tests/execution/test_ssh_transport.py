@@ -79,7 +79,8 @@ def wait_for(predicate, timeout=5.0):
 
 def test_frozen_runtime_archive_imports_the_supervisor_in_an_isolated_child(runtime, tmp_path):
     assert runtime.archive.is_file() and len(runtime.archive_sha256) == 64
-    assert dict(runtime.supervisor_distributions).keys() == {"msgpack", "simpy"}
+    (deps,) = (runtime.root.parent / "supervisor-deps").iterdir()
+    assert {path.name.split("-")[0] for path in deps.iterdir()} == {"msgpack", "simpy"}
     target = tmp_path / "extracted"
     with tarfile.open(runtime.archive) as archive:
         names = archive.getnames()
@@ -101,8 +102,8 @@ def test_frozen_runtime_archive_imports_the_supervisor_in_an_isolated_child(runt
     assert done.returncode == 0, done.stderr
     # The deps root is supervisor-only; the trusted runtime root itself holds simulatte alone.
     assert sorted(path.name for path in runtime.root.iterdir()) == ["simulatte"]
-    assert (runtime.supervisor_deps / "msgpack" / "fallback.py").is_file()
-    assert not list(runtime.supervisor_deps.rglob("_cmsgpack*"))
+    assert (deps / "msgpack" / "fallback.py").is_file()
+    assert not list(deps.rglob("_cmsgpack*"))
 
 
 # ----- remote scripts -----
