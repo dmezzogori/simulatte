@@ -13,6 +13,74 @@ even when its code runs unchanged. Run your models again and record them again a
 - **SimPy 4.1.2** or later. `pip` installs it with Simulatte.
 - On **PyPy**, version 3.12, without the `plot`, `rl` and `all` extras: see [Running on PyPy](../running-on-pypy.md).
 
+## From 0.20
+
+- `simulatte.typing.Sampler` and `simulatte.typing.DiscreteDistribution` are gone: write `Callable[[], T]` and
+  `dict[K, T]`.
+- `simulatte.digest.project_event` and `DigestAccumulator.feed_event_parts` are gone: call `project_event_parts`, which
+  now needs `kinds`, and give the result to `DigestAccumulator.feed`.
+- `validate_event` moved from `simulatte.events` to `simulatte.entities`: call `validate_event(event, env.entities)`.
+- `simulatte.layout.finalize_layout` is gone: `env.layout.prepare()` returns the `ResolvedLayout`.
+- `simulatte.layout.binding.ComponentKind` no longer takes `placement`: leave it out of the registration of a kind.
+  Give `relocate` and `outline` by name, since their position changed.
+- `simulatte.intralogistics.lanes.lane_route` takes the lane of each lane node, not a set of nodes: pass
+  `lane_nodes=fleet.executor.lanes` where you passed `fleet.executor.lane_nodes`. For staging areas without a fleet,
+  pass `{node: lane for lane in area.lanes() for node in lane.nodes}`.
+- `simulatte.intralogistics.travel.TravelHost` is gone, and with it the attributes of `fleet.executor` that repeated
+  the fleet's: read `fleet.graph`, `fleet.router`, `fleet.traffic_controller`, `fleet.lookahead_margin`,
+  `fleet.parking_areas` and `fleet.service_nodes`.
+- `fleet.executor.lane_nodes` is gone: `fleet.executor.lanes` maps the same nodes to their lanes.
+- `ShortestDistanceRouter` has no `algorithm` argument and no A* search. Write `ShortestDistanceRouter()` for
+  `ShortestDistanceRouter("dijkstra")` and for `ShortestDistanceRouter("astar")`. A model that used A* can take
+  another route among routes of equal length.
+- Code that reads the network, such as a router or a traffic policy of your own, uses the graph:
+
+| Removed | Use |
+|---|---|
+| `view.length(u, v)` | `view.graph.length(u, v)` |
+| `view.speed_limit(u, v)` | `view.graph.arc_between(u, v).speed_limit` |
+| `graph.distance(u, v)` | `math.hypot(v.x - u.x, v.y - u.y)` |
+| `graph.path_distance(path)` | the sum of `math.hypot` over the consecutive nodes of the path |
+
+- A `TrafficView` of your own that answered lengths or speed limits of its own must return them in its `graph`: the
+  built-in routers read nothing else for them.
+- `max_states` of a router bounds the searches it keeps on each network, not on all networks together. Lower it if one
+  router serves many environments at the same time and memory matters.
+
+Some names of production control had no effect, or nothing in the library used them. They are gone:
+
+| Gone | Use |
+|---|---|
+| `BaseJob` and `JobType` of `simulatte.job`, `job.job_type` | `ProductionJob`, the class of every job |
+| `job.current_server` | `job.unfinished_routing[0]`, for a job on the floor |
+| `job.rework`, `job.release_evaluations` | a dictionary of your own, by job |
+| `job.virtual_lateness` | `-job.slack_time` |
+| `job.virtual_tardy`, `job.virtual_early` | `job.slack_time < 0`, `job.slack_time > 0` |
+| `job.virtual_in_window` | `abs(job.slack_time) <= 7` |
+| `job.would_be_finished_in_due_date_window(allowance)` | `abs(job.slack_time) <= allowance` |
+| `shop_floor.maximum_wip_value` | `max(wip for _, wip in series.wip_ts)`, with `series` a `ShopFloorTimeSeries` attached before the run |
+| `shop_floor.maximum_shopfloor_jobs` | `max(jobs for _, jobs in series.job_count_ts)`, with the same collector |
+| `shop_floor.signal_job_finished(job)` | nothing: the shop floor triggers `job_finished_event` itself |
+| `simulatte.shopfloor.Dispatcher` | nothing: `shop_floor.attach_dispatcher` takes any object |
+| `retain_job_history=` of `Server`, `Scenario.build_floor` and `build_immediate_release_system` | a function given to `shop_floor.on_processing_end`, called with each job and the server it leaves |
+| `pure_job_shop_routing(servers)` | `PureJobShopRouting(servers)` |
+| `general_flow_shop_routing(servers)` | `GeneralFlowShopRouting(servers)` |
+| `pure_flow_shop_routing(servers)` | `FlowShopRouting(servers)` |
+| `simulatte.distributions.RunningStats` | the `statistics` module of Python |
+
+`MaterialCoordinator`, `ShopFloor(material_coordinator=)`, `ProductionJob(material_requirements=)` and
+`job.get_materials_for_operation` are gone too. Wait for the materials in a before-operation hook, and keep what each
+operation needs in a dictionary of your own. The coordinator was asked after the hooks, so give this hook last; the
+results are then the same:
+
+```python
+def wait_for_materials(job, server, op_index, processing_time):
+    yield from coordinator.ensure(job, server, op_index)
+
+
+shop_floor = ShopFloor(env=env, on_before_operation=[*other_hooks, wait_for_materials])
+```
+
 ## From 0.19
 
 The plant's identifiers are plain words.
