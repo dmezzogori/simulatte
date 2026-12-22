@@ -1,4 +1,4 @@
-"""Measure real local-worker control under withheld durable artifact ACKs.
+"""Measure real local-worker control under withheld artifact ACKs.
 
 Uses the normal immutable preparation and worker protocol, then deliberately
 withholds artifact credit while continuing to drain control frames. Run twice,

@@ -296,17 +296,7 @@ def test_disk_failures_never_index_a_result_and_recover(tmp_path, monkeypatch, f
 
 @pytest.mark.parametrize(
     "failure",
-    [
-        "missing",
-        "undeclared",
-        "segment_hash",
-        "segment_length",
-        "wrong_request",
-        "outcome",
-        "gap",
-        "sequence_gap",
-        "segment_file",
-    ],
+    ["missing", "undeclared", "segment_hash", "segment_length", "wrong_request", "outcome", "gap", "segment_file"],
 )
 def test_invalid_staged_result_fails_verification(tmp_path, failure):
     from tests.core.test_trace_reader import _rewrite_footer
@@ -323,13 +313,12 @@ def test_invalid_staged_result_fails_verification(tmp_path, failure):
             proposal = replace(proposal, artifacts=({"path": "missing", "length": 1, "sha256": "0" * 64},))
         elif failure == "undeclared":
             receiver.receive(descriptor(b"x", id="extra", sequence=2, stream="artifact/extra"), 0, b"x")
-        elif failure in ("segment_hash", "segment_length", "gap", "sequence_gap"):
+        elif failure in ("segment_hash", "segment_length", "gap"):
             with store._transaction() as db:
                 column, value = {
                     "segment_hash": ("sha256", "0" * 64),
                     "segment_length": ("length", 1),
                     "gap": ("offset", 1),
-                    "sequence_gap": ("sequence", 2),
                 }[failure]
                 db.execute(f"UPDATE receipts SET {column}=?", (value,))
         elif failure == "segment_file":
@@ -368,19 +357,14 @@ def test_kpi_scalars_are_indexed_with_the_verified_result(tmp_path):
         assert scalars["desk/flow_time"] == 0.5
 
 
-@pytest.mark.parametrize("failure", ["phase", "upload", "no_trace", "staging_exists", "result_exists"])
+@pytest.mark.parametrize("failure", ["phase", "no_trace", "staging_exists", "result_exists"])
 def test_incomplete_or_preexisting_publication_is_refused(tmp_path, failure):
     m = api()
-    store, key, proposal, receiver = prepared(tmp_path, finalize=failure != "upload")
+    store, key, proposal, receiver = prepared(tmp_path)
     with store:
         if failure == "phase":
             with store._transaction() as db:
                 db.execute("UPDATE attempts SET status='running'")
-        elif failure == "upload":
-            data = b"x" * (MAX_FRAGMENT + 1)
-            receiver.receive(
-                descriptor(data, id="output", sequence=2, stream="artifact/output"), 0, data[:MAX_FRAGMENT]
-            )
         elif failure == "no_trace":
             with store._transaction() as db:
                 db.execute("DELETE FROM receipts")
@@ -388,8 +372,6 @@ def test_incomplete_or_preexisting_publication_is_refused(tmp_path, failure):
             (receiver.root / "publish").mkdir()
         else:
             (store.root / "results" / key.attempt_id).mkdir()
-        if failure == "upload":
-            store.transition(key, "finalizing")
         with pytest.raises(ValueError):
             m.publish(store, key, proposal)
         with pytest.raises(KeyError):

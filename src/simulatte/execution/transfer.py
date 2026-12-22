@@ -9,7 +9,7 @@ from simulatte.execution.control import Cancelled
 from simulatte.execution.protocol import MAX_FRAGMENT
 from simulatte.execution.spool import Spool, Segment
 
-_ACK_FIELDS = frozenset(("id", "offset", "length", "sha256", "segment_complete", "duplicate"))
+_ACK_FIELDS = frozenset(("id", "offset", "length", "sha256", "segment_complete"))
 
 
 class SegmentSender:
@@ -63,7 +63,7 @@ class SegmentSender:
             return {"in_flight": self._sent - self._acked, "peak_in_flight": self._peak}
 
     def ack(self, body: dict) -> bool:
-        if set(body) != _ACK_FIELDS or any(type(body[name]) is not bool for name in ("segment_complete", "duplicate")):
+        if set(body) != _ACK_FIELDS or type(body["segment_complete"]) is not bool:
             raise ValueError("Invalid fragment ACK fields")
         _, total, retired = self.spool.receipt_info(body["id"], body["sha256"])
         offset, length = body["offset"], body["length"]

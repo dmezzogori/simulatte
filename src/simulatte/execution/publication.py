@@ -98,14 +98,6 @@ def publish(
     with store._transaction() as db:
         if store._require_active(db, key)["status"] != "finalizing":
             raise ValueError("Attempt is not finalizing")
-        if db.execute("SELECT 1 FROM uploads WHERE attempt=?", (key.attempt_id,)).fetchone():
-            raise ValueError("Attempt has incomplete artifact uploads")
-        count, first, last = db.execute(
-            "SELECT COUNT(*),MIN(sequence),MAX(sequence) FROM receipts WHERE attempt=?",
-            (key.attempt_id,),
-        ).fetchone()
-        if count and (first != 1 or last != count):
-            raise ValueError("Noncontiguous segment receipts")
         streams = {
             row[0] for row in db.execute("SELECT DISTINCT stream FROM receipts WHERE attempt=?", (key.attempt_id,))
         }

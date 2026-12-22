@@ -229,8 +229,8 @@ uv run python benchmarks/studio_backpressure.py --action quotas
 The cold-run harness separates snapshot/setup/inspection/ready/publication/close.
 It samples progress at 50 ms and reports OS high-water RSS; different dependency
 inventories affect cold startup, so isolated samples are not interpreter rankings.
-The backpressure harness writes a temporary 320 MiB artifact, withholds durable
-artifact ACKs while draining control, and checks real spool bounds, heartbeat
+The backpressure harness writes a temporary 320 MiB artifact, withholds the ACKs
+of its fragments while draining control, and checks real spool bounds, heartbeat
 gaps, cancellation/no-ACK timeout and execution PID disappearance. Allow at least
 60 seconds for the timeout case and sufficient temporary disk. It uses internal
 interfaces intentionally; neither script is installed as a public command. These
@@ -238,8 +238,8 @@ harnesses currently require POSIX `resource` and PID inspection; native Windows
 containment is checked by the separate execution test lane.
 
 `node benchmarks/studio_latency.mjs /absolute/installed/python /tmp/latency.json`
-starts an installed Studio on a temporary 160-event model. It timestamps durable
-receiver returns in a benchmark-only wrapper and observes the next animation
+starts an installed Studio on a temporary 160-event model. It timestamps the
+receiver's returns in a benchmark-only wrapper and observes the next animation
 frame after the controller updates the displayed time. Same-host epoch clocks
 include worker→coordinator→HTTP/websocket→reader/render delay; initial bootstrap
 is excluded and Follow is explicitly enabled. It checks at least three committed
@@ -265,7 +265,7 @@ a free label (host name) copied into the JSON.
 
 After the coordinator closes, the script runs the same model, horizon and seeds through `Runner` (sequential,
 in-process, no trace) and reports the per-replication difference as the coordinator's overhead. That difference
-includes the isolated worker process, snapshot materialization, the full-level trace and its durable receipts, and
+includes the isolated worker process, snapshot materialization, the full-level trace and its staging, and
 publication. Per replication it reports dispatch→ready, ready→publication, store commit (the time inside `publish`,
 measured by a benchmark-only wrapper around the module function; no source change), the slot that ran it,
 coordinator CPU time and the coordinator's RSS high-water. CPU time of the worker is only
