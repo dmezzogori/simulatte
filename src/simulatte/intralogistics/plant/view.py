@@ -39,14 +39,15 @@ if TYPE_CHECKING:
 
 __all__ = ["COMMITMENT_STATES", "CommitmentState", "PlantView", "forbidden_reads"]
 
-_A_DONE = frozenset({MissionState.CONCLUDED, MissionState.REVOKED})
-"""The states in which an A mission no longer holds its aisle."""
+_OPEN = frozenset(MissionState) - {MissionState.CONCLUDED, MissionState.REVOKED}
+_TO_PICK = frozenset({MissionState.CONFIRMED, MissionState.UNLOADED_TRAVEL, MissionState.PICKING_UP})
 
-_DONE = _A_DONE
-"""The states in which a B or C mission no longer holds its row: concluded or revoked."""
+_AISLE_HOLDS = {"A": ("destination", _OPEN), "B": ("origin", _TO_PICK)}
+"""By mission type, the end of a mission that lies in a rack aisle and the states in which the mission holds that aisle:
+an A mission until it is concluded or revoked, a B mission until its pallet is picked up."""
 
-_B_TO_PICK = frozenset({MissionState.CONFIRMED, MissionState.UNLOADED_TRAVEL, MissionState.PICKING_UP})
-"""The states in which a B mission still holds its aisle: until its pallet is picked up."""
+_ROW_HOLDS = {"B": ("destination", _OPEN), "C": ("origin", _OPEN)}
+"""The same for the staging rows: a B and a C mission hold their row until they are concluded or revoked."""
 
 CommitmentState = Literal["in_rack", "to_staging", "in_staging", "to_truck", "delivered"]
 """The state of a committed pallet: in the rack awaiting its pick-up, on board towards staging, in staging, on
@@ -258,12 +259,7 @@ class PlantView(View):
             The aisle zone's id, or None.
         """
         motion = agv.motion
-        if motion is not None:
-            target = motion.get("to")
-            return self._plant.aisle_at(target) if isinstance(target, str) else None
-        if not agv._has_node():
-            return None
-        node = agv.current_node
+        node = agv.current_node if motion is None else str(motion["to"])
         return None if node is None else self._plant.aisle_at(node)
 
     def held_aisles(self, agv: AGV) -> frozenset[str]:
@@ -284,27 +280,7 @@ class PlantView(View):
         Returns:
             The ids of the aisle zones held by other vehicles.
         """
-        held: set[str] = set()
-        for fleet in self.fleets():
-            for other in fleet.vehicles:
-                if other is agv:
-                    continue
-                aisle = self.vehicle_aisle(other)
-                if aisle is not None:
-                    held.add(aisle)
-                for mission in (other.mission, *other.queue):
-                    if mission is None:
-                        continue
-                    kind = mission_type(mission.origin)
-                    if kind == "A" and mission.state not in _A_DONE:
-                        aisle = self.aisle_of(mission.destination)
-                    elif kind == "B" and mission.state in _B_TO_PICK:
-                        aisle = self.aisle_of(mission.origin)
-                    else:
-                        continue
-                    if aisle is not None:
-                        held.add(aisle)
-        return frozenset(held)
+        return self._held(agv, self.vehicle_aisle, self.aisle_of, _AISLE_HOLDS)
 
     # Rows
 
@@ -335,12 +311,7 @@ class PlantView(View):
             The lane zone's id, or None.
         """
         motion = agv.motion
-        if motion is not None:
-            target = motion.get("to")
-            return self._plant.row_at(target) if isinstance(target, str) else None
-        if not agv._has_node():
-            return None
-        node = agv.current_node
+        node = agv.current_node if motion is None else str(motion["to"])
         return None if node is None else self._plant.row_at(node)
 
     def held_rows(self, agv: AGV) -> frozenset[str]:
@@ -362,27 +333,30 @@ class PlantView(View):
         Returns:
             The ids of the lane zones held by other vehicles.
         """
-        held: set[str] = set()
+        return self._held(agv, self.vehicle_row, self.row_of, _ROW_HOLDS)
+
+    def _held(
+        self,
+        agv: AGV,
+        zone_of_vehicle: Callable[[AGV], str | None],
+        zone_of_position: Callable[[Position], str | None],
+        holds: Mapping[str, tuple[str, frozenset[MissionState]]],
+    ) -> frozenset[str]:
+        """The zones, aisles or rows, that the vehicles other than `agv` hold: the one each is in, and those of its
+        missions, in progress and queued, as `holds` says."""
+        held: set[str | None] = set()
         for fleet in self.fleets():
             for other in fleet.vehicles:
                 if other is agv:
                     continue
-                row = self.vehicle_row(other)
-                if row is not None:
-                    held.add(row)
+                held.add(zone_of_vehicle(other))
                 for mission in (other.mission, *other.queue):
-                    if mission is None or mission.state in _DONE:
+                    if mission is None:
                         continue
-                    kind = mission_type(mission.origin)
-                    if kind == "B":
-                        row = self.row_of(mission.destination)
-                    elif kind == "C":
-                        row = self.row_of(mission.origin)
-                    else:
-                        continue
-                    if row is not None:
-                        held.add(row)
-        return frozenset(held)
+                    hold = holds.get(mission_type(mission.origin))
+                    if hold is not None and mission.state in hold[1]:
+                        held.add(zone_of_position(getattr(mission, hold[0])))
+        return frozenset([zone for zone in held if zone is not None])
 
     def stock(self, sku: SKU) -> tuple[Pallet, ...]:
         """The pallets of `sku` available in the racks: in a rack slot, with no exit reservation and committed to

@@ -14,7 +14,6 @@ given.
 
 from __future__ import annotations
 
-import dataclasses
 import math
 import random
 from collections.abc import Mapping, Sequence
@@ -34,19 +33,20 @@ from simulatte.intralogistics.plant.config import (
 from simulatte.intralogistics.plant.construction import _classes, class_counts, construct_profiles, target_shares
 from simulatte.intralogistics.plant.demand import DemandContext, DemandError, Order
 from simulatte.intralogistics.plant.draws import sampler
-from simulatte.intralogistics.plant.exact import decimal_text, exact
+from simulatte.intralogistics.plant.exact import decimal_text, exact, jsonable, tied
 from simulatte.intralogistics.plant.profiles import (
     Profile,
     ProfileComposer,
     SkuSummary,
     Summary,
+    _exact_total,
     calibrate,
     calibrated_specs,
     exact_shares,
     expected_summary,
     fingerprint,
 )
-from simulatte.intralogistics.plant.validation import ConfigError, Problem, _Validator, validate
+from simulatte.intralogistics.plant.validation import ConfigError, Problem, _raise_errors, _Validator
 
 __all__ = [
     "BuiltinDemand",
@@ -63,8 +63,6 @@ __all__ = [
 _BASE = "demand.composition"
 _CLASSES = ("A", "B", "C")
 _PAIRS = (("A", "B"), ("B", "C"), ("A", "C"))
-_SUM_TOLERANCE = Fraction(1, 10**12)
-"""The absolute and the relative tolerance within which two shares are tied."""
 _OUTPUT_FORM = "a sequence of (SKU, quantity) pairs or a mapping"
 _PREPARED_PATHS = ("demand.composition", "demand.skus", "demand.sku_count", "demand.Q")
 """The paths whose validation errors stop :func:`prepare_demand`: the composition and what it reads."""
@@ -97,13 +95,6 @@ class Composer(Protocol):
 
 def _name(composition: CustomComposer) -> str:
     return f"custom:{composition.identity}@{composition.version}"
-
-
-def _total(values: Sequence[Fraction]) -> Fraction:
-    total = Fraction(0)
-    for value in values:
-        total += value
-    return total
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -231,15 +222,11 @@ class BuiltinGenerator:
 # The factory and its check
 
 
-def _problem(path: str, value: str, constraint: str, rule: str) -> Problem:
-    return Problem(path, value, constraint, rule, "error")
-
-
 def _composer_problems(composition: CustomComposer, composer: Composer | None) -> list[Problem]:
     """A custom composition needs its composer, whose identity and version are the record's."""
     if composer is None:
         return [
-            _problem(
+            Problem(
                 _BASE,
                 repr(_name(composition)),
                 f"the composition is the custom composer {_name(composition)}: pass the composer to "
@@ -252,7 +239,7 @@ def _composer_problems(composition: CustomComposer, composer: Composer | None) -
         given, recorded = getattr(composer, name, None), getattr(composition, name)
         if given != recorded:
             problems.append(
-                _problem(
+                Problem(
                     f"{_BASE}.{name}",
                     repr(recorded),
                     f"the composer's {name} {given!r} must equal the configuration's {recorded!r}",
@@ -271,7 +258,7 @@ def _calibration_problems(composition: Profiles, specs: tuple[ProfileSpec, ...],
     path = f"{_BASE}.calibration"
     if calibration is None:
         return [
-            _problem(
+            Problem(
                 path,
                 "missing",
                 "simplified mode needs the calibration of the current profiles; prepare_demand calibrates",
@@ -284,7 +271,7 @@ def _calibration_problems(composition: Profiles, specs: tuple[ProfileSpec, ...],
         current = None
     if calibration.mode != "simplified" or calibration.fingerprint != current:
         return [
-            _problem(
+            Problem(
                 path,
                 calibration.fingerprint,
                 f"the calibration is stale: it was made for the profiles, Q and calibration parameters of fingerprint "
@@ -303,7 +290,7 @@ def _calibration_problems(composition: Profiles, specs: tuple[ProfileSpec, ...],
     if calibration.target is None or target is None or exact(calibration.target) != target:
         shown = "none" if calibration.target is None else format(calibration.target, "f")
         problems.append(
-            _problem(
+            Problem(
                 path,
                 shown,
                 f"the calibration is stale: it was made for the target {shown}, and mono_sku_percentage "
@@ -321,7 +308,7 @@ def _calibration_problems(composition: Profiles, specs: tuple[ProfileSpec, ...],
         alpha = None if expected is None else expected[i].alpha
         if spec.alpha is not None and (alpha is None or not _same(spec.alpha, alpha)):  # absence is listed apart
             problems.append(
-                _problem(
+                Problem(
                     f"{_BASE}.profiles.{i}.alpha",
                     format(spec.alpha, "f") if isinstance(spec.alpha, Decimal) else repr(spec.alpha),
                     f"the concentration of the profile {spec.id!r} is not the one its calibration gives "
@@ -360,7 +347,7 @@ def _construction_problems(
     problems: list[Problem] = []
 
     def stale(path: str, value: str, what: str) -> None:
-        problems.append(_problem(path, value, f"the construction is stale: {what}; {_REMOVE}", "stale_construction"))
+        problems.append(Problem(path, value, f"the construction is stale: {what}; {_REMOVE}", "stale_construction"))
 
     seed, count = composition.profile_seed, composition.profile_count
     if isinstance(seed, int) and record.seed != seed:
@@ -409,7 +396,7 @@ def _construction_problems(
         return problems
     try:
         targets = target_shares(skus, counts, pallet, ratio)
-        totals = {c: _total([exact(t) for sku, t in record.targets.items() if classes[sku] == c]) for c in pallet}
+        totals = {c: _exact_total(exact(t) for sku, t in record.targets.items() if classes[sku] == c) for c in pallet}
         same_pallet = all(totals[c] == exact(pallet[c]) for c in pallet)
         same_targets = _exact_map(record.targets) == targets
     except (KeyError, TypeError, ValueError, ZeroDivisionError):  # shares or a ratio that do not validate
@@ -437,19 +424,30 @@ def _same(given: Any, computed: Decimal) -> bool:
         return False
 
 
+def _saved_problems(config: PlantConfig, composition: Profiles, specs: tuple[ProfileSpec, ...]) -> list[Problem]:
+    """What is wrong with `specs`, the saved profiles of automatic mode: they are checked as ``validate`` checks manual
+    ones (it reads profiles only in manual mode) and compared with their construction record, when there is one."""
+    skus = [sku.id for sku in config.demand.skus] if isinstance(config.demand.skus, tuple) else None
+    checker = _Validator(config, True)
+    advanced = composition.concentration_mode == "advanced"
+    checker.manual_profiles(specs, None if skus is None else set(skus), advanced=advanced)
+    if composition.construction is not None and skus is not None:
+        checker.problems += _construction_problems(composition, specs, composition.construction, skus)
+    return checker.problems
+
+
 def _profiles_problems(config: PlantConfig, composition: Profiles) -> list[Problem]:
-    """What the generator needs of profiles. In automatic mode, the saved profiles and their
-    construction record, the saved profiles checked as ``validate`` checks manual ones (it reads them only in
-    manual mode); every profile with its ``alpha``; in simplified mode, a calibration that is not stale."""
-    demand = config.demand
+    """What the generator needs of profiles. In automatic mode, the saved profiles and their construction record, both
+    without a problem (:func:`_saved_problems`); every profile with its ``alpha``; in simplified mode, a calibration
+    that is not stale."""
     specs = composition.profiles
     automatic = composition.profile_mode == "automatic"
     advanced = composition.concentration_mode == "advanced"
     problems: list[Problem] = []
-    if automatic and (composition.construction is None or specs is None):
-        missing = [name for name in ("construction", "profiles") if getattr(composition, name) is None]
+    missing = [name for name in ("construction", "profiles") if automatic and getattr(composition, name) is None]
+    if missing:
         problems.append(
-            _problem(
+            Problem(
                 f"{_BASE}.{missing[0]}",
                 "missing",
                 f"automatic mode needs the saved profiles and their construction record ({' and '.join(missing)} "
@@ -461,18 +459,12 @@ def _profiles_problems(config: PlantConfig, composition: Profiles) -> list[Probl
     if not isinstance(specs, tuple):
         return problems
     if automatic:
-        known = {record.id for record in demand.skus} if isinstance(demand.skus, tuple) else None
-        checker = _Validator(config, True)
-        checker.manual_profiles(specs, known, advanced=advanced)
-        problems.extend(checker.problems)
-        if composition.construction is not None and isinstance(demand.skus, tuple):
-            skus = [record.id for record in demand.skus]
-            problems.extend(_construction_problems(composition, specs, composition.construction, skus))
-    if not (automatic and advanced):  # there manual_profiles has reported an absent alpha already
+        problems += _saved_problems(config, composition, specs)
+    if not (automatic and advanced):  # there _saved_problems has reported an absent alpha already
         for i, spec in enumerate(specs):
             if isinstance(spec, ProfileSpec) and spec.alpha is None:
                 problems.append(
-                    _problem(
+                    Problem(
                         f"{_BASE}.profiles.{i}.alpha",
                         "missing",
                         f"the profile {spec.id!r} has no concentration alpha: it is given in advanced mode and "
@@ -481,7 +473,7 @@ def _profiles_problems(config: PlantConfig, composition: Profiles) -> list[Probl
                     )
                 )
     if composition.concentration_mode == "simplified" and all(isinstance(spec, ProfileSpec) for spec in specs):
-        problems.extend(_calibration_problems(composition, specs, demand.Q))
+        problems.extend(_calibration_problems(composition, specs, config.demand.Q))
     return problems
 
 
@@ -492,7 +484,7 @@ def _problems(config: PlantConfig, composer: Composer | None) -> list[Problem]:
     problems: list[Problem] = []
     if composition is None:
         problems.append(
-            _problem(
+            Problem(
                 _BASE,
                 "missing",
                 "the built-in generator needs a composition, by profiles or by a custom composer",
@@ -504,7 +496,7 @@ def _problems(config: PlantConfig, composer: Composer | None) -> list[Problem]:
     else:
         if composer is not None:
             problems.append(
-                _problem(
+                Problem(
                     _BASE,
                     "profiles",
                     f"a composer ({getattr(composer, 'identity', None)!r}) is given, but the composition is by "
@@ -582,23 +574,6 @@ class ShareDeviation:
     current: Fraction
     deviation: Fraction
     lost: bool
-
-
-def _plain(value: Any) -> Any:
-    """A JSON-ready copy of `value` (records already made dictionaries by ``dataclasses.asdict``): mappings as
-    objects, tuples as lists, a ``Decimal`` or a ``Fraction``
-    as its exact decimal text, a float NaN as None."""
-    if isinstance(value, Mapping):
-        return {str(key): _plain(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_plain(item) for item in value]
-    if isinstance(value, Decimal):
-        return format(value, "f")
-    if isinstance(value, Fraction):
-        return decimal_text(value)
-    if isinstance(value, float) and math.isnan(value):
-        return None
-    return value
 
 
 def _number(value: float) -> float | None:
@@ -689,7 +664,7 @@ class DemandReport:
         Returns:
             A dictionary.
         """
-        return _plain(dataclasses.asdict(self))
+        return jsonable(self)
 
 
 @dataclass(frozen=True)
@@ -735,12 +710,7 @@ def _not_greater(low: Fraction, high: Fraction) -> bool:
     """``low <= high``, with values within the tolerance (1e-12, absolute and relative) taken as tied: the saved
     weights are the decimal text of floats, so a tie of the construction's exact targets may be broken by a rounding
     in either direction, and a tie counts as an overlap."""
-    return low <= high or _tied(low, high)
-
-
-def _tied(a: Fraction, b: Fraction) -> bool:
-    """Whether `a` and `b` are within the tolerance (1e-12, absolute and relative) of each other."""
-    return abs(a - b) <= max(_SUM_TOLERANCE * max(abs(a), abs(b)), _SUM_TOLERANCE)
+    return low <= high or tied(low, high)
 
 
 def _ranking(lines: Sequence[SkuSummary], shares: Mapping[str, Fraction]) -> tuple[tuple[str, str | None, float], ...]:
@@ -753,7 +723,7 @@ def _ranking(lines: Sequence[SkuSummary], shares: Mapping[str, Fraction]) -> tup
     ranked = sorted(lines, key=lambda line: (-exact_of[line.sku], order[line.sku]))
     groups: list[list[SkuSummary]] = []
     for line in ranked:
-        if groups and _tied(exact_of[groups[-1][-1].sku], exact_of[line.sku]):
+        if groups and tied(exact_of[groups[-1][-1].sku], exact_of[line.sku]):
             groups[-1].append(line)
         else:
             groups.append([line])
@@ -790,8 +760,8 @@ def _deviations(
     present = set(record.classes.values())
     for c in [c for c in _CLASSES if c in present] + sorted(present - set(_CLASSES)):
         members = [sku for sku, of in record.classes.items() if of == c]
-        target = _total([exact(record.targets[sku]) for sku in members])
-        current = _total([shares.get(sku, Fraction(0)) for sku in members])
+        target = _exact_total(exact(record.targets[sku]) for sku in members)
+        current = _exact_total(shares.get(sku, Fraction(0)) for sku in members)
         deviations.append(ShareDeviation(f"class:{c}", target, current, current - target, target > 0 and current == 0))
     return tuple(deviations), tuple(warnings)
 
@@ -842,13 +812,7 @@ def prepare_demand(config: PlantConfig, *, composer: Composer | None = None) -> 
             advanced mode; the calibration's target is unreachable or its search does not converge; or the composer
             is not the record's.
     """
-    errors = [
-        problem
-        for problem in validate(config, complete=False)
-        if problem.severity == "error" and problem.path.startswith(_PREPARED_PATHS)
-    ]
-    if errors:
-        raise ConfigError(errors)
+    _raise_errors(config, _PREPARED_PATHS, complete=False)
     c = config.with_defaults()
     composition = c.demand.composition
     if not isinstance(composition, Profiles):
@@ -862,13 +826,17 @@ def prepare_demand(config: PlantConfig, *, composer: Composer | None = None) -> 
     records = c.demand.skus
     Q = c.demand.Q
     assert records is not None and Q is not None
-    record: ConstructionRecord | None = None
-    constructed = False
-    if composition.profile_mode == "automatic":
-        if composition.profiles is not None and composition.construction is None:
+    automatic = composition.profile_mode == "automatic"
+    specs, record = composition.profiles, composition.construction if automatic else None
+    constructed = specs is None  # in automatic mode only: validate refuses manual mode without profiles
+    if specs is None:
+        construction = construct_profiles(config)
+        specs, record = construction.profiles, construction.record
+    elif automatic:
+        if record is None:
             raise ConfigError(
                 [
-                    _problem(
+                    Problem(
                         f"{_BASE}.construction",
                         "missing",
                         "automatic mode needs the saved profiles with their construction record; the profiles "
@@ -877,25 +845,12 @@ def prepare_demand(config: PlantConfig, *, composer: Composer | None = None) -> 
                     )
                 ]
             )
-        if composition.profiles is None:
-            construction = construct_profiles(config)
-            specs, record, constructed = construction.profiles, construction.record, True
-        else:
-            specs, record = composition.profiles, composition.construction
-            assert record is not None
-            checker = _Validator(c, True)
-            checker.manual_profiles(
-                specs, {r.id for r in records}, advanced=composition.concentration_mode == "advanced"
-            )
-            stale = _construction_problems(composition, specs, record, [r.id for r in records])
-            if checker.problems or stale:
-                raise ConfigError([*checker.problems, *stale])
-    else:
-        assert composition.profiles is not None
-        specs = composition.profiles
+        problems = _saved_problems(c, composition, specs)
+        if problems:
+            raise ConfigError(problems)
     if composition.concentration_mode == "advanced":
         absent = [
-            _problem(
+            Problem(
                 f"{_BASE}.profiles.{i}.alpha",
                 "missing",
                 f"advanced mode needs the concentration alpha of every profile, and {spec.id!r} has none; the "
@@ -964,7 +919,7 @@ def demand_shares(config: PlantConfig, *, composer: Composer | None = None) -> d
     if declared is None:
         return None
     values = {sku: exact(text) for sku, text in declared.items()}
-    total = _total(list(values.values()))
+    total = _exact_total(values.values())
     if total <= 0:
         raise ValueError(
             f"demand_shares: the composer's pallet shares must have a positive sum, got {dict(declared)!r}"
