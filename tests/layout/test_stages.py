@@ -1,7 +1,10 @@
 from __future__ import annotations
 
-import pytest
+from contextlib import nullcontext
+from types import SimpleNamespace
 from typing import Any, ClassVar
+
+import pytest
 
 from simulatte.entities import Entity, StateSchema
 from simulatte.environment import Environment
@@ -10,6 +13,32 @@ from simulatte.layout.errors import LayoutError
 from simulatte.layout.layers import FileLayer
 from simulatte.layout.lifecycle import PreparationCoordinator, PreparationState
 from simulatte.layout.stages import StageSpec, ordered_stages
+
+
+def coordinator(
+    env: Any = None,
+    *,
+    file_layer: FileLayer | None = None,
+    target_provider: Any = None,
+    network_builder: Any = None,
+    graph_of: Any = None,
+    node_resolver: Any = None,
+    validate: Any = None,
+    bind: Any = None,
+    finalize: Any = None,
+) -> PreparationCoordinator:
+    """The coordinator of a stand-in for the layout, whose steps are the functions given; a step without one does
+    nothing, and the result of the preparation is then its values."""
+    layout: Any = SimpleNamespace(env=SimpleNamespace(_scheduling_blocked=nullcontext) if env is None else env)
+    engine = PreparationCoordinator(layout, file_layer or FileLayer({"schema_version": "1.0"}))
+    layout._targets = target_provider or (lambda: engine._targets)
+    layout._build_network = network_builder or (lambda values, closure: None)
+    layout._graph_of = graph_of or (lambda network: network)
+    layout._resolve_node = node_resolver
+    layout._validate = lambda engine: (validate(engine) if validate else None) or engine.values
+    layout._bind = lambda: bind(engine) if bind else None
+    layout._finalize = finalize or (lambda engine: engine.values)
+    return engine
 
 
 class StageHall(Entity, kind="area"):
@@ -29,7 +58,7 @@ def test_stages_use_file_width_and_preserve_orphans(width, count):
     file["placements"].update({f"machine-{i:02}": {"kind": "server", "rotation": 5} for i in range(4)})
     env = Environment()
     env.entities.attach(StageHall(), name="hall")
-    engine = PreparationCoordinator(env, file_layer=FileLayer(file))
+    engine = coordinator(env, file_layer=FileLayer(file))
     engine.attach_target("hall", "area")
     engine.declare(hall())
     width_ref = engine.ref("placements", "hall", "footprint", "width")
@@ -37,7 +66,7 @@ def test_stages_use_file_width_and_preserve_orphans(width, count):
 
     @engine.stage("machines", reads=[width_ref])
     def machines(ctx):
-        assert ctx.env is engine.env and ctx.layout is engine
+        assert ctx.env is engine.env and ctx.layout is engine.layout
         for i in range(int(ctx.physical(width_ref) / 3)):
             name = f"machine-{i:02}"
             machine = Server(env=ctx.env, capacity=1, name=name)
@@ -71,7 +100,7 @@ def test_invalid_topology_before_callbacks(names, deps):
 
 
 def test_whole_target_freeze_includes_absence():
-    engine = PreparationCoordinator(object())
+    engine = coordinator()
     engine.attach_target("hall", "area")
     engine.declare(hall())
     rotation = engine.ref("placements", "hall", "rotation")
@@ -91,7 +120,7 @@ def test_whole_target_freeze_includes_absence():
 def test_barrier_once_and_bind_dependency():
     calls = []
     graph = object()
-    engine = PreparationCoordinator(object(), network_builder=lambda values, closure: calls.append("graph") or graph)
+    engine = coordinator(network_builder=lambda values, closure: calls.append("graph") or graph)
     engine.declare({"network": {"type": "explicit", "nodes": [], "arcs": []}})
     graph_ref = engine.graph()
 
@@ -113,7 +142,7 @@ def test_barrier_once_and_bind_dependency():
 
 @pytest.mark.parametrize("action", ["undeclared", "self", "future", "parent_self", "register", "reenter"])
 def test_stage_access_and_lifecycle_failures_latch(action):
-    engine = PreparationCoordinator(object())
+    engine = coordinator()
     engine.attach_target("hall", "area")
     engine.declare(hall())
     width = engine.ref("placements", "hall", "footprint", "width")
@@ -155,7 +184,7 @@ def test_stage_access_and_lifecycle_failures_latch(action):
 )
 @pytest.mark.parametrize("previous_read", [False, True])
 def test_later_global_declaration_allowed_only_if_absent_unread(field, patch, previous_read):
-    engine = PreparationCoordinator(object())
+    engine = coordinator()
     if previous_read:
 
         @engine.stage("read", reads=[engine.ref(field)])
@@ -180,7 +209,7 @@ def test_graph_producing_edits_after_barrier_rejected(late):
     file = {"schema_version": "1.0"}
     if late == "file_obstacle":
         file["placements"] = {"late": {"kind": "warehouse", "obstacle": True}}
-    engine = PreparationCoordinator(object(), file_layer=FileLayer(file), network_builder=lambda v, c: object())
+    engine = coordinator(file_layer=FileLayer(file), network_builder=lambda v, c: object())
 
     @engine.stage("late", reads=[engine.graph()])
     def add(ctx):
@@ -216,7 +245,7 @@ def test_network_selection_extends_negative_candidates_but_model_collection_does
         closure.select(values, ("placements",), "connector")
         return object()
 
-    engine = PreparationCoordinator(object(), network_builder=build)
+    engine = coordinator(network_builder=build)
 
     @engine.stage("late", reads=[engine.graph()])
     def late(ctx):
@@ -228,7 +257,7 @@ def test_network_selection_extends_negative_candidates_but_model_collection_does
     patch = FileLayer({"schema_version": "1.0", "placements": {"late": {"kind": "warehouse", "obstacle": True}}})
     assert ("placements",) in engine.closure.reevaluate(result.bundle.code_stages, patch)
 
-    other = PreparationCoordinator(object())
+    other = coordinator()
 
     @other.stage("read", reads=[other.ref("placements")])
     def read(ctx):
@@ -244,7 +273,7 @@ def test_network_selection_extends_negative_candidates_but_model_collection_does
 
 
 def test_single_target_read_allows_unrelated_target_and_granted_parent_covers_children():
-    engine = PreparationCoordinator(object())
+    engine = coordinator()
     engine.attach_target("hall", "area")
     engine.declare(hall())
     parent = engine.ref("placements", "hall", "footprint")
@@ -261,10 +290,8 @@ def test_single_target_read_allows_unrelated_target_and_granted_parent_covers_ch
 def test_unused_network_built_and_hooks_order_owner_node_binding():
     from simulatte.layout.refs import Address, NodeRef
 
-    owner = object()
     calls = []
-    node = object()
-    ref = NodeRef(owner, Address({"kind": "explicit", "id": "n"}))
+    node = SimpleNamespace(id="n")
     result = object()
 
     def build(values, closure):
@@ -285,22 +312,19 @@ def test_unused_network_built_and_hooks_order_owner_node_binding():
         assert engine.closure.sealed
         return result
 
-    engine = PreparationCoordinator(
-        object(),
-        owner=owner,
-        host="host",
+    engine = coordinator(
         network_builder=build,
         graph_of=lambda network: network["graph"],
         node_resolver=lambda ref: node,
-        node_identity=lambda node: {"id": "n", "position": [0, 0, 0]},
         validate=validate,
         bind=bind,
         finalize=finalize,
     )
+    ref = NodeRef(engine.layout, Address({"kind": "explicit", "id": "n"}))
     engine.declare({"network": {"type": "explicit", "nodes": [{"id": "n", "position": [0, 0, 0]}], "arcs": []}})
 
     def custom(ctx):
-        assert ctx.layout == "host"
+        assert ctx.layout is engine.layout
         assert ctx.node(ref) is node
         assert ctx.graph(engine.graph()) == "graph"
         calls.append("custom")
@@ -322,7 +346,7 @@ def test_hook_failure_and_context_cleanup(hook):
         raise RuntimeError("failed hook")
 
     hooks: dict[str, Any] = {hook: fail}
-    engine = PreparationCoordinator(object(), **hooks)
+    engine = coordinator(**hooks)
     with pytest.raises(RuntimeError, match="failed hook"):
         engine.prepare()
     assert engine.state is PreparationState.FAILED and engine.active_context is None
@@ -331,11 +355,11 @@ def test_hook_failure_and_context_cleanup(hook):
 
 
 def test_declaration_and_finalization_guards_and_foreign_refs():
-    engine = PreparationCoordinator(object())
+    engine = coordinator()
     with pytest.raises(LayoutError, match="unavailable"):
         engine.physical(engine.ref("grid"))
     with pytest.raises(LayoutError, match="foreign"):
-        engine.physical(PreparationCoordinator(object()).ref("grid"))
+        engine.physical(coordinator().ref("grid"))
     engine.prepare()
     with pytest.raises(LayoutError, match="prohibited"):
         engine.attach_target("x", "server")
@@ -357,7 +381,7 @@ def test_prior_parent_read_survives_later_auto_fill_and_final_target_revalidatio
             final=True,
         )
 
-    engine = PreparationCoordinator(object(), validate=validate)
+    engine = coordinator(validate=validate)
     engine.attach_target("hall", "area")
     engine.declare(hall())
 
@@ -369,7 +393,7 @@ def test_prior_parent_read_survives_later_auto_fill_and_final_target_revalidatio
     assert engine.physical(engine.ref("placements", "hall", "rotation"), default=4) == 4
     assert not engine.closure.changed(engine.values)
 
-    orphan = PreparationCoordinator(object())
+    orphan = coordinator()
     orphan.declare(hall())
     orphan.stage("read", reads=[orphan.ref("placements", "hall", "footprint")])(lambda ctx: None)
     with pytest.raises(LayoutError, match="frozen"):
@@ -388,7 +412,7 @@ def test_unused_bind_parent_read_rejects_auto_descendants():
             final=True,
         )
 
-    engine = PreparationCoordinator(object(), validate=validate)
+    engine = coordinator(validate=validate)
     engine.attach_target("hall", "area")
     engine.declare(hall())
     engine.on_bind(
@@ -408,27 +432,23 @@ def test_reentry_cannot_be_swallowed_by_any_hook(hook):
         calls.append("swallowed")
 
     hooks: dict[str, Any] = {hook: attempt}
-    engine = PreparationCoordinator(object(), **hooks)
+    engine = coordinator(**hooks)
     with pytest.raises(LayoutError, match="failed"):
         engine.prepare()
     assert engine.state is PreparationState.FAILED and calls == ["swallowed"]
 
 
-@pytest.mark.parametrize(
-    "read_kind", ["foreign", "graph_undeclared", "node_undeclared", "node_no_resolver", "no_network"]
-)
+@pytest.mark.parametrize("read_kind", ["foreign", "graph_undeclared", "node_undeclared", "no_network"])
 def test_binding_reference_validation(read_kind):
     from simulatte.layout.refs import Address, NodeRef
 
-    engine = PreparationCoordinator(
-        object(), network_builder=lambda v, c: None if read_kind == "no_network" else object()
-    )
-    ref = NodeRef(engine.owner, Address({"kind": "explicit", "id": "a"}))
-    reads = [engine.graph()] if read_kind in ("node_no_resolver", "no_network") else []
+    engine = coordinator(network_builder=lambda v, c: None if read_kind == "no_network" else object())
+    ref = NodeRef(engine.layout, Address({"kind": "explicit", "id": "a"}))
+    reads = [engine.graph()] if read_kind == "no_network" else []
 
     def bind(ctx):
         if read_kind == "foreign":
-            ctx.graph(PreparationCoordinator(object()).graph())
+            ctx.graph(coordinator().graph())
         elif read_kind in ("graph_undeclared", "no_network"):
             ctx.graph(engine.graph())
         else:
@@ -441,7 +461,7 @@ def test_binding_reference_validation(read_kind):
 
 
 def test_registration_validation_is_early_and_duplicate_attachment_rejected():
-    engine = PreparationCoordinator(object())
+    engine = coordinator()
     with pytest.raises(LayoutError, match="stage name"):
         engine.stage("declare", reads=[])(lambda ctx: None)
     engine.stage("one", reads=[])(lambda ctx: None)
@@ -453,14 +473,14 @@ def test_registration_validation_is_early_and_duplicate_attachment_rejected():
     engine.attach_target("one", "server")
     with pytest.raises(LayoutError, match="already attached"):
         engine.attach_target("one", "server")
-    other = PreparationCoordinator(object())
+    other = coordinator()
     other.stage("one", reads=[engine.ref("grid")])(lambda ctx: pytest.fail("foreign grant must fail before callback"))
     with pytest.raises(LayoutError, match="foreign"):
         other.prepare()
 
 
 def test_target_provider_is_authoritative_and_unused_grants_are_physical():
-    engine = PreparationCoordinator(object(), target_provider=lambda: {})
+    engine = coordinator(target_provider=lambda: {})
     engine.attach_target("hall", "area")
     engine.declare(hall())
     engine.stage("one", reads=[engine.ref("placements", "hall", "footprint", "width")])(lambda ctx: None)
@@ -469,7 +489,7 @@ def test_target_provider_is_authoritative_and_unused_grants_are_physical():
 
 
 def test_whole_placement_collection_prevents_unplaced_target_additions():
-    engine = PreparationCoordinator(object())
+    engine = coordinator()
 
     @engine.stage("read", reads=[engine.ref("placements")])
     def read(ctx):
@@ -492,7 +512,7 @@ def test_stage_grants_reject_other_reference_types():
 
 
 def test_binding_cannot_consume_an_unmatched_code_target_even_with_default():
-    engine = PreparationCoordinator(object())
+    engine = coordinator()
     engine.declare(hall())
     ref = engine.ref("placements", "hall", "rotation")
     engine.on_bind("orphan", lambda ctx: ctx.physical(ref, default=0), reads=[ref])
@@ -508,7 +528,7 @@ def test_network_barrier_excludes_unattached_code_obstacle_and_warns():
         assert closure.select(values, ("placements",), "obstacle") == ()
         return object()
 
-    engine = PreparationCoordinator(object(), network_builder=build)
+    engine = coordinator(network_builder=build)
     engine.declare({"placements": {"ghost": {"kind": "server", "obstacle": True}}})
     result = engine.prepare()
     assert dict(seen[0].targets) == {}
@@ -531,7 +551,7 @@ def test_filtered_network_view_preserves_pending_presentation_target_and_replay(
         seen.append(values)
         return object()
 
-    engine = PreparationCoordinator(object(), file_layer=file, network_builder=build)
+    engine = coordinator(file_layer=file, network_builder=build)
     engine.declare(
         {
             "placements": {
@@ -584,7 +604,7 @@ def test_pending_obstacle_attached_after_authoritative_barrier_is_late_edit():
         seen.append(closure.select(values, ("placements",), "obstacle"))
         return object()
 
-    engine = PreparationCoordinator(object(), network_builder=build)
+    engine = coordinator(network_builder=build)
     engine.declare({"placements": {"pending": {"kind": "server", "obstacle": True}}})
 
     @engine.stage("attach", reads=[engine.graph()])
@@ -604,7 +624,7 @@ def test_network_barrier_includes_authoritatively_recognized_definitions():
         assert closure.select(values, ("placements",), "obstacle") == ("recognized",)
         return object()
 
-    engine = PreparationCoordinator(object(), network_builder=build, target_provider=lambda: {"recognized": "server"})
+    engine = coordinator(network_builder=build, target_provider=lambda: {"recognized": "server"})
     engine.declare(
         {
             "placements": {

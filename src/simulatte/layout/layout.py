@@ -120,21 +120,7 @@ class Layout:
         self._canonical_nodes: dict[str, Node] = {}
         self._auto: AutoLayer | None = None
         self._required_paths: tuple[Any, ...] = ()
-        self._coordinator = PreparationCoordinator(
-            env,
-            owner=self,
-            host=self,
-            file_layer=layer,
-            network_builder=self._build_network,
-            graph_of=self._graph_of,
-            node_resolver=self._resolve_node,
-            node_identity=lambda node: node.id,
-            target_provider=self._targets,
-            validate=self._validate,
-            bind=lambda _: bind_components(self),
-            finalize=self._finalize,
-            binding_guard=env._scheduling_blocked,
-        )
+        self._coordinator = PreparationCoordinator(self, layer)
         for entity in env.entities.live():
             if _is_builtin(entity.kind):
                 self._coordinator.attach_target(entity.id, entity.kind)
@@ -174,17 +160,16 @@ class Layout:
             for entity in self.env.entities.live()
             if _is_builtin(entity.kind) or entity.id in self._placed
         }
-        coordinator = getattr(self, "_coordinator", None)
-        if coordinator is not None:
-            if self._attaching_target is not None:
-                entity_id, kind = self._attaching_target
-                result[entity_id] = kind
-            if coordinator.network is not None:
-                result.update({definition.id: "node" for definition in coordinator.network.definitions.nodes.values()})
-            else:
-                raw = resolve_layers(coordinator._code, coordinator.file_layer).explicit_data.get("network", {})
-                if raw.get("type") == "explicit":
-                    result.update({node["id"]: "node" for node in raw.get("nodes", ())})
+        if self._attaching_target is not None:
+            entity_id, kind = self._attaching_target
+            result[entity_id] = kind
+        network = self._coordinator.network
+        if network is not None:
+            result.update({definition.id: "node" for definition in network.definitions.nodes.values()})
+        else:
+            declared = self._coordinator.values.explicit_data.get("network", {})
+            if declared.get("type") == "explicit":
+                result.update({node["id"]: "node" for node in declared.get("nodes", ())})
         return result
 
     def _entity_id(self, entity: Entity | str, call: str, takes: str) -> str:
@@ -797,6 +782,9 @@ class Layout:
             targets=self._targets(),
             final=True,
         )
+
+    def _bind(self) -> None:
+        bind_components(self)
 
     def _finalize(self, coordinator: PreparationCoordinator) -> ResolvedLayout:
         assert self._auto is not None

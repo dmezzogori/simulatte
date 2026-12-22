@@ -7,6 +7,7 @@ import pytest
 from simulatte.layout.dependencies import DependencyClosure
 from simulatte.layout.errors import LayoutError
 from simulatte.layout.layers import FileLayer, resolve_layers
+from tests.layout.test_stages import coordinator
 
 
 def values(patch=None, auto=None):
@@ -184,9 +185,7 @@ def test_parent_queries_include_nested_unset_tombstones():
 
 
 def test_network_and_grid_absence_are_always_reuse_dependencies():
-    from simulatte.layout.lifecycle import PreparationCoordinator
-
-    engine = PreparationCoordinator(object())
+    engine = coordinator()
     engine.prepare()
     for patch, path in (
         ({"network": {"type": "lattice", "bounds": [0, 0, 1, 1]}}, ("network",)),
