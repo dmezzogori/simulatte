@@ -202,8 +202,7 @@ def test_mono_decreases_between_its_limits() -> None:
         spec("P3", ("6",), (1,), "0.2"),
     )
     profiles = profiles_of(*specs)
-    shares = {sku: float(share) for sku, share in exact_shares(specs).items()}
-    b = bases(profiles, shares, base_alpha_min=0.3, base_alpha_max=15.0)
+    b = bases(specs, exact_shares(specs), base_alpha_min=0.3, base_alpha_max=15.0)
     for Q in (2, 6, 33):
         limit = math.fsum(p.w * math.fsum(q**Q for q in p.p) for p in profiles)
         values = []

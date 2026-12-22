@@ -42,8 +42,6 @@ from simulatte.intralogistics.plant import (
     builtin_demand,
     construct_profiles,
     demand_shares,
-    exact_shares,
-    fingerprint,
     plant_environment,
     prepare_demand,
     size,
@@ -51,6 +49,7 @@ from simulatte.intralogistics.plant import (
 from simulatte.intralogistics.events import MissionConcluded
 from simulatte.intralogistics.plant import generator as generator_module
 from simulatte.intralogistics.plant.coordinator import Coordinator
+from simulatte.intralogistics.plant.profiles import exact_shares, fingerprint
 from tests.intralogistics.plant.policies import test_controller
 from tests.intralogistics.plant.test_sizing import SR01_SIZING
 from tests.intralogistics.plant.support import (

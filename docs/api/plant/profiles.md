@@ -20,29 +20,15 @@ Every name on this page is imported from `simulatte.intralogistics.plant`. The
 
 ::: simulatte.intralogistics.plant.observed_summary
 
-::: simulatte.intralogistics.plant.exact_shares
-
-::: simulatte.intralogistics.plant.bases
-
 ## Calibration
 
 ::: simulatte.intralogistics.plant.calibrate
-
-::: simulatte.intralogistics.plant.calibrated_specs
-
-::: simulatte.intralogistics.plant.fingerprint
-
-::: simulatte.intralogistics.plant.mono_probability
 
 ## Construction
 
 ::: simulatte.intralogistics.plant.construct_profiles
 
 ::: simulatte.intralogistics.plant.Construction
-
-::: simulatte.intralogistics.plant.class_counts
-
-::: simulatte.intralogistics.plant.target_shares
 
 ::: simulatte.intralogistics.plant.sampler
 
