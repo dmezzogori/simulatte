@@ -507,10 +507,9 @@ class ShopFloor(Entity, kind="shopfloor"):
         self.env = env
         self.material_coordinator = material_coordinator
 
-        # Normalize hooks to lists
-        self._before_operation: list[OperationHook] = self._normalize_hooks(on_before_operation)
-        self._after_operation: list[OperationHook] = self._normalize_hooks(on_after_operation)
-        self._on_job_finished: list[Callable[[ProductionJob], None]] = self._normalize_callbacks(on_job_finished)
+        self._before_operation: list[OperationHook] = _as_list(on_before_operation)
+        self._after_operation: list[OperationHook] = _as_list(on_after_operation)
+        self._on_job_finished: list[Callable[[ProductionJob], None]] = _as_list(on_job_finished)
         self._processing_end_callbacks: list[Callable[[ProductionJob, Server], None]] = []
 
         # Strategies with defaults
@@ -550,30 +549,6 @@ class ShopFloor(Entity, kind="shopfloor"):
             "jobs_in_system": len(self.jobs),
             "label": self.label,
         }
-
-    @staticmethod
-    def _normalize_hooks(
-        hooks: OperationHook | Sequence[OperationHook] | None,
-    ) -> list[OperationHook]:
-        """Normalize hook parameter to a list."""
-        if hooks is None:
-            return []
-        if isinstance(hooks, Sequence):
-            return list(hooks)
-        # Single hook
-        return [hooks]
-
-    @staticmethod
-    def _normalize_callbacks(
-        callbacks: Callable[[ProductionJob], None] | Sequence[Callable[[ProductionJob], None]] | None,
-    ) -> list[Callable[[ProductionJob], None]]:
-        """Normalize callback parameter to a list."""
-        if callbacks is None:
-            return []
-        if isinstance(callbacks, Sequence):
-            return list(callbacks)
-        # Single callback
-        return [callbacks]
 
     def on_before_operation(self, hook: OperationHook) -> None:
         """Register a hook to run before each operation.
@@ -757,20 +732,17 @@ class ShopFloor(Entity, kind="shopfloor"):
                 )
             )
 
-    def _fire_processing_end_callbacks(self, job: ProductionJob, server: Server) -> None:
-        """Invoke on_processing_end callbacks after server release.
-
-        Called after the ``with server.request()`` context exits, meaning
-        servers_exit_at is stamped and the server resource is freed. This
-        is the correct point for release-policy decisions that inspect
-        server state or job.previous_server.
-
-        Args:
-            job: The job that just completed processing.
-            server: The server where processing completed.
-        """
-        for callback in self._processing_end_callbacks:
-            callback(job, server)
+    def _run_hooks(
+        self, hooks: list[OperationHook], job: ProductionJob, server: Server, op_index: int, processing_time: float
+    ) -> ProcessGenerator:
+        """Call the hooks of an operation in order, and wait for each one that is a generator."""
+        for hook in hooks:
+            result = hook(job, server, op_index, processing_time)
+            if result is None:
+                continue
+            if not inspect.isgenerator(result):
+                raise TypeError(f"OperationHook must return None or a generator, got {type(result).__name__}")
+            yield from result
 
     def signal_job_finished(self, job: ProductionJob) -> None:
         """Signal that a job has completed its entire routing.
@@ -819,14 +791,8 @@ class ShopFloor(Entity, kind="shopfloor"):
                 yield request
 
                 # Before-operation hooks
-                for hook in self._before_operation:
-                    result = hook(job, server, op_index, processing_time)
-                    if result is None:
-                        continue
-                    if inspect.isgenerator(result):
-                        yield from result
-                    else:
-                        raise TypeError(f"OperationHook must return None or a generator, got {type(result).__name__}")
+                if self._before_operation:
+                    yield from self._run_hooks(self._before_operation, job, server, op_index, processing_time)
 
                 # Material coordination (if configured)
                 if self.material_coordinator is not None:
@@ -857,21 +823,16 @@ class ShopFloor(Entity, kind="shopfloor"):
                     env.emit(ShopFloorWipUpdated(shopfloor=self.id, changes=changes, deltas=build.done()))
 
                 # After-operation hooks (server still held)
-                for hook in self._after_operation:
-                    result = hook(job, server, op_index, processing_time)
-                    if result is None:
-                        continue
-                    if inspect.isgenerator(result):
-                        yield from result
-                    else:
-                        raise TypeError(f"OperationHook must return None or a generator, got {type(result).__name__}")
+                if self._after_operation:
+                    yield from self._run_hooks(self._after_operation, job, server, op_index, processing_time)
 
                 # SimPy event (server still held — preserves existing semantics)
                 self.job_processing_end.succeed(job)
                 self.job_processing_end = self.env.event()
 
             # Server released — servers_exit_at is now stamped
-            self._fire_processing_end_callbacks(job, server)
+            for callback in self._processing_end_callbacks:
+                callback(job, server)
 
         # Job completion
         job.finished_at = finished_at = env.now
@@ -912,6 +873,13 @@ class ShopFloor(Entity, kind="shopfloor"):
 
         self.signal_job_finished(job)
         env.entities.retire(job)
+
+
+def _as_list[T](items: T | Sequence[T] | None) -> list[T]:
+    """The hooks or callbacks of a constructor argument that takes one, a sequence of them or None."""
+    if items is None:
+        return []
+    return list(items) if isinstance(items, Sequence) else [items]
 
 
 def _wire_total_queue_time(job: ProductionJob) -> float:

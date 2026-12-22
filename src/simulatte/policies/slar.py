@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from simulatte.dispatching_rules import planned_slack_time
-from simulatte.policies.events import PolicyDecision
+from simulatte.policies.events import emit_decision
 from simulatte.policies.starvation_avoidance import starvation_avoidance
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -105,7 +105,7 @@ class Slar:
                 server identity is consulted).
             server: The server where the job completed.
         """
-        candidates = tuple(j for j in self.psp.jobs if j.starts_at(server))
+        candidates = tuple(self.psp.jobs_starting_at(server))
         if not candidates:
             return
 
@@ -129,10 +129,8 @@ class Slar:
         if not server.empty:
             return False
         candidate = min(candidates, key=lambda j: self._pst(j, server))
-        env = self.psp.env
-        if env.wants(PolicyDecision):
-            env.emit(PolicyDecision(policy=type(self).__name__, job=candidate.id, action="release"))
-        self.psp.release(job=candidate)
+        emit_decision(self.psp.env, self, candidate, "release")
+        self.psp.release(candidate)
         return True
 
     def _release_urgent_insertion(
@@ -144,21 +142,24 @@ class Slar:
 
         If at least one queued job is already urgent (PST < 0), the
         priority rule will dispatch it next, so no insertion is needed.
-        Otherwise releases the urgent PSP candidate with the shortest
-        processing time (min-SPT tie-break to minimise disruption).
+        Otherwise takes the urgent PSP candidates in order of shortest
+        processing time (to minimise disruption) and releases the first
+        that `_admits` accepts.
 
         Returns ``True`` iff a job was released.
         """
         if any(self._pst(j, server) < 0 for j in server.queueing_jobs):
             return False
         urgent = [j for j in candidates if self._pst(j, server) < 0]
-        if not urgent:
-            return False
-        candidate = min(urgent, key=lambda j: j.processing_times[0])
-        env = self.psp.env
-        if env.wants(PolicyDecision):
-            env.emit(PolicyDecision(policy=type(self).__name__, job=candidate.id, action="release"))
-        self.psp.release(job=candidate)
+        for job in sorted(urgent, key=lambda j: j.processing_times[0]):
+            if self._admits(job):
+                emit_decision(self.psp.env, self, job, "release")
+                self.psp.release(job)
+                return True
+        return False
+
+    def _admits(self, job: ProductionJob) -> bool:
+        """Whether an urgent job may be released; SLAR sets no limit."""
         return True
 
     def _schedule_drain_safety_net(
@@ -175,10 +176,8 @@ class Slar:
         if len(server.queue) != 1:
             return
         candidate = min(candidates, key=lambda j: self._pst(j, server))
-        env = self.psp.env
-        if env.wants(PolicyDecision):
-            env.emit(PolicyDecision(policy=type(self).__name__, job=candidate.id, action="postpone"))
-        env.process(self._postponed_release(candidate))
+        emit_decision(self.psp.env, self, candidate, "postpone")
+        self.psp.env.process(self._postponed_release(candidate))
 
     def _postponed_release(self, job: ProductionJob) -> ProcessGenerator:
         """Release *job* from PSP after a tiny delay.

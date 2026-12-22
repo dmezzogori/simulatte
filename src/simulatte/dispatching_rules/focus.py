@@ -35,6 +35,8 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
+from simulatte.dispatching_rules.work_content import _next_server_after
+
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
@@ -101,18 +103,6 @@ def _delta_entropy(
         w_prime[u_idx] = w_prime[u_idx] + job.routing[u]
 
     return _entropy(w_prime) - pre_entropy
-
-
-def _next_server_after(job: BaseJob, server: Server) -> Server | None:
-    """The server after *server* in *job*'s routing, or ``None`` if last."""
-    servers = job.servers
-    try:
-        idx = servers.index(server)
-    except ValueError:
-        return None
-    if idx + 1 >= len(servers):
-        return None
-    return servers[idx + 1]
 
 
 @dataclass(frozen=True)
@@ -325,15 +315,6 @@ class Focus:
         ]
         pre_entropy = _entropy(workloads)
 
-        # O is the order book: every arrived, not-yet-completed order. Per
-        # Kasper et al. (2023, Omega, Section 3) H_j ⊆ O, so in-process orders
-        # (server.users) belong to it alongside queued orders (server.queue)
-        # and — when scoring release decisions — PSP candidates. All four
-        # normalizers (max_pij, slack, pacing, beta's max_positive_c) and the
-        # workload/entropy baseline therefore range over one population. An
-        # in-process order's currently-executing operation counts as remaining
-        # (via unfinished_routing), consistent with the workload vector above
-        # which already includes its full p_ij (W_j = Q_j ∪ H_j, Eq 2).
         jobs: list[BaseJob] = [j for s in shopfloor.servers for j in (*s.queueing_jobs, *s.current_jobs)]
         if psp is not None:
             jobs.extend(psp.jobs)

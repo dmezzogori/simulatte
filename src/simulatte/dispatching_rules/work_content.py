@@ -15,11 +15,7 @@ if TYPE_CHECKING:  # pragma: no cover
 
 
 def _next_server_after(job: BaseJob, server: Server) -> Server | None:
-    """The server after *server* in *job*'s routing, or ``None`` if last/unrouted.
-
-    Mirrors the equivalent helper in ``focus`` but is kept local so the
-    work-content family does not depend on the focus module.
-    """
+    """The server after *server* in *job*'s routing, or ``None`` if last/unrouted."""
     servers = job.servers
     try:
         idx = servers.index(server)
@@ -28,20 +24,6 @@ def _next_server_after(job: BaseJob, server: Server) -> Server | None:
     if idx + 1 >= len(servers):
         return None
     return servers[idx + 1]
-
-
-def _work_in_next_queue(job: BaseJob, server: Server) -> float:
-    """Total work content queued at the machine after *server* in *job*'s routing.
-
-    Sums the imminent processing time of every job currently waiting in the
-    next machine's queue (queue-only: the job in service there is excluded).
-    Returns ``0.0`` when *server* is the last operation in the routing, or not
-    in it (no downstream machine). Shared with the composite RR rule.
-    """
-    next_server = _next_server_after(job, server)
-    if next_server is None:
-        return 0.0
-    return math.fsum(q.routing[next_server] for q in next_server.queueing_jobs)
 
 
 def work_in_next_queue(job: BaseJob, server: Server) -> float:
@@ -67,4 +49,7 @@ def work_in_next_queue(job: BaseJob, server: Server) -> float:
     Returns:
         The work queued at the job's next server, or 0.0 on its last operation; lower is served first.
     """
-    return _work_in_next_queue(job, server)
+    next_server = _next_server_after(job, server)
+    if next_server is None:
+        return 0.0
+    return math.fsum(q.routing[next_server] for q in next_server.queueing_jobs)

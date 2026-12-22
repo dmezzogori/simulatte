@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from simulatte.policies.events import PolicyDecision
 from simulatte.policies.norms import expand_norms, fits_norms
 from simulatte.shopfloor import CorrectedWIPStrategy
 
@@ -89,33 +88,6 @@ class SlarLimit(Slar):
         self.wl_norm = expand_norms(shopfloor=shopfloor, wl_norm=wl_norm)
         super().__init__(shopfloor=shopfloor, psp=psp, router=router, allowance_factor=allowance_factor)
 
-    def _release_urgent_insertion(
-        self,
-        server: Server,
-        candidates: tuple[ProductionJob, ...],
-    ) -> bool:
-        """Insert the first urgent candidate that fits all workload norms.
-
-        If at least one queued job is already urgent (PST < 0), no
-        insertion is needed — the priority rule dispatches it next.
-        Otherwise iterates urgent PSP candidates in ascending SPT order
-        and releases the first whose corrected workload contribution
-        keeps every server in its routing at or below its norm. If no
-        urgent candidate fits, the drain safety-net branch may still fire.
-
-        Returns ``True`` iff a job was released.
-        """
-        if any(self._pst(j, server) < 0 for j in server.queueing_jobs):
-            return False
-        urgent_by_spt = sorted(
-            (j for j in candidates if self._pst(j, server) < 0),
-            key=lambda j: j.processing_times[0],
-        )
-        for job in urgent_by_spt:
-            if fits_norms(job, wip=self.shopfloor.wip, norms=self.wl_norm):
-                env = self.psp.env
-                if env.wants(PolicyDecision):
-                    env.emit(PolicyDecision(policy=type(self).__name__, job=job.id, action="release"))
-                self.psp.release(job=job)
-                return True
-        return False
+    def _admits(self, job: ProductionJob) -> bool:
+        """Whether every server of the job's routing stays at or under its norm if it is released."""
+        return fits_norms(job, wip=self.shopfloor.wip, norms=self.wl_norm)

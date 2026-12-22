@@ -18,8 +18,9 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, cast
 
-from simulatte.dispatching_rules.focus import Focus, FocusContext, _StateMemo, _next_server_after
-from simulatte.policies.events import PolicyDecision
+from simulatte.dispatching_rules.focus import Focus, FocusContext, _StateMemo
+from simulatte.dispatching_rules.work_content import _next_server_after
+from simulatte.policies.events import emit_decision
 from simulatte.policies.starvation_avoidance import starvation_avoidance
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -150,8 +151,6 @@ class Draco:
                 self._shopfloor, now, psp=self._psp, compute_beta=self.focus.w5 != 0.0
             ),
         )
-        self._last_ctx: FocusContext | None = None
-        self._last_wip: int = 0
 
         # Self-wire every hook DRACO depends on (mirrors Slar.__init__), so the
         # builder stays a single line and a user constructing Draco directly
@@ -207,49 +206,36 @@ class Draco:
         self._forced_at_server.pop(server_k, None)
 
         now = self._shopfloor.env.now
-        # ctx and wip come from the shared memo. The callback fires before the
-        # just-finished job re-enters its next server's queue, so a multi-op
-        # triggering job is (deliberately) not counted — see the "Decision instant"
-        # comment at the top of the class; the force-pin makes dispatch follow this
-        # decision verbatim, so R/A/D are consistent at this single instant.
-        ctx, wip = self._ctx_and_wip(now)
+        # The callback fires before the just-finished job re-enters its next
+        # server's queue, so a multi-op triggering job is (deliberately) not
+        # counted — see the "Decision instant" comment at the top of the class;
+        # the force-pin makes dispatch follow this decision verbatim, so R/A/D
+        # are consistent at this single instant.
+        ctx, wip = self._ctx_memo.get(now), self._count_wip()
 
-        queue_jobs = [req.job for req in server_k.queue]
-        queue_scores: dict[BaseJob, float] = {
-            j: self._full_score(j, server_k, ctx, now, wip, in_psp=False) for j in queue_jobs
+        scores: dict[BaseJob, float] = {
+            j: self._full_score(j, server_k, ctx, now, wip, in_psp=False) for j in server_k.queueing_jobs
         }
-
-        psp_candidates = [j for j in psp.jobs if j.starts_at(server_k)] if psp is not None else []
-        psp_scores: dict[BaseJob, float] = {
-            j: self._full_score(j, server_k, ctx, now, wip, in_psp=True) for j in psp_candidates
-        }
-
-        all_scores: dict[BaseJob, float] = {**queue_scores, **psp_scores}
-        if not all_scores:
+        pool_jobs = psp.jobs_starting_at(server_k) if psp is not None else []
+        for job in pool_jobs:
+            scores[job] = self._full_score(job, server_k, ctx, now, wip, in_psp=True)
+        if not scores:
             return
-
-        winner = max(all_scores, key=lambda j: all_scores[j])
 
         # The decision is authoritative: force-pin the winner at server_k so
         # the imminent Release event's sort_queue cannot put a different job at
-        # queue[0]. winner is a ProductionJob (queue requests and psp.jobs both
-        # carry ProductionJob), so the cast is safe.
-        winner_job: ProductionJob = cast("ProductionJob", winner)
-        self._forced_at_server[server_k] = winner_job
+        # queue[0]. Queue requests and the pool both carry ProductionJob, so
+        # the cast is safe.
+        winner = cast("ProductionJob", max(scores, key=scores.__getitem__))
+        self._forced_at_server[server_k] = winner
         env = self._shopfloor.env
-        if env.wants(PolicyDecision):
-            env.emit(PolicyDecision(policy=type(self).__name__, job=winner_job.id, action="force_pin"))
+        emit_decision(env, self, winner, "force_pin")
 
-        if winner in psp_scores and psp is not None:
-            # PSP winner: release it onto the shop floor (psp_scores is non-empty
-            # only when self._psp is not None). The new process's URGENT Initialize
-            # precedes the NORMAL Release, so it grabs the freed slot immediately.
-            if env.wants(PolicyDecision):
-                env.emit(PolicyDecision(policy=type(self).__name__, job=winner_job.id, action="release"))
-            psp.remove(job=winner_job, reason="released")
-            psp.shopfloor.add(winner_job)
-        # else: queue winner — already in server_k.queue; the force flag alone
-        # pins it at queue[0] for the imminent Release event's sort_queue.
+        if psp is not None and winner in pool_jobs:
+            # The new process's URGENT Initialize precedes the NORMAL Release,
+            # so it grabs the freed slot immediately.
+            emit_decision(env, self, winner, "release")
+            psp.release(winner)
 
     # ----- Internal helpers (R, A, scoring) -----
 
@@ -321,28 +307,12 @@ class Draco:
         d_impact = self.focus.score(job, server, ctx, now)
         return self.wR * ro_r + self.wA * a_impact + self.wD * d_impact
 
-    def _ctx_and_wip(self, now: float) -> tuple[FocusContext, int]:
-        """Shared, memoized (ctx, wip) for the decision and queue-ordering paths.
-
-        The memo returns a new FocusContext object at least whenever the scanned
-        shop state changes, so count-WIP (over that same state) is recomputed
-        only when the context is rebuilt — collapsing both the per-request
-        build_context and _count_wip in a sort_queue pass to one evaluation.
-        """
-        ctx = self._ctx_memo.get(now)
-        if ctx is not self._last_ctx:
-            self._last_ctx = ctx
-            self._last_wip = self._count_wip()
-        return ctx, self._last_wip
-
     def _queue_side_score(self, job: BaseJob, server: Server) -> float:
         """Queue-side DRACO total impact (``R = ro^Q``).
 
-        Pulls a memoized ``ctx``/``wip`` from ``_ctx_and_wip`` (shared with
-        ``decide_next_job``) rather than rebuilding per call. Within a single
-        synchronous sort pass the shop state is frozen, so all requests share
-        the same context and WIP count at O(1) after the first call.
+        Within a single synchronous sort pass the shop state is frozen, so the
+        memo gives every request the same context without rebuilding it.
         """
         now = self._shopfloor.env.now
-        ctx, wip = self._ctx_and_wip(now)
+        ctx, wip = self._ctx_memo.get(now), self._count_wip()
         return self._full_score(job, server, ctx, now, wip, in_psp=False)

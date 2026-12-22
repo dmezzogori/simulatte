@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
-from simulatte.dispatching_rules.work_content import _work_in_next_queue
+from simulatte.dispatching_rules.work_content import work_in_next_queue
 
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Callable
@@ -65,7 +65,7 @@ def raghu_rajendran(
         p = job.routing[server]
         u = utilization if utilization is not None else server.utilization_rate
         rpt = math.fsum(job.routing[s] for s in job.unfinished_routing)
-        winq = _work_in_next_queue(job, server)
+        winq = work_in_next_queue(job, server)
         if rpt <= 0:
             return math.exp(u) * p + winq
         s = job.due_date - rpt - server.env.now
