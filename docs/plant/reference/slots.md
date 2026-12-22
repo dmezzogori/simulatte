@@ -265,6 +265,10 @@ refused `lane_blocked`, and the column rule is not reached. `column_not_current`
 lets through but that is not in the order's pick column. `view.pick_pallets(order)` lists only the pallets that a
 C mission may pick now.
 
+For a `ReplacePallet` the plant's checks are `not_b_mission`, `wrong_sku`, `pallet_committed` and
+`pallet_not_available`, in this order. They come after the fleet's checks of the pallet and before
+`unreachable`, so a pallet that another mission takes from its rack is refused `pallet_taken`.
+
 ## Changes that raise no trigger
 
 A slot that passed over a request because a row or an aisle was held is asked again when a vehicle leaves it

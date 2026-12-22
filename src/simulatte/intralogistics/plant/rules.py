@@ -49,55 +49,11 @@ def mission_type(origin: Pallet | Position) -> MissionType | None:
 class PlantRules(MissionRules):
     """The mission rules of one plant, which every fleet that ``build_plant`` makes shares.
 
-    ``check_assign``, called by ``Fleet.assign`` after the fleet's own checks, the type's ``compatible`` and both
-    holders' ``check_reachable`` (so a vehicle whose type refuses the pallet or the destination gets ``incompatible``,
-    and a holder's rule comes before the plant's), refuses, in this order:
-
-    - ``wrong_fleet``: the vehicle's fleet is not the one that serves the mission's type
-      (``coordinator.fleet_of``; the AB fleet for A and B under shared management). Under separate management an A
-      vehicle given a B mission, or a B vehicle given an A mission, is refused here;
-    - ``not_a_rack_slot``: an A mission whose destination is not a slot of the plant's racks;
-    - for a B mission: ``not_a_staging_position``, a destination that is not a position of the plant's staging
-      areas; ``no_order``, its area holds no order; ``no_residual``, the order's residual of the pallet's SKU is 0;
-      ``wrong_position``, the destination is not the order's ``drop_position``, the first position of its
-      sequence in its open column that is neither used nor reserved, also for a mission queued after another;
-    - for a C mission: ``no_order``, a pallet committed to no order (one that no B mission brought);
-      ``truck_absent``, the truck of the pallet's order is not at its dock; ``wrong_truck``, the destination is not a
-      position of that truck (a truck accepts only pallets of its order); ``column_not_current``, the pallet is not in
-      an expected position of its order's pick column (``order.pick_column``); under dedicated management of fleet C,
-      ``dedicated_elsewhere``, the vehicle is dedicated to another truck, and ``truck_dedicated``, the truck has
-      another dedicated vehicle.
-
-    Under shared management of A and B one fleet serves both types, so ``wrong_fleet`` is never raised
-    between an A and a B mission.
-
-    A committed pallet in a rack always carries the exit reservation of its B mission, so ``Fleet.assign`` refuses it
-    ``pallet_taken`` before these rules. A pallet whose holder gives no type (a pallet in a truck is
-    refused ``no_pick_up`` before) is not checked.
-
-    ``check_replace``, called by ``Fleet.replace_pallet`` after its checks of the pallet and before its routes (the
-    routes from the node where the mission's turn begins: the vehicle's start node, the node it left during a charge
-    travel, or the previous mission's destination when the mission is queued behind one), refuses, in this order:
-    ``not_b_mission``, a mission that is not B; ``wrong_sku``, a pallet of another SKU;
-    ``pallet_committed``, a pallet committed to an order (in staging: one in a rack is refused ``pallet_taken``
-    before); ``pallet_not_available``, a pallet that is not in a rack.
-
-    The notifications: ``confirmed`` of a B mission commits its pallet to the order of its destination's area
-    (``commitment.made``); ``revoked`` of a B mission releases it (``commitment.released``, ``revoked``),
-    and of any mission raises ``MISSION_REVOKED`` with the mission as subject; ``replaced`` swaps the
-    commitment in one step (``commitment.released``, ``replaced``, then ``commitment.made``; the order's count does not
-    change); ``concluded`` of a mission into a truck lets the coordinator check the truck's departure
-    (``coordinator.loaded``), the vehicle being out of the truck then; ``departed`` raises ``ROW_LEFT`` with the
-    area as subject when the node left is an access node of a staging row, in either direction (the executor keeps
-    the direction, ``fleet.executor.head(agv)``), and ``AISLE_LEFT`` with the aisle zone's id as subject when the
-    node left is a node of an aisle zone and the vehicle's motion goes to a node outside that zone (the motion is
-    set before the departure is told).
-
-    Dedication: under dedicated management, ``confirmed`` of a vehicle's first C mission for a truck dedicates
-    the vehicle to it (``dedication.started``). ``charging``, called by ``Fleet.charge`` after its validation
-    and before the reservation, for a C vehicle under either management: every C mission of its queue is revoked
-    through the fleet, the last first (each ``mission.revoked`` and ``MISSION_REVOKED``; the pallets stay committed in
-    staging), then its dedication ends (``dedication.ended``, ``charging``). An A or B vehicle keeps its queue.
+    They check what the plant asks of a mission and of a replaced pallet, keep the commitments and the dedications up to
+    date once a command is applied, and raise the triggers of a revocation and of a row or an aisle left. The
+    [order of the checks](https://simulatte.dev/plant/reference/slots/#the-order-of-the-checks) names the rule of each
+    refusal, and the [fixed rules](https://simulatte.dev/plant/reference/fixed-rules/) say what a commitment and a
+    dedication are.
 
     Args:
         coordinator: The plant's coordinator, which holds the orders, the commitments and the dedications.
@@ -111,7 +67,7 @@ class PlantRules(MissionRules):
     ) -> str | None:
         coordinator = self._coordinator
         kind = mission_type(pallet)
-        if kind is None:
+        if kind is None:  # a pallet in a truck was refused before, no_pick_up
             return None
         if coordinator.fleet_of(kind) is not fleet:
             return "wrong_fleet"
@@ -121,6 +77,8 @@ class PlantRules(MissionRules):
             area = destination.holder
             if not any(area is known for known in coordinator.areas):
                 return "not_a_staging_position"
+            # A pallet of a rack that is committed already never gets here: it carries the exit reservation of its B
+            # mission, which the fleet refuses first (pallet_taken).
             order = coordinator.order_of(cast("StagingArea", area))
             if order is None:
                 return "no_order"
@@ -216,7 +174,7 @@ class PlantRules(MissionRules):
             coordinator.raise_trigger(PlantTrigger.ROW_LEFT, area)
         aisle = coordinator.aisle_at(node)
         if aisle is not None:
-            motion = agv.motion
+            motion = agv.motion  # set before the departure is told
             target = None if motion is None else motion.get("to")
             if not isinstance(target, str) or coordinator.aisle_at(target) != aisle:
                 coordinator.raise_trigger(PlantTrigger.AISLE_LEFT, aisle)
