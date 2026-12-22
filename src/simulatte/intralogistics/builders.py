@@ -254,7 +254,7 @@ def _layout_graph(
     # network and trick the builder into replacing it.
     coordinator = layout._coordinator
     declared = any("network" in patch for _, patch in coordinator._code) or (
-        coordinator.values.at(("network", "type"), explicit=True).state == "present"
+        coordinator.values.at(("network", "type")).state == "present"
     )
     if declared:
         if nodes is None:

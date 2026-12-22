@@ -76,16 +76,16 @@ class ResolvedValues:
     targets: Mapping[str, str]
     diagnostics: tuple[LayoutDiagnostic, ...] = ()
 
-    def at(self, path: Sequence[str], *, explicit: bool = False) -> LeafValue:
-        """Return immutable state; an unset ancestor keeps descendants unset."""
+    def at(self, path: Sequence[str]) -> LeafValue:
+        """The state of a value of the code and the file; an unset ancestor keeps its descendants unset. A value that
+        only the automatic layer gives is absent here: it is in ``data`` and ``leaves``."""
         path = tuple(path)
         if not path:
-            return LeafValue(self.explicit_data if explicit else self.data, "present")
-        leaves = self.explicit_leaves if explicit else self.leaves
-        if path in leaves:
-            return leaves[path]
+            return LeafValue(self.explicit_data, "present")
+        if path in self.explicit_leaves:
+            return self.explicit_leaves[path]
         for size in range(len(path) - 1, -1, -1):
-            ancestor = leaves.get(path[:size])
+            ancestor = self.explicit_leaves.get(path[:size])
             if ancestor is not None and ancestor.state == "unset":
                 return ancestor
         return LeafValue()
@@ -95,9 +95,9 @@ class ResolvedValues:
         source = self.at(path).source
         return None if source is None else source.stage
 
-    def require(self, path: Sequence[str], *, explicit: bool = False) -> Any:
+    def require(self, path: Sequence[str]) -> Any:
         """Require an input at actual use, rather than during a partial stage merge."""
-        leaf = self.at(path, explicit=explicit)
+        leaf = self.at(path)
         if leaf.state != "present":
             diagnostic = LayoutDiagnostic(
                 "required-input",
@@ -317,14 +317,3 @@ def resolve_layers(
     return ResolvedValues(
         data, explicit_data, leaves, explicit_leaves, bundle, _freeze(known), _diagnostics(bundle, known, final=final)
     )
-
-
-def validate_targets(values: ResolvedValues, targets: Mapping[str, str]) -> tuple[LayoutDiagnostic, ...]:
-    """Validate against final attached entities and caller-recognized definitions.
-
-    ``targets`` is authoritative: a code placement alone does not establish a final
-    target. This does not mutate values; use ``resolve_layers(..., final=True,
-    targets=targets)`` to exclude orphans from effective data as well. Graph-address
-    stale overrides are validated by the graph compiler.
-    """
-    return _diagnostics(values.bundle, targets, final=True)

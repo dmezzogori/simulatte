@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any, ClassVar
 
@@ -11,34 +10,9 @@ from simulatte.environment import Environment
 from simulatte.server import Server
 from simulatte.layout.errors import LayoutError
 from simulatte.layout.layers import FileLayer
-from simulatte.layout.lifecycle import PreparationCoordinator, PreparationState
+from simulatte.layout.lifecycle import PreparationState
 from simulatte.layout.stages import StageSpec, ordered_stages
-
-
-def coordinator(
-    env: Any = None,
-    *,
-    file_layer: FileLayer | None = None,
-    target_provider: Any = None,
-    network_builder: Any = None,
-    graph_of: Any = None,
-    node_resolver: Any = None,
-    validate: Any = None,
-    bind: Any = None,
-    finalize: Any = None,
-) -> PreparationCoordinator:
-    """The coordinator of a stand-in for the layout, whose steps are the functions given; a step without one does
-    nothing, and the result of the preparation is then its values."""
-    layout: Any = SimpleNamespace(env=SimpleNamespace(_scheduling_blocked=nullcontext) if env is None else env)
-    engine = PreparationCoordinator(layout, file_layer or FileLayer({"schema_version": "1.0"}))
-    layout._targets = target_provider or (lambda: engine._targets)
-    layout._build_network = network_builder or (lambda values, closure: None)
-    layout._graph_of = graph_of or (lambda network: network)
-    layout._resolve_node = node_resolver
-    layout._validate = lambda engine: (validate(engine) if validate else None) or engine.values
-    layout._bind = lambda: bind(engine) if bind else None
-    layout._finalize = finalize or (lambda engine: engine.values)
-    return engine
+from tests.layout.support import coordinator, recorded
 
 
 class StageHall(Entity, kind="area"):
@@ -253,7 +227,7 @@ def test_network_selection_extends_negative_candidates_but_model_collection_does
         engine.declare({"placements": {"late": {"kind": "warehouse", "visual": {"label": "ok"}}}})
 
     result = engine.prepare()
-    assert not engine.closure.changed(result)
+    assert recorded(engine.closure, result)
     patch = FileLayer({"schema_version": "1.0", "placements": {"late": {"kind": "warehouse", "obstacle": True}}})
     assert ("placements",) in engine.closure.reevaluate(result.bundle.code_stages, patch)
 
@@ -580,7 +554,7 @@ def test_filtered_network_view_preserves_pending_presentation_target_and_replay(
     assert len(seen) == 1
     assert set(result.data["placements"]) == {"real", "late", "new"}
     assert [(d.code, d.target) for d in result.diagnostics] == [("orphan-placement", "ghost")]
-    assert not engine.closure.changed(result)
+    assert recorded(engine.closure, result)
     assert not engine.closure.reevaluate(result.bundle.code_stages, file)
     network_queries = [query for query in engine.closure.queries if query.origin == "network"]
     assert all(

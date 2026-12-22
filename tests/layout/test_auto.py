@@ -234,11 +234,11 @@ def test_replay_immutable_targets_and_auto_provenance():
         result.data,
         targets={key: target.kind for key, target in result.targets.items()},
     )
-    assert merged.at(("placements", "c", "position")).source == LayerSource("auto")
-    assert merged.at(("placements", "c", "position"), explicit=True).state == "absent"
-    assert merged.at(("placements", "c", "rotation")).state == "unset"
-    assert merged.at(("placements", "c", "visual", "label")).value == "C"
-    assert merged.at(("placements", "a", "position")).state == "absent"
+    assert merged.leaves["placements", "c", "position"].source == LayerSource("auto")
+    assert merged.at(("placements", "c", "position")).state == "absent"
+    assert merged.leaves["placements", "c", "rotation"].state == "unset"
+    assert merged.leaves["placements", "c", "visual", "label"].value == "C"
+    assert ("placements", "a", "position") not in merged.leaves
 
 
 def test_longest_predecessor_path_and_large_nonrecursive_components():

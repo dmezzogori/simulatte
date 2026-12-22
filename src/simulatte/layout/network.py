@@ -83,7 +83,7 @@ def _obstacles(values: ResolvedValues, network: Mapping[str, Any]) -> tuple[Rect
     result = []
     for id, blocked in sorted(network.get("blocked", {}).items()):
         for name in ("position", "width", "depth", "rotation"):
-            values.require(("network", "blocked", id, name), explicit=True)
+            values.require(("network", "blocked", id, name))
         result.append(
             Rectangle.create(
                 f"blocked:{id}", _point(blocked["position"]), blocked["width"], blocked["depth"], blocked["rotation"]
@@ -94,10 +94,10 @@ def _obstacles(values: ResolvedValues, network: Mapping[str, Any]) -> tuple[Rect
             continue
         if values.targets[id] == "agv":
             raise LayoutError(f"placements/{id}: AGVs cannot be obstacles")
-        position = values.require(("placements", id, "position"), explicit=True)
-        rotation = values.require(("placements", id, "rotation"), explicit=True)
-        width = values.require(("placements", id, "footprint", "width"), explicit=True)
-        depth = values.require(("placements", id, "footprint", "depth"), explicit=True)
+        position = values.require(("placements", id, "position"))
+        rotation = values.require(("placements", id, "rotation"))
+        width = values.require(("placements", id, "footprint", "width"))
+        depth = values.require(("placements", id, "footprint", "depth"))
         # Required leaves are read individually: a partial footprint is not physical geometry.
         result.append(Rectangle.create(f"placement:{id}", _point(position), width, depth, rotation, owner=id))
     return tuple(result)
@@ -186,9 +186,9 @@ class _Builder:
 
 def _lattice(values: ResolvedValues, builder: _Builder) -> None:
     spec = builder.network
-    bounds = values.require(("network", "bounds"), explicit=True)
-    dx, dy = (Fraction(values.require(("grid", name), explicit=True)) for name in ("dx", "dy"))
-    origin = _point(values.require(("grid", "origin"), explicit=True))
+    bounds = values.require(("network", "bounds"))
+    dx, dy = (Fraction(values.require(("grid", name))) for name in ("dx", "dy"))
+    origin = _point(values.require(("grid", "origin")))
     xmin, ymin, xmax, ymax = (Fraction(value) for value in bounds)
     if xmin > xmax or ymin > ymax:
         raise LayoutError("lattice bounds must be ordered")
@@ -242,7 +242,7 @@ class _Segment:
 
 
 def _lanes(values: ResolvedValues, builder: _Builder) -> None:
-    lanes = values.require(("network", "lanes"), explicit=True)
+    lanes = values.require(("network", "lanes"))
     count = sum(max(0, len(lane.get("vertices", ())) - 1) for lane in lanes.values())
     _limit(count * (count - 1) // 2, builder.limits.max_lane_segment_pairs, "max_lane_segment_pairs")
     _limit(sum(len(lane.get("vertices", ())) for lane in lanes.values()), builder.limits.max_nodes, "max_nodes")
@@ -254,7 +254,7 @@ def _lanes(values: ResolvedValues, builder: _Builder) -> None:
     segments = []
     incidents: dict[ExactPoint, set[Address]] = {}
     for id, lane in sorted(lanes.items()):
-        vertices = values.require(("network", "lanes", id, "vertices"), explicit=True)
+        vertices = values.require(("network", "lanes", id, "vertices"))
         if len({v["id"] for v in vertices}) != len(vertices):
             raise LayoutError(f"lane {id!r}: duplicate vertex ids")
         for a, b in zip(vertices, vertices[1:]):
@@ -338,8 +338,8 @@ def _lanes(values: ResolvedValues, builder: _Builder) -> None:
 
 
 def _explicit(values: ResolvedValues, builder: _Builder) -> None:
-    nodes = values.require(("network", "nodes"), explicit=True)
-    arcs = values.require(("network", "arcs"), explicit=True)
+    nodes = values.require(("network", "nodes"))
+    arcs = values.require(("network", "arcs"))
     _limit(len(nodes), builder.limits.max_nodes, "max_nodes")
     _limit(
         sum(2 if arc.get("direction", "forward") == "both" else 1 for arc in arcs),
@@ -361,7 +361,7 @@ def _explicit(values: ResolvedValues, builder: _Builder) -> None:
             capacity=node.get("capacity"),
             # Unset removes the node's capacity instead of restoring the network
             # default; ordinary absence still inherits that declared default.
-            inherit_capacity=values.at(("network", "nodes", str(i), "capacity"), explicit=True).state != "unset",
+            inherit_capacity=values.at(("network", "nodes", str(i), "capacity")).state != "unset",
         )
     directed = {}
     for arc in arcs:
@@ -408,7 +408,7 @@ def generate_base_network(values: ResolvedValues, *, limits: LayoutLimits) -> Ne
     network = values.explicit_data.get("network")
     if network is None:
         return NetworkDefinitions()
-    variant = values.require(("network", "type"), explicit=True)
+    variant = values.require(("network", "type"))
     builder = _Builder(network, _obstacles(values, network), limits)
     {"lattice": _lattice, "lanes": _lanes, "explicit": _explicit}[variant](values, builder)
     return builder.finish()
@@ -570,7 +570,7 @@ def resolve_zones(
         path = ("network", "zones", zone_id, "members")
         found: set[Node] = set()
         pairs: set[tuple[Node, Node]] = set()
-        for i, member in enumerate(values.require(path, explicit=True)):
+        for i, member in enumerate(values.require(path)):
             selected_nodes, selected_edges = _matches(unsplit, member)
             if not selected_nodes and not selected_edges:
                 member_path = (*path, str(i))
@@ -701,18 +701,18 @@ def _physical_inputs(values: ResolvedValues, dependencies: DependencyClosure) ->
     dependencies.record(values, ("grid",), kind="presence")
     if "network" in values.explicit_data:
         dependencies.read(values, ("network",))
-        values.require(("network", "clearance"), explicit=True)
+        values.require(("network", "clearance"))
         network = values.explicit_data["network"]
         if network.get("type") == "lattice":
             dependencies.read(values, ("grid",))
-            values.require(("network", "neighbors"), explicit=True)
+            values.require(("network", "neighbors"))
         elif network.get("type") == "explicit":
             # Base node eligibility and raw arc expansion determine identities before
             # override application, so they cannot defer an unresolved input.
             for i in range(len(network.get("nodes", ()))):
-                values.require(("network", "nodes", str(i), "enabled"), explicit=True)
+                values.require(("network", "nodes", str(i), "enabled"))
             for i in range(len(network.get("arcs", ()))):
-                values.require(("network", "arcs", str(i), "direction"), explicit=True)
+                values.require(("network", "arcs", str(i), "direction"))
     obstacles = dependencies.select(values, ("placements",), "obstacle")
     connectors = dependencies.select(values, ("placements",), "connector")
     for entity in sorted(set(obstacles) | set(connectors)):

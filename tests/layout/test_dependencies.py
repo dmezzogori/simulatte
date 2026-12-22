@@ -7,7 +7,7 @@ import pytest
 from simulatte.layout.dependencies import DependencyClosure
 from simulatte.layout.errors import LayoutError
 from simulatte.layout.layers import FileLayer, resolve_layers
-from tests.layout.test_stages import coordinator
+from tests.layout.support import coordinator, physical_identity, recorded
 
 
 def values(patch=None, auto=None):
@@ -165,11 +165,12 @@ def test_network_extension_never_changes_existing_predicates_or_selected_members
         {"a": {"kind": "server", "obstacle": False}, "b": {"kind": "server", "obstacle": True}},
         {},
     ):
-        assert closure.changed(values({"placements": patch}), allow_network_extensions=True)
+        assert closure.changed(values({"placements": patch}))
     extension = values({"placements": {"a": {"kind": "server", "obstacle": False}, "b": {"kind": "server"}}})
-    assert not closure.changed(extension, allow_network_extensions=True)
-    closure.extend_network(extension)
     assert not closure.changed(extension)
+    assert not recorded(closure, extension)
+    closure.extend_network(extension)
+    assert recorded(closure, extension)
     closure.bind("endpoint", {"id": "a"})
     closure.bind("endpoint", {"id": "a"})
     with pytest.raises(LayoutError, match="conflicting"):
@@ -213,9 +214,9 @@ def test_physical_identity_omits_code_file_origin_and_replay_scope():
     left.read(code, ("network", "clearance"))
     right.read(file, ("network", "clearance"))
     assert left.to_dict() != right.to_dict()
-    assert left.physical_data() == right.physical_data()
+    assert physical_identity(left) == physical_identity(right)
     left.read(file, ("network", "clearance"))
-    assert left.physical_data() == right.physical_data()
+    assert physical_identity(left) == physical_identity(right)
     left.seal()
     with pytest.raises(LayoutError, match="serializable"):
         left.read(code, ("network", "clearance"), default=object())

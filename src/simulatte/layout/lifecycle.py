@@ -208,7 +208,7 @@ class PreparationCoordinator:
         """Compiler candidates are actual attachments/definitions, never pending code ids."""
         targets = self.layout._targets()
         bundle = values.bundle
-        if values.at(("network",), explicit=True).state != "present":
+        if values.at(("network",)).state != "present":
             # No network is declared: the view is small and only asked for once or twice, so nothing is kept (keeping
             # the targets of a model of thousands of servers would cost more than resolving again).
             return resolve_layers(bundle.code_stages, bundle.file_layer, targets=targets, final=True)
@@ -244,7 +244,7 @@ class PreparationCoordinator:
                         path=("placements",),
                         stage=self._stage,
                     )
-        changed = self.closure.changed(candidate, network_values=network_values, allow_network_extensions=True)
+        changed = self.closure.changed(candidate, network_values=network_values)
         if changed:
             raise LayoutError(
                 f"physical dependency is frozen: {changed}",
@@ -259,9 +259,7 @@ class PreparationCoordinator:
     def _freeze_stage(self) -> None:
         self._frozen.update(path for path, owner in self._owners.items() if owner == self._stage)
         # File-only physical specifications belong to stage zero as well.
-        self._frozen.update(
-            (key,) for key in ("grid", "network") if self.values.at((key,), explicit=True).state == "present"
-        )
+        self._frozen.update((key,) for key in ("grid", "network") if self.values.at((key,)).state == "present")
 
     def check_grant(self, context: StageContext, ref: ValueRef) -> None:
         self._owner(ref)
@@ -336,7 +334,7 @@ class PreparationCoordinator:
                     self._owner(ref)
                     if isinstance(ref, ValueRef):
                         self.check_grant(context, ref)
-                        if self.values.at(ref.path, explicit=True).state == "present":
+                        if self.values.at(ref.path).state == "present":
                             self.closure.read(self.values, ref.path)
                         else:
                             self.closure.record(self.values, ref.path)

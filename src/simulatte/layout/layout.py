@@ -509,7 +509,7 @@ class Layout:
 
     def _resolve_late_node(self, ref: NodeRef | PortRef) -> Node:
         """`ref` resolved for a component constructed after preparation; without a network that names the cause."""
-        if self._coordinator.values.at(("network",), explicit=True).state != "present":
+        if self._coordinator.values.at(("network",)).state != "present":
             raise LayoutError(
                 f"node reference requires a declared network: {_FINALIZED_NETWORK}",
                 code="missing-handle",
@@ -528,7 +528,7 @@ class Layout:
         return network
 
     def _graph_of(self, network: ResolvedNetwork):
-        if self._coordinator.values.at(("network",), explicit=True).state != "present":
+        if self._coordinator.values.at(("network",)).state != "present":
             if self._coordinator.state is PreparationState.FINALIZED:
                 raise LayoutError(
                     f"graph reference requires a declared network: {_FINALIZED_NETWORK}",
@@ -561,7 +561,7 @@ class Layout:
         head = "AGV movement requires an exact canonical enabled graph node, the object of the resolved network"
         network = self._coordinator.network
         if network is None:
-            declared = self._coordinator.values.at(("network",), explicit=True).state == "present"
+            declared = self._coordinator.values.at(("network",)).state == "present"
             return f"{head}: " + (
                 "the network is declared but not prepared yet: call env.layout.prepare() or env.activate()"
                 if declared

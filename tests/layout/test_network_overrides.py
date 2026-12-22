@@ -7,6 +7,7 @@ from simulatte.layout.layers import FileLayer, resolve_layers
 from simulatte.layout.network import resolve_network
 from simulatte.layout.refs import Address
 from simulatte.layout.types import LayoutLimits
+from tests.layout.support import physical_identity, recorded
 
 
 def resolve(patch, file=None, closure=None):
@@ -240,7 +241,7 @@ def test_physical_closure_ignores_presentation_but_freezes_network_negative_pred
         resolve_network(original, closure, limits=LayoutLimits())
     presentation = deepcopy(patch)
     presentation["placements"]["visual"]["position"] = [20, 20, 0]
-    assert not closure.changed(values(presentation))
+    assert recorded(closure, values(presentation))
     assert not closure.covers(("placements", "visual", "position"))
     for field, value in (("obstacle", True), ("ports", {"p": {"connector": {}}})):
         changed = deepcopy(presentation)
@@ -248,7 +249,7 @@ def test_physical_closure_ignores_presentation_but_freezes_network_negative_pred
         assert ("placements",) in closure.changed(values(changed))
     extended = deepcopy(presentation)
     extended["placements"]["later"] = {"kind": "server", "position": [100, 100, 0]}
-    assert not closure.changed(values(extended), allow_network_extensions=True)
+    assert not closure.changed(values(extended))
     closure.extend_network(values(extended))
     extended["placements"]["later"]["obstacle"] = True
     assert ("placements",) in closure.changed(values(extended))
@@ -296,7 +297,7 @@ def test_stale_property_payload_is_not_physical_but_targets_and_order_are():
     changed["overrides"][0]["properties"]["capacity"] = 99
     other = DependencyClosure()
     resolve(changed, closure=other)
-    assert closure.physical_data() == other.physical_data()
+    assert physical_identity(closure) == physical_identity(other)
 
     def view():
         return resolve_layers(

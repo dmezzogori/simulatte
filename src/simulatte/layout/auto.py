@@ -626,7 +626,7 @@ def auto_layout(
             default_footprint["width"], default_footprint["depth"] = target.size
         placement = explicit.get(key, {})
         position = ("placements", key, "position")
-        free = not placement or explicit_values.at(position, explicit=True).state == "absent"  # neither given nor unset
+        free = not placement or explicit_values.at(position).state == "absent"  # neither given nor unset
         rotation, centre = 0.0, None
         if target.outline is not None:  # layered-v3: the footprint and the rotation of the outline
             centre, rotation, default_footprint["width"], default_footprint["depth"] = _outline_frame(target.outline)

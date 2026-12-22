@@ -41,7 +41,7 @@ def test_layout_builder_defers_binding_and_returns_a_named_result(explicit):
             getattr(obj, field)
     assert env.now == 0 and not env._activated
     for buffer in (origin, destination):
-        assert layout._coordinator.values.require(("placements", buffer.id, "obstacle"), explicit=True) is False
+        assert layout._coordinator.values.require(("placements", buffer.id, "obstacle")) is False
     layout.prepare()
     resolved = {n.id: n for n in fleet.graph.nodes}
     assert set(resolved) == set(ROLES)

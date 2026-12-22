@@ -104,7 +104,7 @@ def apply_overrides(
             (selected_edges, edges, ("enabled", "direction", "speed_limit", "passing")),
         ):
             for name in properties:
-                leaf = values.at((*path, "properties", name), explicit=True)
+                leaf = values.at((*path, "properties", name))
                 if leaf.state == "absent":
                     continue
                 # Unsetting passing restores its default, as unsetting a speed limit clears it.

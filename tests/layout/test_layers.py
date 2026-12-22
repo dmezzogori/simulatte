@@ -61,13 +61,13 @@ def test_auto_fills_missing_without_changing_explicit_view_or_unset():
     )
     file = FileLayer(patch(placements={"a": {"kind": "server", "rotation": UNSET}}))
     values = resolve_layers((("declare", code),), file, auto)
-    assert values.at(("placements", "a", "position")).source == LayerSource("auto")
-    assert values.at(("placements", "a", "position"), explicit=True).state == "absent"
-    assert values.at(("placements", "a", "rotation")).state == "unset"
-    assert values.at(("placements", "a", "visual", "label")).value == "authored"
-    assert values.require(("placements", "a", "position")) == (5, 6, 0)
+    assert values.leaves["placements", "a", "position"].source == LayerSource("auto")
+    assert values.at(("placements", "a", "position")).state == "absent"
+    assert values.leaves["placements", "a", "rotation"].state == "unset"
+    assert values.leaves["placements", "a", "visual", "label"].value == "authored"
+    assert values.data["placements"]["a"]["position"] == (5, 6, 0)
     with pytest.raises(LayoutError):
-        values.require(("placements", "a", "position"), explicit=True)
+        values.require(("placements", "a", "position"))
 
 
 def test_list_replacement_and_stage_order():
@@ -273,8 +273,9 @@ def test_auto_cannot_extend_an_existing_connector_address():
     )
     values = resolve_layers((("declare", code),), FileLayer(patch()), auto)
     target = ("placements", "a", "ports", "p", "connector", "target")
-    assert Address(values.require(target)).to_dict() == {"kind": "explicit", "id": "old"}
-    assert values.at((*target, "i")).state == "absent"
+    merged = values.data["placements"]["a"]["ports"]["p"]["connector"]["target"]
+    assert Address(merged).to_dict() == {"kind": "explicit", "id": "old"}
+    assert (*target, "i") not in values.leaves
 
 
 def test_connector_address_unset_and_later_replacement_keep_provenance():

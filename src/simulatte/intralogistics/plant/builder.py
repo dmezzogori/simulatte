@@ -361,7 +361,7 @@ def _network_declared(env: Environment) -> bool:
         return False
     coordinator = layout._coordinator
     return any("network" in patch for _, patch in coordinator._code) or (
-        coordinator.values.at(("network", "type"), explicit=True).state == "present"
+        coordinator.values.at(("network", "type")).state == "present"
     )
 
 
