@@ -340,51 +340,13 @@ class _Run:
 
 
 class FleetKPIs(Collector):
-    """Window-aware KPIs of a fleet, keyed ``"<fleet id>/<name>"``.
+    """KPIs of a fleet over the observation window, keyed ``"<fleet id>/<name>"``: the shares of its vehicles' time by
+    state, its missions with their times and distances, the wait of transport requests, energy and charges.
 
-    Time-weighted KPIs are means over the observation window of a signal that changes with the events, clipped at the
-    window boundaries, starting from the vehicles' states at activation:
+    The [fleet and traffic KPIs](https://simulatte.dev/intralogistics/reference/kpis/#fleetkpis) page defines each of
+    them and says [when one is absent](https://simulatte.dev/intralogistics/reference/kpis/#when-a-kpi-is-absent).
 
-    - ``time_idle``, ``time_unloaded_travel``, ``time_loaded_travel``, ``time_service``, ``time_traffic_wait``,
-      ``time_operational_wait``, ``time_charging_wait``, ``time_charging``: the share of the fleet's vehicles in the
-      state (``agv.state_changed``); over a non-empty window the eight sum to 1;
-    - ``utilization``: the share in a busy state (``BUSY_STATES``).
-
-    Mission KPIs are over the missions of the fleet's vehicles concluded in the window (``mission.concluded`` at or
-    after the warm-up); a mission still in progress at the end, or revoked, is not counted:
-
-    - ``missions``: their number; ``throughput``: that number divided by the window length;
-    - ``mission_time``: mean time from the confirmation (``mission.confirmed``) to the conclusion;
-    - ``empty_leg_time``: mean time from its first ``mission.started`` to its pallet on the vehicle (the
-      ``pallet.moved`` onto it);
-    - ``loaded_leg_time``: mean time from the pallet on the vehicle to the conclusion;
-    - ``mission_distance``: mean distance: the travelled length of every arc the vehicle ended (``agv.move_ended`` at
-      the end of the arc of its ``agv.move_started``) while the mission was in progress (from a start to the
-      conclusion or a give-up), plus the distance of every ``service.phase`` of the mission, so that a distance inside a
-      holder (a truck's bed) is counted once.
-
-    ``request_wait`` is the mean time from ``request.opened`` to its ``request.closed`` with a mission of a vehicle of
-    the fleet, over the requests so closed in the window; a request whose mission is later revoked (``mission.revoked``)
-    is dropped and counted nowhere. Energy and charges, of the events at or after the warm-up:
-
-    - ``energy_consumed`` and ``energy_charged``: the sums of the falls and of the rises of the vehicles' battery
-      levels, each from the vehicle's level before, starting from the levels at activation: the changes the events
-      report (``agv.move_ended``, ``agv.battery_changed``), and at the window's end the fall from each vehicle's last
-      reported level to its level now (``AGV.battery_level_now``, a pure read), the idle power not yet accounted. A
-      change is counted whole at the event that reports it, so the first event at or after the warm-up carries
-      the change since the vehicle's previous event, part of which may precede the warm-up; for a vehicle whose last
-      report precedes the warm-up, the fall read at the window's end is clipped to the idle power of the window
-      (``idle_power`` times its length); a charge still running at the window's end adds nothing to ``energy_charged``,
-      since the level rises when the charge ends;
-
-    - ``charges``: the ``charging.started`` events of the fleet's vehicles.
-
-    The counts ``missions`` and ``charges`` are reported for a window that was observed, 0 without an event: a
-    window with a length, or closed at its start (a failure at exactly the warm-up). A mean without observations, and
-    a rate, time-weighted mean or energy over a window of length 0, is left out of :meth:`scalars`; the energies are 0
-    over a non-empty window without a change (only for a fleet with a battery). A run that stopped before the warm-up
-    ended reports nothing. Attach the collector before the run. A run that ends with a
-    :class:`~simulatte.failures.RunFailure` reports its KPIs over the window up to the failure.
+    Attach the collector before the run.
 
     Args:
         fleet: The fleet whose events the collector takes.
@@ -626,27 +588,13 @@ class FleetKPIs(Collector):
 
 
 class TrafficKPIs(Collector):
-    """Traffic KPIs of a fleet, keyed ``"<fleet id>/<name>"``.
+    """Traffic KPIs of a fleet over the observation window, keyed ``"<fleet id>/<name>"``: the time spent in traffic
+    waits and the counts of waits, deadlocks and reactions.
 
-    Events of vehicles outside the fleet are ignored. The counts include the events at or after the warm-up:
+    The [fleet and traffic KPIs](https://simulatte.dev/intralogistics/reference/kpis/#traffickpis) page defines each of
+    them.
 
-    - ``blocked_time``: the time the fleet's vehicles spent in waits (``traffic.wait_started`` to
-      ``traffic.wait_ended``), clipped to the observation window; a wait still open at the end counts up to the
-      window end;
-    - ``waits``: ``traffic.wait_started``; ``stuck_waits``: ``traffic.wait_stuck``;
-    - ``deadlocks_resolved``: ``traffic.deadlock`` events with a victim; ``deadlocks_unresolved``: those with the
-      action ``unresolved``. A detection that resolves several victims counts one per event; a deadlock belongs to
-      the fleet when any of its vehicles does;
-    - ``reroutes``: ``agv.routed`` with reason ``blocked`` or ``deadlock``; ``make_way_moves``: reason ``make_way``;
-    - ``give_ups``: ``mission.state_changed`` with reason ``gave_up``, a mission's unloaded travel given up in traffic
-      (the give-up of a rest or make-way move emits no event and is not counted).
-
-    Every KPI is reported for a window that was observed (a window with a length, or closed at its start: a failure at
-    exactly the warm-up), 0 without an event, so a fleet under ``FreeFlowController`` reports 0 for each; a run
-    that stopped before the warm-up ended reports none. Deadlocks are counted as resolved or unresolved, not by action;
-    the action is in each ``traffic.deadlock`` event. ``scalar_values`` reports every declared count from the
-    collector's own counters, which ``on_event`` increments: a subclass that feeds a count KPI through ``observe``
-    reports 0 for it. Attach the collector before the run.
+    Attach the collector before the run.
 
     Args:
         fleet: The fleet whose events the collector takes.
@@ -733,4 +681,5 @@ class TrafficKPIs(Collector):
         closed = self._closed.copy()
         for started in self._open.values():
             closed.add(max(0.0, window.end - max(started, window.start)))
+        # every declared count is the collector's own: one that a subclass feeds through `observe` is reported as 0
         return {"blocked_time": closed.value()} | {name: float(count) for name, count in self._counts.items()}

@@ -40,7 +40,7 @@ This is an excerpt: it needs a model with a `fleet`.
 | `empty_leg_time` | the mean time from a mission's first start to its pallet on the vehicle |
 | `loaded_leg_time` | the mean time from the pallet on the vehicle to the conclusion |
 | `mission_distance` | the mean distance travelled while a mission is in progress, including the distance of service phases, such as the travel inside a truck |
-| `request_wait` | the mean time from a transport request's opening to its closing by a mission of this fleet |
+| `request_wait` | the mean time from a transport request's opening to its closing by a mission of this fleet, over the requests closed in the window |
 | `energy_consumed`, `energy_charged` | the sums of the falls and of the rises of the vehicles' battery levels in the window |
 | `charges` | the charges started |
 
@@ -50,6 +50,9 @@ This is an excerpt: it needs a model with a `fleet`.
 - `time_service` includes the phases of a service, the travel inside a truck among them.
 - `energy_consumed` includes idle power up to the end of the window. A charge still running adds nothing to
   `energy_charged`: the level rises when the charge ends.
+- A change of a battery's level counts whole at the event that reports it. So a vehicle's first event in the window
+  carries the whole change since its event before, part of which can precede the window. For a vehicle with no event
+  in the window, only the window's own idle power counts.
 
 ## TrafficKPIs
 
@@ -64,7 +67,9 @@ This is an excerpt: it needs a model with a `fleet`.
 | `make_way_moves` | the make-way moves of idle vehicles |
 | `give_ups` | the unloaded travels of missions given up in traffic. The give-up of a rest or make-way move is not counted |
 
-A fleet under `FreeFlowController` reports 0 for each.
+- A deadlock counts for every fleet with a vehicle in it, and once for each vehicle that reacts to resolve it. The
+  event `traffic.deadlock` names the reaction.
+- A fleet under `FreeFlowController` reports 0 for each KPI.
 
 ## When a KPI is absent
 
