@@ -864,8 +864,6 @@ a `Callable[[], Sequence[Server]]`):
 
 ```python
 from simulatte.typing import (
-    Sampler,  # Callable[[], T]
-    DiscreteDistribution,  # dict[K, T]
     BuiltSystem,  # NamedTuple(psp, servers, shop_floor, router, policy); generic in PolicyT
     Builder,  # Callable[..., S]
     ProcessGenerator,  # re-exported from simpy.events

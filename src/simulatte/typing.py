@@ -3,29 +3,20 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Generic, NamedTuple, TypeAlias, TypeVar
+from typing import Generic, NamedTuple, TypeAlias, TypeVar
 
 from simpy.events import ProcessGenerator
 
 from simulatte.psp import PreShopPool
+from simulatte.router import Router
 from simulatte.server import Server
 from simulatte.shopfloor import ShopFloor
 
-# NOTE: `TypeAlias` aliases rather than PEP 695's `type X[T] = ...`: a PEP 695 alias is a `TypeAliasType`
-# at run time (pyproject.toml ignores UP040).
-T = TypeVar("T")
-K = TypeVar("K")
 S = TypeVar("S")
 PolicyT = TypeVar("PolicyT")
 
-if TYPE_CHECKING:
-    # router.py imports this module at runtime, so a runtime import of Router here
-    # would be circular; it is referenced below as the string "Router", which keeps
-    # the aliases runtime-importable while type-checkers still resolve it.
-    from simulatte.router import Router
-
-Sampler: TypeAlias = Callable[[], T]
-DiscreteDistribution: TypeAlias = dict[K, T]
+# NOTE: a `TypeAlias` rather than PEP 695's `type X[T] = ...`: a PEP 695 alias is a `TypeAliasType` at run time
+# (pyproject.toml ignores UP040).
 Builder: TypeAlias = Callable[..., S]
 
 
@@ -56,17 +47,8 @@ class BuiltSystem(NamedTuple, Generic[PolicyT]):
     psp: PreShopPool | None
     servers: tuple[Server, ...]
     shop_floor: ShopFloor
-    # `from __future__ import annotations` keeps this annotation a string at runtime,
-    # so the forward reference to Router (imported only under TYPE_CHECKING to avoid a
-    # circular import) is never evaluated when the class is created.
     router: Router
     policy: PolicyT
 
 
-__all__ = [
-    "BuiltSystem",
-    "Builder",
-    "DiscreteDistribution",
-    "ProcessGenerator",
-    "Sampler",
-]
+__all__ = ["Builder", "BuiltSystem", "ProcessGenerator"]
