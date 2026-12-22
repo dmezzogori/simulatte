@@ -22,15 +22,14 @@ def key_of(message):
 def serve(config, connection) -> int:
     stream = connection.makefile("rwb", buffering=0)
     channel = FramedChannel(stream, stream)
-    channel.send("hello", {"pid": os.getpid(), "protocol": [1, 0]})
+    channel.send("hello", {})
     control = Control()
     key = None
     sender = None
     reader = None
     stopped = threading.Event()
     try:
-        if channel.receive(10).type != "hello":
-            raise ValueError("Missing supervisor hello")
+        channel.receive(10)  # The supervisor's hello.
         command = channel.receive(10)
         key = key_of(command)
         if command.type not in ("inspect", "run"):

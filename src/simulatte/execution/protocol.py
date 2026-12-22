@@ -1,7 +1,6 @@
-"""Worker protocol 1.x: bounded MessagePack control plus opaque fragments.
+"""Worker protocol: bounded MessagePack control plus opaque fragments.
 
-1.1 adds remote staging (``stage``, ``stage_fragment``, ``staged``) and uv provisioning
-(``provision``, ``provisioned``) for the ``staging-v1`` and ``uv-provisioning-v1`` capabilities.
+Both ends are the same frozen package, so nothing is negotiated: each side's first message is an empty ``hello``.
 """
 
 from __future__ import annotations

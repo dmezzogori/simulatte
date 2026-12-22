@@ -249,21 +249,6 @@ def test_diagnostic_pipe_close_is_tolerated():
     assert process.diagnostics.tail("stdout") == b""
 
 
-def test_required_capabilities_are_checked_before_scheduling():
-    root = m.Supervisor(SimpleNamespace(send=lambda *a, **k: None))
-    root._command(message("hello", {"required_capabilities": ["fresh-process"]}, key=None))
-    with pytest.raises(ValueError, match="capabilit"):
-        root._command(message("hello", {"required_capabilities": ["ssh-worker"]}, key=None))
-    with pytest.raises(ValueError, match="capabilit"):
-        root._command(message("hello", {"required_capabilities": "wrong"}, key=None))
-    assert root.child is None
-    hello = m.worker_hello()
-    assert hello["limits"]["frame_bytes"] == 2 << 20
-    assert hello["limits"]["fragment_bytes"] == 1 << 20
-    assert hello["runtime"]["python"]
-    assert hello["runtime"]["simulatte_version"]
-
-
 @pytest.mark.parametrize("control", ["ack", "ready_ack"])
 @pytest.mark.parametrize("terminal,code", [("error", 2), ("result", 0)])
 def test_late_control_after_private_eof_does_not_mask_terminal_proposal(monkeypatch, control, terminal, code):

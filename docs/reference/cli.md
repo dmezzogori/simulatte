@@ -229,8 +229,3 @@ With `--json`, each subcommand prints one object:
 
 When the name is unknown or `workers.toml` is not valid, every subcommand prints an object with `status`
 (`validation_failed`) and `message`.
-
-## `simulatte worker`
-
-`simulatte worker --stdio` is the process that executes runs for the commands above. They start it themselves,
-on your machine and on remote workers; you do not need to run it.

@@ -122,7 +122,7 @@ def _failure(error):
     """The terminal status and the details of an attempt that ended with ``error`` on this side."""
     details = {"message": str(error)[:4096]}
     if isinstance(error, RemoteStepError):
-        # uv_missing, stage_mismatch, provisioning_failed, worker_capabilities, runtime_mismatch...
+        # uv_missing, stage_mismatch, provisioning_failed...
         return "disk_full" if error.code == "disk_full" else "failed", {**error.details, **details}
     if isinstance(error, BootstrapError):
         details["code"] = error.code  # uv_missing, runtime_missing, bootstrap_failed...
@@ -946,7 +946,7 @@ class SlotActor:
                 raise
             self.python = python
             try:
-                hello = self.worker.receive(10)
+                self.worker.receive(10)  # Its hello.
             except BootstrapError:
                 raise
             except OSError as error:  # Includes the 10 s pre-handshake budget (TimeoutError).
@@ -958,21 +958,6 @@ class SlotActor:
                     )
                     raise BootstrapError(reason, f"Remote bootstrap exited with status {code}: {error}") from error
                 raise WorkerUnreachable("Worker handshake failed") from error
-            # A supervisor that speaks protocol 1.0 has no remote staging; it serves local slots only.
-            accepted = ((1, 0), (1, 1)) if self.kind == "local" else ((1, 1),)
-            if (
-                hello.type != "hello"
-                or tuple(hello.body["protocol"]) not in accepted
-                or "metadata-artifacts" not in hello.body["capabilities"]
-            ):
-                raise ValueError("Worker protocol/capabilities are incompatible")
-            if self.kind == "uv":
-                missing = {"staging-v1", "uv-provisioning-v1"} - set(hello.body["capabilities"])
-                if missing:
-                    message = "Worker lacks capabilities: " + ", ".join(sorted(missing))
-                    raise RemoteStepError("worker_capabilities", {"message": message})
-                if hello.body.get("trusted_runtime_hash") != self.coordinator.runtime.content_hash:
-                    raise RemoteStepError("runtime_mismatch", {"message": "Worker runs another trusted runtime"})
             self.backoff = self.backoff_until = 0.0  # The worker answered: no more backoff.
         return self.worker
 

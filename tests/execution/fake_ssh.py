@@ -67,10 +67,10 @@ if host in (*SESSIONS, "uv-missing", "runtime-missing", "bootstrap-fail"):
         sys.exit(child.wait())
     # eof-mid-fragment: hello and heartbeat, then a trace frame cut short once the run arrives.
     from simulatte.execution.protocol import MAGIC, FrameCodec, encode_message
-    from simulatte.execution.supervisor import _key, worker_hello
+    from simulatte.execution.supervisor import _key
     from simulatte.execution.transport import envelope
 
-    out.write(MAGIC + encode_message(envelope("hello", worker_hello(), 0, None)))
+    out.write(MAGIC + encode_message(envelope("hello", {}, 0, None)))
     out.write(encode_message(envelope("heartbeat", {"phase": "idle"}, 1, None)))
     out.flush()
     codec = FrameCodec()

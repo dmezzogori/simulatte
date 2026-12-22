@@ -28,8 +28,7 @@ class Peer:
     def receive(self, timeout):
         if self.hello:
             self.hello = False
-            capabilities = [] if self.failure == "hello" else ["metadata-artifacts"]
-            return SimpleNamespace(type="hello", body={"protocol": [1, 0], "capabilities": capabilities})
+            return SimpleNamespace(type="hello", body={})
         if self.failure == "eof":
             raise OSError("closed")
         if self.failure == "heartbeat":

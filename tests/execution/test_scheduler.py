@@ -172,7 +172,7 @@ class Peer:
         self.channel.last_heartbeat = time.monotonic()
         if self.hello:
             self.hello = False
-            return SimpleNamespace(type="hello", body={"protocol": [1, 0], "capabilities": ["metadata-artifacts"]})
+            return SimpleNamespace(type="hello", body={})
         if self.gate is not None and not self.gate.wait(timeout):
             raise TimeoutError()
         raise OSError("transport closed")

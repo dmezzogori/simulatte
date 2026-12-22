@@ -73,7 +73,7 @@ class SshTransport(_PipeTransport):
         # The channel writes MAGIC first; banners and MOTD before the supervisor's magic are
         # bounded pre-handshake noise (64 KiB, 10 s) in the frame codec.
         channel = FramedChannel(process.stdout, process.stdin)
-        channel.send("hello", {"protocol": [1, 0]})
+        channel.send("hello", {})
         return cls(process, channel)
 
     @staticmethod
