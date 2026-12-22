@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from simulatte.events import DomainEvent, event_type
+
+if TYPE_CHECKING:  # pragma: no cover
+    from simulatte.environment import Environment
+    from simulatte.job import ProductionJob
 
 __all__ = ["PolicyDecision"]
 
@@ -20,3 +26,9 @@ class PolicyDecision(DomainEvent):
     policy: str
     job: str
     action: str
+
+
+def emit_decision(env: Environment, policy: object, job: ProductionJob, action: str) -> None:
+    """Emit a :class:`PolicyDecision` of `policy`, named by its class, when something listens to it."""
+    if env.wants(PolicyDecision):
+        env.emit(PolicyDecision(policy=type(policy).__name__, job=job.id, action=action))
