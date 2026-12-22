@@ -11,7 +11,6 @@ The area keeps no order logic.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -19,10 +18,11 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.intralogistics.control import register_rules
 from simulatte.intralogistics.lanes import SIDES, Lane, Side, resolve_lanes
-from simulatte.intralogistics.pallet import Holder, Operation, Position, PositionState
-from simulatte.layout.auto import outline_box, unit_vector
+from simulatte.intralogistics.pallet import POSITION_FIELDS, Holder, Operation, Position, PositionState
+from simulatte.layout.auto import heading_of, outline_box, unit_vector
 from simulatte.layout.binding import ComponentKind, node_input, pending, register_kind
 from simulatte.layout.errors import LayoutError
+from simulatte.layout.types import is_finite_number
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -42,10 +42,6 @@ register_rules(("lane_blocked", "lane_conflict"))
 _ALIASED = "StagingArea {name!r}: two of its node handles resolve to one node; the nodes of an area must be distinct"
 
 
-def _real(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
-
-
 def _pair(name: str, field: str, value: Any, *, positive: bool) -> tuple[float, float]:
     """`value` as two finite numbers, positive or at least 0; ``ValueError`` naming `field` otherwise."""
     bound = "finite and positive" if positive else "finite and at least 0"
@@ -54,7 +50,7 @@ def _pair(name: str, field: str, value: Any, *, positive: bool) -> tuple[float, 
     except (TypeError, ValueError):
         raise ValueError(f"StagingArea {name!r}: {field} must be two numbers {bound}, got {value!r}") from None
     for number in (first, second):
-        if not (_real(number) and (number > 0 if positive else number >= 0)):
+        if not (is_finite_number(number) and (number > 0 if positive else number >= 0)):
             raise ValueError(f"StagingArea {name!r}: {field} must be two numbers {bound}, got {value!r}")
     return float(first), float(second)
 
@@ -96,10 +92,7 @@ class StagingArea(Holder, Entity, kind="staging_area"):
 
     state_schema: ClassVar[StateSchema] = StateSchema(
         {
-            "pallets": FieldSpec("str", collection="map"),
-            "skus": FieldSpec("str", collection="map"),
-            "reserved": FieldSpec("str", collection="map"),
-            "exits": FieldSpec("str", collection="map"),
+            **POSITION_FIELDS,
             "capacity": FieldSpec("int"),
             "rows": FieldSpec("int"),
             "columns": FieldSpec("int"),
@@ -146,7 +139,7 @@ class StagingArea(Holder, Entity, kind="staging_area"):
             )
         self.pitch = _pair(name, "pitch", pitch, positive=True)
         self.margin = _pair(name, "margin", margin, positive=False)
-        if heading is not None and not _real(heading):
+        if heading is not None and not is_finite_number(heading):
             raise ValueError(f"StagingArea {name!r}: heading must be finite or None, got {heading!r}")
         self.env = env
         self.name = name
@@ -226,9 +219,8 @@ class StagingArea(Holder, Entity, kind="staging_area"):
         raise ValueError(f"StagingArea {self.id!r}: operation must be 'pick_up' or 'drop_off', got {operation!r}")
 
     def _node(self, index: int) -> Node:
-        if self._pending_positions is not None:
+        if self._positions is None:
             pending(self, "positions")
-        assert self._positions is not None
         return self._positions[index]
 
     # Lanes
@@ -391,22 +383,8 @@ class StagingArea(Holder, Entity, kind="staging_area"):
         Returns:
             The state, a mapping from field name to value, as events and traces record it.
         """
-        pallets: dict[str, str] = {}
-        skus: dict[str, str] = {}
-        reserved: dict[str, str] = {}
-        exits: dict[str, str] = {}
-        for position in self.positions:  # none yet while the entity is being attached
-            if (pallet := position.pallet) is not None:
-                pallets[position.id], skus[position.id] = pallet.id, pallet.sku.id
-            if (mission := position.reserved_by) is not None:
-                reserved[position.id] = mission.id
-            if (mission := position.exit_reserved_by) is not None:
-                exits[position.id] = mission.id
         return {
-            "pallets": pallets,
-            "skus": skus,
-            "reserved": reserved,
-            "exits": exits,
+            **self._positions_state(),
             "capacity": self.capacity,
             "rows": self.rows,
             "columns": self.columns,
@@ -431,11 +409,7 @@ def _heading(area: StagingArea, first: Point, last: Point) -> float:
         raise LayoutError(
             f"StagingArea {area.id!r}: {where}, so its heading is not defined; give StagingArea(heading=...)"
         )
-    if dy == 0:
-        return 0.0 if dx > 0 else 180.0
-    if dx == 0:
-        return 90.0 if dy > 0 else 270.0
-    return math.degrees(math.atan2(float(dy), float(dx))) % 360
+    return heading_of(dx, dy)
 
 
 def _outline(area: StagingArea, nodes: Mapping[str, tuple[str, ...]], geometry: NetworkGeometry) -> Outline:

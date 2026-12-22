@@ -12,7 +12,7 @@ from __future__ import annotations
 import weakref
 from dataclasses import dataclass, fields
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Protocol, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol, cast
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
@@ -267,10 +267,6 @@ class Charging(Protocol):
     def decide(self, view: View) -> Charge | Wait | None: ...
 
 
-_SLOTS = ("charging", "dispatch", "rest")
-"""The slots of a controller, in the order they are asked."""
-
-
 def _listening(slot: Any, name: str, raised: tuple[tuple[StrEnum, object | None], ...]) -> bool:
     """Whether `slot`, named `name`, listens to a raised trigger, or is the subject of a raised ``TIMER``. Triggers are
     compared as enum members, so that members of two enums with equal values stay apart."""
@@ -312,6 +308,9 @@ class Controller:
         rest: The rest slot, or None.
     """
 
+    _slot_names: ClassVar[tuple[str, ...]] = ("charging", "dispatch", "rest")
+    """The attributes that hold the slots, in the order they are asked; a layer above names its own."""
+
     def __init__(
         self, *, charging: Charging | None = None, dispatch: Dispatch | None = None, rest: Rest | None = None
     ) -> None:
@@ -336,7 +335,7 @@ class Controller:
             The union of the slots' ``listens``.
         """
         found: set[StrEnum] = set()
-        for name in _SLOTS:
+        for name in self._slot_names:
             slot = getattr(self, name)
             if slot is not None:
                 found.update(slot.listens)
@@ -353,7 +352,7 @@ class Controller:
         Yields:
             The decisions and ``Wait`` answers of the slots.
         """
-        for name in _SLOTS:
+        for name in self._slot_names:
             slot = getattr(self, name)
             if slot is None or not _listening(slot, name, view.raised()):
                 continue

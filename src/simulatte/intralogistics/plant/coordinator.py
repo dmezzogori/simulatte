@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, NoReturn, cast
 from simulatte.entities import FieldSpec, StateSchema
 from simulatte.environment import deferrable
 from simulatte.events import Deltas
-from simulatte.intralogistics.control import Assign, InvalidDecision, ReplacePallet, Revoke, Trigger
+from simulatte.intralogistics.control import Assign, InvalidDecision, ReplacePallet, Revoke, Trigger, _shown
 from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.dock import Truck
 from simulatte.intralogistics.mission import Mission
@@ -1003,11 +1003,6 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
 def _yard_key(order: ShippingOrder) -> tuple[float, int]:
     """The order of the yard: by arrival, then sequence."""
     return (cast("float", order.actual_arrival), order.sequence)
-
-
-def _shown(value: object) -> str:
-    ident = getattr(value, "id", None)
-    return repr(ident if isinstance(ident, str) else value)
 
 
 @dataclass

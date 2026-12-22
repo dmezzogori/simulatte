@@ -30,7 +30,7 @@ from simulatte.intralogistics.control import (
     Stay,
     Trigger,
     Wait,
-    _listening,
+    _Shown,
     register_rules,
 )
 
@@ -163,15 +163,12 @@ CHARGING_TRIGGERS: frozenset[StrEnum] = frozenset({Trigger.VEHICLE_IDLE, Trigger
 The stock ``ThresholdThenFull`` listens to the first two only."""
 
 
-@dataclass(frozen=True, eq=False)
-class AssignArea:
+@dataclass(frozen=True, eq=False, repr=False)
+class AssignArea(_Shown):
     """Assign the issued `order` to the free staging `area`; the area assignment slot's decision."""
 
     order: ShippingOrder
     area: StagingArea
-
-    def __repr__(self) -> str:
-        return f"AssignArea(order={_shown(self.order)}, area={_shown(self.area)})"
 
 
 PlantDecision = Assign | Revoke | ReplacePallet | Send | Charge | Stay | AssignArea
@@ -321,6 +318,8 @@ class PlantController(Controller):
         uses_helpers: Whether the missions slots ask the storage and retrieval helpers.
     """
 
+    _slot_names = BARRIER_SLOTS
+
     def __init__(
         self,
         *,
@@ -384,21 +383,4 @@ class PlantController(Controller):
         Yields:
             Each decision or ``Wait`` of a slot, applied by the coordinator before the slot is asked again.
         """
-        for name in BARRIER_SLOTS:
-            slot = getattr(self, name)
-            if slot is None or not _listening(slot, name, view.raised()):
-                continue
-            self.asking = name
-            while True:
-                answer = slot.decide(view)
-                if answer is None:
-                    break
-                yield answer
-                if isinstance(answer, Wait):
-                    break
-
-
-def _shown(value: object) -> str:
-    """A field of a decision by its id, or its ``repr`` when it has none (an ill-typed answer)."""
-    ident = getattr(value, "id", None)
-    return repr(ident if isinstance(ident, str) else value)
+        return super().decide(view)

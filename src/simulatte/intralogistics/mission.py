@@ -18,12 +18,10 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 import simpy
 
-from simulatte._wire import wire_float
 from simulatte.events import Deltas
 from simulatte.intralogistics.agv import AGVState
 from simulatte.intralogistics.control import Trigger
 from simulatte.intralogistics.events import (
-    AgvBatteryChanged,
     MissionConcluded,
     MissionStarted,
     MissionStateChanged,
@@ -1190,9 +1188,5 @@ class MissionExecutor:
             )
         before = battery.level
         agv._consume(energy, "service", purpose="service", distance=distance)
-        env = self.env
-        if battery.level != before and env.wants(AgvBatteryChanged):
-            level = wire_float(battery.level)
-            env.emit(
-                AgvBatteryChanged(agv=agv.id, battery=level, deltas=Deltas.build().set(agv.id, "battery", level).done())
-            )
+        if battery.level != before:
+            agv._battery_changed()

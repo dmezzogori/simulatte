@@ -21,6 +21,11 @@ MAX_SAFE_INT = 2**53 - 1
 Direction = Literal["both", "forward", "backward"]
 
 
+def is_finite_number(value: object) -> bool:
+    """Whether `value` is an int or a float, finite and not a bool."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
 def number(value: Any, name: str, *, positive: bool = False, nonnegative: bool = False) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise LayoutError(f"{name} must be a number (not bool)")

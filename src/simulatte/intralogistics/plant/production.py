@@ -33,13 +33,12 @@ from simulatte.intralogistics.plant.events import (
 )
 from simulatte.intralogistics.plant.exact import exact
 from simulatte.intralogistics.plant.holders import LineStand
-from simulatte.layout.binding import ComponentKind, node_input, pending, readonly, register_kind
+from simulatte.layout.binding import ComponentKind, OnNode, node_input, register_kind
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from simulatte.environment import Environment
-    from simulatte.intralogistics.graph import Node
     from simulatte.intralogistics.pallet import Pallet, Position
     from simulatte.intralogistics.plant.config import PlantConfig
     from simulatte.intralogistics.plant.coordinator import PlantCoordinator
@@ -74,7 +73,7 @@ class Batch:
     picked: int
 
 
-class ProductionLine(Entity, kind="production_line"):
+class ProductionLine(OnNode, Entity, kind="production_line"):
     """A production line: at most one batch and one finished pallet, which it creates on its `stand`
     (the generic :class:`~simulatte.intralogistics.stand.Stand` at its node). `index` is the line's index from 1, the
     ``i`` of the node ``L<i>``. Built before activation.
@@ -122,18 +121,6 @@ class ProductionLine(Entity, kind="production_line"):
         self._until: float | None = None
         self._pallet: Pallet | None = None
         env.entities.attach(self, name=name, label=label)
-
-    @property
-    def node(self) -> Node:
-        """The line's node, a canonical node of the layout's network; read-only."""
-        if self._pending_node is not None:
-            pending(self, "node")
-        assert self._node is not None
-        return self._node
-
-    @node.setter
-    def node(self, value: Node) -> None:
-        readonly("node")
 
     @property
     def state(self) -> LineState:

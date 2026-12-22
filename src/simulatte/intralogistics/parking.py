@@ -7,17 +7,16 @@ import simpy.resources.resource
 
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.events import Deltas
-from simulatte.layout.binding import ComponentKind, node_input, pending, readonly, register_kind
+from simulatte.layout.binding import ComponentKind, OnNode, node_input, register_kind
 from simulatte.intralogistics.events import ParkingEntered, ParkingLeft, ParkingReleased, ParkingReserved
 
 if TYPE_CHECKING:
     from simulatte.environment import Environment
     from simulatte.layout.refs import NodeRef, PortRef
     from simulatte.intralogistics.agv import AGV
-    from simulatte.intralogistics.graph import Node
 
 
-class ParkingArea(Entity, kind="parking_area"):
+class ParkingArea(OnNode, Entity, kind="parking_area"):
     """A facility where idle vehicles wait for their next assignment: a number of places on one node.
 
     A place is reserved when a move to the area is decided (:meth:`reserve`), taken on arrival (:meth:`arrive`) and
@@ -62,17 +61,6 @@ class ParkingArea(Entity, kind="parking_area"):
         self._reserved: list[AGV] = []
         self._starting: list[AGV] = []  # vehicles recorded by an arrival before activation, checked at activation
         env.entities.attach(self, name=name, label=label)
-
-    @property
-    def node(self) -> Node:
-        if self._pending_node is not None:
-            pending(self, "node")
-        assert self._node is not None
-        return self._node
-
-    @node.setter
-    def node(self, value: Node) -> None:
-        readonly("node")
 
     def snapshot(self) -> dict[str, Any]:
         """Current entity state: the ids of the parked AGVs, in order of arrival, of the AGVs holding a reservation, in

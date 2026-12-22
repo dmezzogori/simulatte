@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.intralogistics.pallet import (
+    POSITION_FIELDS,
     Holder,
     Operation,
     Pallet,
@@ -16,20 +17,19 @@ from simulatte.intralogistics.pallet import (
     create_pallet,
     remove_pallet,
 )
-from simulatte.layout.binding import ComponentKind, node_input, pending, readonly, register_kind
+from simulatte.layout.binding import ComponentKind, OnNode, node_input, register_kind
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
     from simulatte.environment import Environment
     from simulatte.intralogistics.agv import AGV, AGVType
-    from simulatte.intralogistics.graph import Node
     from simulatte.intralogistics.sku import SKU
     from simulatte.layout.refs import NodeRef, PortRef
     from simulatte.rng import SamplerDescription
 
 
-class Buffer(Holder, Entity, kind="buffer"):
+class Buffer(Holder, OnNode, Entity, kind="buffer"):
     """Positions served from one node, with a capacity; optionally an endless source or an endless sink of pallets.
 
     A buffer has no internal geometry and its node is a service node.
@@ -57,15 +57,7 @@ class Buffer(Holder, Entity, kind="buffer"):
         label: Optional display label; defaults to the id.
     """
 
-    state_schema: ClassVar[StateSchema] = StateSchema(
-        {
-            "pallets": FieldSpec("str", collection="map"),
-            "skus": FieldSpec("str", collection="map"),
-            "reserved": FieldSpec("str", collection="map"),
-            "exits": FieldSpec("str", collection="map"),
-            "capacity": FieldSpec("int"),
-        }
-    )
+    state_schema: ClassVar[StateSchema] = StateSchema({**POSITION_FIELDS, "capacity": FieldSpec("int")})
 
     def __init__(
         self,
@@ -116,43 +108,13 @@ class Buffer(Holder, Entity, kind="buffer"):
             for position, sku in zip(self.positions, made, strict=False):
                 create_pallet(position, sku)
 
-    @property
-    def node(self) -> Node:
-        """The service node of every position, a canonical node of the layout's network; read-only."""
-        if self._pending_node is not None:
-            pending(self, "node")
-        assert self._node is not None
-        return self._node
-
-    @node.setter
-    def node(self, value: Node) -> None:
-        readonly("node")
-
     def snapshot(self) -> dict[str, Any]:
         """Current entity state: for each occupied or reserved position its pallet, SKU and reserving missions.
 
         Returns:
             The state, a mapping from field name to value, as events and traces record it.
         """
-        pallets: dict[str, str] = {}
-        skus: dict[str, str] = {}
-        reserved: dict[str, str] = {}
-        exits: dict[str, str] = {}
-        for position in self.positions:
-            if (pallet := position.pallet) is not None:
-                pallets[position.id], skus[position.id] = pallet.id, pallet.sku.id
-            if (mission := position.reserved_by) is not None:
-                reserved[position.id] = mission.id
-            if (mission := position.exit_reserved_by) is not None:
-                exits[position.id] = mission.id
-        return {
-            "pallets": pallets,
-            "skus": skus,
-            "reserved": reserved,
-            "exits": exits,
-            "capacity": self.capacity,
-            "label": self.label,
-        }
+        return {**self._positions_state(), "capacity": self.capacity, "label": self.label}
 
     def available(self, sku: SKU) -> Pallet | None:
         """The first pallet of `sku` that can be requested.

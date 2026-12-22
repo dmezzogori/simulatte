@@ -538,8 +538,7 @@ class AGV(Entity, kind="agv"):
         battery = self.battery
         if not power or self.motion is not None or battery is None:
             return
-        env = self.env
-        now = env.now
+        now = self.env.now
         since = self._accrued_at
         if self._state in _UNPOWERED or now == since:
             self._accrued_at = now
@@ -547,7 +546,13 @@ class AGV(Entity, kind="agv"):
         before = battery.level
         self._consume(power * (now - since), "idle")
         self._accrued_at = now
-        if battery.level != before and env.wants(AgvBatteryChanged):
+        if battery.level != before:
+            self._battery_changed()
+
+    def _battery_changed(self) -> None:
+        """Emit ``agv.battery_changed`` with the level of the battery now."""
+        env, battery = self.env, self.battery
+        if battery is not None and env.wants(AgvBatteryChanged):
             level = wire_float(battery.level)
             env.emit(
                 AgvBatteryChanged(

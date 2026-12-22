@@ -18,10 +18,11 @@ from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.events import Deltas
 from simulatte.intralogistics.control import Trigger, raise_on, register_rules
 from simulatte.intralogistics.events import TruckArrived, TruckDeparted
-from simulatte.intralogistics.pallet import Holder, Operation, Phase, Position, Service, remove_pallet
+from simulatte.intralogistics.pallet import POSITION_FIELDS, Holder, Operation, Phase, Position, Service, remove_pallet
 from simulatte.intralogistics.speed import KinematicProfile
-from simulatte.layout.auto import facility_direction, outline_box
-from simulatte.layout.binding import ComponentKind, node_input, pending, readonly, register_kind
+from simulatte.layout.auto import facility_direction, heading_of, outline_box
+from simulatte.layout.binding import ComponentKind, OnNode, node_input, register_kind
+from simulatte.layout.types import is_finite_number
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -40,11 +41,7 @@ __all__ = ["Dock", "Truck"]
 register_rules(("no_pick_up",))
 
 
-def _real(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
-
-
-class Dock(Entity, kind="dock"):
+class Dock(OnNode, Entity, kind="dock"):
     """A place for one truck, with the node at which a vehicle enters the truck.
 
     The dock's node is a service node, though the trucks arrive after activation. Its recorded state holds the truck
@@ -85,7 +82,7 @@ class Dock(Entity, kind="dock"):
         if env.activated:
             raise RuntimeError("Dock: a dock is built before activation")
         for field, value in (("length", length), ("width", width)):
-            if not (_real(value) and value > 0):
+            if not (is_finite_number(value) and value > 0):
                 raise ValueError(f"Dock {name!r}: {field} must be finite and positive, got {value!r}")
         self.env = env
         self.name = name
@@ -93,18 +90,6 @@ class Dock(Entity, kind="dock"):
         self.length, self.width = float(length), float(width)
         self._truck: Truck | None = None
         env.entities.attach(self, name=name, label=label)
-
-    @property
-    def node(self) -> Node:
-        """The node at which a vehicle enters the truck, a canonical node of the layout's network; read-only."""
-        if self._pending_node is not None:
-            pending(self, "node")
-        assert self._node is not None
-        return self._node
-
-    @node.setter
-    def node(self, value: Node) -> None:
-        readonly("node")
 
     @property
     def truck(self) -> Truck | None:
@@ -170,10 +155,7 @@ class Truck(Holder, Entity, kind="truck"):
 
     state_schema: ClassVar[StateSchema] = StateSchema(
         {
-            "pallets": FieldSpec("str", collection="map"),
-            "skus": FieldSpec("str", collection="map"),
-            "reserved": FieldSpec("str", collection="map"),
-            "exits": FieldSpec("str", collection="map"),
+            **POSITION_FIELDS,
             "capacity": FieldSpec("int"),
             "dock": FieldSpec("str"),
             "inside": FieldSpec("str", nullable=True),
@@ -394,23 +376,9 @@ class Truck(Holder, Entity, kind="truck"):
         Returns:
             The state, a mapping from field name to value, as events and traces record it.
         """
-        pallets: dict[str, str] = {}
-        skus: dict[str, str] = {}
-        reserved: dict[str, str] = {}
-        exits: dict[str, str] = {}
-        for position in self.positions:  # none yet while the entity is being attached
-            if (pallet := position.pallet) is not None:
-                pallets[position.id], skus[position.id] = pallet.id, pallet.sku.id
-            if (mission := position.reserved_by) is not None:
-                reserved[position.id] = mission.id
-            if (mission := position.exit_reserved_by) is not None:
-                exits[position.id] = mission.id
         inside = self._inside
         return {
-            "pallets": pallets,
-            "skus": skus,
-            "reserved": reserved,
-            "exits": exits,
+            **self._positions_state(),
             "capacity": self.capacity,
             "dock": self.dock.id,
             "inside": None if inside is None else inside.id,
@@ -429,13 +397,7 @@ def _outline(dock: Dock, nodes: Mapping[str, tuple[str, ...]], geometry: Network
     bed's length, across from half the bed's width to the right of it to half to the left."""
     (node_id,) = nodes["node"]
     origin = geometry.positions[node_id]
-    ux, uy = facility_direction(node_id, geometry)
-    if uy == 0:
-        heading = 0.0 if ux > 0 else 180.0
-    elif ux == 0:
-        heading = 90.0 if uy > 0 else 270.0
-    else:
-        heading = math.degrees(math.atan2(uy, ux)) % 360
+    heading = heading_of(*facility_direction(node_id, geometry))
     return outline_box(origin, heading, (0.0, dock.length), (-dock.width / 2, dock.width / 2))
 
 

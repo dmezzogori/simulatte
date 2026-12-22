@@ -190,9 +190,8 @@ class ReservationController:
     @property
     def graph(self) -> LayoutGraph:
         """The graph of the network; available once the layout is prepared."""
-        if self._pending_graph is not None:
+        if self._graph is None:
             pending(self, "graph")
-        assert self._graph is not None
         return self._graph
 
     def _install_layout_graph(self, network: ResolvedNetwork) -> None:

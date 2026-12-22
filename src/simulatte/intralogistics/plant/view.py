@@ -13,7 +13,7 @@ import math
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, cast
 
-from simulatte.intralogistics.control import InvalidDecision
+from simulatte.intralogistics.control import InvalidDecision, _shown
 from simulatte.intralogistics.lanes import lane_route
 from simulatte.intralogistics.mission import MissionState
 from simulatte.intralogistics.pallet import Pallet, Position, PositionState
@@ -857,11 +857,6 @@ class PlantView(View):
             if position.holder is rack:
                 return rack
         raise ValueError(f"{position.id} is not a slot of the plant's racks")
-
-
-def _shown(value: object) -> str:
-    ident = getattr(value, "id", None)
-    return repr(ident if isinstance(ident, str) else value)
 
 
 _FORBIDDEN = frozenset({"env", "coordinator"})
