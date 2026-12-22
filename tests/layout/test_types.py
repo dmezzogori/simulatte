@@ -148,9 +148,6 @@ def test_network_values_overrides_and_defaults_are_immutable():
     by_address = NetworkOverride("node", Address({"kind": "explicit", "id": "a"}), {})
     assert isinstance(by_address.target, Mapping)
     assert by_address.target["id"] == "a"
-    defaults = placement_defaults("server")
-    assert defaults.rotation == 0 and defaults.obstacle is False
-    assert defaults.ports == defaults.visual == {}
     assert Lanes({}, capacity=2).capacity == 2
     assert Explicit(LayoutGraph([], []), capacity=2).capacity == 2
     a, b = Node("a", 0, 0), Node("b", 1, 0)

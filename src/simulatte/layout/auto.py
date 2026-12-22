@@ -26,7 +26,7 @@ from .errors import LayoutDiagnostic, LayoutError
 from .identity import AUTO_ALGORITHMS
 from .kinds import KINDS_1_2, PLACEMENTS
 from .layers import ResolvedValues, _thaw
-from .topology import StaticTopology, id_key
+from .topology import StaticTopology, id_key, predecessors_of, strong_components
 from .types import LayoutLimits, Point, _freeze, normalize_rotation, number, placement_defaults
 
 if TYPE_CHECKING:
@@ -297,42 +297,12 @@ def _cells(ids: list[str], edges: set[tuple[str, str]]) -> list[tuple[str, int, 
         columns = math.isqrt(len(ids))
         columns += columns * columns < len(ids)
         return [(key, i % columns, i // columns) for i, key in enumerate(ids)]
-    adjacency: dict[str, list[str]] = {key: [] for key in ids}
-    reverse: dict[str, list[str]] = {key: [] for key in ids}
-    for a, b in sorted(edges, key=lambda edge: (id_key(edge[0]), id_key(edge[1]))):
-        adjacency[a].append(b)
-        reverse[b].append(a)
-    # Iterative Kosaraju avoids Python recursion limits for large chains/SCCs.
-    seen, finish = set(), []
-    for key in ids:
-        if key in seen:
-            continue
-        seen.add(key)
-        stack = [(key, iter(adjacency[key]))]
-        while stack:
-            node, children = stack[-1]
-            child = next(children, None)
-            if child is None:
-                finish.append(node)
-                stack.pop()
-            elif child not in seen:
-                seen.add(child)
-                stack.append((child, iter(adjacency[child])))
-    membership, components = {}, []
-    for key in reversed(finish):
-        if key in membership:
-            continue
-        index = len(components)
-        component, pending = [], [key]
-        membership[key] = index
-        while pending:
-            node = pending.pop()
-            component.append(node)
-            for child in reverse[node]:
-                if child not in membership:
-                    membership[child] = index
-                    pending.append(child)
-        components.append(sorted(component, key=id_key))
+    successors: dict[str, list[str]] = {key: [] for key in ids}
+    for a, b in edges:
+        successors[a].append(b)
+    groups = strong_components(successors, predecessors_of(successors))
+    components = [sorted(component, key=id_key) for component in groups]
+    membership = {key: index for index, component in enumerate(components) for key in component}
     outgoing = [set() for _ in components]
     indegree = [0] * len(components)
     for a, b in edges:
@@ -362,19 +332,21 @@ def _cells(ids: list[str], edges: set[tuple[str, str]]) -> list[tuple[str, int, 
     return result
 
 
-# Exact AABBs padded by 1 m on each side yield a 2 m separation. Touching
-# padded edges is allowed. Fractions avoid losing padding at large coordinates.
 Bounds = tuple[Fraction, Fraction, Fraction, Fraction]
+"""An axis-aligned box: its least x and y, then its greatest x and y. The numbers are exact, so that a metre is not
+lost at large coordinates."""
 
 
 @lru_cache(maxsize=256)  # most targets share a few sizes
-def _padding(size: tuple[float, float]) -> tuple[Fraction, Fraction]:
-    return Fraction(size[0]) / 2 + 1, Fraction(size[1]) / 2 + 1
+def _half(size: tuple[float, float], padding: int) -> tuple[Fraction, Fraction]:
+    return Fraction(size[0]) / 2 + padding, Fraction(size[1]) / 2 + padding
 
 
-def _bounds(point: Point, size: tuple[float, float]) -> Bounds:
+def _bounds(point: Point, size: tuple[float, float], padding: int = 0) -> Bounds:
+    """The box of `size` centred on `point`, with `padding` metres more on each side. Two boxes padded by 1 m that do
+    not overlap, though they may touch, are 2 m apart."""
     x, y = Fraction(point.x), Fraction(point.y)
-    dx, dy = _padding(size)
+    dx, dy = _half(size, padding)
     return x - dx, y - dy, x + dx, y + dy
 
 
@@ -533,7 +505,7 @@ def _place_facilities(
         ux, uy = facility_direction(target.node_ids[0], network)
         extent = _extent(explicit.get(key, {}), placements[key]["footprint"], ux, uy)
         origin, direction = (Fraction(anchor.x), Fraction(anchor.y)), (Fraction(ux), Fraction(uy))
-        half = (Fraction(sizes[key][0]) / 2, Fraction(sizes[key][1]) / 2)
+        half = _half(sizes[key], 0)
         start, k = extent / 2 + 1, 0
         while True:
             distance = start + k * extent
@@ -553,6 +525,57 @@ def _place_facilities(
             k = max(k + 1, *(_clearing_step(other, half, origin, direction, start, extent) for other in hits))
         placements[key]["position"] = (point.x, point.y, 0.0)
         placed.append(box)  # exact: a later buffer is tested against this box, not against its rounding
+
+
+def _pack(
+    cells: list[tuple[str, int, int]],
+    sizes: Mapping[str, tuple[float, float]],
+    occupied: Mapping[str, Point],
+    placements: dict[str, dict[str, Any]],
+) -> None:
+    """Place the target of each of `cells` in its column of the grid, at the first row from its own where it is 2 m
+    clear of the targets at the `occupied` positions and of the ones placed before it."""
+    if not cells:
+        return
+    cell_width = number(max(sizes[key][0] for key, _, _ in cells) + 2, "auto cell width", positive=True)
+    cell_depth = number(max(sizes[key][1] for key, _, _ in cells) + 2, "auto cell depth", positive=True)
+    exact_width, exact_depth = Fraction(cell_width), Fraction(cell_depth)
+    index = _BoundsIndex({key: _bounds(point, sizes[key], 1) for key, point in occupied.items()})
+    used: dict[int, dict[int, int]] = {}
+    packed: dict[tuple[int, int], Bounds] = {}
+    for key, column, row in cells:
+        rows = used.setdefault(column, {})
+        while True:
+            # Path compression makes already occupied row runs inexpensive.
+            visited = []
+            while row in rows:
+                visited.append(row)
+                row = rows[row]
+            for item in visited:
+                rows[item] = row
+            try:
+                point = Point(float(column * exact_width), float(row * exact_depth))
+            except OverflowError as exc:
+                raise LayoutError("auto position exceeds finite float64 range") from exc
+            if math.ulp(point.x) > cell_width / 2 or math.ulp(point.y) > cell_depth / 2:
+                raise LayoutError("auto placement exceeds float64 cell precision")
+            box = _bounds(point, sizes[key], 1)
+            # Float64 rounding can make adjacent nominal cells fractionally
+            # too close. Check their stored bounds as well, not just row ids.
+            neighbors = [
+                packed[(x, y)]
+                for x in range(column - 1, column + 2)
+                for y in range(row - 1, row + 2)
+                if (x, y) in packed
+            ]
+            hits = [hit for _, hit in index.collisions(box)] + [other for other in neighbors if _overlap(box, other)]
+            if not hits:
+                break
+            clear = _half(sizes[key], 1)[1]
+            row = max(row + 1, *(math.ceil((other[3] + clear) / exact_depth) for other in hits))
+        placements[key]["position"] = (point.x, point.y, point.z)
+        rows[row] = row + 1
+        packed[(column, row)] = box
 
 
 def auto_layout(
@@ -579,15 +602,19 @@ def auto_layout(
             "before activation is a target; raise the limit with Layout(env, limits=...)"
         )
     ordered = {key: targets[key] for key in sorted(targets, key=id_key)}
-    placements, sizes, pinned, eligible, derived = {}, {}, {}, set(), {}
+    placements, sizes, eligible, derived = {}, {}, set(), {}
     diagnostics = []
 
     def warn(code: str, key: str, message: str, path: tuple[str, ...] | None = None) -> None:
         diagnostics.append(LayoutDiagnostic(code, "warning", path or ("placements", key), None, key, message))
 
     explicit = explicit_values.explicit_data.get("placements", {})
-    facing = []  # the facilities placed at their node, in id order
-    outlined = {}  # the targets placed at the centre of their outline: key -> exact padded bounds
+    # Where each target gets its position: given with it (an explicit placement, a node), the centre of its outline,
+    # beside or on its node (in id order), or a cell of the grid.
+    given: dict[str, Point] = {}
+    outlined: dict[str, Point] = {}
+    facing: list[str] = []
+    gridded: set[str] = set()
     for key, target in ordered.items():
         defaults = placement_defaults(target.kind, explicitly_placed=target.explicitly_placed)
         if not defaults.placeable or (not defaults.auto_position and target.kind not in ("agv", "node")):
@@ -598,6 +625,8 @@ def auto_layout(
         if target.size is not None:  # layered-v2: the vehicle's own size (the placement's x axis is its heading)
             default_footprint["width"], default_footprint["depth"] = target.size
         placement = explicit.get(key, {})
+        position = ("placements", key, "position")
+        free = not placement or explicit_values.at(position).state == "absent"  # neither given nor unset
         rotation, centre = 0.0, None
         if target.outline is not None:  # layered-v3: the footprint and the rotation of the outline
             centre, rotation, default_footprint["width"], default_footprint["depth"] = _outline_frame(target.outline)
@@ -607,11 +636,7 @@ def auto_layout(
             # position is explicit or explicitly unset; only a station the rule places gets the 3 m by 3 m default
             if network is None or any(node not in network.positions for node in target.node_ids):
                 raise LayoutError(f"node_ids of {key} name a node that is not in the network")
-            if (
-                "position" not in placement
-                and explicit_values.at(("placements", key, "position"), explicit=True).state != "unset"
-                and centre is None
-            ):
+            if free and centre is None:
                 facing.append(key)
                 if target.kind in _CENTRED:
                     default_footprint["width"] = default_footprint["depth"] = 3.0
@@ -625,12 +650,9 @@ def auto_layout(
         }
         # the size of an outlined target is turned by its explicit rotation, else by the heading of its outline
         sizes[key] = _size(placement if centre is None else {"rotation": rotation, **placement}, default_footprint)
-        if centre is not None and (
-            "position" not in placement
-            and explicit_values.at(("placements", key, "position"), explicit=True).state != "unset"
-        ):
+        if free and centre is not None:
             placements[key]["position"] = (centre.x, centre.y, 0.0)
-            outlined[key] = _bounds(centre, sizes[key])
+            outlined[key] = centre
         if target.kind == "agv":
             node = ordered.get(target.node_id) if target.node_id is not None else None
             if node is not None and node.graph_position is not None:
@@ -639,28 +661,28 @@ def auto_layout(
         eligible.add(key)
         if target.kind == "node":
             if target.graph_position is not None:
-                derived[key] = target.graph_position
-                pinned[key] = _bounds(target.graph_position, sizes[key])
+                derived[key] = given[key] = target.graph_position
                 if "position" in placement and Point(*placement["position"]) != target.graph_position:
                     warn("node-position-ignored", key, "graph coordinates override the visual placement position")
             continue
         if "position" in placement:
-            pinned[key] = _bounds(Point(*placement["position"]), sizes[key])
-    unpadded = {key: (box[0] + 1, box[1] + 1, box[2] - 1, box[3] - 1) for key, box in pinned.items()}
-    occupancy = {**pinned, **outlined}
+            given[key] = Point(*placement["position"])
+        elif free and centre is None and target.node_ids is None:
+            gridded.add(key)
+    given_boxes = {key: _bounds(point, sizes[key]) for key, point in given.items()}
+    overlap_index = _BoundsIndex(given_boxes)
+    for key, box in given_boxes.items():
+        if any(other != key for other, _ in overlap_index.collisions(box)):
+            warn("placement-overlap", key, "explicit static bounds overlap another explicit placement")
+    occupied = {**given, **outlined}
     if facing:
         # Placed before the grid, which then avoids them as it avoids explicit placements. Without such
-        # facilities (every layered-v1 bundle) the occupancy is the explicit placements alone. The
+        # facilities (every layered-v1 bundle) the occupied positions are the explicit ones alone. The
         # outlined targets are obstacles of the rule, as explicit placements are.
         assert network is not None
-        obstacles = {**unpadded, **{key: (b[0] + 1, b[1] + 1, b[2] - 1, b[3] - 1) for key, b in outlined.items()}}
+        obstacles = {**given_boxes, **{key: _bounds(centre, sizes[key]) for key, centre in outlined.items()}}
         _place_facilities(facing, ordered, network, placements, explicit, sizes, obstacles)
-        occupancy.update((key, _bounds(Point(*placements[key]["position"]), sizes[key])) for key in facing)
-    pinned_index = _BoundsIndex(occupancy)
-    overlap_index = _BoundsIndex(unpadded)
-    for key, bounds in unpadded.items():
-        if any(other != key for other, _ in overlap_index.collisions(bounds)):
-            warn("placement-overlap", key, "explicit static bounds overlap another explicit placement")
+        occupied.update((key, Point(*placements[key]["position"])) for key in facing)
     edges = set()
     for sequences, is_flow in ((topology.flows, True), (topology.shopfloors, False), (topology.routings, False)):
         for sequence in sequences:
@@ -676,65 +698,7 @@ def auto_layout(
                 if a != b and a in eligible and b in eligible:
                     edges.add((a, b))
     cells = _cells(sorted(eligible, key=id_key), edges)
-    auto_ids = {
-        key
-        for key in eligible - pinned.keys()
-        if ordered[key].kind != "node"
-        and explicit_values.at(("placements", key, "position"), explicit=True).state != "unset"
-    }
-    auto_ids.difference_update(facing)  # placed at their node, not in the grid
-    auto_ids.difference_update(outlined)  # placed at their outline
-    if auto_ids:
-        cell_width = number(max(sizes[key][0] for key in auto_ids) + 2, "auto cell width", positive=True)
-        cell_depth = number(max(sizes[key][1] for key in auto_ids) + 2, "auto cell depth", positive=True)
-        exact_width, exact_depth = Fraction(cell_width), Fraction(cell_depth)
-        used: dict[int, dict[int, int]] = {}
-        packed: dict[tuple[int, int], Bounds] = {}
-        for key, column, assigned in cells:
-            if key not in auto_ids:
-                continue
-            occupied = used.setdefault(column, {})
-            row = assigned
-            while True:
-                # Path compression makes already occupied row runs inexpensive.
-                visited = []
-                while row in occupied:
-                    visited.append(row)
-                    row = occupied[row]
-                for item in visited:
-                    occupied[item] = row
-                try:
-                    point = Point(float(column * exact_width), float(row * exact_depth))
-                except OverflowError as exc:
-                    raise LayoutError("auto position exceeds finite float64 range") from exc
-                if math.ulp(point.x) > cell_width / 2 or math.ulp(point.y) > cell_depth / 2:
-                    raise LayoutError("auto placement exceeds float64 cell precision")
-                box = _bounds(point, sizes[key])
-                hits = list(pinned_index.collisions(box))
-                # Float64 rounding can make adjacent nominal cells fractionally
-                # too close. Check their stored bounds as well, not just row ids.
-                neighbors = [
-                    packed[(x, y)]
-                    for x in range(column - 1, column + 2)
-                    for y in range(row - 1, row + 2)
-                    if (x, y) in packed
-                ]
-                collisions = [other for other in neighbors if _overlap(box, other)]
-                if not hits and not collisions:
-                    break
-                row = max(
-                    row + 1,
-                    max(
-                        (
-                            math.ceil((other[3] + Fraction(sizes[key][1]) / 2 + 1) / exact_depth)
-                            for other in [*(hit[1] for hit in hits), *collisions]
-                        ),
-                        default=row + 1,
-                    ),
-                )
-            placements[key]["position"] = (point.x, point.y, point.z)
-            occupied[row] = row + 1
-            packed[(column, row)] = box
+    _pack([cell for cell in cells if cell[0] in gridded], sizes, occupied, placements)
     # Presentation order follows topology, while non-packed defaults remain id-sorted.
     order = [key for key, _, _ in cells]
     order.extend(key for key in placements if key not in eligible)

@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, fields, is_dataclass, replace
+from dataclasses import fields, is_dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .bundle import ResolvedLayout, finalize_layout, validate_file_eligibility
+from .bundle import ResolvedLayout, validate_file_eligibility
 from .auto import _BOUND_KINDS, AutoLayer, NetworkGeometry, TargetMetadata, auto_layout
 from .binding import _loaded, bind_components, registered
 from .dependencies import MISSING, DependencyClosure
-from .errors import LayoutDiagnostic, LayoutError, LayoutNotReady, sort_diagnostics
+from .errors import LayoutError, LayoutNotReady, sort_diagnostics
 from .io import load_layout, save_layout
 from .kinds import KINDS_1_2
 from .layers import FileLayer, ResolvedValues, _thaw, resolve_layers
@@ -72,20 +72,6 @@ def _binds(obj: Entity, node: Node) -> bool:
     return type(obj) is NodeBinding and obj.node is node
 
 
-@dataclass(frozen=True)
-class _PreparedLayout:
-    """Internal input of the finalizer; no provisional hashes or bundle format."""
-
-    values: ResolvedValues
-    auto: AutoLayer
-    network: ResolvedNetwork
-    closure: DependencyClosure
-    stage_records: Mapping[str, Any]
-    required_paths: tuple[Any, ...]
-    diagnostics: tuple[LayoutDiagnostic, ...]
-    explicitly_named: frozenset[str]
-
-
 class Layout:
     """The layout of an environment: where its entities stand, and its transport network.
 
@@ -134,21 +120,7 @@ class Layout:
         self._canonical_nodes: dict[str, Node] = {}
         self._auto: AutoLayer | None = None
         self._required_paths: tuple[Any, ...] = ()
-        self._coordinator = PreparationCoordinator(
-            env,
-            owner=self,
-            host=self,
-            file_layer=layer,
-            network_builder=self._build_network,
-            graph_of=self._graph_of,
-            node_resolver=self._resolve_node,
-            node_identity=lambda node: node.id,
-            target_provider=self._targets,
-            validate=self._validate,
-            bind=lambda _: bind_components(self),
-            finalize=self._finalize,
-            binding_guard=env._scheduling_blocked,
-        )
+        self._coordinator = PreparationCoordinator(self, layer)
         for entity in env.entities.live():
             if _is_builtin(entity.kind):
                 self._coordinator.attach_target(entity.id, entity.kind)
@@ -188,19 +160,16 @@ class Layout:
             for entity in self.env.entities.live()
             if _is_builtin(entity.kind) or entity.id in self._placed
         }
-        coordinator = getattr(self, "_coordinator", None)
-        if coordinator is not None:
-            if self._attaching_target is not None:
-                entity_id, kind = self._attaching_target
-                result[entity_id] = kind
-            if coordinator.network is not None:
-                result.update({definition.id: "node" for definition in coordinator.network.definitions.nodes.values()})
-            else:
-                raw = resolve_layers(coordinator._code, coordinator.file_layer, code_checked=True).explicit_data.get(
-                    "network", {}
-                )
-                if raw.get("type") == "explicit":
-                    result.update({node["id"]: "node" for node in raw.get("nodes", ())})
+        if self._attaching_target is not None:
+            entity_id, kind = self._attaching_target
+            result[entity_id] = kind
+        network = self._coordinator.network
+        if network is not None:
+            result.update({definition.id: "node" for definition in network.definitions.nodes.values()})
+        else:
+            declared = self._coordinator.values.explicit_data.get("network", {})
+            if declared.get("type") == "explicit":
+                result.update({node["id"]: "node" for node in declared.get("nodes", ())})
         return result
 
     def _entity_id(self, entity: Entity | str, call: str, takes: str) -> str:
@@ -540,7 +509,7 @@ class Layout:
 
     def _resolve_late_node(self, ref: NodeRef | PortRef) -> Node:
         """`ref` resolved for a component constructed after preparation; without a network that names the cause."""
-        if self._coordinator.values.at(("network",), explicit=True).state != "present":
+        if self._coordinator.values.at(("network",)).state != "present":
             raise LayoutError(
                 f"node reference requires a declared network: {_FINALIZED_NETWORK}",
                 code="missing-handle",
@@ -559,7 +528,7 @@ class Layout:
         return network
 
     def _graph_of(self, network: ResolvedNetwork):
-        if self._coordinator.values.at(("network",), explicit=True).state != "present":
+        if self._coordinator.values.at(("network",)).state != "present":
             if self._coordinator.state is PreparationState.FINALIZED:
                 raise LayoutError(
                     f"graph reference requires a declared network: {_FINALIZED_NETWORK}",
@@ -592,7 +561,7 @@ class Layout:
         head = "AGV movement requires an exact canonical enabled graph node, the object of the resolved network"
         network = self._coordinator.network
         if network is None:
-            declared = self._coordinator.values.at(("network",), explicit=True).state == "present"
+            declared = self._coordinator.values.at(("network",)).state == "present"
             return f"{head}: " + (
                 "the network is declared but not prepared yet: call env.layout.prepare() or env.activate()"
                 if declared
@@ -794,7 +763,7 @@ class Layout:
         for key, (entity, spec, by_field) in components.items():
             node_ids = self._bound_nodes(facilities.get(key, ())) or None
             outline = None
-            if node_ids is not None and spec is not None and spec.placement == "outlined":
+            if node_ids is not None and spec is not None and spec.outline is not None:
                 outline = spec.outline(
                     entity, {field: self._bound_nodes(refs) for field, refs in by_field.items()}, geometry
                 )
@@ -812,39 +781,33 @@ class Layout:
             self._auto.data,
             targets=self._targets(),
             final=True,
-            auto_checked=True,
-            code_checked=True,
         )
+
+    def _bind(self) -> None:
+        bind_components(self)
 
     def _finalize(self, coordinator: PreparationCoordinator) -> ResolvedLayout:
         assert self._auto is not None
-        layer_codes = {"orphan-placement", "kind-mismatch", "non-placeable-target"}
+        entities = self.env.entities
+        explicitly_named = frozenset(entity.id for entity in entities.live() if entities.is_named(entity.id))
         diagnostics = [
             *coordinator.values.diagnostics,
-            *(item for item in coordinator.network.diagnostics if item.code not in layer_codes),
+            *coordinator.network.diagnostics,
             *self._auto.diagnostics,
-        ]
-        diagnostics.extend(
-            validate_file_eligibility(
+            *validate_file_eligibility(
                 coordinator.values,
                 coordinator.closure,
-                explicitly_named=frozenset(
-                    entity.id for entity in self.env.entities.live() if self.env.entities.is_named(entity.id)
-                ),
+                explicitly_named=explicitly_named,
                 definitions={definition.id for definition in coordinator.network.definitions.nodes.values()},
-                resolver=resolve_layers,
-            )
-        )
-        assert self._auto is not None
-        return finalize_layout(
-            _PreparedLayout(
-                coordinator.values,
-                self._auto,
-                coordinator.network,
-                coordinator.closure,
-                _freeze(coordinator.stage_records()),
-                self._required_paths,
-                sort_diagnostics(diagnostics, [stage for stage, _ in coordinator.values.bundle.code_stages]),
-                frozenset(entity.id for entity in self.env.entities.live() if self.env.entities.is_named(entity.id)),
-            )
+            ),
+        ]
+        return ResolvedLayout(
+            coordinator.values,
+            self._auto,
+            coordinator.network,
+            coordinator.closure,
+            _freeze(coordinator.stage_records()),
+            self._required_paths,
+            sort_diagnostics(diagnostics, [stage for stage, _ in coordinator.values.bundle.code_stages]),
+            explicitly_named,
         )

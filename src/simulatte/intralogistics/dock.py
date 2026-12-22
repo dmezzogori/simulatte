@@ -401,4 +401,4 @@ def _outline(dock: Dock, nodes: Mapping[str, tuple[str, ...]], geometry: Network
     return outline_box(origin, heading, (0.0, dock.length), (-dock.width / 2, dock.width / 2))
 
 
-register_kind(ComponentKind("dock", nodes=("node",), placement="outlined", outline=_outline))
+register_kind(ComponentKind("dock", nodes=("node",), outline=_outline))

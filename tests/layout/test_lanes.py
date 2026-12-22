@@ -3,7 +3,7 @@ import pytest
 from simulatte.layout.network import generate_base_network
 from simulatte.layout.refs import Address
 from simulatte.layout.types import LayoutLimits
-from .test_lattice import values
+from .test_lattice import traversals, values
 
 
 def lane(*points, **attributes):
@@ -26,7 +26,7 @@ def test_crossing_and_endpoint_aliases():
     junction = result.aliases[endpoint]
     assert junction.to_dict()["kind"] == "intersection"
     assert len(junction.to_dict()["incidents"]) == 3
-    assert len(result.adjacency[junction]) == 5
+    assert len(traversals(result)[junction]) == 5
 
 
 def test_overlap_and_pair_limit():
@@ -74,7 +74,7 @@ def test_intersection_identity_movement_and_parent_staleness():
     assert junction(original) == junction(moved)
     assert original.nodes[junction(original)].position != moved.nodes[junction(moved)].position
     assert [e.speed_limit for e in original.edges.values()] == [2, 2, 3, 3]
-    assert sum(map(len, original.adjacency.values())) == 6
+    assert sum(map(len, traversals(original).values())) == 6
     old = generate_base_network(values({"type": "lanes", "lanes": {"a": lane((0, 0), (2, 0))}}), limits=LayoutLimits())
     changed = generate_base_network(
         values(
@@ -123,7 +123,7 @@ def test_distinct_exact_crossings_cannot_collapse():
 def test_disabled_lane_stays_addressable_but_obstacles_still_fail():
     lanes = {"a": lane((-2, 0), (2, 0), enabled=False)}
     result = generate_base_network(values({"type": "lanes", "lanes": lanes}), limits=LayoutLimits())
-    assert len(result.edges) == 1 and not any(result.adjacency.values())
+    assert len(result.edges) == 1 and not any(traversals(result).values())
     with pytest.raises(ValueError, match="obstacle"):
         generate_base_network(
             values(
@@ -150,7 +150,7 @@ def test_lane_limits_before_and_after_splitting():
     backward = generate_base_network(
         values({"type": "lanes", "lanes": {"a": lane((0, 0), (1, 0), direction="backward")}}), limits=LayoutLimits()
     )
-    assert sum(map(len, backward.adjacency.values())) == 1
+    assert sum(map(len, traversals(backward).values())) == 1
 
 
 def test_mapping_order_does_not_change_generated_network():

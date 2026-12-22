@@ -96,18 +96,15 @@ def add_connectors(values: ResolvedValues, base: NetworkDefinitions, *, limits: 
         for name, port_data in sorted(placement.get("ports", {}).items()):
             if "connector" not in port_data:
                 continue
-            source = values.at(("placements", entity, "ports", name)).source
-            with diagnostic_context(
-                path=("placements", entity, "ports", name), target=entity, stage=source.stage if source else None
-            ):
-                path = ("placements", entity)
-                position = Point(*values.require((*path, "position"), explicit=True))
-                rotation = values.require((*path, "rotation"), explicit=True)
-                width = values.require((*path, "footprint", "width"), explicit=True)
-                depth = values.require((*path, "footprint", "depth"), explicit=True)
-                port_path = (*path, "ports", name)
-                local = Point(*values.require((*port_path, "position"), explicit=True))
-                vector = Point(*values.require((*port_path, "approach"), explicit=True))
+            path = ("placements", entity)
+            port_path = (*path, "ports", name)
+            with diagnostic_context(path=port_path, target=entity, stage=values.stage_of(port_path)):
+                position = Point(*values.require((*path, "position")))
+                rotation = values.require((*path, "rotation"))
+                width = values.require((*path, "footprint", "width"))
+                depth = values.require((*path, "footprint", "depth"))
+                local = Point(*values.require((*port_path, "position")))
+                vector = Point(*values.require((*port_path, "approach")))
                 _outward(local, vector, width, depth)
                 owner = next((o for o in base.obstacles if o.owner == entity), None)
                 if owner is None:
@@ -115,7 +112,7 @@ def add_connectors(values: ResolvedValues, base: NetworkDefinitions, *, limits: 
                 port = transform(local, position, rotation)
                 vector = transform(vector, Point(0, 0), rotation)
                 connector = port_data["connector"]
-                margin = values.require((*port_path, "connector", "approach_margin"), explicit=True)
+                margin = values.require((*port_path, "connector", "approach_margin"))
                 enabled = connector.get("enabled")
                 direction = connector.get("direction")
                 approach = _approach(port, vector, owner, base.clearance, margin)

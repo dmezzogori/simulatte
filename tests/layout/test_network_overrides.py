@@ -7,11 +7,13 @@ from simulatte.layout.layers import FileLayer, resolve_layers
 from simulatte.layout.network import resolve_network
 from simulatte.layout.refs import Address
 from simulatte.layout.types import LayoutLimits
+from tests.layout.support import physical_identity, recorded
 
 
 def resolve(patch, file=None, closure=None):
     values = resolve_layers(
-        (("declare", {"schema_version": "1.0", **patch}),), FileLayer({"schema_version": "1.0", **(file or {})})
+        (("declare", FileLayer({"schema_version": "1.0", **patch}).data),),
+        FileLayer({"schema_version": "1.0", **(file or {})}),
     )
     return resolve_network(values, closure or DependencyClosure(), limits=LayoutLimits())
 
@@ -229,7 +231,9 @@ def test_physical_closure_ignores_presentation_but_freezes_network_negative_pred
     }
 
     def values(p):
-        return resolve_layers((("declare", {"schema_version": "1.0", **p}),), FileLayer({"schema_version": "1.0"}))
+        return resolve_layers(
+            (("declare", FileLayer({"schema_version": "1.0", **p}).data),), FileLayer({"schema_version": "1.0"})
+        )
 
     original = values(patch)
     closure = DependencyClosure()
@@ -237,7 +241,7 @@ def test_physical_closure_ignores_presentation_but_freezes_network_negative_pred
         resolve_network(original, closure, limits=LayoutLimits())
     presentation = deepcopy(patch)
     presentation["placements"]["visual"]["position"] = [20, 20, 0]
-    assert not closure.changed(values(presentation))
+    assert recorded(closure, values(presentation))
     assert not closure.covers(("placements", "visual", "position"))
     for field, value in (("obstacle", True), ("ports", {"p": {"connector": {}}})):
         changed = deepcopy(presentation)
@@ -245,7 +249,7 @@ def test_physical_closure_ignores_presentation_but_freezes_network_negative_pred
         assert ("placements",) in closure.changed(values(changed))
     extended = deepcopy(presentation)
     extended["placements"]["later"] = {"kind": "server", "position": [100, 100, 0]}
-    assert not closure.changed(values(extended), allow_network_extensions=True)
+    assert not closure.changed(values(extended))
     closure.extend_network(values(extended))
     extended["placements"]["later"]["obstacle"] = True
     assert ("placements",) in closure.changed(values(extended))
@@ -273,7 +277,7 @@ def test_structural_network_inputs_and_lane_order_are_frozen():
         changed = deepcopy(patch)
         mutate(changed)
         view = resolve_layers(
-            (("declare", {"schema_version": "1.0", **changed}),), FileLayer({"schema_version": "1.0"})
+            (("declare", FileLayer({"schema_version": "1.0", **changed}).data),), FileLayer({"schema_version": "1.0"})
         )
         assert closure.changed(view)
         assert closure.reevaluate(view.bundle.code_stages, view.bundle.file_layer)
@@ -293,11 +297,11 @@ def test_stale_property_payload_is_not_physical_but_targets_and_order_are():
     changed["overrides"][0]["properties"]["capacity"] = 99
     other = DependencyClosure()
     resolve(changed, closure=other)
-    assert closure.physical_data() == other.physical_data()
+    assert physical_identity(closure) == physical_identity(other)
 
     def view():
         return resolve_layers(
-            (("declare", {"schema_version": "1.0", **changed}),), FileLayer({"schema_version": "1.0"})
+            (("declare", FileLayer({"schema_version": "1.0", **changed}).data),), FileLayer({"schema_version": "1.0"})
         )
 
     assert not closure.changed(view())
@@ -315,9 +319,11 @@ def test_auto_geometry_is_never_physical_and_obstacle_transform_is_tracked():
         },
     }
     view = resolve_layers(
-        (("declare", {"schema_version": "1.0", **patch}),),
+        (("declare", FileLayer({"schema_version": "1.0", **patch}).data),),
         FileLayer({"schema_version": "1.0"}),
-        {"schema_version": "1.0", "placements": {"wall": {"kind": "warehouse", "position": [20, 20, 0]}}},
+        FileLayer(
+            {"schema_version": "1.0", "placements": {"wall": {"kind": "warehouse", "position": [20, 20, 0]}}}
+        ).data,
     )
     with pytest.raises(ValueError, match="auto value cannot be physical"):
         resolve_network(view, DependencyClosure(), limits=LayoutLimits())
@@ -326,14 +332,18 @@ def test_auto_geometry_is_never_physical_and_obstacle_transform_is_tracked():
     resolve(patch, closure=closure)
     assert closure.covers(("placements", "wall", "footprint", "width"))
     patch["placements"]["wall"]["rotation"] = 90
-    changed = resolve_layers((("declare", {"schema_version": "1.0", **patch}),), FileLayer({"schema_version": "1.0"}))
+    changed = resolve_layers(
+        (("declare", FileLayer({"schema_version": "1.0", **patch}).data),), FileLayer({"schema_version": "1.0"})
+    )
     assert ("placements", "wall", "rotation") in closure.changed(changed)
 
 
 def test_final_arc_limit_after_override_direction_expansion():
     patch = line()
     patch["overrides"] = [override({"kind": "explicit_arc", "source": "A", "target": "B"}, direction="both")]
-    view = resolve_layers((("declare", {"schema_version": "1.0", **patch}),), FileLayer({"schema_version": "1.0"}))
+    view = resolve_layers(
+        (("declare", FileLayer({"schema_version": "1.0", **patch}).data),), FileLayer({"schema_version": "1.0"})
+    )
     with pytest.raises(ValueError, match="max_directed_arcs"):
         resolve_network(view, DependencyClosure(), limits=LayoutLimits(max_directed_arcs=1))
 

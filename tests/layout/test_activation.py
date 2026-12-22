@@ -531,7 +531,7 @@ def test_d30_visual_port_coordinates_become_physical_when_binder_reads_them():
 
 
 def test_d30_selection_comparison_only_resolves_the_affected_target(monkeypatch):
-    import simulatte.layout.layout as facade
+    import simulatte.layout.bundle as facade
 
     env = Environment()
     patches = {f"layout_test_area-{i}": {"kind": "layout_test_area", "visual": {"color": "blue"}} for i in range(20)}

@@ -49,9 +49,10 @@ def test_file_size_depth_and_utf8_limits(tmp_path):
     path.write_text('{"schema_version":"1.0","grid":{"origin":[0,0,0]}}', encoding="utf-8")
     with pytest.raises(LayoutError, match="max_nesting"):
         load_layout(path, limits=LayoutLimits(max_nesting=2))
-    path.write_text("[" * 1500 + "]" * 1500, encoding="utf-8")
-    with pytest.raises(LayoutError, match="max_nesting"):
-        load_layout(path, limits=LayoutLimits())
+    for depth in (1500, 100_000):  # the second is beyond what the JSON reader of any interpreter nests
+        path.write_text("[" * depth + "]" * depth, encoding="utf-8")
+        with pytest.raises(LayoutError, match="max_nesting"):
+            load_layout(path, limits=LayoutLimits())
     path.write_bytes(b"\xff")
     with pytest.raises(LayoutError, match="UTF-8"):
         load_layout(path, limits=LayoutLimits())

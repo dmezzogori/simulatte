@@ -6,4 +6,4 @@ from .types import Connector, Explicit, Footprint, Grid, Lanes, Lattice, LayoutL
 
 from .layout import Layout
 
-from .bundle import LayoutBundle, ResolvedLayout, PresentationResult, finalize_layout, reresolve_presentation
+from .bundle import LayoutBundle, ResolvedLayout, PresentationResult, reresolve_presentation

@@ -7,13 +7,14 @@ import pytest
 from simulatte.layout.dependencies import DependencyClosure
 from simulatte.layout.errors import LayoutError
 from simulatte.layout.layers import FileLayer, resolve_layers
+from tests.layout.support import coordinator, physical_identity, recorded
 
 
 def values(patch=None, auto=None):
     return resolve_layers(
-        [("declare", {"schema_version": "1.0", **(patch or {})})],
+        [("declare", FileLayer({"schema_version": "1.0", **(patch or {})}).data)],
         FileLayer({"schema_version": "1.0"}),
-        auto,
+        None if auto is None else FileLayer(auto).data,
         targets={"a": "server", "b": "server"},
     )
 
@@ -105,7 +106,7 @@ def test_sealed_parent_coverage_and_snapshot_reevaluation_before_auto():
     ):
         with pytest.raises(LayoutError, match="sealed"):
             action()
-    auto = {"schema_version": "1.0", "placements": {"a": {"kind": "server", "rotation": 0}}}
+    auto = FileLayer({"schema_version": "1.0", "placements": {"a": {"kind": "server", "rotation": 0}}}).data
     later = resolve_layers(resolved.bundle.code_stages, resolved.bundle.file_layer, auto, targets=resolved.targets)
     assert not closure.changed(later)
     assert not closure.reevaluate(later.bundle.code_stages, later.bundle.file_layer)
@@ -164,11 +165,12 @@ def test_network_extension_never_changes_existing_predicates_or_selected_members
         {"a": {"kind": "server", "obstacle": False}, "b": {"kind": "server", "obstacle": True}},
         {},
     ):
-        assert closure.changed(values({"placements": patch}), allow_network_extensions=True)
+        assert closure.changed(values({"placements": patch}))
     extension = values({"placements": {"a": {"kind": "server", "obstacle": False}, "b": {"kind": "server"}}})
-    assert not closure.changed(extension, allow_network_extensions=True)
-    closure.extend_network(extension)
     assert not closure.changed(extension)
+    assert not recorded(closure, extension)
+    closure.extend_network(extension)
+    assert recorded(closure, extension)
     closure.bind("endpoint", {"id": "a"})
     closure.bind("endpoint", {"id": "a"})
     with pytest.raises(LayoutError, match="conflicting"):
@@ -184,9 +186,7 @@ def test_parent_queries_include_nested_unset_tombstones():
 
 
 def test_network_and_grid_absence_are_always_reuse_dependencies():
-    from simulatte.layout.lifecycle import PreparationCoordinator
-
-    engine = PreparationCoordinator(object())
+    engine = coordinator()
     engine.prepare()
     for patch, path in (
         ({"network": {"type": "lattice", "bounds": [0, 0, 1, 1]}}, ("network",)),
@@ -214,9 +214,9 @@ def test_physical_identity_omits_code_file_origin_and_replay_scope():
     left.read(code, ("network", "clearance"))
     right.read(file, ("network", "clearance"))
     assert left.to_dict() != right.to_dict()
-    assert left.physical_data() == right.physical_data()
+    assert physical_identity(left) == physical_identity(right)
     left.read(file, ("network", "clearance"))
-    assert left.physical_data() == right.physical_data()
+    assert physical_identity(left) == physical_identity(right)
     left.seal()
     with pytest.raises(LayoutError, match="serializable"):
         left.read(code, ("network", "clearance"), default=object())

@@ -4,19 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
-from typing import Any, TypeVar
+from typing import Any
 
+from .dependencies import DependencyClosure
 from .errors import LayoutDiagnostic, LayoutError
 from .layers import ResolvedValues
-from .network import EdgeDefinition, NetworkDefinitions, NodeDefinition
+from .network import GENERATED_KINDS, NetworkDefinitions
 from .refs import Address
-
-
-Definition = TypeVar("Definition", NodeDefinition, EdgeDefinition)
-
-
-def _replace(mapping: dict[Address, Definition], address: Address, name: str, value: Any) -> None:
-    mapping[address] = replace(mapping[address], **{name: value})
 
 
 def _matches(definitions: NetworkDefinitions, target: Mapping[str, Any]) -> tuple[set[Address], set[Address]]:
@@ -50,86 +44,87 @@ def _matches(definitions: NetworkDefinitions, target: Mapping[str, Any]) -> tupl
     return nodes, edges
 
 
+def _declared_at(values: ResolvedValues, address: Address) -> tuple[str, ...]:
+    """The path of the layers' value that declares the edge at `address`."""
+    data = address.to_dict()
+    if data["kind"] == "connector":
+        return ("placements", data["entity"], "ports", data["port"], "connector")
+    if data["kind"] == "lane_child":
+        return ("network", "lanes", data["segment"]["lane"])
+    if data["kind"] == "explicit_arc":
+        ends = data["source"], data["target"]
+        declaring = [
+            i
+            for i, arc in enumerate(values.explicit_data["network"]["arcs"])
+            if (arc["direction"] != "backward" and (arc["source"], arc["target"]) == ends)
+            or (arc["direction"] != "forward" and (arc["target"], arc["source"]) == ends)
+        ]
+        return ("network", "arcs", str(declaring[-1]))
+    return ("network",)
+
+
 def apply_overrides(
-    values: ResolvedValues, definitions: NetworkDefinitions
+    values: ResolvedValues, definitions: NetworkDefinitions, dependencies: DependencyClosure
 ) -> tuple[NetworkDefinitions, tuple[LayoutDiagnostic, ...]]:
-    nodes, edges = dict(definitions.nodes), dict(definitions.edges)
+    """Apply the overrides in order. Each records its target as a physical read, and its properties when the target
+    matches an element; one that matches none is a ``stale-override`` warning. An input that a generated edge needs
+    and that a layer unset must be set by an override in the end."""
+    nodes: dict[Address, Any] = dict(definitions.nodes)
+    edges: dict[Address, Any] = dict(definitions.edges)
     diagnostics = []
-    required_unsets: dict[tuple[Address, str], tuple[str, ...]] = {}
-    explicit_paths = {}
-    for i, arc in enumerate(values.explicit_data.get("network", {}).get("arcs", ())):
-        pairs = []
-        if arc.get("direction") in ("both", "forward"):
-            pairs.append((arc["source"], arc["target"]))
-        if arc.get("direction") in ("both", "backward"):
-            pairs.append((arc["target"], arc["source"]))
-        for pair in pairs:
-            explicit_paths[pair] = ("network", "arcs", str(i))
-    for address, edge in edges.items():
-        data = address.to_dict()
-        kind = data["kind"]
-        if kind == "connector":
-            source_path = ("placements", data["entity"], "ports", data["port"], "connector")
-        elif kind == "lane_child":
-            source_path = ("network", "lanes", data["segment"]["lane"])
-        elif kind == "explicit_arc":
-            source_path = explicit_paths[data["source"], data["target"]]
-        else:
-            source_path = ("network",)
-        for name in ("enabled", "direction"):
-            if getattr(edge, name) is None:
-                required_unsets[address, name] = (*source_path, name)
+    # The required inputs without a value, with the path of the override that unset them, or None: an edge without them.
+    unset: dict[tuple[Address, str], tuple[str, ...] | None] = {
+        (address, name): None
+        for address, edge in edges.items()
+        for name in ("enabled", "direction")
+        if getattr(edge, name) is None
+    }
     for i, record in enumerate(values.explicit_data.get("overrides", ())):
-        selected_nodes, selected_edges = _matches(definitions, record["target"])
         path = ("overrides", str(i))
+        if record["target"]["kind"] in GENERATED_KINDS:
+            raise LayoutError(
+                f"override {record['id']!r}: {record['target']['kind']} is a generated element and cannot be "
+                f"targeted: {dict(record['target'])}",
+                code="generated-override-target",
+                path=(*path, "target"),
+                stage=values.stage_of(path),
+                target=record["id"],
+            )
+        dependencies.read(values, (*path, "target"))
+        selected_nodes, selected_edges = _matches(definitions, record["target"])
         if not selected_nodes and not selected_edges:
-            source = values.at(path).source
+            message = "override matches no network element"
             diagnostics.append(
-                LayoutDiagnostic(
-                    "stale-override",
-                    "warning",
-                    path,
-                    source.stage if source else None,
-                    record["id"],
-                    "override matches no network element",
-                )
+                LayoutDiagnostic("stale-override", "warning", path, values.stage_of(path), record["id"], message)
             )
             continue
+        dependencies.read(values, (*path, "properties"))
         for selected, mapping, properties in (
             (selected_nodes, nodes, ("enabled", "capacity")),
             (selected_edges, edges, ("enabled", "direction", "speed_limit", "passing")),
         ):
             for name in properties:
-                leaf = values.at((*path, "properties", name), explicit=True)
+                leaf = values.at((*path, "properties", name))
                 if leaf.state == "absent":
                     continue
+                # Unsetting passing restores its default, as unsetting a speed limit clears it.
+                value = False if name == "passing" and leaf.state == "unset" else leaf.value
                 for address in selected:
-                    key = (address, name)
                     if leaf.state == "unset" and name in ("enabled", "direction"):
-                        required_unsets[key] = (*path, "properties", name)
+                        unset[address, name] = (*path, "properties", name)
                     else:
-                        required_unsets.pop(key, None)
-                    # Unsetting passing restores its default, as unsetting a speed limit clears it.
-                    _replace(
-                        mapping, address, name, False if name == "passing" and leaf.state == "unset" else leaf.value
-                    )
-    for (address, name), path in required_unsets.items():
+                        unset.pop((address, name), None)
+                    mapping[address] = replace(mapping[address], **{name: value})
+    for (address, name), path in unset.items():
         edge = edges.get(address)
         if name == "enabled" or (
             edge is not None and edge.enabled and nodes[edge.source].enabled and nodes[edge.target].enabled
         ):
-            source = values.at(path).source
+            path = path or (*_declared_at(values, address), name)
             raise LayoutError(
                 f"required input is unset: {'/'.join(path)}",
                 code="required-input",
                 path=path,
-                stage=source.stage if source else None,
+                stage=values.stage_of(path),
             )
-    return NetworkDefinitions(
-        nodes,
-        edges,
-        definitions.aliases,
-        definitions.lineage,
-        obstacles=definitions.obstacles,
-        clearance=definitions.clearance,
-    ), tuple(diagnostics)
+    return replace(definitions, nodes=nodes, edges=edges), tuple(diagnostics)

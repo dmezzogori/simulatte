@@ -10,11 +10,11 @@ from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import asdict, dataclass, field
 import re
 from threading import Lock
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from simulatte._wire import freeze
-from .auto import NetworkGeometry, TargetMetadata, auto_algorithm, auto_layout
-from .dependencies import DependencyClosure, evaluate_query
+from .auto import AutoLayer, NetworkGeometry, TargetMetadata, auto_algorithm, auto_layout
+from .dependencies import DependencyClosure, DependencyQuery, evaluate_query
 from .errors import LayoutDiagnostic, LayoutError, sort_diagnostics
 from .schema import layout_version, traffic_fields, validate_definition
 from .identity import ALGORITHMS, AUTO_ALGORITHMS, hashes, normalize, normalized_query
@@ -22,322 +22,262 @@ from .kinds import KINDS_1_2
 from .layers import FileLayer, ResolvedValues, _thaw, resolve_layers
 from .topology import StaticTopology
 
+if TYPE_CHECKING:
+    from .network import RequiredPathResult, ResolvedNetwork
+
 _VERSIONS = ("1.0", "1.1", "1.2")
 """The bundle versions this reader knows: 1.1 adds ``passing`` to edges and arcs and the resolved zones; 1.2 is a bundle
 with a target of a warehouse kind (``KINDS_1_2``), its network records are those of 1.1."""
 _TRAFFIC_VERSIONS = ("1.1", "1.2")
 """The versions whose network records carry ``passing`` and the zones."""
 
-_FIELDS = frozenset(
-    {
-        "schema_version",
-        "algorithms",
-        "stages",
-        "topology",
-        "targets",
-        "layers",
-        "dependencies",
-        "resolved",
-        "network",
-        "aliases",
-        "bindings",
-        "diagnostics",
-        "auto",
-        "leaves",
-        "required_paths",
-        "full_hash",
-        "physical_hash",
-        "layers_hash",
-    }
+_FIELDS = (
+    "schema_version algorithms stages topology targets layers dependencies resolved network aliases bindings "
+    "diagnostics auto leaves required_paths full_hash physical_hash layers_hash"
 )
+_STATES = ("present", "absent", "unset")
+_OBSERVED = {
+    "value": "state value eligible unset",
+    "presence": "state",
+    "variant": "state value",
+    "membership": "state members",
+    "selection": "state members flags selected",
+}
+"""The fields of the observation of a dependency query, by the kind of the query."""
 
 
-def _validate(data: Mapping[str, Any]) -> None:
-    """Validate known layout-v1 shape without instantiating runtime model objects."""
-    if set(data) != _FIELDS:
-        raise LayoutError("layout-v1 bundle has missing or unknown fields")
-    algorithms = data["algorithms"]
-    if (
-        not isinstance(algorithms, Mapping)
-        or algorithms.get("auto") not in AUTO_ALGORITHMS
-        or dict(algorithms) != {**ALGORITHMS, "auto": algorithms["auto"]}
-    ):
-        raise LayoutError("unsupported layout algorithm; upgrade the reader")
-    for name in ("full_hash", "physical_hash", "layers_hash"):
-        if not isinstance(data[name], str) or not re.fullmatch("[0-9a-f]{64}", data[name]):
-            raise LayoutError(f"invalid layout {name}")
-    for name in ("stages", "topology", "targets", "layers", "dependencies", "resolved", "auto", "bindings"):
-        if not isinstance(data[name], Mapping):
-            raise LayoutError(f"layout {name} must be a map")
-    for name in ("aliases", "diagnostics", "leaves", "required_paths"):
-        if not isinstance(data[name], (tuple, list)):
-            raise LayoutError(f"layout {name} must be an array")
-    FileLayer(data["layers"]["file"])
-    for stage, patch in data["layers"]["code"]:
-        if not isinstance(stage, str):
-            raise LayoutError("layout stage id must be a string")
-        FileLayer(patch)
-    StaticTopology.from_dict(_thaw(data["topology"]))
-    for target in data["targets"].values():
-        if type(target["explicitly_named"]) is not bool:
-            raise LayoutError("layout target name eligibility must be bool")
-        TargetMetadata.from_dict({k: v for k, v in target.items() if k != "explicitly_named"})
-    # 1.2 exactly when a target is of a warehouse kind (KINDS_1_2)
-    if (data["schema_version"] == "1.2") != any(target["kind"] in KINDS_1_2 for target in data["targets"].values()):
-        raise LayoutError(
-            f"layout schema {data['schema_version']} disagrees with the targets: 1.2 is exactly the schema of a bundle "
-            "with a target of kind stand, rack, staging_area, dock or production_line"
-        )
-    closure = data["dependencies"]
-    if closure["sealed"] is not True or not isinstance(closure["bindings"], Mapping):
-        raise LayoutError("layout dependency closure must be sealed")
-    for query in closure["queries"]:
-        descriptor = query["descriptor"]
-        if descriptor["kind"] not in ("value", "presence", "variant", "membership", "selection"):
-            raise LayoutError("unknown layout dependency query")
-        if not isinstance(descriptor["path"], (tuple, list)) or not all(isinstance(p, str) for p in descriptor["path"]):
-            raise LayoutError("invalid layout dependency path")
-        if type(query["code_count"]) is not int or not 0 <= query["code_count"] <= len(data["layers"]["code"]):
-            raise LayoutError("invalid layout dependency stage prefix")
-        if not isinstance(query["observed"], Mapping) or not isinstance(query["targets"], Mapping):
-            raise LayoutError("invalid layout dependency observation")
-        if query["origin"] not in ("model", "network"):
-            raise LayoutError("invalid layout dependency origin")
-    if data["network"] is not None:
-        network = data["network"]
-        for attr in ("nodes", "edges", "lineage", "adjacency", "weak_components", "strong_components"):
-            if not isinstance(network[attr], (list, tuple)):
-                raise LayoutError(f"layout network {attr} must be an array")
-        if not isinstance(network["graph"], Mapping):
-            raise LayoutError("layout graph must be a map")
-        for node in network["nodes"]:
-            if not isinstance(node["id"], str) or len(node["position"]) != 3 or type(node["enabled"]) is not bool:
-                raise LayoutError("invalid layout node definition")
-        for edge in network["edges"]:
-            if edge["direction"] not in (None, "both", "forward", "backward"):
-                raise LayoutError("invalid layout edge direction")
-    _validate_details(data)
-    normalize(data)  # Reject non-finite values anywhere, including ignored input.
+def _require(condition: Any, message: str) -> None:
+    if not condition:
+        raise LayoutError(message)
 
 
 def _keys(value: Any, required: str, optional: str = "") -> None:
-    if (
-        not isinstance(value, Mapping)
-        or not set(required.split()) <= set(value)
-        or set(value) - set((required + " " + optional).split())
-    ):
+    names = set(required.split())
+    if not isinstance(value, Mapping) or not names <= set(value) <= names | set(optional.split()):
         raise LayoutError("invalid layout record fields")
 
 
-def _array(value: Any) -> Any:
-    if not isinstance(value, (tuple, list)):
-        raise LayoutError("layout record requires an array")
+def _map(value: Any) -> Mapping[str, Any]:
+    _require(isinstance(value, Mapping), "layout record requires a map")
+    return value
+
+
+def _array(value: Any, length: int | None = None) -> Any:
+    _require(isinstance(value, (tuple, list)) and length in (None, len(value)), "layout record requires an array")
     return value
 
 
 def _strings(value: Any) -> None:
-    if not all(isinstance(item, str) for item in _array(value)):
-        raise LayoutError("layout record requires string paths/ids")
+    _require(all(isinstance(item, str) for item in _array(value)), "layout record requires string paths/ids")
 
 
-def _validate_selection(descriptor: Mapping[str, Any], observed: Mapping[str, Any]) -> None:
-    predicate = descriptor["predicate"]
-    if predicate not in ("obstacle", "connector") or not isinstance(observed["flags"], Mapping):
-        raise LayoutError("invalid selection predicate")
-    _strings(observed["members"])
-    _strings(observed["selected"])
-    members, flags = observed["members"], observed["flags"]
-    if len(set(members)) != len(members) or set(flags) != set(members):
-        raise LayoutError("invalid selection candidate membership")
+def _define(name: str, *values: Any) -> None:
+    """Each of `values` is of the definition `name` of the layout schema."""
+    for value in values:
+        validate_definition(value, name)
+
+
+def _targets(records: Mapping[str, Any]) -> dict[str, TargetMetadata]:
+    """The targets of a bundle, whose records also say whether the entity was given a name."""
+    return {
+        key: TargetMetadata.from_dict({name: value for name, value in record.items() if name != "explicitly_named"})
+        for key, record in records.items()
+    }
+
+
+def _validate(data: Mapping[str, Any]) -> None:
+    """Refuse data that is not a bundle of a known version: every record has its fields and their types, and records
+    that repeat one another agree. No runtime model object is made and no hash is computed."""
+    _keys(data, _FIELDS)
+    for name in ("full_hash", "physical_hash", "layers_hash"):
+        _require(isinstance(data[name], str) and re.fullmatch("[0-9a-f]{64}", data[name]), f"invalid layout {name}")
+    _keys(data["layers"], "code file")
+    FileLayer(data["layers"]["file"])
+    for item in _array(data["layers"]["code"]):
+        stage, patch = _array(item, 2)
+        _require(isinstance(stage, str), "layout stage id must be a string")
+        FileLayer(patch)
+    FileLayer(data["resolved"])
+    _validate_placement(data)
+    _keys(data["stages"], "stages binders")
+    for stage in (*_array(data["stages"]["stages"]), *_array(data["stages"]["binders"])):
+        _keys(stage, "name reads after")
+        _strings([stage["name"], *_array(stage["after"])])
+        for read in _array(stage["reads"]):
+            _keys(read, "kind", "path")
+            _require(read["kind"] in ("value", "graph"), "invalid saved read grant")
+            _define("address", read)
+    dependencies = data["dependencies"]
+    _keys(dependencies, "queries bindings sealed")
+    _require(dependencies["sealed"] is True, "layout dependency closure must be sealed")
+    _require(_map(data["bindings"]) == dependencies["bindings"], "layout binding records disagree")
+    for query in _array(dependencies["queries"]):
+        _validate_query(query, len(data["layers"]["code"]))
+    for diagnostic in _array(data["diagnostics"]):
+        _keys(diagnostic, "code severity path stage target message related_paths")
+        _require(diagnostic["severity"] in ("error", "warning"), "invalid diagnostic severity")
+        _strings([diagnostic["code"], diagnostic["message"]])
+        _strings([diagnostic[name] for name in ("stage", "target") if diagnostic[name] is not None])
+        for path in (diagnostic["path"], *_array(diagnostic["related_paths"])):
+            _strings(path)
+    for leaf in _array(data["leaves"]):
+        _keys(leaf, "path state source schema_default")
+        _strings(leaf["path"])
+        _require(leaf["state"] in _STATES and type(leaf["schema_default"]) is bool, "invalid layout leaf provenance")
+        source = leaf["source"]
+        if source is not None:
+            _keys(source, "kind stage")
+            _require(source["kind"] in ("auto", "code", "file"), "invalid layout leaf source")
+            _require(source["stage"] is None or isinstance(source["stage"], str), "invalid layout leaf source")
+    for alias in _array(data["aliases"]):
+        _keys(alias, "address canonical")
+        _define("address", *alias.values())
+    for requirement in _array(data["required_paths"]):
+        _keys(requirement, "source target path")
+        _define("address", requirement["source"], requirement["target"], *_array(requirement["path"]))
+    if data["network"] is not None:
+        _validate_network(data["network"], data["schema_version"] in _TRAFFIC_VERSIONS)
+
+
+def _validate_placement(data: Mapping[str, Any]) -> None:
+    """The targets and the automatic placement, with the two names that follow from the targets: the version of the
+    bundle and the algorithm."""
+    for target in _map(data["targets"]).values():
+        _require(type(_map(target).get("explicitly_named")) is bool, "layout target name eligibility must be bool")
+    targets = _targets(data["targets"])
+    _require(
+        (data["schema_version"] == "1.2") == any(target.kind in KINDS_1_2 for target in targets.values()),
+        f"layout schema {data['schema_version']} disagrees with the targets: 1.2 is exactly the schema of a bundle "
+        "with a target of kind stand, rack, staging_area, dock or production_line",
+    )
+    auto = data["auto"]
+    _keys(auto, "algorithm data targets topology derived_positions")
+    FileLayer(auto["data"])
+    for topology in (data["topology"], auto["topology"]):
+        _keys(topology, "", "flows shopfloors routings")
+        StaticTopology.from_dict(topology)
+    _define("point", *_map(auto["derived_positions"]).values())
+    auto_targets = [TargetMetadata.from_dict(_map(target)) for target in _map(auto["targets"]).values()]
+    name = auto["algorithm"]
+    _require(
+        name in AUTO_ALGORITHMS and data["algorithms"] == {**ALGORITHMS, "auto": name},
+        "unsupported layout algorithm; upgrade the reader",
+    )
+    _require(
+        name == auto_algorithm(targets.values()) == auto_algorithm(auto_targets),
+        "the layout algorithm disagrees with the targets",
+    )
+
+
+def _validate_query(query: Any, stages: int) -> None:
+    """A recorded physical read; `stages` is the number of code patches, of which it saw the first ``code_count``."""
+    _keys(query, "descriptor observed code_count targets origin")
+    descriptor, observed, count = query["descriptor"], query["observed"], query["code_count"]
+    _keys(descriptor, "kind path", "default predicate")
+    kind = descriptor["kind"]
+    _strings([kind, *_array(descriptor["path"])])
+    _require(kind in _OBSERVED, "unknown layout dependency query")
+    _require(type(count) is int and 0 <= count <= stages, "invalid layout dependency stage prefix")
+    _require(query["origin"] in ("model", "network"), "invalid layout dependency origin")
+    _strings([*_map(query["targets"]), *query["targets"].values()])
+    _keys(observed, _OBSERVED[kind])
+    _require(observed["state"] in _STATES, "invalid dependency state")
+    if kind == "value":
+        _require(type(observed["eligible"]) is bool, "invalid physical eligibility")
+        for path in _array(observed["unset"]):
+            _strings(path)
+    elif kind == "membership":
+        members = _array(observed["members"])  # the keys of a map, or the indices of a list
+        keys = all(isinstance(item, str) for item in members) and len(set(members)) == len(members)
+        indices = all(type(item) is int for item in members) and list(members) == list(range(len(members)))
+        _require(keys or indices, "invalid dependency members")
+    elif kind == "selection":
+        _validate_selection(descriptor.get("predicate"), observed)
+
+
+def _validate_selection(predicate: Any, observed: Mapping[str, Any]) -> None:
+    """The flags of a selection are those of its members, and the selected members are those whose flag matches."""
+    _require(predicate in ("obstacle", "connector"), "invalid selection predicate")
+    members, flags = observed["members"], _map(observed["flags"])
+    _strings(members)
+    _require(len(set(members)) == len(members) and set(flags) == set(members), "invalid selection membership")
     selected = []
     for member in members:
         flag = flags[member]
         _keys(flag, "state value" if predicate == "obstacle" else "state ports")
-        state = flag["state"]
-        if state not in ("present", "absent", "unset"):
-            raise LayoutError("invalid selection flag state")
+        _require(flag["state"] in _STATES, "invalid selection flag state")
+        present = flag["state"] == "present"
         if predicate == "obstacle":
             value = flag["value"]
-            if (state == "present" and type(value) is not bool) or (state != "present" and value is not None):
-                raise LayoutError("invalid obstacle predicate value")
+            _require(type(value) is bool if present else value is None, "invalid obstacle predicate value")
             match = value is True
         else:
-            ports = flag["ports"]
-            if not isinstance(ports, Mapping) or any(
-                not isinstance(k, str) or v not in ("present", "absent", "unset") for k, v in ports.items()
-            ):
-                raise LayoutError("invalid connector predicate ports")
-            if state != "present" and ports:
-                raise LayoutError("absent ports have predicate members")
+            ports = _map(flag["ports"])
+            _strings([*ports])
+            _require(all(state in _STATES for state in ports.values()), "invalid connector predicate ports")
+            _require(present or not ports, "absent ports have predicate members")
             match = "present" in ports.values()
         if match:
             selected.append(member)
-    if list(observed["selected"]) != selected or (observed["state"] != "present" and members):
-        raise LayoutError("selection result disagrees with predicate flags")
+    _require(
+        list(_array(observed["selected"])) == selected and (observed["state"] == "present" or not members),
+        "selection result disagrees with predicate flags",
+    )
 
 
-def _validate_details(data: Mapping[str, Any]) -> None:
-    _keys(data["layers"], "code file")
-    FileLayer(data["resolved"])
-    _keys(data["stages"], "stages binders")
-    for group in data["stages"].values():
-        for stage in _array(group):
-            _keys(stage, "name reads after")
-            if not isinstance(stage["name"], str):
-                raise LayoutError("invalid stage name")
-            _strings(stage["after"])
-            for read in _array(stage["reads"]):
-                _keys(read, "kind", "path")
-                if read["kind"] not in ("value", "graph"):
-                    raise LayoutError("invalid saved read grant")
-                if read["kind"] == "value":
-                    _strings(read["path"])
-                validate_definition(_thaw(read), "address")
-    _keys(data["auto"], "algorithm data targets topology derived_positions")
-    name = data["auto"]["algorithm"]
-    if name not in AUTO_ALGORITHMS:
-        raise LayoutError("unsupported auto algorithm")
-    FileLayer(data["auto"]["data"])
-    StaticTopology.from_dict(_thaw(data["auto"]["topology"]))
-    auto_targets = [TargetMetadata.from_dict(target) for target in data["auto"]["targets"].values()]
-    saved_targets = [
-        TargetMetadata.from_dict({k: v for k, v in target.items() if k != "explicitly_named"})
-        for target in data["targets"].values()
-    ]
-    # layered-v3 exactly when a target is of a warehouse kind (KINDS_1_2), else layered-v2 exactly when a target
-    # carries `size` or `node_ids`
-    if not name == data["algorithms"]["auto"] == auto_algorithm(auto_targets) == auto_algorithm(saved_targets):
-        raise LayoutError("auto algorithm disagrees with the bundle's algorithms or its targets")
-    for point in data["auto"]["derived_positions"].values():
-        validate_definition(_thaw(point), "point")
-    _keys(data["dependencies"], "queries bindings sealed")
-    if data["bindings"] != data["dependencies"]["bindings"]:
-        raise LayoutError("layout binding records disagree")
-    for query in _array(data["dependencies"]["queries"]):
-        _keys(query, "descriptor observed code_count targets origin")
-        descriptor, observed = query["descriptor"], query["observed"]
-        _keys(descriptor, "kind path", "default predicate")
-        kind = descriptor["kind"]
-        expected = {
-            "value": "state value eligible unset",
-            "presence": "state",
-            "variant": "state value",
-            "membership": "state members",
-            "selection": "state members flags selected",
-        }[kind]
-        _keys(observed, expected)
-        if observed["state"] not in ("present", "absent", "unset"):
-            raise LayoutError("invalid dependency state")
-        if not all(isinstance(k, str) and isinstance(v, str) for k, v in query["targets"].items()):
-            raise LayoutError("invalid dependency target table")
-        if kind == "value":
-            if type(observed["eligible"]) is not bool:
-                raise LayoutError("invalid physical eligibility")
-            for path in _array(observed["unset"]):
-                _strings(path)
-        if kind == "membership":
-            members = _array(observed["members"])
-            if not (all(isinstance(item, str) for item in members) or all(type(item) is int for item in members)):
-                raise LayoutError("invalid dependency membership")
-            if len(set(members)) != len(members) or (
-                members and type(members[0]) is int and list(members) != list(range(len(members)))
-            ):
-                raise LayoutError("invalid dependency member order")
-        if kind == "selection":
-            _validate_selection(descriptor, observed)
-    for diagnostic in data["diagnostics"]:
-        _keys(diagnostic, "code severity path stage target message related_paths")
-        LayoutDiagnostic(**diagnostic)
-        if not all(isinstance(diagnostic[k], str) for k in ("code", "message")) or any(
-            diagnostic[k] is not None and not isinstance(diagnostic[k], str) for k in ("stage", "target")
-        ):
-            raise LayoutError("invalid diagnostic text")
-        _strings(diagnostic["path"])
-        for path in _array(diagnostic["related_paths"]):
-            _strings(path)
-    for leaf in data["leaves"]:
-        _keys(leaf, "path state source schema_default")
-        _strings(leaf["path"])
-        if leaf["state"] not in ("present", "absent", "unset") or type(leaf["schema_default"]) is not bool:
-            raise LayoutError("invalid layout leaf provenance")
-        if leaf["source"] is not None:
-            _keys(leaf["source"], "kind stage")
-            if leaf["source"]["kind"] not in ("auto", "code", "file") or (
-                leaf["source"]["stage"] is not None and not isinstance(leaf["source"]["stage"], str)
-            ):
-                raise LayoutError("invalid layout leaf source")
-    for alias in data["aliases"]:
-        _keys(alias, "address canonical")
-        for address in alias.values():
-            validate_definition(_thaw(address), "address")
-    for requirement in data["required_paths"]:
-        _keys(requirement, "source target path")
-        for address in (requirement["source"], requirement["target"], *_array(requirement["path"])):
-            validate_definition(_thaw(address), "address")
-    network = data["network"]
-    if network is None:
-        return
-    traffic = data["schema_version"] in _TRAFFIC_VERSIONS  # the edge and graph records of 1.1 carry passing and zones
+def _validate_network(network: Any, traffic: bool) -> None:
+    """The network record; from 1.1 (`traffic`) its edges and arcs carry ``passing`` and its graph the zones."""
+    passing = " passing" * traffic
     _keys(network, "nodes edges clearance obstacles lineage adjacency weak_components strong_components graph")
-    validate_definition(network["clearance"], "nonnegative")
+    _define("nonnegative", network["clearance"])
     for obstacle in _array(network["obstacles"]):
         _keys(obstacle, "id owner vertices")
-        validate_definition(obstacle["id"], "id")
+        _define("id", obstacle["id"])
         if obstacle["owner"] is not None:
-            validate_definition(obstacle["owner"], "id")
-        if len(_array(obstacle["vertices"])) != 4:
-            raise LayoutError("obstacle requires four vertices")
-        for point in obstacle["vertices"]:
-            validate_definition(_thaw(point), "point")
-    for node in network["nodes"]:
+            _define("id", obstacle["owner"])
+        _define("point", *_array(obstacle["vertices"], 4))
+    for node in _array(network["nodes"]):
         _keys(node, "address id position enabled capacity blockers")
-        validate_definition(_thaw(node["address"]), "address")
-        validate_definition(_thaw(node["position"]), "point")
-        _strings(node["blockers"])
+        _define("address", node["address"])
+        _define("point", node["position"])
+        _strings([node["id"], *_array(node["blockers"])])
+        _require(type(node["enabled"]) is bool, "invalid layout node enabled state")
         if node["capacity"] is not None:
-            validate_definition(node["capacity"], "capacity")
-    for edge in network["edges"]:
-        _keys(edge, "address source target enabled direction speed_limit lineage blockers" + " passing" * traffic)
-        if traffic and type(edge["passing"]) is not bool:
-            raise LayoutError("invalid edge passing state")
-        for address in (edge["address"], edge["source"], edge["target"], *_array(edge["lineage"])):
-            validate_definition(_thaw(address), "address")
-        if edge["enabled"] is not None and type(edge["enabled"]) is not bool:
-            raise LayoutError("invalid edge enabled state")
-        if edge["speed_limit"] is not None:
-            validate_definition(edge["speed_limit"], "positive")
+            _define("capacity", node["capacity"])
+    for edge in _array(network["edges"]):
+        _keys(edge, "address source target enabled direction speed_limit lineage blockers" + passing)
+        _define("address", edge["address"], edge["source"], edge["target"], *_array(edge["lineage"]))
         _strings(edge["blockers"])
-    for lineage in network["lineage"]:
+        _require(edge["enabled"] is None or type(edge["enabled"]) is bool, "invalid layout edge enabled state")
+        _require(edge["direction"] in (None, "both", "forward", "backward"), "invalid layout edge direction")
+        _require(not traffic or type(edge["passing"]) is bool, "invalid layout edge passing state")
+        if edge["speed_limit"] is not None:
+            _define("positive", edge["speed_limit"])
+    for lineage in _array(network["lineage"]):
         _keys(lineage, "address children")
-        for address in (lineage["address"], *_array(lineage["children"])):
-            validate_definition(_thaw(address), "address")
-    for adjacency in network["adjacency"]:
+        _define("address", lineage["address"], *_array(lineage["children"]))
+    for adjacency in _array(network["adjacency"]):
         _keys(adjacency, "address edges")
-        validate_definition(_thaw(adjacency["address"]), "address")
-        for target, edge in _array(adjacency["edges"]):
-            validate_definition(_thaw(target), "address")
-            validate_definition(_thaw(edge), "address")
-    for group in (*network["weak_components"], *network["strong_components"]):
-        for address in _array(group):
-            validate_definition(_thaw(address), "address")
+        _define("address", adjacency["address"])
+        for pair in _array(adjacency["edges"]):
+            _define("address", *_array(pair, 2))
+    for group in (*_array(network["weak_components"]), *_array(network["strong_components"])):
+        _define("address", *_array(group))
     graph = network["graph"]
     _keys(graph, "nodes arcs" + " zones" * traffic)
     for node in _array(graph["nodes"]):
         _keys(node, "id position capacity")
-        validate_definition(_thaw({k: v for k, v in node.items() if v is not None}), "explicitNode")
+        _define("explicitNode", {key: value for key, value in node.items() if value is not None})
     for arc in _array(graph["arcs"]):
-        _keys(arc, "source target speed_limit" + " passing" * traffic, "length" * traffic)
-        validate_definition(_thaw({k: v for k, v in arc.items() if v is not None}), "explicitArc")
+        _keys(arc, "source target speed_limit" + passing, "length" * traffic)
+        _define("explicitArc", {key: value for key, value in arc.items() if value is not None})
     for zone in _array(graph["zones"]) if traffic else ():
         _keys(zone, "id capacity hold_back members")
-        validate_definition(zone["id"], "id")
-        validate_definition(zone["capacity"], "capacity")
-        if type(zone["hold_back"]) is not bool:
-            raise LayoutError("invalid zone hold_back")
+        _define("id", zone["id"])
+        _define("capacity", zone["capacity"])
+        _require(type(zone["hold_back"]) is bool, "invalid zone hold_back")
         for member in _array(zone["members"]):
-            _strings([member] if isinstance(member, str) else _array(member))
-            if not isinstance(member, str) and len(member) != 2:
-                raise LayoutError("invalid zone member")
+            _strings([member] if isinstance(member, str) else _array(member, 2))
 
 
 def _settle(data: Any, *, check: bool) -> Any:
@@ -479,13 +419,13 @@ class ResolvedLayout:
     # Every field is immutable once preparation finished (frozen values and automatic layer, a frozen graph, a
     # sealed dependency closure, names read at preparation), so a bundle built late, after the run or from another
     # thread, describes the layout as prepared; the lock makes concurrent first reads get the same bundle.
-    values: Any
-    auto: Any
-    network: Any
-    closure: Any
-    stage_records: Any
-    required_paths: Any
-    diagnostics: Any
+    values: ResolvedValues
+    auto: AutoLayer
+    network: ResolvedNetwork
+    closure: DependencyClosure
+    stage_records: Mapping[str, Any]
+    required_paths: tuple[RequiredPathResult, ...]
+    diagnostics: tuple[LayoutDiagnostic, ...]
     explicitly_named: frozenset[str]
     _lock: Any = field(default_factory=Lock, init=False, repr=False, compare=False)
 
@@ -639,29 +579,7 @@ def _version(values: Any, targets: Iterable[TargetMetadata]) -> str:
     return "1.1" if any(traffic_fields(patch) for patch in patches) else "1.0"
 
 
-def finalize_layout(prepared: Any) -> ResolvedLayout:
-    """Build the :class:`ResolvedLayout` of a finished preparation. Called by :meth:`Layout.prepare`.
-
-    Args:
-        prepared: The record of the preparation: its values, automatic placement, network, dependency record,
-            stage records, required paths, diagnostics and explicitly named entities.
-
-    Returns:
-        The result, whose bundle is built on first read.
-    """
-    return ResolvedLayout(
-        prepared.values,
-        prepared.auto,
-        prepared.network,
-        prepared.closure,
-        prepared.stage_records,
-        prepared.required_paths,
-        prepared.diagnostics,
-        prepared.explicitly_named,
-    )
-
-
-def _build_bundle(prepared: Any) -> LayoutBundle:
+def _build_bundle(prepared: ResolvedLayout) -> LayoutBundle:
     """The bundle of a prepared layout, with its hashes."""
     values, auto, network = prepared.values, prepared.auto, prepared.network
     version = _version(values, auto.targets.values())
@@ -707,7 +625,6 @@ def validate_file_eligibility(
     explicitly_named: frozenset[str],
     definitions: set[str],
     replay: bool = False,
-    resolver: Any = resolve_layers,
 ) -> tuple[LayoutDiagnostic, ...]:
     """Source eligibility shared by fresh preparation and saved-file replacement.
 
@@ -733,12 +650,32 @@ def validate_file_eligibility(
             and not isinstance(leaf.value, (Mapping, tuple))
         ):
             file_paths.setdefault(path[1], []).append(path)
-    empty_file = FileLayer({"schema_version": "1.0"})
     file_version = values.bundle.file_layer.data["schema_version"]
-    for entity_id in values.bundle.file_layer.data.get("placements", {}):
+    empty_file = FileLayer({"schema_version": "1.0"})
+
+    def alone(
+        entity_id: str, query: DependencyQuery, file_layer: FileLayer, views: dict[int, ResolvedValues]
+    ) -> ResolvedValues:
+        """The layers of one entity, with the code patches that `query` saw and `file_layer`; kept in `views`.
+
+        A selection consumes the membership and the predicate flags of its members, so the rest of the model is left
+        out."""
+        if query.code_count not in views:
+            patches = [
+                (stage, patch) for index, stage, patch in code_placements.get(entity_id, ()) if index < query.code_count
+            ]
+            kind = query.targets.get(entity_id)
+            views[query.code_count] = resolve_layers(
+                patches, file_layer, targets={} if kind is None else {entity_id: kind}, final=True
+            )
+        return views[query.code_count]
+
+    for entity_id, file_placement in values.bundle.file_layer.data.get("placements", {}).items():
         if entity_id in definitions or entity_id not in values.targets or entity_id in explicitly_named:
             continue
         prefix = ("placements", entity_id)
+        own_file = {"schema_version": file_version, "placements": {entity_id: file_placement}}
+        file_alone = FileLayer(own_file) if replay else empty_file
         physical_paths = []
         predicate_paths = []
         structural_override = False
@@ -752,25 +689,7 @@ def validate_file_eligibility(
             elif kind == "selection" and path == ("placements",):
                 observation = query.observed
                 if replay:
-                    if query.code_count not in current_views:
-                        patches = tuple(
-                            (stage, patch)
-                            for index, stage, patch in code_placements.get(entity_id, ())
-                            if index < query.code_count
-                        )
-                        target_kind = query.targets.get(entity_id)
-                        current_views[query.code_count] = resolver(
-                            patches,
-                            FileLayer(
-                                {
-                                    "schema_version": file_version,
-                                    "placements": {entity_id: values.bundle.file_layer.data["placements"][entity_id]},
-                                }
-                            ),
-                            targets={} if target_kind is None else {entity_id: target_kind},
-                            final=True,
-                        )
-                    observation = evaluate_query(current_views[query.code_count], query.descriptor)
+                    observation = evaluate_query(alone(entity_id, query, file_alone, current_views), query.descriptor)
                 flags = observation["flags"].get(entity_id)
                 if flags is not None:
                     if query.descriptor["predicate"] == "obstacle":
@@ -779,25 +698,9 @@ def validate_file_eligibility(
                         predicate_paths.append((*prefix, "ports"))
                         for port in flags["ports"]:
                             predicate_paths.extend(((*prefix, "ports", port), (*prefix, "ports", port, "connector")))
-                # A selection consumes this target's membership/predicate flags,
-                # not visual descendants. Replay only its code placement prefix;
-                # the once-built index avoids remerging the whole model per target.
-                if query.code_count not in baseline_views:
-                    patches = tuple(
-                        (stage, patch)
-                        for index, stage, patch in code_placements.get(entity_id, ())
-                        if index < query.code_count
-                    )
-                    target_kind = query.targets.get(entity_id)
-                    baseline_views[query.code_count] = resolver(
-                        patches,
-                        empty_file,
-                        targets={} if target_kind is None else {entity_id: target_kind},
-                        final=True,
-                    )
                 baseline = normalized_query(
                     query.descriptor,
-                    evaluate_query(baseline_views[query.code_count], query.descriptor),
+                    evaluate_query(alone(entity_id, query, empty_file, baseline_views), query.descriptor),
                     origin=query.origin,
                     targets=query.targets,
                 )["observed"]
@@ -880,10 +783,7 @@ def reresolve_presentation(bundle: LayoutBundle, file_patch: Mapping[str, Any]) 
     data = bundle.to_dict()
     stages = data["layers"]["code"]
     closure = DependencyClosure.from_dict(data["dependencies"])
-    targets = {
-        key: TargetMetadata.from_dict({k: v for k, v in value.items() if k != "explicitly_named"})
-        for key, value in data["targets"].items()
-    }
+    targets = _targets(data["targets"])
     kinds = {key: target.kind for key, target in targets.items()}
     explicit = resolve_layers(stages, file_layer, targets=kinds, final=True)
     generated_diagnostics = validate_file_eligibility(

@@ -3,7 +3,7 @@ from typing import Any, cast
 import pytest
 
 from simulatte.layout.layers import FileLayer, resolve_layers
-from simulatte.layout.network import generate_base_network
+from simulatte.layout.network import _enabled_graph, generate_base_network
 from simulatte.layout.refs import Address
 from simulatte.layout.types import LayoutLimits
 
@@ -15,10 +15,15 @@ def values(network, grid=None, placements=None):
     if placements is not None:
         data["placements"] = placements
     return resolve_layers(
-        (("declaration", data),),
+        (("declaration", FileLayer(data).data),),
         FileLayer({"schema_version": "1.0"}),
         targets={k: v["kind"] for k, v in (placements or {}).items()},
     )
+
+
+def traversals(network):
+    """For each enabled node of `network`, its traversals: a target and the edge taken."""
+    return _enabled_graph(network)[2]
 
 
 def test_closed_lattice_and_direction():
@@ -27,7 +32,7 @@ def test_closed_lattice_and_direction():
     )
     assert len(network.nodes) == 9
     assert len(network.edges) == 12
-    assert sum(map(len, network.adjacency.values())) == 24
+    assert sum(map(len, traversals(network).values())) == 24
     assert next(iter(network.nodes)) == Address({"kind": "lattice", "i": -1, "j": -1})
     with pytest.raises(TypeError):
         cast(Any, network.nodes)[None] = None
@@ -65,14 +70,14 @@ def test_eight_neighbors_direction_and_disabled_definitions(direction, expected)
     )
     network = generate_base_network(data, limits=LayoutLimits())
     assert len(network.edges) == 6
-    assert sum(map(len, network.adjacency.values())) == expected
+    assert sum(map(len, traversals(network).values())) == expected
     assert all(n.capacity == 3 for n in network.nodes.values())
     assert all(e.speed_limit == 2 for e in network.edges.values())
     disabled = generate_base_network(
         values({"type": "lattice", "bounds": [0, 0, 1, 1], "enabled": False}, {"dx": 1, "dy": 1}), limits=LayoutLimits()
     )
     assert len(disabled.edges) == 4
-    assert not any(disabled.adjacency.values())
+    assert not any(traversals(disabled).values())
 
 
 def test_empty_lattice_bounds_and_missing_inputs():
@@ -163,7 +168,7 @@ def test_explicit_effective_snapshot_and_disabled_blocker_metadata():
         "blocked": {"wall": {"position": [0, 0, 0], "width": 1, "depth": 1, "rotation": 0}},
     }
     disabled = generate_base_network(values(data), limits=LayoutLimits())
-    assert not any(disabled.adjacency.values())
+    assert not any(traversals(disabled).values())
     assert next(iter(disabled.nodes.values())).blockers == ("blocked:wall",)
     assert next(iter(disabled.edges.values())).blockers == ("blocked:wall",)
 
@@ -198,7 +203,7 @@ def test_explicit_direction_deduplication_and_limits():
     ]
     result = generate_base_network(values({"type": "explicit", "nodes": nodes, "arcs": arcs}), limits=LayoutLimits())
     assert len(result.edges) == 2
-    assert sum(map(len, result.adjacency.values())) == 2
+    assert sum(map(len, traversals(result).values())) == 2
     for limits, message in [
         (LayoutLimits(max_nodes=1), "max_nodes"),
         (LayoutLimits(max_directed_arcs=1), "max_directed_arcs"),

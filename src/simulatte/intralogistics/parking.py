@@ -225,4 +225,4 @@ class ParkingArea(OnNode, Entity, kind="parking_area"):
         return f"ParkingArea(name={self.name!r}, node={node}, capacity={self._resource.capacity})"
 
 
-register_kind(ComponentKind("parking_area", nodes=("node",), placement="centred"))
+register_kind(ComponentKind("parking_area", nodes=("node",)))

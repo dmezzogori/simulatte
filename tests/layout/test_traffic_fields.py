@@ -71,7 +71,9 @@ def explicit_patch(arcs: list[dict[str, Any]], nodes: list[tuple[str, float, flo
 
 
 def resolve(patch: dict[str, Any], *, limits: LayoutLimits = LayoutLimits(), version: str = "1.1"):
-    values = resolve_layers((("declare", {"schema_version": version, **patch}),), FileLayer({"schema_version": "1.0"}))
+    values = resolve_layers(
+        (("declare", FileLayer({"schema_version": version, **patch}).data),), FileLayer({"schema_version": "1.0"})
+    )
     return resolve_network(values, DependencyClosure(), limits=limits)
 
 
@@ -344,27 +346,29 @@ def test_passing_on_connectors():
         (
             (
                 "declare",
-                {
-                    "schema_version": "1.1",
-                    **explicit_patch(
-                        [{"source": "A", "target": "B", "direction": "both"}], [("A", 0, 0), ("B", 10, 0)]
-                    ),
-                    "placements": {
-                        "m": {
-                            "kind": "server",
-                            "position": [0, 3, 0],
-                            "rotation": 0,
-                            "footprint": {"width": 2, "depth": 2},
-                            "ports": {
-                                "out": {
-                                    "position": [0, -1, 0],
-                                    "approach": [0, -1, 0],
-                                    "connector": {"passing": True, "target": {"kind": "explicit", "id": "A"}},
-                                }
-                            },
-                        }
-                    },
-                },
+                FileLayer(
+                    {
+                        "schema_version": "1.1",
+                        **explicit_patch(
+                            [{"source": "A", "target": "B", "direction": "both"}], [("A", 0, 0), ("B", 10, 0)]
+                        ),
+                        "placements": {
+                            "m": {
+                                "kind": "server",
+                                "position": [0, 3, 0],
+                                "rotation": 0,
+                                "footprint": {"width": 2, "depth": 2},
+                                "ports": {
+                                    "out": {
+                                        "position": [0, -1, 0],
+                                        "approach": [0, -1, 0],
+                                        "connector": {"passing": True, "target": {"kind": "explicit", "id": "A"}},
+                                    }
+                                },
+                            }
+                        },
+                    }
+                ).data,
             ),
         ),
         FileLayer({"schema_version": "1.0"}),
@@ -1121,7 +1125,7 @@ def test_a_zone_needs_members():
 def test_a_zone_can_be_unset_by_a_later_layer():
     code = {"schema_version": "1.1", **explicit_patch([], zones={"z": {"members": [{"kind": "explicit", "id": "A"}]}})}
     file = FileLayer({"schema_version": "1.1", "network": {"zones": {"z": {"$unset": True}}}})
-    values = resolve_layers((("declare", code),), file)
+    values = resolve_layers((("declare", FileLayer(code).data),), file)
     assert resolve_network(values, DependencyClosure(), limits=LayoutLimits()).zones == ()
 
 

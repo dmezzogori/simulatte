@@ -107,12 +107,10 @@ A component kind added by a layer of your own registers how the layout binds it 
 | `nodes` | `()` | the names of the fields bound from node handles, such as `("node",)` |
 | `graph` | `False` | true for a component that holds the network's graph |
 | `relocate` | `False` | true for a component whose node changes during the run, as a vehicle's does; it requires `nodes=("node",)` |
-| `placement` | `None` | leave it out: see below |
 | `outline` | `None` | leave it out: see below |
 
-The three automatic rules of this page, `"beside"`, `"centred"` and `"outlined"`, belong to the kinds of the
-table at the top. `placement` and `outline` exist for those kinds, and `register_kind` raises `ValueError` for
-a kind of your own that names one. Give a component of your own kind its position with
-[`env.layout.place`](#overriding).
+The three automatic rules of this page belong to the kinds of the table at the top. `outline` exists for those
+kinds, and `register_kind` raises `ValueError` for a kind of your own that gives one. Give a component of your own
+kind its position with [`env.layout.place`](#overriding).
 
 Registering the same kind again with equal arguments does nothing; with different ones it raises `ValueError`.

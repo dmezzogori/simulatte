@@ -14,27 +14,6 @@ from .schema import layout_version
 from .types import LayoutLimits
 
 
-def _check_depth(text: str, limit: int) -> None:
-    # Check before json.loads, which can exhaust its recursion limit first.
-    depth, quoted, escaped = 0, False, False
-    for char in text:
-        if quoted:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                quoted = False
-        elif char == '"':
-            quoted = True
-        elif char in "[{":
-            depth += 1
-            if depth > limit + 1:  # root is depth zero, as in parse_patch
-                raise LayoutError(f"max_nesting exceeded ({limit})", code="schema-error")
-        elif char in "]}":
-            depth -= 1
-
-
 def _object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result = {}
     for key, value in pairs:
@@ -62,10 +41,11 @@ def parse_layout(raw: bytes, *, limits: LayoutLimits = LayoutLimits()) -> FileLa
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise LayoutError("layout JSON must be UTF-8", code="schema-error") from exc
-    _check_depth(text, limits.max_nesting)
     try:
         data = json.loads(text, object_pairs_hook=_object, parse_constant=_constant)
-    except (ValueError, RecursionError) as exc:
+    except RecursionError as exc:  # deeper than the reader can nest; FileLayer checks the limit on the rest
+        raise LayoutError(f"max_nesting exceeded ({limits.max_nesting})", code="schema-error") from exc
+    except ValueError as exc:
         if isinstance(exc, LayoutError):
             raise
         raise LayoutError(f"invalid layout JSON: {exc}", code="schema-error") from exc

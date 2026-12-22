@@ -673,19 +673,11 @@ class PlacementDefaults:
         placeable: Whether the entity has a place on the floor.
         auto_position: Whether the automatic placement gives it a position.
         footprint: The footprint, or ``None`` for an entity with no place.
-        rotation: The rotation, in degrees.
-        ports: The ports, by name.
-        obstacle: Whether the entity is an obstacle of the network.
-        visual: The presentation values.
     """
 
     placeable: bool
     auto_position: bool
     footprint: Footprint | None
-    rotation: float = 0
-    ports: Mapping[str, Port] = field(default_factory=lambda: MappingProxyType({}))
-    obstacle: bool = False
-    visual: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
 
 
 @lru_cache(maxsize=256)  # a pure function of its arguments, called once per target and per placement

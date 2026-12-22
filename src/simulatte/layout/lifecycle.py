@@ -1,15 +1,14 @@
-"""Pure preparation coordinator, shared by the eventual Environment/Layout facade.
+"""The preparation of a layout: when it may be declared, read and attached to, and the order of its steps.
 
-Hooks perform compilation and binding; this module never schedules simulation work.
-Target attachment must be reported by the host, whose registry remains authoritative.
+This module never schedules simulation work. The layout reports the attachment of its targets; the registry of the
+environment remains authoritative.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from enum import StrEnum
-from contextlib import nullcontext
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .dependencies import MISSING, DependencyClosure, evaluate_query
 from .errors import LayoutError, LayoutNotReady, diagnostic_context
@@ -17,6 +16,9 @@ from .layers import FileLayer, ResolvedValues, resolve_layers
 from .refs import GraphRef, NodeRef, PortRef, ValueRef
 from .schema import layout_version
 from .stages import BindContext, StageContext, StageSpec, ordered_stages
+
+if TYPE_CHECKING:
+    from .layout import Layout
 
 
 class PreparationState(StrEnum):
@@ -31,47 +33,17 @@ class PreparationState(StrEnum):
 class PreparationCoordinator:
     """Enforce declaration, stage, graph-barrier and closure lifetime contracts.
 
-    ``network_builder(values, closure)`` returns a compiled result; ``graph_of``
-    explicitly extracts its concrete graph. ``validate(coordinator)`` may return
-    the final presentation-filled ResolvedValues. ``bind(coordinator)`` runs
-    built-in binders before custom binders. ``finalize(coordinator)`` builds the
-    published object after closure sealing. Host code supplies ``node_resolver``
-    and records concrete endpoint/connectivity data through ``closure.bind``.
+    `layout` does the work of the steps: it builds the network, validates the result and fills the presentation,
+    binds the components (before the hooks of ``on_bind``) and makes the published object once the closure is sealed.
     """
 
-    def __init__(
-        self,
-        env: Any,
-        *,
-        file_layer: FileLayer | None = None,
-        owner: object | None = None,
-        host: Any = None,
-        network_builder: Callable[[ResolvedValues, DependencyClosure], Any] | None = None,
-        graph_of: Callable[[Any], Any] | None = None,
-        node_resolver: Callable[[NodeRef | PortRef], Any] | None = None,
-        node_identity: Callable[[Any], Any] | None = None,
-        validate: Callable[[PreparationCoordinator], ResolvedValues | None] | None = None,
-        bind: Callable[[PreparationCoordinator], None] | None = None,
-        finalize: Callable[[PreparationCoordinator], Any] | None = None,
-        target_provider: Callable[[], Mapping[str, str]] | None = None,
-        binding_guard: Callable[[], Any] | None = None,
-    ) -> None:
-        self.env = env
-        self.owner = self if owner is None else owner
-        self.host = self if host is None else host
-        self.file_layer = file_layer or FileLayer({"schema_version": "1.0"})
+    def __init__(self, layout: Layout, file_layer: FileLayer) -> None:
+        self.layout = layout
+        self.env = layout.env
+        self.file_layer = file_layer
         self.closure = DependencyClosure()
         self.state = PreparationState.DECLARING
         self.active_context: StageContext | None = None
-        self._network_builder = network_builder
-        self._graph_of = graph_of or (lambda result: result)
-        self._node_resolver = node_resolver
-        self._node_identity = node_identity
-        self._validate = validate
-        self._bind = bind
-        self._finalize = finalize
-        self._target_provider = target_provider
-        self._binding_guard = binding_guard or nullcontext
         self._stages: list[StageSpec] = []
         self._binders: list[StageSpec] = []
         self._code: list[tuple[str, Mapping[str, Any]]] = []
@@ -112,14 +84,14 @@ class PreparationCoordinator:
         }
 
     def _resolve(self, *, final: bool = False) -> ResolvedValues:
-        targets = self._target_provider() if final and self._target_provider else self._targets
-        return resolve_layers(self._code, self.file_layer, targets=targets, final=final, code_checked=True)
+        targets = self.layout._targets() if final else self._targets
+        return resolve_layers(self._code, self.file_layer, targets=targets, final=final)
 
     def ref(self, *path: str) -> ValueRef:
-        return ValueRef(self.owner, tuple(path))
+        return ValueRef(self.layout, tuple(path))
 
     def graph(self) -> GraphRef:
-        return GraphRef(self.owner)
+        return GraphRef(self.layout)
 
     def _mutable(self, *, registration: bool = False) -> None:
         allowed = (
@@ -131,7 +103,7 @@ class PreparationCoordinator:
             )
 
     def _owner(self, ref: ValueRef | GraphRef | NodeRef | PortRef) -> None:
-        if ref.owner is not self.owner:
+        if ref.owner is not self.layout:
             raise LayoutError("foreign layout reference", code="foreign-handle")
 
     def stage(self, name: str, *, reads: Sequence[ValueRef | GraphRef], after: Sequence[str] = ()) -> Callable:
@@ -234,12 +206,12 @@ class PreparationCoordinator:
 
     def _network_view(self, values: ResolvedValues) -> ResolvedValues:
         """Compiler candidates are actual attachments/definitions, never pending code ids."""
-        targets = self._target_provider() if self._target_provider else self._targets
+        targets = self.layout._targets()
         bundle = values.bundle
-        if values.at(("network",), explicit=True).state != "present":
+        if values.at(("network",)).state != "present":
             # No network is declared: the view is small and only asked for once or twice, so nothing is kept (keeping
             # the targets of a model of thousands of servers would cost more than resolving again).
-            return resolve_layers(bundle.code_stages, bundle.file_layer, targets=targets, final=True, code_checked=True)
+            return resolve_layers(bundle.code_stages, bundle.file_layer, targets=targets, final=True)
         stages, items = bundle.code_stages, tuple(targets.items())
         # Preparation asks for the view twice with the same layers and targets (building the network, then checking the
         # changes): the second ask gets the first's answer, which is immutable. The patches are compared by identity.
@@ -254,7 +226,7 @@ class PreparationCoordinator:
                 and all(a is b for a, b in zip(last_stages, stages))
             ):
                 return last_view
-        view = resolve_layers(stages, bundle.file_layer, targets=targets, final=True, code_checked=True)
+        view = resolve_layers(stages, bundle.file_layer, targets=targets, final=True)
         self._last_view = (stages, bundle.file_layer, items, view)
         return view
 
@@ -272,7 +244,7 @@ class PreparationCoordinator:
                         path=("placements",),
                         stage=self._stage,
                     )
-        changed = self.closure.changed(candidate, network_values=network_values, allow_network_extensions=True)
+        changed = self.closure.changed(candidate, network_values=network_values)
         if changed:
             raise LayoutError(
                 f"physical dependency is frozen: {changed}",
@@ -287,9 +259,7 @@ class PreparationCoordinator:
     def _freeze_stage(self) -> None:
         self._frozen.update(path for path, owner in self._owners.items() if owner == self._stage)
         # File-only physical specifications belong to stage zero as well.
-        self._frozen.update(
-            (key,) for key in ("grid", "network") if self.values.at((key,), explicit=True).state == "present"
-        )
+        self._frozen.update((key,) for key in ("grid", "network") if self.values.at((key,)).state == "present")
 
     def check_grant(self, context: StageContext, ref: ValueRef) -> None:
         self._owner(ref)
@@ -336,7 +306,7 @@ class PreparationCoordinator:
             raise LayoutNotReady(
                 "no declared/resolved network", code="missing-handle", path=("network",), stage=context.spec.name
             )
-        return self._graph_of(self.network)
+        return self.layout._graph_of(self.network)
 
     def read_node(self, context: BindContext, ref: NodeRef | PortRef) -> Any:
         self._owner(ref)
@@ -347,16 +317,11 @@ class PreparationCoordinator:
                 path=("network",),
                 stage=context.spec.name,
             )
-        if self._node_resolver is None or self._node_identity is None:
-            raise LayoutNotReady(
-                "node resolver is not installed", code="lifecycle-error", path=("network",), stage=context.spec.name
-            )
-        value = self._node_resolver(ref)
+        node = self.layout._resolve_node(ref)
         self.closure.bind(
-            f"{context.spec.name}:{ref.address.encoded_id}",
-            {"address": ref.to_dict(), "endpoint": self._node_identity(value)},
+            f"{context.spec.name}:{ref.address.encoded_id}", {"address": ref.to_dict(), "endpoint": node.id}
         )
-        return value
+        return node
 
     def _run(self, spec: StageSpec, *, binding: bool = False) -> None:
         context = BindContext(self, spec) if binding else StageContext(self, spec)
@@ -369,7 +334,7 @@ class PreparationCoordinator:
                     self._owner(ref)
                     if isinstance(ref, ValueRef):
                         self.check_grant(context, ref)
-                        if self.values.at(ref.path, explicit=True).state == "present":
+                        if self.values.at(ref.path).state == "present":
                             self.closure.read(self.values, ref.path)
                         else:
                             self.closure.record(self.values, ref.path)
@@ -392,9 +357,8 @@ class PreparationCoordinator:
         with self.closure.network_queries():
             self.closure.record(self._network_values, ("network",), kind="variant")
             self.closure.record(self._network_values, ("grid",), kind="presence")
-            if self._network_builder is not None:
-                self.network = self._network_builder(self._network_values, self.closure)
-                self._check_failure()
+            self.network = self.layout._build_network(self._network_values, self.closure)
+            self._check_failure()
 
     def prepare(self) -> Any:
         if self.state is PreparationState.FINALIZED:
@@ -423,20 +387,18 @@ class PreparationCoordinator:
                 self._build_network()
             self.state = PreparationState.VALIDATING
             self.values = self._resolve(final=True)
-            if self._validate is not None:
-                self.values = self._validate(self) or self.values
-                self._check_failure()
+            self.values = self.layout._validate(self)
+            self._check_failure()
             self._check_changes(self.values)
             self.closure.extend_network(self.values)
             self.state = PreparationState.BINDING
-            with self._binding_guard():
-                if self._bind is not None:
-                    self._bind(self)
-                    self._check_failure()
+            with self.env._scheduling_blocked():
+                self.layout._bind()
+                self._check_failure()
                 for spec in self._binders:
                     self._run(spec, binding=True)
             self.closure.seal()
-            self._result = self._finalize(self) if self._finalize else self.values
+            self._result = self.layout._finalize(self)
             self._check_failure()
             self.state = PreparationState.FINALIZED
             return self._result

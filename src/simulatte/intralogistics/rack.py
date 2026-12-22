@@ -455,4 +455,4 @@ def _outline(rack: Rack, nodes: Mapping[str, tuple[str, ...]], geometry: Network
     return outline_box(origin, heading, along, across)
 
 
-register_kind(ComponentKind("rack", nodes=("aisle",), placement="outlined", outline=_outline))
+register_kind(ComponentKind("rack", nodes=("aisle",), outline=_outline))

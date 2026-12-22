@@ -1,7 +1,8 @@
-"""Immutable snapshots of conservative, built-in static routing sources."""
+"""Immutable snapshots of conservative, built-in static routing sources, and the components of a directed graph."""
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -18,6 +19,58 @@ def id_key(value: str) -> bytes:
         return value.encode("utf-8")
     except UnicodeEncodeError as exc:
         raise LayoutError("topology ids must be nonempty UTF-8 strings") from exc
+
+
+def predecessors_of[K](successors: Mapping[K, Iterable[K]]) -> dict[K, list[K]]:
+    """The reverse of a directed graph given by the successors of each of its nodes."""
+    predecessors: dict[K, list[K]] = {node: [] for node in successors}
+    for node, targets in successors.items():
+        for target in targets:
+            predecessors[target].append(node)
+    return predecessors
+
+
+def reached[K](starts: Iterable[K], neighbours: Callable[[K], Iterable[K]]) -> list[list[K]]:
+    """For each of `starts` that no earlier one reached, itself and the nodes it reaches that no earlier one did."""
+    seen: set[K] = set()
+    groups = []
+    for start in starts:
+        if start in seen:
+            continue
+        seen.add(start)
+        group = [start]
+        for node in group:
+            for neighbour in neighbours(node):
+                if neighbour not in seen:
+                    seen.add(neighbour)
+                    group.append(neighbour)
+        groups.append(group)
+    return groups
+
+
+def strong_components[K](successors: Mapping[K, Iterable[K]], predecessors: Mapping[K, Iterable[K]]) -> list[list[K]]:
+    """The strongly connected components of a directed graph, each before the ones it leads to.
+
+    This is Kosaraju's algorithm with a stack of its own: a long chain does not meet Python's recursion limit.
+    """
+    seen: set[K] = set()
+    finished = []
+    for start in successors:
+        if start in seen:
+            continue
+        seen.add(start)
+        stack = [(start, iter(successors[start]))]
+        while stack:
+            node, children = stack[-1]
+            for child in children:
+                if child not in seen:
+                    seen.add(child)
+                    stack.append((child, iter(successors[child])))
+                    break
+            else:
+                finished.append(node)
+                stack.pop()
+    return reached(reversed(finished), predecessors.__getitem__)
 
 
 def _sequences(value: Any) -> tuple[tuple[str, ...], ...]:

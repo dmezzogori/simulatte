@@ -43,7 +43,7 @@ def _eligible(values: ResolvedValues, path: Path) -> None:
 def _selection(values: ResolvedValues, path: Path, predicate: str) -> dict[str, Any]:
     if predicate not in ("obstacle", "connector"):
         raise LayoutError(f"unknown schema predicate: {predicate}")
-    leaf = values.at(path, explicit=True)
+    leaf = values.at(path)
     candidates = leaf.value if leaf.state == "present" else {}
     if not isinstance(candidates, Mapping):
         raise LayoutError("selection requires a mapping collection")
@@ -55,13 +55,13 @@ def _selection(values: ResolvedValues, path: Path, predicate: str) -> dict[str, 
     for key in sorted(candidates):
         item_path = (*path, key)
         if predicate == "obstacle":
-            flag = values.at((*item_path, "obstacle"), explicit=True)
+            flag = values.at((*item_path, "obstacle"))
             flags[key] = {"state": flag.state, "value": flag.value}
             match = flag.state == "present" and flag.value is True
         else:
-            ports = values.at((*item_path, "ports"), explicit=True)
+            ports = values.at((*item_path, "ports"))
             port_flags = {
-                name: values.at((*item_path, "ports", name, "connector"), explicit=True).state
+                name: values.at((*item_path, "ports", name, "connector")).state
                 for name in sorted(port_members.get(key, ()))
             }
             flags[key] = {"state": ports.state, "ports": port_flags}
@@ -74,7 +74,7 @@ def _selection(values: ResolvedValues, path: Path, predicate: str) -> dict[str, 
 def evaluate_query(values: ResolvedValues, descriptor: Mapping[str, Any]) -> dict[str, Any]:
     """Evaluate saved data without running model callbacks or inspecting source identity."""
     path = tuple(descriptor["path"])
-    leaf = values.at(path, explicit=True)
+    leaf = values.at(path)
     kind = descriptor["kind"]
     if kind == "selection":
         return _selection(values, path, descriptor["predicate"])
@@ -87,20 +87,13 @@ def evaluate_query(values: ResolvedValues, descriptor: Mapping[str, Any]) -> dic
         return {"state": leaf.state, "members": members}
     if kind != "value":
         raise LayoutError(f"unknown dependency query: {kind}")
-    eligible = all(
-        item.source is None or item.source.kind != "auto"
-        for candidate, item in values.explicit_leaves.items()
-        if candidate[: len(path)] == path
-    )
-    # Optional absence is evaluated before auto fill, just as the original read was.
-    if leaf.state != "present" and "default" in descriptor:
-        eligible = True
     unset = [
         list(candidate[len(path) :])
         for candidate, item in sorted(values.explicit_leaves.items())
         if candidate[: len(path)] == path and item.state == "unset"
     ]
-    return {"state": leaf.state, "value": normalize(leaf.value, path), "eligible": eligible, "unset": unset}
+    # A recorded value comes from the code or the file: reading an automatic one is an error (`_eligible`).
+    return {"state": leaf.state, "value": normalize(leaf.value, path), "eligible": True, "unset": unset}
 
 
 @dataclass(frozen=True)
@@ -159,7 +152,7 @@ class DependencyClosure:
 
     def read(self, values: ResolvedValues, path: Path, *, default: Any = MISSING) -> Any:
         path = tuple(path)
-        leaf = values.at(path, explicit=True)
+        leaf = values.at(path)
         if default is not MISSING:
             default = _freeze(normalize(_data(default), path))
         if self._sealed:
@@ -169,12 +162,12 @@ class DependencyClosure:
             if leaf.state == "present" or default is MISSING:
                 _eligible(values, path)
             if leaf.state != "present" and default is MISSING:
-                return values.require(path, explicit=True)
+                return values.require(path)
             self.record(values, path, **({"default": _data(default)} if default is not MISSING else {}))
         if leaf.state == "present":
             return _freeze(normalize(leaf.value, path))
         if default is MISSING:
-            return values.require(path, explicit=True)
+            return values.require(path)
         return _freeze(default)
 
     def covers(self, path: Path) -> bool:
@@ -229,14 +222,14 @@ class DependencyClosure:
         values: ResolvedValues,
         *,
         network_values: ResolvedValues | None = None,
-        allow_network_extensions: bool = False,
     ) -> tuple[Path, ...]:
-        """Use a separately authoritative compiler view during staged preparation."""
+        """The paths whose value in `values` is not the recorded one; new members that a network selection does not
+        select are no change. The queries of the network compiler read `network_values`, its own view, when given."""
         changed = set()
         for query in self._queries:
             view = network_values if query.origin == "network" and network_values is not None else values
             current = evaluate_query(view, query.descriptor)
-            if current != _thaw(query.observed) and not (allow_network_extensions and self._extension(query, current)):
+            if current != _thaw(query.observed) and not self._extension(query, current):
                 changed.add(tuple(query.descriptor["path"]))
         return tuple(sorted(changed))
 
@@ -250,19 +243,6 @@ class DependencyClosure:
             ) != normalized_query(query.descriptor, query.observed, origin=query.origin, targets=query.targets):
                 changed.add(tuple(query.descriptor["path"]))
         return tuple(sorted(changed))
-
-    def physical_data(self) -> dict[str, Any]:
-        """Hash payload before numeric normalization; omit replay/source metadata.
-
-        Identical queries from different saved stage views have identical effective
-        identity, while their separate snapshots remain available in ``to_dict``.
-        """
-        unique = {}
-        for query in self._queries:
-            item = {"descriptor": _thaw(query.descriptor), "observed": _thaw(query.observed)}
-            key = json.dumps(item, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-            unique[key] = item
-        return {"queries": [unique[key] for key in sorted(unique)], "bindings": _thaw(self._bindings)}
 
     def to_dict(self) -> dict[str, Any]:
         return {

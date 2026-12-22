@@ -94,7 +94,7 @@ class StageContext:
         self._coordinator = coordinator
         self.spec = spec
         self.env = coordinator.env
-        self.layout = coordinator.host
+        self.layout = coordinator.layout
 
     def _check(self) -> None:
         if self._coordinator.active_context is not self:
