@@ -21,8 +21,8 @@ from simpy.core import StopSimulation
 
 from simulatte._wire import FrozenMap, Wire, freeze
 from simulatte.digest import Fingerprint, SemanticDigest
-from simulatte.entities import KINDS, EntityRegistry, base_kinds
-from simulatte.events import DomainEvent, Event, EventBus, LogEvent, Op, RunFailed, validate_event
+from simulatte.entities import EntityRegistry, validate_event
+from simulatte.events import DomainEvent, Event, EventBus, LogEvent, RunFailed
 from simulatte.failures import Diagnosis, RunFailure, fail
 from simulatte.logsinks import LEVELS, HistorySink, JsonSink, LogSink, SQLiteSink, TextSink
 from simulatte.provenance import (
@@ -230,14 +230,7 @@ class Environment(simpy.Environment):
         elif event.deltas.ops:
             raise ValueError(f"{type(event).__name__} is not a DomainEvent and cannot carry deltas")
         if self._debug:
-            validate_event(
-                event,
-                entity_kind=self._entity_kind,
-                check_lifecycle=self._check_lifecycle_op,
-                collection_of=self._field_collection,
-                in_schema=self._in_schema,
-                base_kinds=base_kinds,
-            )
+            validate_event(event, self.entities)
         object.__setattr__(event, "t", self._now)
         object.__setattr__(event, "seq", self._seq)
         self._seq += 1
@@ -250,39 +243,6 @@ class Environment(simpy.Environment):
     def debug_mode(self) -> bool:
         """Whether the environment validates events and subscribers (the ``debug`` constructor argument)."""
         return self._debug
-
-    def _entity_kind(self, entity_id: str) -> str | None:
-        """Kind of the live entity `entity_id`, or None when unknown (debug validation of touches)."""
-        return self.entities.kind_of(entity_id)
-
-    def _in_schema(self, entity_id: str, field: str) -> bool:
-        """Whether `field` is declared in the state schema of the live entity's kind, whatever its wire type (debug)."""
-        kind = self.entities.kind_of(entity_id)
-        schema = None if kind is None else KINDS.get(kind)
-        return schema is not None and field in schema
-
-    def _field_collection(self, entity_id: str, field: str) -> str | None:
-        """``"list"``, ``"map"`` or ``"scalar"`` for a declared field of a live entity; None otherwise (debug)."""
-        kind = self.entities.kind_of(entity_id)
-        schema = None if kind is None else KINDS.get(kind)
-        if schema is None or field not in schema:
-            return None
-        spec = schema[field]
-        if spec.collection is not None:
-            return spec.collection
-        if spec.wire_type == "array":  # a whole array or map value: the list or map operations replay on it
-            return "list"
-        if spec.wire_type == "map":
-            return "map"
-        return None if spec.wire_type == "any" else "scalar"
-
-    def _check_lifecycle_op(self, op: Op) -> None:
-        """Validate a ``create``/``retire`` operation (debug mode).
-
-        ``create`` is checked against the schema of the kind it names, ``retire`` against the existence of
-        the addressed live entity.
-        """
-        self.entities.check_lifecycle_op(op)
 
     def _probe(self) -> tuple[int, int]:
         """(scheduled SimPy events, RNG draws) for the debug delivery check of the bus."""

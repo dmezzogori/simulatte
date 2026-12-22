@@ -29,12 +29,12 @@ from __future__ import annotations
 
 import dataclasses
 from collections import deque
-from collections.abc import Callable, Iterator, Mapping, MutableMapping, MutableSequence, MutableSet
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, ClassVar, Literal, TypeAlias, TypeVar, dataclass_transform
 
-from simulatte._wire import FrozenMap, Wire, escape_key, exact_int, freeze, wire_equal
+from simulatte._wire import FrozenMap, Wire, escape_key, freeze, wire_equal
 
 __all__ = [
     "CATALOG",
@@ -57,7 +57,6 @@ __all__ = [
     "check_op_shape",
     "event_type",
     "matches_wire_type",
-    "validate_event",
 ]
 
 Op: TypeAlias = tuple[Any, ...]
@@ -66,7 +65,6 @@ Op: TypeAlias = tuple[Any, ...]
 Handler: TypeAlias = Callable[[Any], object]
 """A bus subscriber: called with each matching event."""
 
-FIELD_OPS = frozenset({"set", "insert", "remove", "move", "put", "delete"})
 LIFECYCLE_OWNERS: Mapping[str, str] = MappingProxyType({"create": "entity.created", "retire": "entity.retired"})
 """The only event type allowed to carry each lifecycle operation."""
 
@@ -718,107 +716,6 @@ def _split_union(text: str) -> list[str]:
             start = i + 1
     parts.append(text[start:].strip())
     return parts
-
-
-# ---------------------------------------------------------------------------------------------------------
-# Debug validation
-# ---------------------------------------------------------------------------------------------------------
-
-
-def validate_event(
-    event: Event,
-    *,
-    entity_kind: Callable[[str], str | None],
-    check_lifecycle: Callable[[Op], None],
-    collection_of: Callable[[str, str], str | None] | None = None,
-    in_schema: Callable[[str, str], bool] | None = None,
-    base_kinds: Callable[[str], tuple[str, ...]] | None = None,
-) -> None:
-    """Validate `event` against the catalog (debug mode).
-
-    Checks that the type is registered, that each payload value matches its declared wire type and
-    nullability, that payload values and delta operations are deep-immutable wire values (tuples and
-    :class:`FrozenMap`, never lists, dicts or other mutable containers), that field
-    operations target ``(kind, field)`` pairs declared in ``touches`` for the addressed entity's kind or, for a field
-    of that kind's schema (`in_schema` tells; a field of wire type ``any`` is in it), for one of the kinds `base_kinds`
-    gives for it (the kinds its entity class derives from; skipped when `entity_kind` does not know the addressed
-    entity), that every operation has the shape the trace writer's replay requires (:func:`check_op_shape`, with
-    `collection_of` telling list, map and scalar fields apart), and that ``create``/``retire`` are carried only by
-    ``entity.created``/``entity.retired``. `check_lifecycle` is called for each lifecycle operation so that the entity
-    registry can check it against kind schemas and live entities.
-    Errors name the event type.
-    """
-    cls = type(event)
-    name = cls.__dict__.get("type_name")
-    if name is None:
-        raise TypeError(f"{cls.__name__} is not registered with @event_type")
-    entry = CATALOG.get(name)
-    for info in entry.fields:
-        _check_value(name, info, getattr(event, info.name))
-    touches = cls.touches
-    ops = event.deltas.ops
-    _check_immutable(f"{name}: the delta operations", ops)
-    for op in ops:
-        try:
-            check_op_shape(op, collection_of)
-        except (TypeError, ValueError) as exc:
-            raise type(exc)(f"{name}: {exc}") from exc
-        op_name = op[0]
-        if op_name in FIELD_OPS:
-            kind = entity_kind(op[1])
-            if kind is not None and op[2] not in touches.get(kind, ()):
-                own = in_schema is not None and in_schema(op[1], op[2])  # a field of the entity's own schema
-                bases = base_kinds(kind) if base_kinds is not None and own else ()
-                if not any(op[2] in touches.get(base, ()) for base in bases):
-                    raise ValueError(f"{name}: {op_name} on {kind}.{op[2]} is outside the declared touches")
-        else:  # create or retire: check_op_shape rejected unknown operations
-            owner = LIFECYCLE_OWNERS[op_name]
-            if name != owner:
-                raise ValueError(f"{name}: only {owner} may carry {op_name!r} entity operations")
-            check_lifecycle(op)
-
-
-def _check_value(event_name: str, info: FieldInfo, value: object) -> None:
-    if value is None:
-        if not info.nullable:
-            raise TypeError(f"{event_name}.{info.name} is not nullable")
-        return
-    if not matches_wire_type(info.wire_type, value):
-        raise TypeError(f"{event_name}.{info.name} expects {info.wire_type}, got {type(value).__name__}")
-    _check_immutable(f"{event_name}.{info.name}", value)
-
-
-def _check_immutable(where: str, value: object) -> None:
-    """Raise unless `value` is a deep-immutable wire value.
-
-    Scalars (subclasses of ``str``, ``int`` and ``float`` included), tuples and :class:`FrozenMap` with ``str`` keys
-    are accepted; lists, dicts, sets and other mutable containers raise `TypeError`, as does anything that is not a
-    wire value; integers outside +/-(2**53 - 1) raise `OverflowError`. Calls no user code (subclasses are read through
-    the base type's methods).
-    """
-    stack: list[object] = [value]
-    while stack:
-        item = stack.pop()
-        t = type(item)
-        if item is None or t is str or t is bool or t is float:
-            continue
-        if issubclass(t, int):
-            freeze(exact_int(item))  # ty: ignore[invalid-argument-type]  # OverflowError outside the safe range
-        elif issubclass(t, (str, float)):
-            continue
-        elif issubclass(t, tuple):
-            stack.extend(tuple.__getitem__(item, slice(None)))
-        elif issubclass(t, FrozenMap):
-            data: dict[Any, object] = item._data  # ty: ignore[missing-attribute]
-            if not all(type(key) is str for key in data):
-                raise TypeError(f"{where}: map keys must be str")
-            stack.extend(data.values())
-        elif issubclass(t, (MutableMapping, MutableSequence, MutableSet, bytearray)):
-            raise TypeError(
-                f"{where} holds a mutable {t.__name__}; event contents must be immutable (use a tuple or a FrozenMap)"
-            )
-        else:
-            raise TypeError(f"{where} holds {t.__name__}, which is not a wire value")
 
 
 def matches_wire_type(wire_type: str, value: object) -> bool:
