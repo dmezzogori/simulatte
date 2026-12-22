@@ -20,8 +20,9 @@ from simulatte.intralogistics.control import Trigger, raise_on, register_rules
 from simulatte.intralogistics.events import TruckArrived, TruckDeparted
 from simulatte.intralogistics.pallet import POSITION_FIELDS, Holder, Operation, Phase, Position, Service, remove_pallet
 from simulatte.intralogistics.speed import KinematicProfile
-from simulatte.layout.auto import facility_direction, outline_box
+from simulatte.layout.auto import facility_direction, heading_of, outline_box
 from simulatte.layout.binding import ComponentKind, OnNode, node_input, register_kind
+from simulatte.layout.types import is_finite_number
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -38,10 +39,6 @@ if TYPE_CHECKING:
 __all__ = ["Dock", "Truck"]
 
 register_rules(("no_pick_up",))
-
-
-def _real(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 class Dock(OnNode, Entity, kind="dock"):
@@ -85,7 +82,7 @@ class Dock(OnNode, Entity, kind="dock"):
         if env.activated:
             raise RuntimeError("Dock: a dock is built before activation")
         for field, value in (("length", length), ("width", width)):
-            if not (_real(value) and value > 0):
+            if not (is_finite_number(value) and value > 0):
                 raise ValueError(f"Dock {name!r}: {field} must be finite and positive, got {value!r}")
         self.env = env
         self.name = name
@@ -400,13 +397,7 @@ def _outline(dock: Dock, nodes: Mapping[str, tuple[str, ...]], geometry: Network
     bed's length, across from half the bed's width to the right of it to half to the left."""
     (node_id,) = nodes["node"]
     origin = geometry.positions[node_id]
-    ux, uy = facility_direction(node_id, geometry)
-    if uy == 0:
-        heading = 0.0 if ux > 0 else 180.0
-    elif ux == 0:
-        heading = 90.0 if uy > 0 else 270.0
-    else:
-        heading = math.degrees(math.atan2(uy, ux)) % 360
+    heading = heading_of(*facility_direction(node_id, geometry))
     return outline_box(origin, heading, (0.0, dock.length), (-dock.width / 2, dock.width / 2))
 
 

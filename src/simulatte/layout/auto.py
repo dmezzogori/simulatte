@@ -197,6 +197,17 @@ def auto_algorithm(targets: Iterable[TargetMetadata]) -> str:
     return AUTO_ALGORITHMS[level]
 
 
+def heading_of(dx: Fraction | float, dy: Fraction | float) -> float:
+    """The heading in degrees, from 0 to less than 360, of the vector (`dx`, `dy`), which is not (0, 0); exact for a
+    vector along an axis."""
+    if dy == 0:
+        return 0.0 if dx > 0 else 180.0
+    if dx == 0:
+        return 90.0 if dy > 0 else 270.0
+    heading = math.degrees(math.atan2(float(dy), float(dx))) % 360
+    return 0.0 if heading >= 360 else heading  # a tiny negative angle rounds up to a full turn
+
+
 def unit_vector(heading: float) -> tuple[Fraction, Fraction]:
     """The cosine and the sine of `heading` degrees, exact for a multiple of 90 degrees. `heading` is taken modulo 360,
     and a heading that rounds to 360 there (a tiny negative one, such as ``-1e-16``) is 0. Shared by
@@ -249,14 +260,7 @@ def _outline_frame(outline: Outline) -> tuple[Point, float, float, float]:
     if not width > 0 or not depth > 0:
         raise LayoutError("outline sides must have positive length")
     dx, dy = Fraction(c1.x) - Fraction(c0.x), Fraction(c1.y) - Fraction(c0.y)
-    if dy == 0:
-        rotation = 0.0 if dx > 0 else 180.0
-    elif dx == 0:
-        rotation = 90.0 if dy > 0 else 270.0
-    else:
-        rotation = math.degrees(math.atan2(float(dy), float(dx))) % 360
-        if rotation >= 360:  # a tiny negative angle rounds up to a full turn
-            rotation = 0.0
+    rotation = heading_of(dx, dy)
     centre = Point(
         float(sum((Fraction(corner.x) for corner in outline), Fraction(0)) / 4),
         float(sum((Fraction(corner.y) for corner in outline), Fraction(0)) / 4),

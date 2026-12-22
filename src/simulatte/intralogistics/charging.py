@@ -5,12 +5,10 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from simpy.events import ProcessGenerator
 
-from simulatte._wire import wire_float
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.events import Deltas
 from simulatte.layout.binding import ComponentKind, OnNode, node_input, register_kind
 from simulatte.intralogistics.events import (
-    AgvBatteryChanged,
     ChargingEnded,
     ChargingLeft,
     ChargingRequested,
@@ -324,21 +322,11 @@ class ChargingStation(OnNode, Entity, kind="charging_station"):
         recharge_amount = target_level - battery.level
         if recharge_amount > 0:
             battery.recharge(recharge_amount)
-            self._battery_changed(agv)
+            agv._battery_changed()
 
         occupied = self.env.now - start
         self.total_occupied_time += occupied
         self.total_recharges += 1
-
-    def _battery_changed(self, agv: AGV) -> None:
-        """Emit ``agv.battery_changed`` after a recharge changed the AGV's battery level."""
-        env = self.env
-        battery = agv.battery
-        if battery is not None and env.wants(AgvBatteryChanged):
-            level = wire_float(battery.level)
-            env.emit(
-                AgvBatteryChanged(agv=agv.id, battery=level, deltas=Deltas.build().set(agv.id, "battery", level).done())
-            )
 
 
 register_kind(ComponentKind("charging_station", nodes=("node",), placement="centred"))

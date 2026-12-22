@@ -10,7 +10,6 @@ motion; a type without lift serves level 0 only (rule ``no_lift``).
 
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from fractions import Fraction
@@ -23,10 +22,10 @@ from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.events import Deltas
 from simulatte.intralogistics.control import register_rules
 from simulatte.intralogistics.pallet import POSITION_FIELDS, Holder, Operation, Phase, Position, Service
-from simulatte.layout.auto import outline_box, unit_vector
+from simulatte.layout.auto import heading_of, outline_box, unit_vector
 from simulatte.layout.binding import ComponentKind, node_input, pending, readonly, register_kind
 from simulatte.layout.errors import LayoutError
-from simulatte.layout.types import Point
+from simulatte.layout.types import Point, is_finite_number
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -60,10 +59,6 @@ class RackSlot:
     place: int
     side: RackSide
     level: int
-
-
-def _real(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 class Rack(Holder, Entity, kind="rack"):
@@ -149,7 +144,7 @@ class Rack(Holder, Entity, kind="rack"):
         if not heights:
             raise ValueError(f"Rack {name!r}: levels must have at least one height")
         for height in heights:
-            if not (_real(height) and height >= 0):
+            if not (is_finite_number(height) and height >= 0):
                 raise ValueError(f"Rack {name!r}: a level height must be finite and at least 0, got {height!r}")
         if any(lower >= upper for lower, upper in zip(heights, heights[1:])):
             raise ValueError(f"Rack {name!r}: the level heights must be strictly increasing, got {heights!r}")
@@ -157,9 +152,9 @@ class Rack(Holder, Entity, kind="rack"):
         if chosen not in (("left",), ("right",), _SIDES):
             raise ValueError(f"Rack {name!r}: sides must be 'left', 'right' or both in that order, got {chosen!r}")
         for field, value in (("bay_width", bay_width), ("depth", depth), ("aisle_width", aisle_width)):
-            if not (_real(value) and value > 0):
+            if not (is_finite_number(value) and value > 0):
                 raise ValueError(f"Rack {name!r}: {field} must be finite and positive, got {value!r}")
-        if heading is not None and not _real(heading):
+        if heading is not None and not is_finite_number(heading):
             raise ValueError(f"Rack {name!r}: heading must be finite or None, got {heading!r}")
         self.env = env
         self.name = name
@@ -433,11 +428,7 @@ def _heading(rack: Rack, first: Point, last: Point) -> float:
     if dx == 0 and dy == 0:
         where = "it has one vertical" if rack.verticals == 1 else "its first and last aisle nodes are at one point"
         raise LayoutError(f"Rack {rack.id!r}: {where}, so its heading is not defined; give Rack(heading=...)")
-    if dy == 0:
-        return 0.0 if dx > 0 else 180.0
-    if dx == 0:
-        return 90.0 if dy > 0 else 270.0
-    return math.degrees(math.atan2(float(dy), float(dx))) % 360
+    return heading_of(dx, dy)
 
 
 def _outline(rack: Rack, nodes: Mapping[str, tuple[str, ...]], geometry: NetworkGeometry) -> Outline:
