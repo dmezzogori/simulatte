@@ -136,6 +136,10 @@ def test_interrupt_and_invalid_invocations(tmp_path, capsys):
     with patch.object(m.Coordinator, "start_experiment", interrupt):
         assert main(["experiment", "run", str(path), "--project", root, "--json"]) == 130
     assert envelope(capsys)["status"] == "cancelled"
+    with patch.object(m.Coordinator, "wait_experiment", interrupt):
+        assert main(["experiment", "run", str(path), "--project", root, "--local-slots", "1", "--json"]) == 130
+    paused = envelope(capsys)
+    assert paused["status"] == "paused" and paused["message"].endswith(f"experiment resume {paused['run_id']}")
     assert main(["experiment", "run", str(spec.root / "missing.experiment.json"), "--project", root, "--json"]) == 2
     assert envelope(capsys)["status"] == "validation_failed"
     assert main(["experiment", "run", str(path), "--project", root, "--local-slots", "0", "--json"]) == 2
