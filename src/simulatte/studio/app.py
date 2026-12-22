@@ -5,16 +5,15 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import asdict
+from functools import partial
 import hashlib
 import json
-import mimetypes
-from pathlib import Path
 import re
 import sqlite3
 
 from starlette.applications import Starlette
 from starlette.responses import Response, StreamingResponse
-from starlette.routing import Route, WebSocketRoute
+from starlette.routing import WebSocketRoute
 
 from simulatte.execution import scheduler
 from simulatte.execution.layout_files import read_layout_file, backup_layout, stage_layout
@@ -25,9 +24,9 @@ from simulatte.execution.store import INTERACTIVE, RevisionConflict, StaleAttemp
 from simulatte.layout.io import parse_layout
 from simulatte.layout.layers import FileLayer
 from simulatte.layout.types import LayoutLimits
-from simulatte.studio.auth import SessionAuth, response_headers
+from simulatte.studio.auth import LocalServer, response_headers
 from simulatte.studio.experiments import ExperimentCommands, prefix, replays, run_summary
-from simulatte.studio.http import ImmutableFile, RangeSource, References, parse_range
+from simulatte.studio.http import ImmutableFile, RangeSource, References
 from simulatte.studio.lifecycle import ProjectSession
 from simulatte.studio.websocket import (
     EXPERIMENT_COMMANDS,
@@ -43,12 +42,21 @@ from simulatte.studio.websocket import (
 _RUN_STATES = ("queued", "ready", "result", "cancelled", "failed", "lost", "disk_full", "validation_failed")
 
 
-class StudioServer(SessionAuth):
+def _json(value, status=200, headers=None):
+    return Response(
+        json.dumps(json_values(value), allow_nan=False),
+        status_code=status,
+        media_type="application/json",
+        headers={**response_headers(), **(headers or {})},
+    )
+
+
+class StudioServer(LocalServer):
+    methods = ("GET", "HEAD", "PUT")
+
     def __init__(self, coordinator, port, static, *, timeout=None, configure=None, watcher=None, workers_error=None):
-        super().__init__(port, mode="studio")
+        super().__init__(port, static, mode="studio")
         self.coordinator = coordinator
-        self.static = Path(static)
-        self.allowed = set(json.loads((self.static / "manifest.json").read_text(encoding="utf-8"))["assets"])
         self.timeout = timeout
         self.progress = None
         self._unbound_layout = None
@@ -59,10 +67,18 @@ class StudioServer(SessionAuth):
         self.commands = asyncio.Lock()
         self.http_commands = CommandCache()
         self.hub = ConnectionHub(self, self.command, self.state)
+        # A parameter takes the rest of the path: its endpoint, not the router, refuses a wrong address.
         self.app = Starlette(
             routes=[
                 WebSocketRoute("/ws", self.hub.handle),
-                Route("/{path:path}", self.request, methods=["GET", "HEAD", "PUT"]),
+                self.route("/bootstrap", self.bootstrap, query=True),
+                self.api("/api/state", self.get_state),
+                self.api("/api/references/{identity:path}", self.get_reference),
+                self.api("/api/prefix/{address:path}", self.get_prefix),
+                self.api("/api/layout", partial(self.put_layout, save=True), methods=("PUT",)),
+                self.api("/api/layout/validate", partial(self.put_layout, save=False), methods=("PUT",)),
+                self.api("/api/{path:path}", self.unknown),
+                self.route("/{path:path}", self.asset),
             ],
             lifespan=self.lifespan,
         )
@@ -487,118 +503,76 @@ class StudioServer(SessionAuth):
 
         return RangeSource(files, length, authorize=authorize), f'"{attempt}:{generation}:{length}:{digest}"'
 
-    async def request(self, request):
-        headers = response_headers()
+    def refuse(self, message, status, headers=None):
+        return _json({"error": message}, status, headers)
 
-        def response(value, status=200):
-            return Response(
-                json.dumps(json_values(value), allow_nan=False),
-                status_code=status,
-                media_type="application/json",
-                headers=headers,
-            )
+    def api(self, path, endpoint, *, methods=("GET", "HEAD")):
+        """A route for a browser with the session secret, where the errors of ``endpoint`` become the answers below."""
 
-        if not self.headers_valid(request, require_origin=request.method == "PUT"):
-            return response({"error": "Invalid host or origin"}, 403)
-        path = request.path_params["path"]
-        if path == "bootstrap" and request.method != "PUT":
-            return self.bootstrap(request)
-        if request.url.query:
-            return response({"error": "Unknown resource"}, 404)
-        if path.startswith("api/"):
-            if not self.authenticated(request):
-                return response({"error": "Open a fresh terminal link"}, 403)
+        async def answered(request):
             try:
-                if path == "api/state" and request.method in ("GET", "HEAD"):
-                    return response(await asyncio.to_thread(self.snapshot))
-                if path.startswith("api/references/") and request.method in ("GET", "HEAD"):
-                    identity = path.removeprefix("api/references/")
-                    data = self.references.get(identity)
-                    headers.update({"ETag": f'"{identity}"', "Content-Length": str(len(data))})
-                    if request.method == "HEAD":
-                        return Response(media_type="application/json", headers=headers)
-                    return StreamingResponse(
-                        (data[offset : offset + (1 << 20)] for offset in range(0, len(data), 1 << 20)),
-                        media_type="application/json",
-                        headers=headers,
-                    )
-                if path.startswith("api/prefix/") and request.method in ("GET", "HEAD"):
-                    pieces = path.split("/")
-                    if len(pieces) != 4:
-                        raise KeyError("Unknown prefix")
-                    source, etag = await asyncio.to_thread(self._range_source, *pieces[2:])
-                    if request.headers.get("if-match", etag) != etag:
-                        return response({"error": "Trace identity changed"}, 412)
-                    try:
-                        start, end, status = parse_range(request.headers.get("range"), source.length)
-                    except ValueError:
-                        headers["Content-Range"] = f"bytes */{source.length}"
-                        return response({"error": "Invalid range"}, 416)
-                    await asyncio.to_thread(source.validate, start, end)
-                    headers.update(
-                        {
-                            "ETag": etag,
-                            "Content-Length": str(end - start + 1),
-                            "Accept-Ranges": "bytes",
-                            "Content-Type": "application/octet-stream",
-                        }
-                    )
-                    if status == 206:
-                        headers["Content-Range"] = f"bytes {start}-{end}/{source.length}"
-                    if request.method == "HEAD":
-                        return Response(status_code=status, headers=headers)
-                    return StreamingResponse(source.chunks(start, end), status_code=status, headers=headers)
-                if path in ("api/layout", "api/layout/validate") and request.method == "PUT":
-                    for name in ("x-simulatte-command", "x-simulatte-revision"):
-                        if len(request.headers.getlist(name)) != 1:
-                            raise ValueError("Layout PUT requires unique command and revision headers")
-                    raw = bytearray()
-                    async for chunk in request.stream():
-                        if len(raw) + len(chunk) > LayoutLimits().max_file_bytes:
-                            return response({"error": "Layout byte limit exceeded"}, 413)
-                        raw.extend(chunk)
-                    layer = parse_layout(bytes(raw)).to_dict()
-                    message = {
-                        "id": request.headers.get("x-simulatte-command", ""),
-                        "revision": json.loads(request.headers.get("x-simulatte-revision", "null")),
-                        "body": layer,
-                    }
-                    if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", message["id"]) is None:
-                        raise ValueError("Layout PUT requires a command id")
-                    if path.endswith("/validate"):
-                        # Read-only, so it takes no lock: run.cancel does not wait while the model builds its preview.
-                        return response(
-                            await self._outcome(asyncio.to_thread(self._validate_layout, message["revision"], layer))
-                        )
-                    # A retry repeats the id and the content, and gets the outcome of the first request.
-                    async with self.commands:
-                        result = self.http_commands.get(message)
-                        if result is None:
-                            result = await asyncio.to_thread(self._write_layout, message["revision"], layer)
-                            self.http_commands.put(message, result)
-                    return response(result)
+                return await endpoint(request)
             except StaleAttempt:
-                return response({"error": "Provisional trace was invalidated"}, 410)
+                return self.refuse("Provisional trace was invalidated", 410)
             except RevisionConflict:
                 current = self.coordinator.store.current_revision()
-                return response(
+                return _json(
                     {"error": "revision_conflict", "revision": None if current is None else asdict(current)}, 409
                 )
             except KeyError:
-                return response({"error": "Reference unavailable; resynchronize state"}, 410)
+                return self.refuse("Reference unavailable; resynchronize state", 410)
             except (ValueError, TypeError, OSError) as error:
-                return response({"error": str(error)[:4096]}, 400)
-            return response({"error": "Unknown resource"}, 404)
-        name = path or "index.html"
-        if request.method == "PUT" or name not in self.allowed or ".." in Path(name).parts:
-            return response({"error": "Unknown resource"}, 404)
-        asset = self.static / name
-        if not asset.resolve().is_relative_to(self.static.resolve()):
-            return response({"error": "Unknown resource"}, 404)
-        data = asset.read_bytes()
-        headers["Content-Length"] = str(len(data))
-        return Response(
-            data if request.method == "GET" else b"",
-            media_type=mimetypes.guess_type(name)[0] or "application/octet-stream",
-            headers=headers,
-        )
+                return self.refuse(str(error)[:4096], 400)
+
+        return self.route(path, answered, methods=methods, locked="Open a fresh terminal link")
+
+    async def unknown(self, request):
+        return self.refuse("Unknown resource", 404)
+
+    async def get_state(self, request):
+        return _json(await asyncio.to_thread(self.snapshot))
+
+    async def get_reference(self, request):
+        identity = request.path_params["identity"]
+        data = self.references.get(identity)
+        headers = {**response_headers(), "ETag": f'"{identity}"', "Content-Length": str(len(data))}
+        if request.method == "HEAD":
+            return Response(media_type="application/json", headers=headers)
+        chunks = (data[offset : offset + (1 << 20)] for offset in range(0, len(data), 1 << 20))
+        return StreamingResponse(chunks, media_type="application/json", headers=headers)
+
+    async def get_prefix(self, request):
+        attempt, _, generation = request.path_params["address"].partition("/")
+        source, etag = await asyncio.to_thread(self._range_source, attempt, generation)
+        if request.headers.get("if-match", etag) != etag:
+            return self.refuse("Trace identity changed", 412)
+        raw = request.headers.get("range")
+        return await self.ranged(request, raw, source.length, etag, source.chunks, validate=source.validate)
+
+    async def put_layout(self, request, *, save):
+        for name in ("x-simulatte-command", "x-simulatte-revision"):
+            if len(request.headers.getlist(name)) != 1:
+                raise ValueError("Layout PUT requires unique command and revision headers")
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > LayoutLimits().max_file_bytes:
+                return self.refuse("Layout byte limit exceeded", 413)
+            raw.extend(chunk)
+        layer = parse_layout(bytes(raw)).to_dict()
+        message = {
+            "id": request.headers["x-simulatte-command"],
+            "revision": json.loads(request.headers["x-simulatte-revision"]),
+            "body": layer,
+        }
+        if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", message["id"]) is None:
+            raise ValueError("Layout PUT requires a command id")
+        if not save:
+            # Read-only, so it takes no lock: run.cancel does not wait while the model builds its preview.
+            return _json(await self._outcome(asyncio.to_thread(self._validate_layout, message["revision"], layer)))
+        # A retry repeats the id and the content, and gets the outcome of the first request.
+        async with self.commands:
+            result = self.http_commands.get(message)
+            if result is None:
+                result = await asyncio.to_thread(self._write_layout, message["revision"], layer)
+                self.http_commands.put(message, result)
+        return _json(result)

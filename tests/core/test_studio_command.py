@@ -55,7 +55,7 @@ def test_uvicorn_configuration_uses_bounded_backend_explicitly():
 def test_studio_serving_lifecycle_and_terminal_link(tmp_path, monkeypatch, capsys, browser, opened):
     import io
     import sys
-    from simulatte.studio import command
+    from simulatte.studio import command, server
     from tests.execution.test_coordinator import project
 
     spec = project(tmp_path)
@@ -68,7 +68,7 @@ def test_studio_serving_lifecycle_and_terminal_link(tmp_path, monkeypatch, capsy
     stdin = io.StringIO("ignored\nlink\n")
     monkeypatch.setattr(stdin, "isatty", lambda: browser)
     monkeypatch.setattr(sys, "stdin", stdin)
-    monkeypatch.setattr(command.webbrowser, "open", lambda link: opened)
+    monkeypatch.setattr(server.webbrowser, "open", lambda link: opened)
     seen = []
 
     class Server:
@@ -86,7 +86,7 @@ def test_studio_serving_lifecycle_and_terminal_link(tmp_path, monkeypatch, capsy
             self.target()
 
     monkeypatch.setattr(command.uvicorn, "Server", Server)
-    monkeypatch.setattr(command, "threading", SimpleNamespace(Thread=Thread))
+    monkeypatch.setattr(server, "threading", SimpleNamespace(Thread=Thread))
     monkeypatch.setenv("SIMULATTE_WORKERS", str(tmp_path / "missing-workers.toml"))
     command.serve_studio(args)
     assert len(seen) == 1
