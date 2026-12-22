@@ -56,11 +56,11 @@ from simulatte.execution.snapshot import (
 )
 from simulatte.execution.bootstrap_remote import RUNTIME_MISSING, UV_MISSING
 from simulatte.execution.ssh import BootstrapError, SshTransport
-from simulatte.execution.scheduler import Scheduler, report as _report, run_status as _run_status
+from simulatte.execution.scheduler import VARYING, Scheduler, report as _report, run_status as _run_status
 from simulatte.execution.slots import SlotConfig, remote_slots
 from simulatte.execution.staging import RemoteStepError, provision, stage_blob
 from simulatte.execution.store import INTERACTIVE, RunStore, StaleAttempt, RevisionConflict, _blob, _read, _remove
-from simulatte.execution.transport import LocalTransport
+from simulatte.execution.transport import LocalTransport, receive_for
 from simulatte.layout.identity import layout_hash
 from simulatte.layout.io import load_layout
 from simulatte.model import ParameterSchema, validate_parameters
@@ -105,6 +105,28 @@ def _disk_full(error):
     return (isinstance(error, OSError) and error.errno in (errno.ENOSPC, errno.EDQUOT)) or (
         isinstance(error, sqlite3.Error) and "full" in str(error).lower()
     )
+
+
+def _reported_status(kind, details):
+    """The terminal status of an attempt that its worker ended with ``error`` or ``cancelled``."""
+    code = details.get("code")
+    if kind == "cancelled":
+        return "cancelled"
+    if code == "disk_full":
+        return "disk_full"
+    refused = details.get("phase") in ("preparing", "inspecting", "ready")
+    return "validation_failed" if refused and code not in ("timeout", "runtime_changed") else "failed"
+
+
+def _failure(error):
+    """The terminal status and the details of an attempt that ended with ``error`` on this side."""
+    details = {"message": str(error)[:4096]}
+    if isinstance(error, RemoteStepError):
+        # uv_missing, stage_mismatch, provisioning_failed, worker_capabilities, runtime_mismatch...
+        return "disk_full" if error.code == "disk_full" else "failed", {**error.details, **details}
+    if isinstance(error, BootstrapError):
+        details["code"] = error.code  # uv_missing, runtime_missing, bootstrap_failed...
+    return "disk_full" if _disk_full(error) else "lost" if isinstance(error, WorkerLost) else "failed", details
 
 
 def selected_model(metadata):
@@ -208,39 +230,6 @@ class Coordinator:
             self.store.close()
             raise
 
-    # The interactive slot's actor state, under the names Studio's lifecycle uses.
-    @property
-    def _pending(self) -> _Job | None:
-        return self._actors[INTERACTIVE].pending
-
-    @_pending.setter
-    def _pending(self, job):
-        self._actors[INTERACTIVE].pending = job
-
-    @property
-    def _current(self) -> _Job | None:
-        return self._actors[INTERACTIVE].current
-
-    @_current.setter
-    def _current(self, job):
-        self._actors[INTERACTIVE].current = job
-
-    @property
-    def _worker(self):
-        return self._actors[INTERACTIVE].worker
-
-    @_worker.setter
-    def _worker(self, worker):
-        self._actors[INTERACTIVE].worker = worker
-
-    @property
-    def _thread(self):
-        return self._actors[INTERACTIVE].thread
-
-    @_thread.setter
-    def _thread(self, thread):
-        self._actors[INTERACTIVE].thread = thread
-
     def _local_transport(self):
         return LocalTransport.start(self.runtime.root, external_roots=self.distribution_roots)
 
@@ -284,13 +273,7 @@ class Coordinator:
             raise ValueError("Run store is unavailable for reproduction")
         with RunStore.open(root / ".simulatte") as store:
             request = store.request(identity)
-            with store._transaction() as db:
-                row = db.execute(
-                    "SELECT manifest FROM snapshots WHERE id=? AND kind='preparation'", (identity,)
-                ).fetchone()
-            if row is None:
-                raise ValueError("Captured preparation is unavailable for this request")
-            data = _read(row[0])["project"]
+            data = store.preparation(identity)["project"]
         project: Any = {**data, "root": root}
         return cls(ProjectSpec(**project), reference=request.model)
 
@@ -433,15 +416,6 @@ class Coordinator:
                 self._preview_lock.release()
                 self._preview_done.set()
 
-    def make_request(
-        self, prepared: PreparedModel, *, parameters=None, seed=0, stopping=None, level="full", kpis=()
-    ) -> ExecutionRequest:
-        request = self._build_request(
-            prepared, parameters=parameters, seed=seed, stopping=stopping, level=level, kpis=kpis
-        )
-        self._remember(prepared, request)
-        return request
-
     @staticmethod
     def _build_request(prepared, *, parameters=None, seed=0, stopping=None, level="full", kpis=()):
         selected = selected_model(prepared.metadata)
@@ -467,23 +441,8 @@ class Coordinator:
             "project": {**asdict(prepared.snapshot.source.project), "root": str(self.project.root)},
         }
 
-    def _remember(self, prepared, request):
-        manifest = self._preparation_manifest(prepared, request)
-        with self.store._transaction() as db:
-            if prepared.revision != self.store._current_revision(db):
-                raise RevisionConflict("Prepared model belongs to an obsolete revision")
-            db.execute(
-                "INSERT OR REPLACE INTO snapshots VALUES (?,?,?)", (request_id(request), "preparation", _blob(manifest))
-            )
-
     def _preparation(self, request):
-        with self.store._transaction() as db:
-            row = db.execute(
-                "SELECT manifest FROM snapshots WHERE id=? AND kind='preparation'", (request_id(request),)
-            ).fetchone()
-        if row is None:
-            raise ValueError("Captured preparation is unavailable for this request")
-        manifest = _read(row[0])
+        manifest = self.store.preparation(request_id(request))
         if ExecutionRequest.from_dict(manifest["request"]) != request:
             raise ValueError("Captured preparation request mismatch")
         if request.runtime["trusted_runtime_hash"] != self.runtime.content_hash:
@@ -538,17 +497,9 @@ class Coordinator:
 
     def _stop(self, key, reason, details=None):
         """Revoke an attempt and ask its slot's child to stop; ``False`` when it was no longer active."""
-        event, details = reason, details or {}
         with self._condition:
-            try:
-                self.store.revoke(key, reason, details=details or None)
-            except StaleAttempt:
+            if not self._record_failure(key, reason, details or {}):
                 return False
-            except (OSError, sqlite3.Error) as error:
-                event = "disk_full" if _disk_full(error) else "failed"
-                details = {"message": str(error)[:4096], "index_terminal_state": "not_durable"}
-                self._fatal = ExecutionFailure(key, event, details)
-                self._pending = None
             for actor in self._actors.values():
                 if actor.current is not None and actor.current.key == key and actor.worker is not None:
                     try:
@@ -557,21 +508,22 @@ class Coordinator:
                         pass  # The actor will close the failed transport.
                 if actor.pending is not None and actor.pending.key == key:
                     actor.pending = None
-            self._condition.notify_all()
-        self._emit(event, key, details)
         return True
 
-    def _fail_admission(self, error):
-        """A scheduler failure leaves durable state uncertain: close admission for all slots."""
+    def _fail_admission(self, error, key=None):
+        """Close admission for all slots after a failure that leaves the stored state uncertain, and announce it.
+
+        An index that cannot be written keeps no trace of the failure: this coordinator holds it in memory and claims
+        no terminal state for the attempt ``key``, which startup recovery marks as lost.
+        """
         status = "disk_full" if _disk_full(error) else "failed"
         details = {"message": str(error)[:4096]}
         if isinstance(error, (OSError, sqlite3.Error)):
             details["index_terminal_state"] = "not_durable"
         with self._condition:
-            self._fatal = ExecutionFailure(None, status, details)
-            self._pending = None
-            self._condition.notify_all()
-        self._emit(status, None, details)
+            self._fatal = ExecutionFailure(key, status, details)
+            self._actors[INTERACTIVE].pending = None
+        self._emit(status, key, details)
 
     def wait(self, key, *, timeout=None):
         deadline = None if timeout is None else time.monotonic() + timeout
@@ -732,19 +684,16 @@ class Coordinator:
             return False
 
     def _record_failure(self, key, status, details):
+        """End an attempt without a result; ``False`` when it was no longer active."""
         try:
             self.store.revoke(key, status, details=details)
         except StaleAttempt:
-            return
+            return False
         except (OSError, sqlite3.Error) as error:
-            # If the index itself is unwritable, retain a bounded live failure.
-            # Never claim durable terminal state; startup recovery marks it lost.
-            status = "disk_full" if _disk_full(error) else "failed"
-            details = {"message": str(error)[:4096], "index_terminal_state": "not_durable"}
-            with self._condition:
-                self._fatal = ExecutionFailure(key, status, details)
-                self._pending = None
-        self._emit(status, key, details)
+            self._fail_admission(error, key)
+        else:
+            self._emit(status, key, details)
+        return True
 
     def _send(self, worker, kind, body, *, key):
         try:
@@ -833,7 +782,7 @@ class Coordinator:
         template = {
             name: value
             for name, value in expanded.requests[(0, 0, min(runtimes))].to_dict().items()
-            if name not in ("layout_hash", "parameters", "seed", "runtime")
+            if name not in VARYING
         }
         preparation = {
             "revision": asdict(prepared.revision),
@@ -986,9 +935,8 @@ class SlotActor:
         self.thread = threading.Thread(target=self._loop, name=f"simulatte-slot-{slot}", daemon=True)
 
     def _start_worker(self, python: str | None = None):
-        if self.worker is not None and python is not None and python != self.python:
-            self.worker.close()  # One Python request per supervisor and environment.
-            self.worker = None
+        if python is not None and python != self.python:
+            self._close_worker()  # One Python request per supervisor and environment.
         if self.worker is None:
             try:
                 self.worker = self.transport_factory() if python is None else self.transport_factory(python=python)
@@ -1085,9 +1033,7 @@ class SlotActor:
         return worker, body
 
     def _run_job(self, job):
-        c = self.coordinator
-        key = job.key
-        receiver = None
+        c, key = self.coordinator, job.key
         snapshot_path = c.store.root / "staging" / key.attempt_id / "snapshot"
         self._reached = False
         try:
@@ -1120,168 +1066,14 @@ class SlotActor:
             c.store.require_active(key)
             self._reached = True  # From here a result may exist: a re-dispatch keeps this request.
             c._send(worker, "inspect" if inspect else "run", body, key=key)
-            ready = None
-            last_cursor = None
-            cancelled = False
-            acknowledged = False
-            while True:
-                active = c._active(key)
-                if not active and not cancelled:
-                    c._send(worker, "cancel", {}, key=key)
-                    cancelled = True
-                try:
-                    message = worker.receive(0.1)
-                except TimeoutError:
-                    if time.monotonic() - worker.channel.last_heartbeat >= 5:
-                        raise WorkerLost("Worker heartbeat lost")
-                    continue
-                except OSError as error:
-                    raise WorkerLost("Worker transport closed") from error
-                if (message.envelope["request_id"], message.envelope["attempt_id"], message.envelope["generation"]) != (
-                    key.request_id,
-                    key.attempt_id,
-                    key.generation,
-                ):
-                    # A heartbeat only says that the worker is alive: an idle one names no attempt, and one of the
-                    # previous attempt can arrive after its end.
-                    if message.type == "heartbeat":
-                        continue
-                    raise ValueError("Worker message belongs to another assignment")
-                if message.type in ("error", "cancelled"):
-                    if job.preview is not None and message.type == "cancelled" and acknowledged:
-                        job.preview["complete"] = True
-                    if active:
-                        details = _plain(message.body)
-                        status = (
-                            "cancelled"
-                            if message.type == "cancelled"
-                            else "disk_full"
-                            if details.get("code") == "disk_full"
-                            else "failed"
-                            if details.get("code") in ("timeout", "runtime_changed")
-                            else "validation_failed"
-                            if details.get("phase") in ("preparing", "inspecting", "ready")
-                            else "failed"
-                        )
-                        c._record_failure(key, status, details)
-                    return
-                if not active:
-                    if message.type in ("result", "model_info"):
-                        return
-                    continue
-                if message.type in ("trace_chunk", "artifact_fragment"):
-                    receipt = receiver.receive(
-                        _plain(message.body["segment"]), _plain(message.body["fragment_offset"]), message.payload
-                    )
-                    c._send(worker, "ack", asdict(receipt), key=key)
-                    if receipt.segment_complete and message.type == "trace_chunk":
-                        prefix = receiver.prefix()
-                        assert prefix is not None
-                        from simulatte.execution.cursor_hint import committed_cursor
-
-                        if not receipt.duplicate:
-                            last_cursor = committed_cursor(
-                                receiver.segment_path(receipt.id),
-                                first=message.body["segment"]["offset"] == 0,
-                                previous=last_cursor,
-                            )
-                        c._emit(
-                            "trace_available",
-                            key,
-                            {
-                                "generation": prefix.generation,
-                                "length": prefix.length,
-                                "sha256": prefix.sha256,
-                                "last_cursor": last_cursor,
-                            },
-                        )
-                elif message.type == "ready":
-                    if inspect or ready is not None:
-                        raise ValueError("Unexpected duplicate readiness")
-                    ready = _plain(message.body)
-                elif message.type == "model_info":
-                    if not inspect:
-                        raise ValueError("Unexpected inspection result")
-                    metadata = c._metadata(receiver, message.body["metadata_ref"], "model-info")
-                    selected_model(metadata)
-                    document = c._document("model-info", metadata)
-                    c.store.complete_inspection(
-                        key,
-                        _plain(message.body["metadata_ref"]),
-                        execution_exited=True,
-                        descendants_cleaned=True,
-                        document=document,
-                    )
-                    c._emit("model_info", key, {"document": document})
-                    return
-                elif message.type == "result":
-                    if inspect or not acknowledged or job.preview is not None:
-                        raise ValueError("Result before acknowledged readiness or from a preview")
-                    data = c._metadata(receiver, message.body["proposal"], "result-proposal")
-                    if data.pop("schema") != 1:
-                        raise ValueError("Unknown result proposal schema")
-                    resolved = data.pop("resolved_manifest")
-                    if resolved.pop("schema") != 1:
-                        raise ValueError("Unknown resolved manifest schema")
-                    proposal = ResultProposal(**data, resolved_manifest=ResolvedManifest(**resolved))
-                    c.store.transition(key, "finalizing")
-                    result = publish(c.store, key, proposal, execution_exited=True, descendants_cleaned=True)
-                    c._emit("result", key, {"attempt_id": result.key.attempt_id})
-                    return
-                elif message.type in ("heartbeat", "diagnostics", "kpi"):
-                    c._emit(message.type, key, message.body)
-                else:
-                    raise ValueError("Unsupported worker notification")
-                if ready is not None and not acknowledged:
-                    try:
-                        resolved = c._metadata(receiver, ready["resolved"], "resolved-manifest")
-                    except KeyError:
-                        continue
-                    prefix = receiver.prefix()
-                    if prefix is None or prefix.length < ready["trace_length"]:
-                        continue
-                    from simulatte.trace import Trace
-
-                    trace = Trace.open(prefix.path)
-                    execution = _plain(trace.execution)
-                    if (
-                        execution is None
-                        or execution["initial"] is None
-                        or execution["initial"]["resolved"] != resolved
-                        or execution["header"]["request_id"] != key.request_id
-                    ):
-                        raise ValueError("Ready metadata differs from durable INITIAL")
-                    c.store.transition(key, "ready")
-                    if job.preview is not None:
-                        if trace.layout is None or not trace.layout.reusable:
-                            raise ValueError("Preview requires a resolved layout")
-                        job.preview["bundle"] = trace.layout
-                        c._send(worker, "cancel", {}, key=key)
-                        cancelled = acknowledged = True
-                        continue
-                    # Presentation views belong to the interactive slot (experiment attempts are pinned).
-                    if self.slot == INTERACTIVE and trace.layout is not None and trace.layout.reusable:
-                        c.store.bind_ready_view(key, trace.layout)
-                    c.store.transition(key, "running")
-                    c._send(worker, "ready_ack", {}, key=key)
-                    acknowledged = True
-                    c._emit("ready", key, ready)
+            self._follow(job, worker, receiver, inspect)
         except StaleAttempt:
-            if self.worker is not None:
-                self.worker.close()
-                self.worker = None
+            self._close_worker()
         except Exception as error:
             if isinstance(error, WorkerUnreachable):
                 self._unreachable = str(error)[:4096]
             if c._active(key):
-                status = "disk_full" if _disk_full(error) else "lost" if isinstance(error, WorkerLost) else "failed"
-                details = {"message": str(error)[:4096]}
-                if isinstance(error, RemoteStepError):
-                    # uv_missing, stage_mismatch, provisioning_failed, worker_capabilities, runtime_mismatch...
-                    details = {**error.details, "message": str(error)[:4096]}
-                    status = "disk_full" if error.code == "disk_full" else "failed"
-                elif isinstance(error, BootstrapError):
-                    details["code"] = error.code  # uv_missing, runtime_missing, bootstrap_failed...
+                status, details = _failure(error)
                 diagnostics = getattr(self.worker, "diagnostics", None)
                 if self.kind == "uv" and diagnostics is not None:
                     tail = diagnostics.tail("stderr")[-4096:].decode("utf-8", errors="replace").strip()
@@ -1290,9 +1082,7 @@ class SlotActor:
                 c._record_failure(key, status, details)
             # A receiver/preflight/protocol failure must contain the child before
             # accepting another assignment. No automatic retry of this request.
-            if self.worker is not None:
-                self.worker.close()
-                self.worker = None
+            self._close_worker()
         finally:
             if snapshot_path.exists():
                 try:
@@ -1301,6 +1091,130 @@ class SlotActor:
                     c._emit("cleanup_error", key, {"message": str(error)[:4096]})
             with c._condition:
                 c._condition.notify_all()
+
+    def _close_worker(self):
+        if self.worker is not None:
+            self.worker.close()
+            self.worker = None
+
+    def _follow(self, job, worker, receiver, inspect):
+        """Answer the worker's messages until the attempt ends."""
+        c, key = self.coordinator, job.key
+        ready = None
+        cancelled = acknowledged = False
+        while True:
+            active = c._active(key)
+            if not active and not cancelled:
+                c._send(worker, "cancel", {}, key=key)
+                cancelled = True
+            try:
+                message = receive_for(worker, key)
+            except TimeoutError as error:
+                raise WorkerLost("Worker heartbeat lost") from error
+            except OSError as error:
+                raise WorkerLost("Worker transport closed") from error
+            if message is None:
+                continue
+            if message.type in ("error", "cancelled"):
+                if job.preview is not None and message.type == "cancelled" and acknowledged:
+                    job.preview["complete"] = True
+                if active:
+                    details = _plain(message.body)
+                    c._record_failure(key, _reported_status(message.type, details), details)
+                return
+            if not active:
+                if message.type in ("result", "model_info"):
+                    return
+                continue
+            if message.type in ("trace_chunk", "artifact_fragment"):
+                receipt = receiver.receive(
+                    _plain(message.body["segment"]), _plain(message.body["fragment_offset"]), message.payload
+                )
+                c._send(worker, "ack", asdict(receipt), key=key)
+                if receipt.segment_complete and message.type == "trace_chunk":
+                    prefix = receiver.prefix()
+                    assert prefix is not None
+                    body = {"generation": prefix.generation, "length": prefix.length, "sha256": prefix.sha256}
+                    c._emit("trace_available", key, body)
+            elif message.type == "ready":
+                if inspect or ready is not None:
+                    raise ValueError("Unexpected duplicate readiness")
+                ready = _plain(message.body)
+            elif message.type == "model_info":
+                if not inspect:
+                    raise ValueError("Unexpected inspection result")
+                reference = _plain(message.body["metadata_ref"])
+                metadata = c._metadata(receiver, reference, "model-info")
+                selected_model(metadata)
+                document = c._document("model-info", metadata)
+                c.store.complete_inspection(key, reference, document=document)
+                c._emit("model_info", key, {"document": document})
+                return
+            elif message.type == "result":
+                if inspect or not acknowledged or job.preview is not None:
+                    raise ValueError("Result before acknowledged readiness or from a preview")
+                self._publish(key, receiver, message.body["proposal"])
+                return
+            elif message.type in ("heartbeat", "diagnostics"):
+                c._emit(message.type, key, message.body)
+            else:
+                raise ValueError("Unsupported worker notification")
+            if ready is not None and not acknowledged:
+                acknowledged = self._acknowledge(job, worker, receiver, ready)
+                cancelled = acknowledged and job.preview is not None
+
+    def _acknowledge(self, job, worker, receiver, ready) -> bool:
+        """Let the model run once its INITIAL is stored here; ``False`` while a part of it is on its way.
+
+        A preview goes no further: it keeps the resolved layout and cancels the attempt.
+        """
+        from simulatte.trace import Trace
+
+        c, key = self.coordinator, job.key
+        try:
+            resolved = c._metadata(receiver, ready["resolved"], "resolved-manifest")
+        except KeyError:
+            return False
+        prefix = receiver.prefix()
+        if prefix is None or prefix.length < ready["trace_length"]:
+            return False
+        trace = Trace.open(prefix.path)
+        execution = _plain(trace.execution)
+        if (
+            execution is None
+            or execution["initial"] is None
+            or execution["initial"]["resolved"] != resolved
+            or execution["header"]["request_id"] != key.request_id
+        ):
+            raise ValueError("Ready metadata differs from durable INITIAL")
+        c.store.transition(key, "ready")
+        reusable = trace.layout is not None and trace.layout.reusable
+        if job.preview is not None:
+            if not reusable:
+                raise ValueError("Preview requires a resolved layout")
+            job.preview["bundle"] = trace.layout
+            c._send(worker, "cancel", {}, key=key)
+            return True
+        # Presentation views belong to the interactive slot (experiment attempts are pinned).
+        if self.slot == INTERACTIVE and reusable:
+            c.store.bind_ready_view(key, trace.layout)
+        c.store.transition(key, "running")
+        c._send(worker, "ready_ack", {}, key=key)
+        c._emit("ready", key, ready)
+        return True
+
+    def _publish(self, key, receiver, reference):
+        c = self.coordinator
+        data = c._metadata(receiver, reference, "result-proposal")
+        if data.pop("schema") != 1:
+            raise ValueError("Unknown result proposal schema")
+        resolved = data.pop("resolved_manifest")
+        if resolved.pop("schema") != 1:
+            raise ValueError("Unknown resolved manifest schema")
+        proposal = ResultProposal(**data, resolved_manifest=ResolvedManifest(**resolved))
+        c.store.transition(key, "finalizing")
+        result = publish(c.store, key, proposal)
+        c._emit("result", key, {"attempt_id": result.key.attempt_id})
 
     def _next(self):
         try:

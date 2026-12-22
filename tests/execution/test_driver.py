@@ -135,7 +135,7 @@ def run_fixture(tmp_path, model=MODEL, *, action="run"):
         assert data["final_imports"]
         proposal = ResultProposal(**data, resolved_manifest=ResolvedManifest(**manifest))
         store.transition(key, "finalizing")
-        result = publish(store, key, proposal, execution_exited=True, descendants_cleaned=True)
+        result = publish(store, key, proposal)
         assert (result.path / "artifacts" / "answer.txt").read_text() == "7"
         return result, ready
     finally:

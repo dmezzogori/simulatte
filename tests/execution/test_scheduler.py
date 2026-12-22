@@ -13,7 +13,7 @@ from simulatte.execution.slots import SlotConfig
 from simulatte.execution.store import StaleAttempt, _blob, _read
 from simulatte.execution.workers import WorkerSpec
 from simulatte.experiments import load_experiment
-from tests.execution.test_coordinator import MODEL, project
+from tests.execution.test_coordinator import MODEL, make_request, project
 
 # n == 0 raises inside the simulation, n == 1 never finishes, delay slows a replication down.
 SLOW = MODEL.replace("    n: int = 2\n", "    n: int = 2\n    delay: float = 0.0\n").replace(
@@ -704,7 +704,7 @@ def test_experiment_and_slot_arguments_are_validated(tmp_path):
         with pytest.raises(ValueError, match="list"):
             coordinator.start_experiment(load_experiment(path), workers="local")
         prepared = coordinator.prepare(timeout=10)
-        request = coordinator.make_request(prepared, parameters={"n": 3})
+        request = make_request(coordinator, prepared, parameters={"n": 3})
         with pytest.raises(ValueError, match="slot"):
             coordinator.submit(request, prepared.revision, slot="local-9")
         inspection = InspectionRequest(model="plant.py", source_hash=request.source_hash, runtime=request.runtime)

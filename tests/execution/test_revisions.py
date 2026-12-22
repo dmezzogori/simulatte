@@ -72,14 +72,14 @@ def test_view_binding_requires_readiness_and_current_generation(tmp_path):
         key = store.assign(request(schema), revision)
         bundle = layout_bundle()
         with pytest.raises(ValueError, match="ready"):
-            store.bind_view(revision, key, bundle)
+            store.bind_ready_view(key, bundle)
         store.transition(key, "preparing")
         store.transition(key, "ready")
-        store.bind_view(revision, key, bundle)
+        store.bind_ready_view(key, bundle)
         assert store.presentation_view().key == key
         newer = store.assign(request(schema), revision)
         with pytest.raises(StaleAttempt):
-            store.bind_view(revision, key, bundle)
+            store.bind_ready_view(key, bundle)
         store.require_active(newer)
 
 
@@ -92,10 +92,8 @@ def test_ready_view_cannot_attach_to_newer_unprepared_inputs(tmp_path):
         store.bind_ready_view(key, bundle)
         assert store.presentation_view(revision=revision).key == key
         with pytest.raises(StaleAttempt, match="does not exist"):
-            store.bind_view(revision, replace(key, request_id="f" * 64), bundle)
+            store.create_revision({}, expected=revision, view=(replace(key, request_id="f" * 64), bundle))
         newer = store.create_revision({"layout": "unprepared"}, expected=revision)
-        with pytest.raises(RevisionConflict, match="before view binding"):
-            store.bind_view(revision, key, bundle)
         with pytest.raises(StaleAttempt, match="obsolete inputs"):
             store.bind_ready_view(key, bundle)
         assert store.presentation_view(revision=newer) is None
@@ -124,7 +122,7 @@ def test_completed_inspection_cannot_be_used_as_a_committed_view(tmp_path):
         store.transition(key, "preparing")
         metadata = descriptor(b"metadata", stream="metadata/model-info")
         SegmentReceiver(store, key).receive(metadata, 0, b"metadata")
-        store.complete_inspection(key, metadata, execution_exited=True, descendants_cleaned=True)
+        store.complete_inspection(key, metadata)
         with pytest.raises(ValueError, match="indexed simulation result"):
-            store.bind_view(revision, key, layout_bundle())
+            store.create_revision({}, expected=revision, view=(key, layout_bundle()))
         assert store.presentation_view() is None

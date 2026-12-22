@@ -73,12 +73,33 @@ def _export(source, destination):
             raise
 
 
+_ERRORS = (ValueError, KeyError, OSError, RuntimeError, sqlite3.Error)
+
+
+def _failure(error):
+    """The exit code and the envelope of a command that ended with ``error``."""
+    if isinstance(error, KeyboardInterrupt):
+        return 130, {"status": "cancelled", "message": "Cancelled by user"}
+    code, status = (2, "validation_failed") if isinstance(error, (ValueError, KeyError)) else (1, "failed")
+    if isinstance(error, ExecutionFailure):
+        status = error.status
+    return code, {"status": status, "message": str(error)[:4096]}
+
+
+def _close(coordinator, code, envelope):
+    """Close the coordinator and return the outcome, which a failure to close replaces."""
+    if coordinator is not None:
+        try:
+            coordinator.close()
+        except (OSError, RuntimeError, sqlite3.Error) as error:
+            return _failure(error)
+    return code, envelope
+
+
 def run(args):
-    coordinator = None
-    key = None
-    envelope = {}
-    code = 0
+    coordinator = key = None
     reproducing = False
+    code, envelope = 0, {}
     try:
         if bool(args.model) == bool(args.reproduce):
             raise ValueError("Specify a model or --reproduce REQUEST_ID")
@@ -142,32 +163,20 @@ def run(args):
             "trace": str(args.output or result.path / "run.simtrace"),
             "reproduced": bool(args.reproduce),
         }
-    except KeyboardInterrupt:
-        if coordinator is not None and key is not None:
+    except (KeyboardInterrupt, *_ERRORS) as error:
+        code, envelope = _failure(error)
+        if isinstance(error, KeyboardInterrupt) and coordinator is not None and key is not None:
             coordinator.cancel(key)
-        code, envelope = 130, {"status": "cancelled", "message": "Cancelled by user"}
-    except ExecutionFailure as error:
-        code = 2 if error.status == "validation_failed" else 130 if error.status == "cancelled" else 1
-        envelope = {
-            "status": error.status,
-            "message": str(error)[:4096],
-            "request_id": error.key.request_id,
-            "attempt_id": error.key.attempt_id,
-        }
-    except (ValueError, KeyError) as error:
-        code = 1 if reproducing else 2
-        message = str(error)[:4096]
-        if reproducing and isinstance(error, KeyError):
-            message = _unknown_request(Path(args.project or "."), args.reproduce, error, "--reproduce")
-        envelope = {"status": "failed" if reproducing else "validation_failed", "message": message}
-    except (OSError, RuntimeError, sqlite3.Error) as error:
-        code, envelope = 1, {"status": "failed", "message": str(error)[:4096]}
+        elif isinstance(error, ExecutionFailure):
+            code = {"validation_failed": 2, "cancelled": 130}.get(error.status, 1)
+            envelope.update(request_id=error.key.request_id, attempt_id=error.key.attempt_id)
+        elif reproducing and code == 2:
+            code, envelope["status"] = 1, "failed"
+            if isinstance(error, KeyError):
+                root = Path(args.project or ".")
+                envelope["message"] = _unknown_request(root, args.reproduce, error, "--reproduce")
     finally:
-        if coordinator is not None:
-            try:
-                coordinator.close()
-            except (OSError, RuntimeError, sqlite3.Error) as error:
-                code, envelope = 1, {"status": "failed", "message": str(error)[:4096]}
+        code, envelope = _close(coordinator, code, envelope)
     if args.json:
         print(json.dumps(_plain(envelope), ensure_ascii=True, allow_nan=False, separators=(",", ":")))
     else:
@@ -239,7 +248,7 @@ def _unknown_request(root, identity, error, verb="replay"):
 def replay(args):
     """``simulatte replay REQUEST_ID``: exit 0 when verified, 1 when unverified or failed, 2 for usage."""
     coordinator = None
-    envelope: dict[str, Any] = {"request_id": args.request_id}
+    code, envelope = 0, {}
     try:
         coordinator = Coordinator.from_store(Path(args.project or "."), args.request_id)
         outcome = coordinator.replay(args.request_id, worker=args.worker, timeout=args.timeout)
@@ -254,25 +263,16 @@ def replay(args):
             "path": str(coordinator.store.result(outcome.key.attempt_id).path),
         }
         code = 0 if outcome.verification.verified else 1
-    except KeyboardInterrupt:
-        code, envelope = 130, {"status": "cancelled", "message": "Cancelled by user"}
-    except ExecutionFailure as error:
-        code, envelope = 1, {**envelope, "status": error.status, "message": str(error)[:4096]}
-        if error.key is not None:
-            envelope.update(request_id=error.key.request_id, attempt_id=error.key.attempt_id)
-    except KeyError as error:
-        message = _unknown_request(Path(args.project or "."), args.request_id, error)
-        code, envelope = 2, {"status": "validation_failed", "message": message}
-    except ValueError as error:
-        code, envelope = 2, {"status": "validation_failed", "message": str(error)[:4096]}
-    except (OSError, RuntimeError, sqlite3.Error) as error:
-        code, envelope = 1, {"status": "failed", "message": str(error)[:4096]}
+    except (KeyboardInterrupt, *_ERRORS) as error:
+        code, envelope = _failure(error)
+        if isinstance(error, ExecutionFailure):
+            envelope = {"request_id": args.request_id, **envelope}
+            if error.key is not None:
+                envelope.update(request_id=error.key.request_id, attempt_id=error.key.attempt_id)
+        elif isinstance(error, KeyError):
+            envelope["message"] = _unknown_request(Path(args.project or "."), args.request_id, error)
     finally:
-        if coordinator is not None:
-            try:
-                coordinator.close()
-            except (OSError, RuntimeError, sqlite3.Error) as error:
-                code, envelope = 1, {"status": "failed", "message": str(error)[:4096]}
+        code, envelope = _close(coordinator, code, envelope)
     if args.json:
         print(json.dumps(_plain(envelope), ensure_ascii=True, allow_nan=False, separators=(",", ":")))
     elif "message" in envelope:
@@ -464,9 +464,8 @@ def experiment(args):
     from simulatte.execution.snapshot import ProjectSpec
     from simulatte.execution.store import RunStore
 
-    coordinator = None
-    run_id = None
-    code, text = 0, None
+    coordinator = run_id = text = None
+    code, envelope = 0, {}
     try:
         if args.action in ("run", "resume"):
             if args.action == "run":
@@ -520,31 +519,17 @@ def experiment(args):
                     removed = store.delete_experiment_run(args.run_id)["results"]
                     envelope = {"status": "succeeded", "run_id": args.run_id, "results": removed}
                     text = f"deleted {args.run_id}: {len(removed)} results removed"
-    except KeyboardInterrupt:
-        code = 130
-        envelope = (
-            {"status": "cancelled", "message": "Cancelled by user"}
-            if run_id is None
-            else {
-                "status": "paused",
-                "run_id": run_id,
-                "message": f"Interrupted; resume with experiment resume {run_id}",
-            }
-        )
-    except ExecutionFailure as error:
-        code, envelope = 1, {"status": error.status, "message": str(error)[:4096], "run_id": run_id}
-    except (ValueError, KeyError) as error:
-        code, envelope = 2, {"status": "validation_failed", "message": str(error)[:4096]}
-        if type(getattr(error, "code", None)) is str:  # PreflightError: missing_lock, incompatible_simulatte...
-            envelope["code"] = getattr(error, "code")
-    except (OSError, RuntimeError, sqlite3.Error) as error:
-        code, envelope = 1, {"status": "failed", "message": str(error)[:4096]}
+    except (KeyboardInterrupt, *_ERRORS) as error:
+        code, envelope = _failure(error)
+        if isinstance(error, KeyboardInterrupt) and run_id is not None:
+            message = f"Interrupted; resume with experiment resume {run_id}"
+            envelope = {"status": "paused", "run_id": run_id, "message": message}
+        elif isinstance(error, ExecutionFailure):
+            envelope["run_id"] = run_id
+        elif code == 2 and type(getattr(error, "code", None)) is str:
+            envelope["code"] = getattr(error, "code")  # PreflightError: missing_lock, incompatible_simulatte...
     finally:
-        if coordinator is not None:
-            try:
-                coordinator.close()
-            except (OSError, RuntimeError, sqlite3.Error) as error:
-                code, envelope = 1, {"status": "failed", "message": str(error)[:4096]}
+        code, envelope = _close(coordinator, code, envelope)
     return _emit_result(args, code, envelope, text)
 
 
@@ -557,10 +542,8 @@ def store(args):
             pruned = owner.prune(dry_run=args.dry_run)
         code = 0
         envelope = {"status": "succeeded", "dry_run": args.dry_run, **pruned}
-    except (ValueError, KeyError) as error:
-        code, envelope = 2, {"status": "validation_failed", "message": str(error)[:4096]}
-    except (OSError, RuntimeError, sqlite3.Error) as error:
-        code, envelope = 1, {"status": "failed", "message": str(error)[:4096]}
+    except _ERRORS as error:
+        code, envelope = _failure(error)
     verb = "would remove" if args.dry_run else "removed"
     text = f"{verb} {len(envelope.get('results', []))} results and {len(envelope.get('snapshots', []))} snapshots"
     return _emit_result(args, code, envelope, text)

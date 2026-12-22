@@ -61,6 +61,15 @@ _REPLICATION = {
     "cancelled": (),
     "reused": (),
 }
+# What a replication becomes when its attempt ends. An attempt that ends in another status (lost, superseded) has no
+# result through no fault of the model: the replication is lost.
+_OUTCOME = {
+    "succeeded": "succeeded",
+    "failed": "failed",
+    "validation_failed": "failed",
+    "disk_full": "failed",
+    "cancelled": "cancelled",
+}
 # `completed` needs one succeeded or reused replication (a run of reused results only
 # completes); `failed` is a run whose replications all ended without a result.
 _RUN = {
@@ -357,11 +366,7 @@ class RunStore:
                 # Experiment slots run at their pinned revision; only interactive work is superseded.
                 active = db.execute("SELECT active FROM slots WHERE name=?", (INTERACTIVE,)).fetchone()[0]
                 if active is not None:
-                    db.execute(
-                        "UPDATE attempts SET status='superseded',updated=?,details=? WHERE id=?",
-                        (time.time(), _blob({"message": "Inputs changed"}), active),
-                    )
-                    db.execute("UPDATE slots SET active=NULL WHERE name=?", (INTERACTIVE,))
+                    self._end_attempt(db, active, "superseded", {"message": "Inputs changed"})
             if view is not None:
                 self._put_view(db, revision, *view)
             if preparation is not None:
@@ -394,12 +399,6 @@ class RunStore:
         db.execute(
             "INSERT OR REPLACE INTO views VALUES (?,?,?)", (revision.number, key.attempt_id, _blob(bundle.to_dict()))
         )
-
-    def bind_view(self, revision, key, bundle):
-        with self._transaction() as db:
-            if revision != self._current_revision(db):
-                raise RevisionConflict("Project revision changed before view binding")
-            self._put_view(db, revision, key, bundle)
 
     def bind_ready_view(self, key, bundle):
         """Associate the first verified INITIAL only with its assigned inputs."""
@@ -574,12 +573,17 @@ class RunStore:
         if reason not in _TERMINAL:
             raise ValueError("Invalid terminal attempt state")
         with self._transaction() as db:
-            row = self._require_active(db, key)
-            db.execute(
-                "UPDATE attempts SET status=?,updated=?,details=? WHERE id=?",
-                (reason, time.time(), _blob(details or {}), key.attempt_id),
-            )
-            db.execute("UPDATE slots SET active=NULL WHERE name=?", (row["slot"],))
+            self._require_active(db, key)
+            self._end_attempt(db, key.attempt_id, reason, details or {})
+
+    @staticmethod
+    def _end_attempt(db, attempt: str, status: str, details: dict) -> None:
+        """Give an active attempt its last status and free its slot."""
+        db.execute(
+            "UPDATE attempts SET status=?,updated=?,details=? WHERE id=?",
+            (status, time.time(), _blob(details), attempt),
+        )
+        db.execute("UPDATE slots SET active=NULL WHERE active=?", (attempt,))
 
     def attempt(self, key: AttemptKey) -> dict:
         with self._transaction() as db:
@@ -603,6 +607,14 @@ class RunStore:
                 raise ValueError("Stored execution request identity mismatch")
             return request
 
+    def preparation(self, identity: str) -> dict:
+        """The captured preparation of an execution request: its body, documents and project."""
+        with self._transaction() as db:
+            row = db.execute("SELECT manifest FROM snapshots WHERE id=? AND kind='preparation'", (identity,)).fetchone()
+        if row is None:
+            raise ValueError("Captured preparation is unavailable for this request")
+        return _read(row[0])
+
     def inspection_request(self, identity: str) -> InspectionRequest:
         with self._transaction() as db:
             row = db.execute("SELECT body FROM requests WHERE id=?", (identity,)).fetchone()
@@ -613,19 +625,9 @@ class RunStore:
                 raise ValueError("Stored inspection request identity mismatch")
             return request
 
-    def complete_inspection(
-        self,
-        key: AttemptKey,
-        reference: dict,
-        *,
-        execution_exited: bool,
-        descendants_cleaned: bool,
-        document: dict | None = None,
-    ) -> None:
+    def complete_inspection(self, key: AttemptKey, reference: dict, *, document: dict | None = None) -> None:
         from simulatte.execution.receipts import validate_descriptor
 
-        if not execution_exited or not descendants_cleaned:
-            raise ValueError("Inspection completion requires exit and cleanup")
         reference = validate_descriptor(reference)
         if reference["stream"] != "metadata/model-info" or reference["offset"] != 0:
             raise ValueError("Invalid inspection metadata reference")
@@ -645,15 +647,8 @@ class RunStore:
                 raise ValueError("Inspection metadata receipt mismatch")
             if db.execute("SELECT 1 FROM uploads WHERE attempt=?", (key.attempt_id,)).fetchone():
                 raise ValueError("Inspection has incomplete metadata uploads")
-            db.execute(
-                "UPDATE attempts SET status='succeeded',updated=?,details=? WHERE id=?",
-                (
-                    time.time(),
-                    _blob({"kind": "inspection", "metadata": reference, "document": document}),
-                    key.attempt_id,
-                ),
-            )
-            db.execute("UPDATE slots SET active=NULL WHERE name=?", (row["slot"],))
+            details = {"kind": "inspection", "metadata": reference, "document": document}
+            self._end_attempt(db, key.attempt_id, "succeeded", details)
 
     def result(self, attempt_id: str):
         """The published result of an attempt.
@@ -1189,13 +1184,11 @@ class RunStore:
                 AND attempt IN (SELECT id FROM attempts WHERE status='lost')""",
                 (_blob({"message": "The coordinator stopped before the replay finished"}),),
             )
-            db.execute(
-                """UPDATE replications SET status=COALESCE((SELECT CASE
-                    WHEN a.status='succeeded' AND EXISTS(SELECT 1 FROM results r WHERE r.attempt=a.id) THEN 'succeeded'
-                    WHEN a.status IN ('failed','validation_failed','disk_full') THEN 'failed'
-                    WHEN a.status='cancelled' THEN 'cancelled' END
-                    FROM attempts a WHERE a.id=replications.attempt),'lost') WHERE status='dispatched'"""
-            )
+            for row, status in db.execute(
+                "SELECT r.rowid,a.status FROM replications r LEFT JOIN attempts a ON a.id=r.attempt "
+                "AND (a.status<>'succeeded' OR a.id IN (SELECT attempt FROM results)) WHERE r.status='dispatched'"
+            ).fetchall():
+                db.execute("UPDATE replications SET status=? WHERE rowid=?", (_OUTCOME.get(status, "lost"), row))
             db.execute("UPDATE experiment_runs SET status='paused',updated=? WHERE status='running'", (time.time(),))
             db.execute(
                 """UPDATE replications SET status='pending' WHERE status='lost' AND dispatches<?

@@ -7,7 +7,7 @@ from contextlib import suppress
 from dataclasses import asdict
 import sqlite3
 
-from simulatte.execution.coordinator import ExecutionFailure, selected_model, _disk_full
+from simulatte.execution.coordinator import selected_model
 from simulatte.execution.references import read_document
 from simulatte.execution.schema import Revision
 from simulatte.execution.snapshot import discover_project
@@ -36,12 +36,17 @@ class ProjectSession:
         self.status = {"phase": phase, "error": error}
         self.coordinator._emit("studio_state", None, self.status)
 
+    def _cancel_work(self):
+        """Cancel what the interactive slot runs and what waits for it."""
+        actor = self.coordinator._actors[INTERACTIVE]
+        for job in (actor.current, actor.pending):
+            if job is not None:
+                self.coordinator.cancel(job.key)
+
     def _pause(self, change):
         coordinator = self.coordinator
         with coordinator._condition:
-            for job in (coordinator._current, coordinator._pending):
-                if job is not None:
-                    coordinator.cancel(job.key)
+            self._cancel_work()
             if coordinator._fatal is not None:
                 return None
             try:
@@ -54,13 +59,7 @@ class ProjectSession:
                     revoke_active=True,
                 )
             except (OSError, sqlite3.Error) as error:
-                coordinator._fatal = ExecutionFailure(
-                    None,
-                    "disk_full" if _disk_full(error) else "failed",
-                    {"message": str(error)[:4096], "index_terminal_state": "not_durable"},
-                )
-                coordinator._pending = None
-                coordinator._condition.notify_all()
+                coordinator._fail_admission(error)
                 self._status("error", coordinator._fatal.details)
                 return None
 
@@ -207,6 +206,4 @@ class ProjectSession:
             self.monitor.close()
         else:
             with self.coordinator._condition:
-                for job in (self.coordinator._current, self.coordinator._pending):
-                    if job is not None:
-                        self.coordinator.cancel(job.key)
+                self._cancel_work()

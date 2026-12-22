@@ -384,7 +384,7 @@ class Supervisor:
                 child.proposal = message
             elif message.type == "progress":
                 child.progress.update(**dict(message.body))
-            elif message.type in ("ready", "kpi", "trace_chunk", "artifact_fragment"):
+            elif message.type in ("ready", "trace_chunk", "artifact_fragment"):
                 if child.cancel_at is None:
                     try:
                         self.channel.send(message.type, dict(message.body), key=child.key, payload=message.payload)

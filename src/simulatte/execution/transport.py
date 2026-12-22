@@ -10,13 +10,9 @@ from __future__ import annotations
 from collections import deque
 import threading
 import time
-from typing import TYPE_CHECKING, Any, Protocol
 
 from simulatte.execution.protocol import DATA_TYPES, FrameCodec, MAGIC, Message, encode_message
 from simulatte.execution.schema import AttemptKey
-
-if TYPE_CHECKING:
-    from simulatte.execution.diagnostics import Diagnostics
 
 
 def envelope(kind, body, sequence, key: AttemptKey | None):
@@ -58,11 +54,6 @@ class FramedChannel:
         """The first reader/writer failure (EOF, protocol violation, pipe error), if any."""
         with self._condition:
             return self._error
-
-    @property
-    def pending_bytes(self):
-        with self._condition:
-            return sum(self._sizes)
 
     def _fail(self, error):
         with self._condition:
@@ -176,19 +167,6 @@ class FramedChannel:
             thread.join(timeout=0.2)
 
 
-class Transport(Protocol):
-    """A coordinator-side supervisor session: framed channel, bounded diagnostics, owned process."""
-
-    channel: FramedChannel
-    diagnostics: Diagnostics
-
-    def send(self, kind: str, body: Any, **kwargs: Any) -> None: ...
-
-    def receive(self, timeout: float = 5) -> Message: ...
-
-    def close(self) -> None: ...
-
-
 class _PipeTransport:
     """A supervisor process speaking the framed protocol on its stdin/stdout pipes."""
 
@@ -260,6 +238,27 @@ class _PipeTransport:
             self.process.stdout.close()
             self._errors.join(timeout=0.2)
             self.process.stderr.close()
+
+
+def receive_for(transport, key: AttemptKey) -> Message | None:
+    """The next message of the attempt ``key``, or ``None`` when none came within 0.1 s.
+
+    Raises ``TimeoutError`` after 5 s without a heartbeat and the transport's ``OSError`` once its channel is closed.
+    """
+    try:
+        message = transport.receive(0.1)
+    except TimeoutError:
+        if time.monotonic() - transport.channel.last_heartbeat >= 5:
+            raise
+        return None
+    fence = (message.envelope["request_id"], message.envelope["attempt_id"], message.envelope["generation"])
+    if fence == (key.request_id, key.attempt_id, key.generation):
+        return message
+    # A heartbeat only says that the worker is alive: an idle one names no attempt, and one of the previous attempt
+    # can arrive after its end.
+    if message.type == "heartbeat":
+        return None
+    raise ValueError("Worker message belongs to another assignment")
 
 
 class LocalTransport(_PipeTransport):

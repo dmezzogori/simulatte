@@ -34,7 +34,6 @@ _TYPES = frozenset(
         "trace_chunk",
         "artifact_fragment",
         "ack",
-        "kpi",
         "diagnostics",
         "result",
         "error",

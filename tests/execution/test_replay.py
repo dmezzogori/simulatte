@@ -15,7 +15,7 @@ from simulatte.execution.schema import AttemptKey, request_id
 from simulatte.execution.slots import SlotConfig
 from simulatte.execution.store import _blob, _read
 from simulatte.experiments import load_experiment
-from tests.execution.test_coordinator import project
+from tests.execution.test_coordinator import make_request, project
 from tests.execution.test_scheduler import Peer, write_experiment
 
 
@@ -32,7 +32,7 @@ def tamper(store, attempt, column, change):
 
 def kpi_original(coordinator, **parameters):
     prepared = coordinator.prepare(timeout=10)
-    request = coordinator.make_request(prepared, parameters=parameters, level="kpi")
+    request = make_request(coordinator, prepared, parameters=parameters, level="kpi")
     key = coordinator.submit(request, prepared.revision, timeout=20)
     return coordinator.wait(key, timeout=25)
 
@@ -79,7 +79,7 @@ def test_kpi_replication_replayed_at_full_is_verified(tmp_path):
         assert coordinator.store.replay(outcome.key.request_id)["original"] == identity
         # A full original replays as a plain re-execution linked to itself.
         prepared = coordinator.prepare(timeout=10)
-        full = coordinator.make_request(prepared, parameters={"n": 4})
+        full = make_request(coordinator, prepared, parameters={"n": 4})
         committed = coordinator.wait(coordinator.submit(full, prepared.revision, timeout=20), timeout=25)
         itself = coordinator.replay(request_id(full), timeout=20)
         assert itself.verification.verified and itself.key.request_id == request_id(full)
@@ -185,7 +185,7 @@ def test_no_compatible_worker_and_uncommitted_requests_fail_before_scheduling(tm
             name: None for name in {*before, "local-1"}
         }
         prepared = coordinator.prepare(timeout=10)
-        pending = coordinator.make_request(prepared, parameters={"n": 4}, level="kpi")
+        pending = make_request(coordinator, prepared, parameters={"n": 4}, level="kpi")
         coordinator.store.assign(pending, prepared.revision)
         with pytest.raises(ValueError, match="No committed result to replay"):
             coordinator.replay(request_id(pending))

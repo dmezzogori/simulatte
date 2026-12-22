@@ -10,6 +10,7 @@ import sys
 import time
 
 from studio_execution import MODEL
+from simulatte import Trace
 from simulatte.cli import main
 from simulatte.execution.coordinator import Coordinator
 from simulatte.execution.receipts import SegmentReceiver
@@ -35,12 +36,12 @@ def received(self, descriptor, offset, payload):
 
 
 def emitted(self, kind, key, body):
+    emit(self, kind, key, body)
     if kind == "trace_available" and key is not None:
-        print(
-            "STUDIO_COMMIT:" + json.dumps({"epoch_ms": commits[key.attempt_id], "cursor": body["last_cursor"]}),
-            flush=True,
-        )
-    return emit(self, kind, key, body)
+        # Read after the event is out, so that the measured latency does not contain it.
+        cursors = Trace.open(self.store.root / "staging" / key.attempt_id / "trace-prefix").cursor_range
+        cursor = None if cursors is None else cursors[1]
+        print("STUDIO_COMMIT:" + json.dumps({"epoch_ms": commits[key.attempt_id], "cursor": cursor}), flush=True)
 
 
 SegmentReceiver.receive = received

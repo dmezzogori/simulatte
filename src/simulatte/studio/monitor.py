@@ -7,7 +7,7 @@ from contextlib import suppress
 from pathlib import Path
 import sqlite3
 
-from simulatte.execution.coordinator import ExecutionFailure, _disk_full, selected_model
+from simulatte.execution.coordinator import selected_model
 from simulatte.execution.store import RevisionConflict
 from simulatte.studio.watcher import ProjectWatcher, captured_state
 
@@ -97,14 +97,7 @@ class ProjectMonitor:
             except (RevisionConflict, RuntimeError):
                 return None  # Newer inputs, shutdown or a prior storage failure already fence it.
             except (OSError, sqlite3.Error) as error:
-                self.coordinator._fatal = ExecutionFailure(
-                    None,
-                    "disk_full" if _disk_full(error) else "failed",
-                    {"message": str(error)[:4096], "index_terminal_state": "not_durable"},
-                )
-                self.coordinator._pending = None
-                self.coordinator._condition.notify_all()
-                self.coordinator._emit(self.coordinator._fatal.status, None, self.coordinator._fatal.details)
+                self.coordinator._fail_admission(error)
                 return None
 
     async def _process(self):
