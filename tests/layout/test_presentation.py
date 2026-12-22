@@ -2,7 +2,8 @@ from simulatte import Environment, Layout
 from simulatte.layout import reresolve_presentation
 from simulatte.server import Server
 import pytest
-from simulatte.layout import LayoutError, Point
+from simulatte.intralogistics import Arc, LayoutGraph, Node
+from simulatte.layout import Connector, Explicit, Footprint, LayoutError, Point, Port
 from tests.layout.test_hashes import prepared
 from tests.layout.test_binding import line, vehicle
 
@@ -181,6 +182,50 @@ def test_saved_unnamed_physical_eligibility_precedes_change_result(placement):
         reresolve_presentation(
             bundle, {"schema_version": "1.0", "placements": {machine.id: {"kind": "server", **placement}}}
         )
+
+
+def beside_a_lane(file, *, connector=None, **placement):
+    """An unnamed server, placed by the code, that the network reads: an obstacle, or a port joined to node ``A``."""
+    env = Environment()
+    layout = Layout.from_dict(env, file)
+    a, b = Node("A", 0, 0), Node("B", 10, 0)
+    layout.set_network(Explicit(LayoutGraph([a, b], [Arc(a, b, bidirectional=True)])))
+    machine = Server(env=env, capacity=1)
+    if connector is not None:
+        joined = Connector(layout.node("A"), **connector)
+        placement["ports"] = {"out": Port(Point(0, -1), Point(0, -1), joined)}
+    layout.place(machine, position=Point(0, 5), rotation=0, footprint=Footprint(2, 2), **placement)
+    return layout.prepare().bundle
+
+
+@pytest.mark.parametrize("read", [{"obstacle": True}, {"connector": {}}, {"connector": {"passing": True}}])
+def test_presentation_edit_of_unnamed_target_that_the_network_reads(read):
+    patch = {"schema_version": "1.0", "placements": {"server-0": {"kind": "server", "visual": {"color": "red"}}}}
+    plain = beside_a_lane({"schema_version": "1.0"}, **read)
+    prepared_with_file = beside_a_lane(patch, **read)
+    edit = reresolve_presentation(plain, patch)
+    assert edit.bundle is not None and not edit.requires_rerun
+    for bundle in (prepared_with_file, edit.bundle):
+        assert bundle.physical_hash == plain.physical_hash
+        assert bundle["resolved"]["placements"]["server-0"]["visual"]["color"] == "red"
+        assert any(d["code"] == "generated-id-presentation" for d in bundle["diagnostics"])
+
+
+@pytest.mark.parametrize("read", [{"connector": {}}, {"obstacle": True, "connector": {"passing": True}}])
+@pytest.mark.parametrize(
+    "version,placement",
+    [
+        ("1.0", {"obstacle": False}),
+        ("1.0", {"position": [0, 6, 0]}),
+        ("1.1", {"ports": {"out": {"connector": {"passing": True}}}}),
+    ],
+)
+def test_physical_edit_of_unnamed_target_that_the_network_reads(read, version, placement):
+    patch = {"schema_version": version, "placements": {"server-0": {"kind": "server", **placement}}}
+    with pytest.raises(LayoutError, match="explicitly named"):
+        beside_a_lane(patch, **read)
+    with pytest.raises(LayoutError, match="explicitly named"):
+        reresolve_presentation(beside_a_lane({"schema_version": "1.0"}, **read), patch)
 
 
 def test_saved_unnamed_visual_port_coordinate_change_remains_eligible():

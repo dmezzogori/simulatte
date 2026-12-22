@@ -715,21 +715,26 @@ def validate_file_eligibility(
     views; no graph construction, model callback or live entity inspection occurs.
     """
     diagnostics = []
+    # Per target, the code patches that place it, cut down to that placement; each keeps the version of its patch.
     code_placements: dict[str, list[tuple[int, str, Mapping[str, Any]]]] = {}
     for index, (stage, patch) in enumerate(values.bundle.code_stages):
         for target, placement in patch.get("placements", {}).items():
-            code_placements.setdefault(target, []).append((index, stage, placement))
+            single = {"schema_version": patch["schema_version"], "placements": {target: placement}}
+            code_placements.setdefault(target, []).append((index, stage, single))
     file_paths: dict[str, list[tuple[str, ...]]] = {}
     for path, leaf in values.explicit_leaves.items():
+        # The kind of an entry only says which entity it is for: an entry of another kind is set aside whole.
         if (
             len(path) >= 2
             and path[0] == "placements"
+            and path[2:] != ("kind",)
             and leaf.source is not None
             and leaf.source.kind == "file"
             and not isinstance(leaf.value, (Mapping, tuple))
         ):
             file_paths.setdefault(path[1], []).append(path)
     empty_file = FileLayer({"schema_version": "1.0"})
+    file_version = values.bundle.file_layer.data["schema_version"]
     for entity_id in values.bundle.file_layer.data.get("placements", {}):
         if entity_id in definitions or entity_id not in values.targets or entity_id in explicitly_named:
             continue
@@ -749,8 +754,8 @@ def validate_file_eligibility(
                 if replay:
                     if query.code_count not in current_views:
                         patches = tuple(
-                            (stage, {"schema_version": "1.0", "placements": {entity_id: placement}})
-                            for index, stage, placement in code_placements.get(entity_id, ())
+                            (stage, patch)
+                            for index, stage, patch in code_placements.get(entity_id, ())
                             if index < query.code_count
                         )
                         target_kind = query.targets.get(entity_id)
@@ -758,7 +763,7 @@ def validate_file_eligibility(
                             patches,
                             FileLayer(
                                 {
-                                    "schema_version": "1.0",
+                                    "schema_version": file_version,
                                     "placements": {entity_id: values.bundle.file_layer.data["placements"][entity_id]},
                                 }
                             ),
@@ -779,8 +784,8 @@ def validate_file_eligibility(
                 # the once-built index avoids remerging the whole model per target.
                 if query.code_count not in baseline_views:
                     patches = tuple(
-                        (stage, {"schema_version": "1.0", "placements": {entity_id: placement}})
-                        for index, stage, placement in code_placements.get(entity_id, ())
+                        (stage, patch)
+                        for index, stage, patch in code_placements.get(entity_id, ())
                         if index < query.code_count
                     )
                     target_kind = query.targets.get(entity_id)
