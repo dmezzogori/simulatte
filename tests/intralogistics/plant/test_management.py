@@ -120,7 +120,7 @@ def test_a_shared_pool_has_no_partition() -> None:
 class PreEmpting:
     """Missions A and B of the pre-emption test: once order 1 has its area, ``AB-1`` takes the stocked pallet to its
     drop position; the first pallet ready on the line goes to ``AB-2``; a later one goes to ``AB-1`` while it is on a
-    move, recording where ``view.start_node(AB-1, pick_up=)`` says the move will stop."""
+    move, recording where ``view.node(AB-1, pick_up=)`` says the move will stop."""
 
     listens = MISSIONS_AB_TRIGGERS
 
@@ -148,7 +148,7 @@ class PreEmpting:
                 self.given.append((ab2.id, view.now, None))
                 return Assign(pallet, slot, ab2)
             if fleet.moving(ab1):
-                self.given.append((ab1.id, view.now, view.start_node(ab1, pick_up=origin).id))
+                self.given.append((ab1.id, view.now, view.node(ab1, pick_up=origin).id))
                 return Assign(pallet, slot, ab1)
         return None
 
@@ -158,7 +158,7 @@ def test_a_vehicle_leaving_an_area_is_pre_empted() -> None:
     1's stocked pallet at (3, 11) and ends the B mission with no mission, on a staging position, a service node where a
     ``Stay`` would be invalid; ``NearestParking`` sends it to ``parking-B``, out of the area. Order 2's pallet becomes
     ready at 61 while it is on the backbone, and the missions slot gives it the A mission: the move ends at the node
-    ``view.start_node(AB-1, pick_up=)`` predicted at the decision (``agv.move_interrupted``, ``preempted``), the parking
+    ``view.node(AB-1, pick_up=)`` predicted at the decision (``agv.move_interrupted``, ``preempted``), the parking
     reservation is released at the decision (``parking.released``, ``preempted``), the move's distance, time and energy
     stay counted (travel, not idle; ``consumption_by_meter`` times its metres), and the unloaded leg is routed from that
     node at the instant the move stopped. Order 1's own pallet goes to ``AB-2``, so that the line is free for order

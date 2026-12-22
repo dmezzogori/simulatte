@@ -360,7 +360,7 @@ def test_columns_open_by_history() -> None:
         found["after"] = (
             view.drop_position(first),
             [p for p in first.expected if first.column(p) == 10],
-            first.used(area.position(2, 10)),
+            first.dropped(area.position(2, 10)),
             area.position(2, 10).pallet,
             first.pick_column,
             view.pick_pallets(first),

@@ -377,13 +377,13 @@ def test_drop_position_follows_the_sequence_and_opens_columns_by_history() -> No
     assert staged == {m.pallet.id: approx(m.dropped_off_at) for m in missions}
     column_opened = {t for t, raised in spy.asked for trigger, _ in raised if trigger is PlantTrigger.COLUMN_OPENED}
     assert sorted(column_opened) == [approx(600.0), approx(again.dropped_off_at)]  # column 11 at the assignment
-    assert all(order.dropped(m.destination) and not order.used(m.destination) for m in missions)
+    assert all(order.dropped(m.destination) and m.destination.pallet is m.pallet for m in missions)
     assert not order.dropped(area.position(2, 9))
 
 
 def test_a_used_position_stays_unavailable_to_its_order() -> None:
-    """A position whose drop-off for the order happened and whose pallet has left it again is used: it is not
-    offered again, also while it is free, and the open column moves on by the history. A new order of the area starts
+    """A position whose drop-off for the order happened and whose pallet has left it again is not offered again,
+    though it is free, and the open column moves on by the history. A new order of the area starts
     with no history (the area's memory is reset)."""
     config = sr01_config().replace("run.seed", SEED + 6)
     plant = plant_of(config, area_assignment=IdleSlot())
@@ -400,15 +400,15 @@ def test_a_used_position_stays_unavailable_to_its_order() -> None:
         quantity=4,
     )
     order._assign(area, dock, 1, 0.0)
-    elsewhere = create_pallet(plant.racks[0].positions[0], s1)  # dropped at (3, 11), since taken away
-    order._drop(area.position(2, 10), elsewhere)
+    order._drop(area.position(2, 10))  # its pallet since taken away
     view = plant.coordinator.view
-    assert order.used(area.position(2, 10)) and area.position(2, 10).state is PositionState.FREE
+    assert order.dropped(area.position(2, 10)) and area.position(2, 10).state is PositionState.FREE
     assert view.drop_position(order) is area.position(1, 10)
     staying = create_pallet(area.position(1, 10), s1)
-    order._drop(area.position(1, 10), staying)
-    assert order.dropped(area.position(1, 10)) and not order.used(area.position(1, 10))
-    order._drop(area.position(0, 10), create_pallet(area.position(0, 10), s1))
+    order._drop(area.position(1, 10))
+    assert order.dropped(area.position(1, 10)) and area.position(1, 10).pallet is staying
+    create_pallet(area.position(0, 10), s1)
+    order._drop(area.position(0, 10))
     assert order.open_column == 10 and view.drop_position(order) is area.position(2, 9)
     later = ShippingOrder(
         id="order-2",

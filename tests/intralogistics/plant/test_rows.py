@@ -247,7 +247,7 @@ class RowRule(AssignmentNearest):
                 origin = pallet.holder
                 assert isinstance(origin, Position)
                 costs = [
-                    (view.route_cost(agv, view.start_node(agv, pick_up=origin), origin), n, agv)
+                    (view.route_cost(agv, view.node(agv, pick_up=origin), origin), n, agv)
                     for n, agv in enumerate(allowed)
                 ]
                 costs = [cost for cost in costs if cost[0] < float("inf")]
@@ -279,7 +279,7 @@ class NearestPallet(AssignmentNearest):
                     origin = pallet.holder
                     assert isinstance(origin, Position)
                     if view.row_of(origin) not in held:
-                        costs.append((view.route_cost(agv, view.start_node(agv, pick_up=origin), origin), n, pallet))
+                        costs.append((view.route_cost(agv, view.node(agv, pick_up=origin), origin), n, pallet))
                 costs = [cost for cost in costs if cost[0] < float("inf")]
                 if costs:
                     return Assign(min(costs, key=lambda cost: cost[:2])[2], destination, agv)

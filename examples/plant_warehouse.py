@@ -194,9 +194,7 @@ def nearest(view: PlantView, vehicles: tuple[AGV, ...], pallet: Pallet) -> AGV |
     """The vehicle with the cheapest route to the pallet from where its next travel would start, or None."""
     origin = pallet.holder
     assert origin is not None
-    costs = [
-        (view.route_cost(agv, view.start_node(agv, pick_up=origin), origin), n, agv) for n, agv in enumerate(vehicles)
-    ]
+    costs = [(view.route_cost(agv, view.node(agv, pick_up=origin), origin), n, agv) for n, agv in enumerate(vehicles)]
     costs = [entry for entry in costs if entry[0] < float("inf")]
     return min(costs, key=lambda entry: entry[:2])[2] if costs else None
 

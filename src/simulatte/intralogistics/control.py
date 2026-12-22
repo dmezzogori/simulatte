@@ -328,19 +328,6 @@ class Controller:
         slot is set; a joint controller may override it."""
         return self.rest is not None
 
-    def listens(self) -> frozenset[StrEnum]:
-        """The triggers some slot listens to.
-
-        Returns:
-            The union of the slots' ``listens``.
-        """
-        found: set[StrEnum] = set()
-        for name in self._slot_names:
-            slot = getattr(self, name)
-            if slot is not None:
-                found.update(slot.listens)
-        return frozenset(found)
-
     def decide(self, view: View) -> Iterator[Decision | Wait]:
         """Ask the slots that listen to a raised trigger, in the order charging, dispatch, rest.
 

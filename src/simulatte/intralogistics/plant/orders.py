@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from simulatte.intralogistics.dock import Dock, Truck
-    from simulatte.intralogistics.pallet import Pallet, Position
+    from simulatte.intralogistics.pallet import Position
     from simulatte.intralogistics.sku import SKU
     from simulatte.intralogistics.staging import StagingArea
 
@@ -43,8 +43,8 @@ class ShippingOrder:
     _assignment: int | None = field(default=None, init=False, repr=False)
     _assigned_at: float | None = field(default=None, init=False, repr=False)
     _committed: dict[str, int] = field(default_factory=dict, init=False, repr=False)
-    _dropped: dict[str, str] = field(default_factory=dict, init=False, repr=False)  # position id -> pallet id
-    _picked: dict[str, str] = field(default_factory=dict, init=False, repr=False)  # position id -> pallet id
+    _dropped: set[str] = field(default_factory=set, init=False, repr=False)  # the ids of the positions
+    _picked: set[str] = field(default_factory=set, init=False, repr=False)
     _truck: Truck | None = field(default=None, init=False, repr=False)
     _entered_at: float | None = field(default=None, init=False, repr=False)
     _loading_end: float | None = field(default=None, init=False, repr=False)
@@ -168,15 +168,8 @@ class ShippingOrder:
         pallet since."""
         return position.id in self._dropped
 
-    def used(self, position: Position) -> bool:
-        """Whether `position` was used by a drop-off of the order and then emptied: it stays unavailable for the
-        order's drop-offs and may be crossed again."""
-        dropped = self._dropped.get(position.id)
-        held = position.pallet
-        return dropped is not None and (held is None or held.id != dropped)
-
-    def _drop(self, position: Position, pallet: Pallet) -> None:
-        self._dropped[position.id] = pallet.id
+    def _drop(self, position: Position) -> None:
+        self._dropped.add(position.id)
 
     # Pick-ups
 
@@ -194,5 +187,5 @@ class ShippingOrder:
         """Whether the pick-up of the order's pallet at `position` has happened."""
         return position.id in self._picked
 
-    def _pick(self, position: Position, pallet: Pallet) -> None:
-        self._picked[position.id] = pallet.id
+    def _pick(self, position: Position) -> None:
+        self._picked.add(position.id)

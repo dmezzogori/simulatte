@@ -73,27 +73,13 @@ can be shipped with any order that requests that SKU. No slot changes the sequen
   pallet passes through the warehouse: there is no transport from a line to staging.
 - **Commitment.** A pallet is committed to an order when its B mission is confirmed. Neither production nor an A
   mission commits one. For an order and a SKU, `residual = requested − committed`, never negative.
-- A committed pallet passes through the five [commitment states](#commitment-states) below. Delivery does not
-  decrement the committed count.
+- The pallet then stays committed to its order: in its rack slot, on its way to staging, in staging, on its way to
+  the truck and in the truck. Delivery does not decrement the committed count.
 - **Revocation.** Revoking a B mission before its start releases the pallet's commitment and the mission's
   reservations. Replacing its pallet swaps it for an available pallet of the same SKU, and the committed count
   does not change. Revoking a C mission releases only its reservations: the pallet stays committed to its order.
 - **Conservation.** For each SKU, after every event, the pallets created equal those on lines, in racks, on
   vehicles, in staging and in trucks, departed trucks included.
-
-### Commitment states
-
-| State | The pallet is | From |
-|---|---|---|
-| `in_rack` | in its rack slot, awaiting the pick-up of its B mission | the confirmation of the B mission, or the replacement that gave the pallet to it |
-| `to_staging` | on board a vehicle of fleet B, towards its staging position | the end of the base time of the B pick-up |
-| `in_staging` | in its staging position | the end of the base time of the B drop-off |
-| `to_truck` | on board a vehicle of fleet C, towards the truck | the end of the base time of the C pick-up |
-| `delivered` | in its truck, or gone with it | the end of the base time of the drop-off in the truck |
-
-A committed pallet is in exactly one state, so for an order the counts over the five states sum to its committed
-count. `view.commitment_states(order)` returns the counts, and `COMMITMENT_STATES` holds the five names in this
-order.
 
 ## Racks
 

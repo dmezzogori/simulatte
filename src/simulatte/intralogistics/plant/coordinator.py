@@ -349,14 +349,6 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         """The order `pallet` is committed to, or None; a commitment holds through delivery."""
         return self._commitments.get(pallet)
 
-    def _committed_to(self, order: ShippingOrder) -> tuple[Pallet, ...]:
-        """The pallets committed to `order` that are still in the model, by creation order; a pallet that left
-        with its truck is not among them."""
-        found = [
-            pallet for pallet, held in list(self._commitments.items()) if held is order and pallet.holder is not None
-        ]
-        return tuple(sorted(found, key=lambda pallet: int(pallet.id.rpartition("-")[2])))
-
     @property
     def dedicated_c(self) -> bool:
         """Whether fleet C is under dedicated management."""
@@ -435,7 +427,7 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         if order is None or self._holding.get(cast("StagingArea", position.holder)) is not order:
             return  # a pallet of no order this area holds (a mission under other rules): no history
         before = order.open_column
-        order._drop(position, pallet)
+        order._drop(position)
         record = self._record(order, staged=self._records[order.id]["staged"] + 1)
         env = self.env
         area = cast("StagingArea", position.holder)
@@ -466,7 +458,7 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         if order is None or self._holding.get(area) is not order:
             return  # a pallet of no order this area holds (a mission under other rules): no history
         before = order.pick_column
-        order._pick(position, pallet)
+        order._pick(position)
         column = order.pick_column
         env = self.env
         if before is not None and column != before:

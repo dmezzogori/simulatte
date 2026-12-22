@@ -530,12 +530,12 @@ class FarthestPallet(_ByDistance):
 
 def _nearest(view: PlantView, vehicles: Sequence[AGV], origin: Position) -> AGV | None:
     """The vehicle of `vehicles` nearest to `origin`: the least ``route_length`` from where a
-    mission that picks up at `origin` would start (``start_node(agv, pick_up=origin)``), ties within ``1e-9`` m
+    mission that picks up at `origin` would start (``view.node(agv, pick_up=origin)``), ties within ``1e-9`` m
     by the order of `vehicles` (the fleet's order). A vehicle at infinite distance is not a candidate; None when none
     is."""
     measured: list[tuple[float, int, AGV]] = []
     for order, agv in enumerate(vehicles):
-        distance = view.route_length(agv, view.start_node(agv, pick_up=origin), origin, loaded=False)
+        distance = view.route_length(agv, view.node(agv, pick_up=origin), origin, loaded=False)
         if math.isfinite(distance):
             measured.append((distance, order, agv))
     groups = _ranked(measured)
@@ -601,7 +601,7 @@ class OldestRequestNearestVehicle:
 
     - an A request (a ready pallet whose position carries no exit reservation): the fleet ``view.fleet_of("A")``; with
       no free vehicle (``view.free_vehicles``) the next request; otherwise the nearest free vehicle to the pallet
-      (least ``route_length`` from ``start_node(agv, pick_up=position)``; ties within ``1e-9`` m by fleet index; a
+      (least ``route_length`` from ``view.node(agv, pick_up=position)``; ties within ``1e-9`` m by fleet index; a
       vehicle at infinite distance is no candidate), then the first slot of ``view.storage(pallet)``
       whose aisle (``view.aisle_of``) is neither in ``view.held_aisles(agv)`` nor reserved; with none, the
       request is passed over;
@@ -720,7 +720,7 @@ class ByAssignmentNearestVehicle:
 
     The orders whose truck is at its dock, by assignment sequence (``order.assignment``); for each with a
     ``view.truck_position(order)``, each pallet of ``view.pick_pallets(order)`` (its pick column, by decreasing
-    row) in its order, with the nearest free C vehicle (as for A and B: ``route_length`` from ``start_node``,
+    row) in its order, with the nearest free C vehicle (as for A and B: ``route_length`` from ``view.node``,
     ties by fleet index) among those the dedication allows (under dedicated management the truck's dedicated
     vehicle when it has one, otherwise a vehicle dedicated to no truck). A pallet whose row is held for that vehicle
     (``view.row_of(position) in view.held_rows(agv)``) is skipped for the next pallet, and an order with no

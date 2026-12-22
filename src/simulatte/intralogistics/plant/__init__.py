@@ -156,13 +156,12 @@ from simulatte.intralogistics.plant.sizing import (
     size,
 )
 from simulatte.intralogistics.plant.validation import ConfigError, Problem, Severity, validate
-from simulatte.intralogistics.plant.view import COMMITMENT_STATES, CommitmentState, PlantView, forbidden_reads
+from simulatte.intralogistics.plant.view import PlantView, forbidden_reads
 
 __all__ = [
     "AREA_ASSIGNMENT_TRIGGERS",
     "BARRIER_SLOTS",
     "CHARGING_TRIGGERS",
-    "COMMITMENT_STATES",
     "MISSIONS_AB_TRIGGERS",
     "MISSIONS_C_TRIGGERS",
     "PERMITTED",
@@ -195,7 +194,6 @@ __all__ = [
     "ColumnOpened",
     "CommitmentMade",
     "CommitmentReleased",
-    "CommitmentState",
     "Composer",
     "ConfigError",
     "Construction",

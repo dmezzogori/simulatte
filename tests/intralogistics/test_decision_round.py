@@ -991,10 +991,9 @@ def test_a_round_whose_second_answer_is_invalid_applies_the_first_only_and_no_pa
 # --- the other decisions and their failures ------------------------------------------------------------------------
 
 
-def test_the_controller_listens_to_the_triggers_of_its_slots() -> None:
+def test_a_controller_with_a_rest_slot_decides_rest() -> None:
     controller = Controller(dispatch=Scripted(Trigger.REQUEST_OPENED), rest=Scripted(Plant.ORDER_RELEASED))
-    assert controller.listens() == frozenset({Trigger.REQUEST_OPENED, Plant.ORDER_RELEASED})
-    assert controller.decides_rest and Controller().listens() == frozenset() and not Controller().decides_rest
+    assert controller.decides_rest and not Controller().decides_rest
 
 
 def test_a_mission_assigned_to_a_vehicle_on_a_rest_move_starts_once_where_it_stops() -> None:

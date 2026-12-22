@@ -513,7 +513,7 @@ def _answers(view: PlantView) -> Iterator[tuple[str, Any]]:
     yield "k", view.k
     yield "config", view.config
     yield "raised", view.raised()
-    for name in ("fleets", "requests", "orders", "releasable", "eligible", "lines", "batches", "ready_pallets"):
+    for name in ("fleets", "requests", "orders", "eligible", "lines", "batches", "ready_pallets"):
         yield name, getattr(view, name)()
     for name in ("racks", "free_slots", "areas", "free_areas", "docks", "yard"):
         yield name, getattr(view, name)()
@@ -538,7 +538,6 @@ def _answers(view: PlantView) -> Iterator[tuple[str, Any]]:
             yield name, getattr(view, name)(agv)
         for name in ("vehicle_row", "held_rows"):
             yield name, getattr(view, name)(agv)
-        yield "start_node", view.start_node(agv)
         yield "standard_target", view.standard_target(agv)
         origin = view.node(agv)
         yield "route_cost", view.route_cost(agv, origin, target)
@@ -573,10 +572,9 @@ def _answers(view: PlantView) -> Iterator[tuple[str, Any]]:
     for truck in trucks:
         yield "dedicated_to", view.dedicated_to(truck)
     for order in orders:
-        for name in ("commitment_states", "drop_position", "pick_pallets", "truck_position"):
+        for name in ("drop_position", "pick_pallets", "truck_position"):
             yield name, getattr(view, name)(order)
         for sku, _ in order.composition:
-            yield "commitment_states", view.commitment_states(order, sku)
             yield "retrieval", view.retrieval(order, sku)
 
 
