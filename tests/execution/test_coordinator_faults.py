@@ -92,6 +92,24 @@ def test_broken_peer_never_publishes_or_leaves_attempt_active(coordinator, monke
         coordinator.store.result(key.attempt_id)
 
 
+def test_late_heartbeat_of_the_previous_attempt_does_not_end_the_next(coordinator, monkeypatch):
+    """The worker outlives an attempt, and its heartbeat thread can report the old one after the next has started."""
+
+    class Late(Peer):
+        def receive(self, timeout):
+            message = super().receive(timeout)
+            if message.type == "stale":
+                message.type, message.body = "heartbeat", {"phase": "running"}
+                self.failure = "error-running"
+            return message
+
+    monkeypatch.setattr(m.LocalTransport, "start", lambda *a, **kw: Late("stale"))
+    key = coordinator._schedule(request(schema), coordinator.store.create_revision({}), None, {}, 2)
+    with pytest.raises(m.ExecutionFailure, match="fixture failure"):
+        coordinator.wait(key, timeout=3)
+    assert not [event for event in coordinator.events() if event["type"] == "heartbeat"]
+
+
 def test_events_are_bounded_and_require_resync_after_overflow(coordinator):
     for i in range(257):
         coordinator._emit("progress", None, {"i": i})

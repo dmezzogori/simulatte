@@ -1135,13 +1135,15 @@ class SlotActor:
                     continue
                 except OSError as error:
                     raise WorkerLost("Worker transport closed") from error
-                if message.envelope["attempt_id"] is None and message.type == "heartbeat":
-                    continue
                 if (message.envelope["request_id"], message.envelope["attempt_id"], message.envelope["generation"]) != (
                     key.request_id,
                     key.attempt_id,
                     key.generation,
                 ):
+                    # A heartbeat only says that the worker is alive: an idle one names no attempt, and one of the
+                    # previous attempt can arrive after its end.
+                    if message.type == "heartbeat":
+                        continue
                     raise ValueError("Worker message belongs to another assignment")
                 if message.type in ("error", "cancelled"):
                     if job.preview is not None and message.type == "cancelled" and acknowledged:
