@@ -7,7 +7,7 @@ import re
 from typing import Any
 from collections.abc import Mapping
 
-from simulatte.execution.coordinator import ExecutionFailure, PreparedModel, selected_model
+from simulatte.execution.coordinator import PreparedModel, selected_model
 from simulatte.execution.layout_files import read_layout_file, backup_layout, stage_layout
 from simulatte.execution.schema import AttemptKey, ExecutionRequest, Revision, _mapping, _plain
 from simulatte.execution.store import RevisionConflict
@@ -427,11 +427,7 @@ class InputOwner:
                                 None,
                             )
                         except Exception:
-                            self.coordinator._fatal = ExecutionFailure(
-                                None, "failed", {"message": str(error)[:4096], "index_terminal_state": "not_durable"}
-                            )
-                            self.coordinator._pending = None
-                            self.coordinator._condition.notify_all()
+                            self.coordinator._fail_admission(error)
                         raise
         except RevisionConflict:
             if self.coordinator.store.current_revision() == base:

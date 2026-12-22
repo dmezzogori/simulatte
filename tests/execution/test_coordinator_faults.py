@@ -250,12 +250,12 @@ def test_cancel_with_unwritable_index_reports_undurable_failure(coordinator, mon
 def test_idle_dead_worker_is_closed_before_next_assignment(coordinator, failure):
     peer = Peer(failure)
     peer.hello = False
-    coordinator._worker = peer
+    coordinator._actors["interactive"].worker = peer
     deadline = time.monotonic() + 2
     while not peer.closed:
         assert time.monotonic() < deadline
         time.sleep(0.01)
-    assert coordinator._worker is None
+    assert coordinator._actors["interactive"].worker is None
 
 
 def test_reopening_missing_preparation_does_not_reinspect(tmp_path):
@@ -278,11 +278,11 @@ def test_cancel_does_not_wait_for_a_full_control_queue(coordinator):
     key = coordinator.store.assign(request(schema), coordinator.store.create_revision({}))
     peer = Peer("send")
     with coordinator._condition:
-        coordinator._current = SimpleNamespace(key=key)
-        coordinator._worker = peer
+        coordinator._actors["interactive"].current = SimpleNamespace(key=key)
+        coordinator._actors["interactive"].worker = peer
         assert coordinator.cancel(key)
-        coordinator._current = None
-        coordinator._worker = None
+        coordinator._actors["interactive"].current = None
+        coordinator._actors["interactive"].worker = None
     assert coordinator.store.attempt(key)["status"] == "cancelled"
 
 
@@ -290,8 +290,8 @@ def test_revocation_at_dispatch_closes_worker_before_next_slot(coordinator, monk
     peer = Peer("unused")
 
     def start():
-        coordinator._worker = peer
-        coordinator.store.revoke(coordinator._current.key, "cancelled")
+        coordinator._actors["interactive"].worker = peer
+        coordinator.store.revoke(coordinator._actors["interactive"].current.key, "cancelled")
         return peer
 
     monkeypatch.setattr(coordinator._actors["interactive"], "_start_worker", start)
@@ -307,9 +307,9 @@ def test_revocation_at_dispatch_closes_worker_before_next_slot(coordinator, monk
 def test_cancel_pending_assignment_removes_it_before_dispatch(coordinator):
     with coordinator._condition:
         key = coordinator.store.assign(request(schema), coordinator.store.create_revision({}))
-        coordinator._pending = SimpleNamespace(key=key)
+        coordinator._actors["interactive"].pending = SimpleNamespace(key=key)
         assert coordinator.cancel(key)
-        assert coordinator._pending is None
+        assert coordinator._actors["interactive"].pending is None
     assert coordinator.store.attempt(key)["status"] == "cancelled"
 
 
@@ -339,13 +339,15 @@ def test_cleanup_failure_is_reported_without_losing_attempt_failure(coordinator,
 
 
 def test_shutdown_timeout_retains_owner_until_retry_after_actor_exit(coordinator):
-    real_thread = coordinator._thread
-    coordinator._thread = SimpleNamespace(join=lambda timeout: real_thread.join(timeout), is_alive=lambda: True)
+    real_thread = coordinator._actors["interactive"].thread
+    coordinator._actors["interactive"].thread = SimpleNamespace(
+        join=lambda timeout: real_thread.join(timeout), is_alive=lambda: True
+    )
     try:
         with pytest.raises(RuntimeError, match="shutdown"):
             coordinator.close()
     finally:
-        coordinator._thread = real_thread
+        coordinator._actors["interactive"].thread = real_thread
     coordinator.close()
     with m.RunStore.open(coordinator.store.root):
         pass

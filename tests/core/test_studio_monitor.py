@@ -325,7 +325,7 @@ def test_monitor_index_failure_discards_queued_admission_and_reports_undurable_s
         with coordinator._condition:
             coordinator.submit(state.request, state.revision, timeout=10)
             monitor._ingest(change)
-            assert coordinator._pending is None
+            assert coordinator._actors["interactive"].pending is None
             assert coordinator._fatal.status == ("disk_full" if disk_full else "failed")
             assert coordinator._fatal.details["index_terminal_state"] == "not_durable"
             assert not monitor.busy

@@ -65,7 +65,7 @@ def test_source_edit_cancels_hung_initial_inspection(tmp_path):
             session = ProjectSession(coordinator, watcher=ProjectWatcher(spec, interval=0.1), timeout=15)
             task = asyncio.create_task(session.run())
             try:
-                await wait_until(lambda: coordinator._current is not None)
+                await wait_until(lambda: coordinator._actors["interactive"].current is not None)
                 (spec.root / "plant.py").write_text(MODEL)
                 await wait_until(lambda: session.status["phase"] == "ready")
                 assert coordinator.inputs.state is not None
@@ -201,8 +201,8 @@ def test_close_contains_active_initial_inspection(tmp_path):
         with Coordinator(spec) as coordinator:
             session = ProjectSession(coordinator, watcher=ProjectWatcher(spec, interval=0.1))
             task = asyncio.create_task(session.run())
-            await wait_until(lambda: coordinator._current is not None)
-            key = coordinator._current.key
+            await wait_until(lambda: coordinator._actors["interactive"].current is not None)
+            key = coordinator._actors["interactive"].current.key
             session.close()
             await task
             import pytest

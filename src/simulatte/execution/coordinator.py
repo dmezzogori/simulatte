@@ -208,39 +208,6 @@ class Coordinator:
             self.store.close()
             raise
 
-    # The interactive slot's actor state, under the names Studio's lifecycle uses.
-    @property
-    def _pending(self) -> _Job | None:
-        return self._actors[INTERACTIVE].pending
-
-    @_pending.setter
-    def _pending(self, job):
-        self._actors[INTERACTIVE].pending = job
-
-    @property
-    def _current(self) -> _Job | None:
-        return self._actors[INTERACTIVE].current
-
-    @_current.setter
-    def _current(self, job):
-        self._actors[INTERACTIVE].current = job
-
-    @property
-    def _worker(self):
-        return self._actors[INTERACTIVE].worker
-
-    @_worker.setter
-    def _worker(self, worker):
-        self._actors[INTERACTIVE].worker = worker
-
-    @property
-    def _thread(self):
-        return self._actors[INTERACTIVE].thread
-
-    @_thread.setter
-    def _thread(self, thread):
-        self._actors[INTERACTIVE].thread = thread
-
     def _local_transport(self):
         return LocalTransport.start(self.runtime.root, external_roots=self.distribution_roots)
 
@@ -536,17 +503,9 @@ class Coordinator:
 
     def _stop(self, key, reason, details=None):
         """Revoke an attempt and ask its slot's child to stop; ``False`` when it was no longer active."""
-        event, details = reason, details or {}
         with self._condition:
-            try:
-                self.store.revoke(key, reason, details=details or None)
-            except StaleAttempt:
+            if not self._record_failure(key, reason, details or {}):
                 return False
-            except (OSError, sqlite3.Error) as error:
-                event = "disk_full" if _disk_full(error) else "failed"
-                details = {"message": str(error)[:4096], "index_terminal_state": "not_durable"}
-                self._fatal = ExecutionFailure(key, event, details)
-                self._pending = None
             for actor in self._actors.values():
                 if actor.current is not None and actor.current.key == key and actor.worker is not None:
                     try:
@@ -555,21 +514,22 @@ class Coordinator:
                         pass  # The actor will close the failed transport.
                 if actor.pending is not None and actor.pending.key == key:
                     actor.pending = None
-            self._condition.notify_all()
-        self._emit(event, key, details)
         return True
 
-    def _fail_admission(self, error):
-        """A scheduler failure leaves durable state uncertain: close admission for all slots."""
+    def _fail_admission(self, error, key=None):
+        """Close admission for all slots after a failure that leaves the stored state uncertain, and announce it.
+
+        An index that cannot be written keeps no trace of the failure: this coordinator holds it in memory and claims
+        no terminal state for the attempt ``key``, which startup recovery marks as lost.
+        """
         status = "disk_full" if _disk_full(error) else "failed"
         details = {"message": str(error)[:4096]}
         if isinstance(error, (OSError, sqlite3.Error)):
             details["index_terminal_state"] = "not_durable"
         with self._condition:
-            self._fatal = ExecutionFailure(None, status, details)
-            self._pending = None
-            self._condition.notify_all()
-        self._emit(status, None, details)
+            self._fatal = ExecutionFailure(key, status, details)
+            self._actors[INTERACTIVE].pending = None
+        self._emit(status, key, details)
 
     def wait(self, key, *, timeout=None):
         deadline = None if timeout is None else time.monotonic() + timeout
@@ -730,19 +690,16 @@ class Coordinator:
             return False
 
     def _record_failure(self, key, status, details):
+        """End an attempt without a result; ``False`` when it was no longer active."""
         try:
             self.store.revoke(key, status, details=details)
         except StaleAttempt:
-            return
+            return False
         except (OSError, sqlite3.Error) as error:
-            # If the index itself is unwritable, retain a bounded live failure.
-            # Never claim durable terminal state; startup recovery marks it lost.
-            status = "disk_full" if _disk_full(error) else "failed"
-            details = {"message": str(error)[:4096], "index_terminal_state": "not_durable"}
-            with self._condition:
-                self._fatal = ExecutionFailure(key, status, details)
-                self._pending = None
-        self._emit(status, key, details)
+            self._fail_admission(error, key)
+        else:
+            self._emit(status, key, details)
+        return True
 
     def _send(self, worker, kind, body, *, key):
         try:
