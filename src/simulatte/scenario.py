@@ -84,13 +84,6 @@ class _SingleShopKwargs(_ShopKwargs, total=False):
     shop_type: ShopType
 
 
-class _SingleFamilyKwargs(TypedDict, total=False):
-    name: str
-    service_time: Distribution
-    due_date_offset: Distribution
-    twk_allowance_factor: float
-
-
 @dataclass(frozen=True)
 class SkuFamily:
     """One product family: its routing, service-time distribution, due-date, and mix weight.
@@ -262,32 +255,25 @@ class Scenario:
         name: str = "F1",
         **shop: Unpack[_SingleShopKwargs],
     ) -> Scenario:
-        """Convenience for the common one-product case: build a single-family Scenario.
-
-        ``name`` is always forwarded (it has a default), while ``service_time``,
-        ``due_date_offset``, and ``twk_allowance_factor`` are forwarded only when
-        non-None, so ``SkuFamily``'s own defaults fill the rest. ``**shop``
-        forwards shop-level kwargs (``shop_type``, ``n_servers``,
-        ``target_utilization``, ``arrival_rate``, ...).
+        """Return a scenario with one product family.
 
         Args:
             service_time: The family's processing time of each operation; None keeps the default.
             due_date_offset: The family's due-date offset; None takes the scenario's default.
             twk_allowance_factor: When set, due dates by total work content with this factor.
             name: The family's name.
-            **shop: Shop-level fields of the scenario.
+            **shop: Shop-level fields of the scenario (``shop_type``, ``n_servers``, ``target_utilization``, ...).
 
         Returns:
             The scenario, with one family.
         """
-        family_kwargs: _SingleFamilyKwargs = {"name": name}
-        if service_time is not None:
-            family_kwargs["service_time"] = service_time
-        if due_date_offset is not None:
-            family_kwargs["due_date_offset"] = due_date_offset
-        if twk_allowance_factor is not None:
-            family_kwargs["twk_allowance_factor"] = twk_allowance_factor
-        return cls(families=(SkuFamily(**family_kwargs),), **shop)
+        family = SkuFamily(
+            name=name,
+            service_time=_DEFAULT_SERVICE_TIME if service_time is None else service_time,
+            due_date_offset=due_date_offset,
+            twk_allowance_factor=twk_allowance_factor,
+        )
+        return cls(families=(family,), **shop)
 
     def resolved_arrival_rate(self) -> float:
         """The exponential arrival rate (explicit override, else mix-weighted derivation).
