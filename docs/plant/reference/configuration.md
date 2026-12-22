@@ -257,7 +257,8 @@ capacity.
 | `passing_speed` | real, m/s: the speed of a vehicle on an arc where it passes an oncoming one | > 0 | none: absent turns the rule off |
 | `parking_capacity` | mapping of `A`, `B`, `C` to an int | > 0, at least the vehicles that start there | `N_A`, `N_B`, `N_C` |
 
-A charging station has as many places as its fleet has vehicles; that is not a field.
+A charging station has as many places as its fleet has vehicles; that is not a field. `interface_movements` has one
+value and changes nothing in a run.
 
 `passing_speed` has no default and nothing fills it. It acts only under `congestion`, on the two-lane arcs of the
 backbones and of the cross and end aisles, by the rule of
@@ -331,6 +332,9 @@ Fields of `RunConfig`, at `run.<name>`.
 | `observation_duration` | real, s | > 0 | 2592000 (30 days) |
 | `replication_count` | int | > 0 | 10 |
 | `seed` | int | 0 to 2⁶³ − 1 | required |
+
+`replication_count` changes nothing: a configuration is one run, and an experiment states its own number of
+[replications](../../observe/experiment-reference.md#the-experiment-file).
 
 A run lasts from 0 to `warm_up + observation_duration`. `plant_environment(config)` makes an environment with the
 seed `run.seed` and the KPI warm-up `run.warm_up`. The plant itself draws from the environment's seed and never

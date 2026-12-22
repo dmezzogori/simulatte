@@ -591,7 +591,7 @@ class NetworkConfig(_Node):
         d_1: The distance from the lines to the warehouse, in metres, above 2; 5 by default.
         d_2: The distance from the warehouse to the staging areas, in metres, above 2; 5 by default.
         d_3: The distance from the staging areas to the docks, in metres, above 2; 5 by default.
-        interface_movements: ``orthogonal``, the only value.
+        interface_movements: ``orthogonal``, the only value; it changes nothing in a run.
         node_capacity: The vehicles a network node admits, above 0; 1 by default. Backbone nodes admit 2, and parking
             and station nodes their places.
         cross_aisle_capacity: The vehicles a cross-aisle node admits, above 0; 2 by default.
@@ -726,7 +726,8 @@ class RunConfig(_Node):
         warm_up: The time before the observation window, in seconds, at least 0; 604800 (7 days) by default.
         observation_duration: The length of the observation window, in seconds, above 0; 2592000 (30 days) by
             default.
-        replication_count: The number of replications, above 0; 10 by default.
+        replication_count: A number of replications, above 0; 10 by default. It changes nothing: an experiment states
+            its own.
         seed: The seed, required. ``plant_environment`` gives it to the environment; ``build_plant`` reads the
             environment's seed, never this field.
     """
