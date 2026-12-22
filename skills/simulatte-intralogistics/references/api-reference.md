@@ -1003,8 +1003,7 @@ def validate(config: PlantConfig, *, complete: bool = True) -> tuple[Problem, ..
 class Problem: path: str; value: str; constraint: str; rule: str; severity: Literal["error", "warning", "notice"] = "error"
 class ConfigError(ValueError): problems: tuple[Problem, ...]
 
-def size(demand: DemandSummary, targets: Targets, base: PlantConfig) -> SizingReport: ...
-DemandSummary.from_config(config, *, pallet_shares=None); Targets.from_config(config)
+def size(base: PlantConfig, *, pallet_shares: Mapping[str, Exact] | None = None) -> SizingReport: ...  # ConfigError for an invalid demand or target, or unusable shares
 class SizingReport:  # config (None after an error), inputs, values, candidates, iterations, k_mode, utilizations, warnings, errors; ok, to_dict()
 # utilizations: lines, A, B, C, docks, staging (from the release), staging_from_retrieval (from min(k, T_B) before the
 # appointment), aisles (lambda_p x (t_mission_A + t_aisle_B) / n_aisles, one active mission per aisle)

@@ -158,10 +158,8 @@ from simulatte.intralogistics.plant.scenarios import (
 )
 from simulatte.intralogistics.plant.sizing import (
     Candidate,
-    DemandSummary,
     Iteration,
     SizingReport,
-    Targets,
     size,
 )
 from simulatte.intralogistics.plant.validation import ConfigError, Problem, Severity, validate
@@ -218,7 +216,6 @@ __all__ = [
     "DemandFactory",
     "DemandGenerator",
     "DemandReport",
-    "DemandSummary",
     "DemandTrace",
     "Dist",
     "DockConfig",
@@ -280,7 +277,6 @@ __all__ = [
     "SkuSummary",
     "Storage",
     "Summary",
-    "Targets",
     "TruckAdmitted",
     "TruckYardArrived",
     "VehicleConfig",

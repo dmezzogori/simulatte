@@ -34,7 +34,6 @@ from simulatte.intralogistics.plant import (
     AssignAtRelease,
     AssignAtRetrievalStart,
     DemandConfig,
-    DemandSummary,
     Dist,
     DockConfig,
     FixedComposer,
@@ -46,7 +45,6 @@ from simulatte.intralogistics.plant import (
     ProductionConfig,
     Profiles,
     RunConfig,
-    Targets,
     VehicleConfig,
     WarehouseConfig,
     build_plant,
@@ -494,7 +492,7 @@ def truckload_config() -> PlantConfig:
     )
     config = prepare_demand(config).config
     shares = demand_shares(config)
-    report = size(DemandSummary.from_config(config, pallet_shares=shares), Targets.from_config(config), config)
+    report = size(config, pallet_shares=shares)
     assert report.ok and report.config is not None
     return report.config
 

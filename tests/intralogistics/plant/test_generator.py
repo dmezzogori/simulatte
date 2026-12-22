@@ -28,7 +28,6 @@ from simulatte.intralogistics.plant import (
     CustomComposer,
     DemandContext,
     DemandError,
-    DemandSummary,
     Dist,
     Order,
     OrderIssued,
@@ -39,7 +38,6 @@ from simulatte.intralogistics.plant import (
     ProfileComposer,
     Profiles,
     ProfileSpec,
-    Targets,
     build_plant,
     builtin_demand,
     construct_profiles,
@@ -182,7 +180,7 @@ def test_sr01_demand_from_the_builtin_generator() -> None:
     base = sr01_sizing_base()
     shares = demand_shares(base, composer=FixedComposer())
     assert shares is None  # FixedComposer declares no shares; the plant's SKUs share one production time
-    report = size(DemandSummary.from_config(base, pallet_shares=shares), Targets.from_config(base), base)
+    report = size(base, pallet_shares=shares)
     assert report.ok, report.errors
     assert dict(report.values) == {name: Fraction(value) for name, value in SR01_SIZING.items()}
     assert report.values["k_reference"] == 484 and report.values["k"] == 1200

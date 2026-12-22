@@ -543,9 +543,7 @@ battery).
 from simulatte.intralogistics.plant import (
     PlantConfig,
     validate,
-    size,
-    DemandSummary,
-    Targets,  # configuration, validation, sizer
+    size,  # configuration, validation, sizer
     Profiles,
     FixedComposer,
     sr01_config,
@@ -591,9 +589,9 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   `fleets.<f>.vehicle_width` only draws), and their orders
   come from `builtin_demand(composer=FixedComposer())`. A first plant is a few dozen lines: one of them, `with_overrides` for
   what you change, every slot named through `plant_controller`, `plant.run()` (`examples/plant_mini.py`).
-- **Sizer.** `size(DemandSummary.from_config(base), Targets.from_config(base), base)` computes the counts the base leaves out
-  and `k` in exact fractions; a count given is left alone. `report.ok`, `report.config`, `report.values`, `report.candidates`.
-  The report warns (`report.warnings`, never an error) for each nominal utilisation at or above 0.85
+- **Sizer.** `size(base)` computes the counts the base leaves out and `k` in exact fractions; a count given is left alone.
+  SKUs whose production times differ need `pallet_shares=demand_shares(config)`. `report.ok`, `report.config`,
+  `report.values`, `report.candidates`. The report warns (`report.warnings`, never an error) for each nominal utilisation at or above 0.85
   (`sizing.UTILIZATION_WARNING_THRESHOLD`): the formulas guarantee neither punctuality nor the absence of queues, so
   simulate such a plant, or lower the targets. `utilizations["staging"]` (areas held from the release, as
   `AssignAtRelease` holds them; above 1 in the small reference plant) is reported and not warned;

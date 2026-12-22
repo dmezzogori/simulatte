@@ -905,7 +905,7 @@ def demand_shares(config: PlantConfig, *, composer: Composer | None = None) -> d
         The exact shares of the saved profiles
         (:func:`~simulatte.intralogistics.plant.profiles.exact_shares`), or for a custom composition the composer's
         declared ``pallet_shares`` normalised exactly; None when there are none (profiles not saved, no composer,
-        or a composer that declares none). Pass it to ``DemandSummary.from_config(config, pallet_shares=...)``.
+        or a composer that declares none). Pass it to ``size(config, pallet_shares=...)``.
 
     Raises:
         ValueError: The composer's declared shares do not have a positive sum.

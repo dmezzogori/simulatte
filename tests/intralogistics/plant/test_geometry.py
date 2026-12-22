@@ -25,7 +25,7 @@ from simulatte.intralogistics.plant.geometry import (
     block_sizes,
     plant_geometry,
 )
-from simulatte.intralogistics.plant.sizing import DemandSummary, Targets, size
+from simulatte.intralogistics.plant.sizing import size
 from simulatte.intralogistics.plant.validation import ConfigError, validate
 from tests.intralogistics.plant.support import (
     sr01_config,
@@ -257,7 +257,7 @@ def test_blocks_between_cross_aisles_and_the_search_of_the_footprint() -> None:
 
     # The sizer's search of the footprint with radius 0 examines the floor and the ceiling of each estimate only.
     base = sr01_sizing_base()
-    report = size(DemandSummary.from_config(base), Targets.from_config(base), base)
+    report = size(base)
     values = report.values
     pairs = {
         (x, y)

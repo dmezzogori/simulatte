@@ -85,7 +85,6 @@ from simulatte.intralogistics.plant import (
     AssignArea,
     CustomComposer,
     DemandConfig,
-    DemandSummary,
     DemandTrace,
     Dist,
     DockConfig,
@@ -98,7 +97,6 @@ from simulatte.intralogistics.plant import (
     ProductionConfig,
     RunConfig,
     SkuRecord,
-    Targets,
     VehicleConfig,
     WarehouseConfig,
     build_plant,
@@ -342,7 +340,7 @@ def main() -> None:
         # The sizer computes, from the demand, the counts that the configuration gives by hand (here the same ones).
         counts = ("production.N_lines", "docks.N_docks", "warehouse.N_x", "warehouse.N_y", "fleets.N_A", "fleets.N_B")
         base = config.with_overrides(dict.fromkeys((*counts, "fleets.N_C"), None))
-        report = size(DemandSummary.from_config(base), Targets.from_config(base), base)
+        report = size(base)
         assert report.ok and report.config is not None
         same = all(report.config.get(path) == config.get(path) for path in (*counts, "fleets.N_C"))
         utilization = ", ".join(f"{key} {float(value):.2f}" for key, value in report.utilizations.items())

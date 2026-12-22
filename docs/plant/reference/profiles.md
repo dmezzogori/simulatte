@@ -188,5 +188,5 @@ by sales, so an A SKU need not outsell a B SKU.
 ## Pallet shares for the sizer
 
 `demand_shares(config)` returns the exact pallet shares of the saved profiles, for
-`DemandSummary.from_config(base, pallet_shares=...)`. The [sizer](sizing.md#inputs) needs them only when SKUs
-differ in production time. It returns `None` when no profile is saved.
+`size(base, pallet_shares=...)`. The [sizer](sizing.md#inputs) needs them only when SKUs differ in production time.
+The function returns `None` when no profile is saved.

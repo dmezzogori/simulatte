@@ -33,10 +33,8 @@ from simulatte.intralogistics.plant.config import (
 from simulatte.intralogistics.plant.geometry import WarehouseDimensions, docks_height
 from simulatte.intralogistics.plant.sizing import (
     Candidate,
-    DemandSummary,
     Iteration,
     SizingReport,
-    Targets,
     size,
 )
 from simulatte.intralogistics.plant.validation import ConfigError
@@ -56,8 +54,7 @@ COUNT_PATHS = {
 
 
 def run(config: PlantConfig, **shares: Any) -> SizingReport:
-    demand = DemandSummary.from_config(config, pallet_shares=shares or None)
-    return size(demand, Targets.from_config(config), config)
+    return size(config, pallet_shares=shares or None)
 
 
 def k_names(report: SizingReport) -> set[str]:
@@ -640,56 +637,14 @@ def test_n_x_and_n_y_are_given_or_computed_together() -> None:
 
 def test_size_returns_the_validation_errors_without_sizing() -> None:
     base = sr01_sizing_base().with_overrides({"fleets.A.v_loaded": 0, "warehouse.n_levels": True})
-    demand = DemandSummary.from_config(sr01_sizing_base())
-    report = size(demand, Targets.from_config(sr01_sizing_base()), base)
+    report = size(base)
     assert sorted(p.path for p in report.errors) == ["fleets.A.v_loaded", "warehouse.n_levels"]
     assert report.values == {}
     assert report.config is None
     assert not report.ok
 
 
-def test_targets_and_demand_out_of_range_are_errors() -> None:
-    base = sr01_sizing_base()
-    targets = Targets.from_config(base)
-    bad = Targets(
-        line_utilization=F(0),
-        dock_utilization=F(1, 3),
-        target_occupancy=F(4, 5),
-        fleet_utilization={"A": F(1), "B": F(1), "C": F(1)},
-        fleet_availability={"A": F(1), "B": F(1)},
-    )
-    report = size(DemandSummary.from_config(base), bad, base)
-    assert sorted(p.path for p in report.errors) == [
-        "docks.dock_utilization",
-        "fleets.fleet_availability.C",
-        "production.line_utilization",
-    ]
-    demand = DemandSummary(Q=0, T=F(0), L_min=F(1200), deviation_min=F(0), t_prod=F(5))
-    report = size(demand, targets, base)
-    assert sorted(p.path for p in report.errors) == ["demand.Q", "demand.T"]
-
-
-def test_a_demand_whose_q_differs_from_the_configuration_is_an_error() -> None:
-    """The sizer's ``Q`` is the configuration's; the small reference plant's base has ``Q`` 6, so a demand of 12
-    returns no configuration, and a base that leaves ``Q`` to its default (33) is compared with that."""
-    base = sr01_sizing_base()
-    targets = Targets.from_config(base)
-    demand = DemandSummary.from_config(base)
-    twelve = DemandSummary(
-        Q=12, T=demand.T, L_min=demand.L_min, deviation_min=demand.deviation_min, t_prod=demand.t_prod
-    )
-    report = size(twelve, targets, base)
-    assert report.config is None
-    assert [(p.path, p.value, p.rule) for p in report.errors] == [("demand.Q", "12", "sizing_input")]
-    assert "Q (12)" in report.errors[0].constraint and "demand.Q (6, given by hand)" in report.errors[0].constraint
-    defaulted = base.replace("demand.Q", None)
-    report = size(twelve, targets, defaulted)
-    assert [(p.path, p.rule) for p in report.errors] == [("demand.Q", "sizing_input")]
-    assert "demand.Q (33, a default)" in report.errors[0].constraint
-    assert size(demand, targets, base).config is not None
-
-
-def test_targets_keep_their_origin_unless_they_differ() -> None:
+def test_targets_keep_their_origin() -> None:
     """A target the base omitted and that equals its default stays a default; one given stays given."""
     base = sr01_sizing_base().with_overrides(
         {
@@ -710,25 +665,6 @@ def test_targets_keep_their_origin_unless_they_differ() -> None:
     assert report.config.warehouse.target_occupancy == F(4, 5)
     assert report.config.origin("fleets.fleet_availability.A") == "given"
     assert report.config.origin("production.line_utilization") == "given"
-
-
-def test_targets_differing_from_the_configuration_are_written_back_as_given() -> None:
-    base = sr01_sizing_base().replace("fleets.fleet_utilization.B", None)
-    targets = Targets.from_config(base)
-    changed = Targets(
-        line_utilization=F(1, 2),
-        dock_utilization=targets.dock_utilization,
-        target_occupancy=targets.target_occupancy,
-        fleet_utilization=targets.fleet_utilization,
-        fleet_availability=targets.fleet_availability,
-    )
-    report = size(DemandSummary.from_config(base), changed, base)
-    assert report.config is not None
-    assert str(report.config.production.line_utilization) == "0.5"
-    assert report.config.origin("production.line_utilization") == "given"
-    assert report.config.fleets.fleet_utilization["B"] == 1
-    assert report.config.origin("fleets.fleet_utilization.B") == "default"
-    assert report.inputs["production.line_utilization"] == "0.5"
 
 
 def test_a_sized_configuration_sized_again_names_the_origin_of_what_it_keeps() -> None:
@@ -860,24 +796,6 @@ def test_distinct_parameters_per_fleet_with_mixed_counts() -> None:
     assert {p.path for p in report.warnings if p.rule == "below_nominal"} == {"fleets.N_B", "warehouse.N_x"}
 
 
-def test_targets_and_demand_read_floats_through_exact() -> None:
-    base = sr01_sizing_base()
-    targets = Targets(
-        line_utilization=1.0,  # type: ignore[arg-type]
-        dock_utilization=1,  # type: ignore[arg-type]
-        target_occupancy=0.8,  # type: ignore[arg-type]
-        fleet_utilization={"A": 1.0, "B": "1", "C": 1},  # type: ignore[dict-item]
-        fleet_availability={"A": 1, "B": 1, "C": 1.0},  # type: ignore[dict-item]
-    )
-    assert targets == Targets.from_config(base)
-    assert type(targets.target_occupancy) is Fraction
-    demand = DemandSummary(Q=6, T=600.0, L_min=1200, deviation_min=0.0, t_prod="5")  # type: ignore[arg-type]
-    assert demand == DemandSummary.from_config(base)
-    assert size(demand, targets, base).values["k_reference"] == 484
-    with pytest.raises(TypeError):
-        Targets(F(1), F(1), F(1), {"A": None}, {})  # type: ignore[dict-item]
-
-
 # ---------------------------------------------------------------------------------------------------------------------
 # Demand and targets
 
@@ -888,19 +806,20 @@ def two_times() -> PlantConfig:
 
 def test_t_prod_needs_shares_when_the_times_differ() -> None:
     with pytest.raises(ConfigError) as caught:
-        DemandSummary.from_config(two_times())
+        size(two_times())
     [problem] = caught.value.problems
     assert problem.rule == "sizing_input"
-    assert DemandSummary.from_config(two_times(), pallet_shares={"S1": "0.6", "S2": "0.4"}).t_prod == F(29, 5)
-    assert DemandSummary.from_config(two_times(), pallet_shares={"S1": "1", "S2": "1"}).t_prod == 6
+    assert run(two_times(), S1="0.6", S2="0.4").values["t_prod"] == F(29, 5)
+    assert run(two_times(), S1="1", S2="1").values["t_prod"] == 6
     # A SKU with share 0 is not active.
-    assert DemandSummary.from_config(two_times(), pallet_shares={"S1": 1, "S2": 0}).t_prod == 5
+    assert run(two_times(), S1=1, S2=0).values["t_prod"] == 5
 
 
 @pytest.mark.parametrize(
     ("shares", "text"),
     [
         ({"S1": "1", "S3": "1"}, "S3"),
+        ({"S1": "1", "S3": F(1, 4)}, "pallet_shares.S3 = 0.25"),
         ({"S1": "-1", "S2": "2"}, "negative"),
         ({"S1": 0, "S2": 0}, "positive"),
         ({"S1": "x", "S2": "1"}, "'x'"),
@@ -908,35 +827,43 @@ def test_t_prod_needs_shares_when_the_times_differ() -> None:
 )
 def test_shares_that_cannot_be_used_are_errors(shares: dict[str, Any], text: str) -> None:
     with pytest.raises(ConfigError) as caught:
-        DemandSummary.from_config(two_times(), pallet_shares=shares)
+        size(two_times(), pallet_shares=shares)
     assert all(p.rule == "sizing_input" for p in caught.value.problems)
     assert text in str(caught.value)
 
 
-def test_demand_summary_reads_the_demand_exactly() -> None:
+def test_the_demand_is_read_exactly() -> None:
     config = sr04_config().replace("demand.arrival_deviation", Dist.uniform(-600, 600))
-    demand = DemandSummary.from_config(config)
-    assert demand == DemandSummary(Q=33, T=F(3600), L_min=F(172800), deviation_min=F(-600), t_prod=F(5))
+    demand = {name: text for name, text in size(config).inputs.items() if name.startswith("demand.")}
+    assert demand == {
+        "demand.Q": "33",
+        "demand.T": "3600",
+        "demand.L_min": "172800",
+        "demand.deviation_min": "-600",
+        "demand.t_prod": "5",
+    }
 
 
-def test_demand_summary_and_targets_refuse_an_unusable_configuration() -> None:
+def test_a_demand_or_a_target_that_does_not_validate_is_refused() -> None:
     with pytest.raises(ConfigError) as caught:
-        DemandSummary.from_config(sr01_config().replace("demand.order_lead_time", Dist.uniform(5, 5)))
+        size(sr01_config().replace("demand.order_lead_time", Dist.uniform(5, 5)))
     assert [p.path for p in caught.value.problems] == ["demand.order_lead_time"]
     with pytest.raises(ConfigError) as caught:
-        DemandSummary.from_config(sr01_config().replace("demand.skus", ()))
+        size(sr01_config().replace("demand.skus", ()))
     assert [(p.path, p.value, p.rule) for p in caught.value.problems] == [("demand.skus", "[]", "invalid_value")]
     with pytest.raises(ConfigError) as caught:
-        Targets.from_config(sr01_config().replace("fleets.fleet_availability.C", 2))
+        size(sr01_config().replace("fleets.fleet_availability.C", 2))
     assert [p.path for p in caught.value.problems] == ["fleets.fleet_availability.C"]
-    # A k beyond L_min is not the demand's fault: it is reported by the sizer, not here.
-    assert DemandSummary.from_config(sr01_config().replace("production.k", 5000)).L_min == 1200
+    # A k beyond L_min is not the demand's fault: it is in the report.
+    report = size(sr01_config().replace("production.k", 5000))
+    assert [(p.path, p.rule) for p in report.errors] == [("demand.order_lead_time", "lead_time_bounds")]
+    assert "L_min = 1200" in report.errors[0].constraint
 
 
-def test_targets_read_the_configuration_with_its_defaults() -> None:
-    targets = Targets.from_config(sr01_config().replace("warehouse.target_occupancy", None))
-    assert targets.target_occupancy == F(4, 5)
-    assert targets.fleet_utilization == {"A": 1, "B": 1, "C": 1}
+def test_targets_are_read_with_the_defaults_of_the_configuration() -> None:
+    report = size(sr01_config().replace("warehouse.target_occupancy", None))
+    assert report.inputs["warehouse.target_occupancy"] == "0.8"
+    assert [report.inputs[f"fleets.fleet_utilization.{fleet}"] for fleet in "ABC"] == ["1", "1", "1"]
 
 
 # ---------------------------------------------------------------------------------------------------------------------

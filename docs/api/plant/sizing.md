@@ -13,10 +13,6 @@ configuration leaves out. [Size a plant](../../plant/how-to/size-a-plant.md) sho
 
 ## The report
 
-::: simulatte.intralogistics.plant.DemandSummary
-
-::: simulatte.intralogistics.plant.Targets
-
 ::: simulatte.intralogistics.plant.SizingReport
 
 ::: simulatte.intralogistics.plant.Candidate

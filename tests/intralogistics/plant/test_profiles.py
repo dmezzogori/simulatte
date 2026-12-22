@@ -26,7 +26,7 @@ from simulatte.intralogistics.plant.profiles import (
     mono_probability,
     observed_summary,
 )
-from simulatte.intralogistics.plant.sizing import DemandSummary
+from simulatte.intralogistics.plant.sizing import size
 from tests.intralogistics.plant.support import sr01_config
 
 X06 = {"abs": 1e-12, "rel": 1e-12}
@@ -239,7 +239,7 @@ def test_the_sizers_shares_are_exact() -> None:
             ),
         )
     )
-    assert DemandSummary.from_config(config, pallet_shares=shares).t_prod == Fraction(31, 5)
+    assert size(config, pallet_shares=shares).values["t_prod"] == Fraction(31, 5)
 
 
 def test_the_sizers_shares_normalise_probabilities_within_tolerance_exactly() -> None:

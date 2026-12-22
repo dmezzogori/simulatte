@@ -15,8 +15,7 @@ You should know the plant's configuration by its paths, as the [tutorial](../tut
 2. **Set the targets.** The sizer chooses the smallest count whose nominal utilisation stays at or under a
    target: `production.line_utilization`, `docks.dock_utilization`, `fleets.fleet_utilization` for each fleet
    and `warehouse.target_occupancy` for the rack. A lower target gives more room.
-3. **Call `size(demand, targets, base)`.** `DemandSummary.from_config(base)` and `Targets.from_config(base)`
-   read the demand and the targets from the configuration.
+3. **Call `size(base)`.** The sizer reads the demand and the targets from the configuration.
 4. **Read the report.** `report.errors` says why no plant could be sized, and `report.warnings` names each
    nominal utilisation of 0.85 or more. `report.config` is the sized configuration, in which each computed
    count has the origin `computed`, and `report.utilizations` gives the nominal utilisation of each resource.
@@ -26,10 +25,8 @@ The program sizes the small reference plant, `sr01_config()`, for three times it
 
 ```python { .run }
 from simulatte.intralogistics.plant import (
-    DemandSummary,
     Dist,
     FixedComposer,
-    Targets,
     build_plant,
     builtin_demand,
     plant_controller,
@@ -59,7 +56,7 @@ base = sr01_config().with_overrides(
         **{f"network.parking_capacity.{fleet}": None for fleet in "ABC"},  # they follow the vehicle counts
     }
 )
-report = size(DemandSummary.from_config(base), Targets.from_config(base), base)
+report = size(base)
 for problem in (*report.errors, *report.warnings):
     print(f"{problem.severity}: {problem.path} = {problem.value}")
 if not report.ok:
@@ -141,9 +138,7 @@ first and pass the shares:
 
 ```python
 config = prepare_demand(config).config
-report = size(
-    DemandSummary.from_config(config, pallet_shares=demand_shares(config)), Targets.from_config(config), config
-)
+report = size(config, pallet_shares=demand_shares(config))
 ```
 
 This is an excerpt of `examples/plant_realistic.py`, which [A realistic plant](../examples/plant-realistic.md)

@@ -353,8 +353,9 @@ Read `path` and `constraint` to see what is wrong, as the [example above](#readi
 them. `rule` is for a program that groups or filters problems. `str(problem)` prints the problem on one line, its
 `rule` at the end in brackets.
 
-`build_plant`, `plant_geometry`, `DemandSummary.from_config` and `Targets.from_config` raise `ConfigError` when a
-problem is an error; `error.problems` holds them. Besides the ranges of the tables above, validation checks:
+`build_plant` and `plant_geometry` raise `ConfigError` when a problem is an error; `error.problems` holds them.
+`size` raises it for an error in [its inputs](sizing.md#inputs) and lists the others in its report. Besides the ranges
+of the tables above, validation checks:
 
 - every required field is present. Parameters of a mode you did not select are neither required nor checked;
 - the pallet format against the staging grid and the truck bed;
@@ -401,7 +402,7 @@ report their own; severity is `error` unless the table says otherwise.
 |---|---|---|
 | `missing_value` | `validate`, `size` | a required value is absent, or alphas are given and no concentration mode is named |
 | `wrong_type` | `validate` | a count that is not an integer, a number that is not finite, a flag that is not a boolean |
-| `invalid_value` | `validate`, `size` | a value outside its range or not one of its choices, a malformed record, or two values in the wrong order |
+| `invalid_value` | `validate` | a value outside its range or not one of its choices, a malformed record, or two values in the wrong order |
 | `shares_sum` | `validate` | shares or probabilities that do not sum to 1 within 10⁻¹² |
 | `distribution_form` | `validate` | a distribution that is not one, has an unknown form or the wrong parameters |
 | `distribution_parameters` | `validate` | a distribution whose parameters break its form's constraints, such as `min < max` |
@@ -415,7 +416,7 @@ report their own; severity is `error` unless the table says otherwise.
 | `end_aisle_deadlock` | `validate` | warning: a transverse warehouse under congestion with `cross_aisle_capacity` 1 |
 | `vehicle_blocks_junction` | `validate` | warning: under congestion, a fleet whose `vehicle_length` plus `min_gap` is above the distance from a service point it uses to its junction |
 | `passing_speed_unused` | `validate` | warning: a `passing_speed` under congestion while `vehicle_length` plus `min_gap` is 0 in every fleet |
-| `sizing_input` | `size`, `DemandSummary.from_config` | a demand the sizer cannot use: `Q`, `T` or `t_prod` not positive, unusable pallet shares, a `Q` other than the configuration's |
+| `sizing_input` | `size` | pallet shares that the sizer needs and does not get, or cannot use |
 | `warehouse_pair` | `size` | one of `N_x` and `N_y` given without the other |
 | `zero_capacity` | `size` | a required capacity of 0 with the warehouse left to the sizer |
 | `no_admissible_warehouse` | `size` | no pair `N_x`, `N_y` within `search_radius` holds the required capacity |

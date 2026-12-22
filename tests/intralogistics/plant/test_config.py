@@ -32,7 +32,7 @@ from simulatte.intralogistics.plant.config import (
     VehicleConfig,
     WarehouseConfig,
 )
-from simulatte.intralogistics.plant.sizing import DemandSummary, Targets, size
+from simulatte.intralogistics.plant.sizing import size
 from simulatte.intralogistics.plant.validation import validate
 from tests.intralogistics.plant.support import POINT_VEHICLES, fixed_composer, sr01_sizing_base
 
@@ -489,7 +489,7 @@ def test_a_dependent_default_follows_a_changed_vehicle_count() -> None:
     """A parking capacity defaulted from ``N_f`` follows a new count, also on the sizer's output read back from JSON; a
     capacity given by hand is kept, and validation then names it (a parking area holds the vehicles placed there)."""
     base = sr01_sizing_base()
-    sized = size(DemandSummary.from_config(base), Targets.from_config(base), base)
+    sized = size(base)
     assert sized.config is not None
     read = round_trip(sized.config)
     assert (read.get("network.parking_capacity.A"), read.origin("network.parking_capacity.A")) == (1, "default")
