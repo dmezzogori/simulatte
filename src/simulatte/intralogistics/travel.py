@@ -21,7 +21,7 @@ import math
 from dataclasses import dataclass
 from enum import Enum, auto
 from heapq import heapify, heappop
-from typing import TYPE_CHECKING, Any, NoReturn, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import simpy
 
@@ -436,11 +436,9 @@ class _Trail:
 
 @dataclass(slots=True)
 class _ArcPlan:
-    """How one arc is traversed: its length and load, the duration (``inf`` when stalled), the motion description,
-    the elapsed time at which the front has covered a distance into the arc, and the planned speed at its end node."""
+    """How one arc is traversed: the duration (``inf`` when stalled), the motion description, the elapsed time at which
+    the front has covered a distance into the arc, and the planned speed at its end node."""
 
-    length: float
-    load_weight: float
     duration: float
     description: MotionDescription
     time_at: Callable[[float], float]
@@ -582,24 +580,18 @@ class TravelExecutor:
                 )
             )
 
-    def _end_segment(
-        self, agv: AGV, node: Node, *, moved: bool = True, source: Node | None = None, last: bool = False
-    ) -> None:
-        """Move the AGV to `node` at the end of a segment, clear its motion and emit ``agv.move_ended``.
+    def _end_segment(self, agv: AGV, node: Node, source: Node | None = None, *, last: bool = False) -> None:
+        """Move the AGV to `node` at the end of a segment that started from `source`, clear its motion and emit
+        ``agv.move_ended``. Its heading becomes the direction of the chord from `source` to `node`.
 
-        With `source`, the node the segment started from, the AGV's heading becomes the direction of the chord from
-        `source` to `node`. With `moved` false (a stalled segment stopped at its
-        departure node `node`) only the motion is cleared: no relocation, and the battery is unchanged.
+        Without a `source`, for a stalled segment stopped at its departure node `node`, only the motion is cleared.
         With `last`, `node` is the last node of the route: the route is done and cleared with the same event.
         """
-        if moved:
+        relocated = None
+        if source is not None:
             relocated = agv._relocate(node)  # validates the node before changing anything
-        else:
-            agv._validate_node(node)
-            relocated = None
-        agv.motion = None
-        if relocated is not None and source is not None:
             agv.heading = math.atan2(node.y - source.y, node.x - source.x)
+        agv.motion = None
         cleared = last and agv._clear_route()
         env = self.env
         if env.wants(AgvMoveEnded):
@@ -714,9 +706,7 @@ class _Trip:
     def run(self) -> ProcessGenerator:
         agv = self.agv
         origin = _node_of(agv)
-        if not self._adopt(origin, self.goal, self.purpose if self.purpose in _OWN_REASONS else "travel"):
-            agv._fail_if_emptied(moving=True)  # an empty battery, not the network, may be why no route was found
-            self._no_route(origin)
+        self._adopt(origin, self.purpose if self.purpose in _OWN_REASONS else "travel")
         while True:
             if self.index == len(self.route) - 1:
                 self._settle()
@@ -724,10 +714,7 @@ class _Trip:
                 if here == self.goal:
                     self.executor._resolutions.pop((agv, self.goal), None)
                     return TravelOutcome.ARRIVED
-                # Arrived where a step aside led: route to the goal again.
-                if not self._adopt(here, self.goal, "travel"):
-                    agv._fail_if_emptied(moving=True)  # as for the first route
-                    self._no_route(here)
+                self._adopt(here, "travel")  # arrived where a step aside led: route to the goal again
                 continue
 
             current, next_node = self.route[self.index], self.route[self.index + 1]
@@ -743,7 +730,7 @@ class _Trip:
                     stalled = self.stuck = cannot_move(kin)
                 else:
                     level = _level_pct(agv)
-                    plan = self._rest_plan(current, next_node, level)
+                    plan = self._rest_plan(level)
                     slowed = self.index in self.passings
                     stalled = self.stuck = not math.isfinite(plan.duration)
                 if stalled:  # as the vehicle comes to rest, before a turn and before any claim ahead
@@ -775,7 +762,7 @@ class _Trip:
             if plan is None:
                 plan = self._run_plan()
             elif not slowed and self.index in self.passings:  # granted with a pass since the plan was made, at `level`
-                plan = self._rest_plan(current, next_node, level)
+                plan = self._rest_plan(level)
             yield from self._traverse(current, next_node, plan)
             if self.speed > 0.0:  # passed at speed: a stop request takes effect where the run ends at rest
                 continue
@@ -801,27 +788,22 @@ class _Trip:
         energy = _arc_energy(agv, current, next_node, distance, self.load_weight, 0.0)
         if battery.level > 0.0 and battery._covers(energy):
             return
-        agv._depleted(Depleted(battery.level, energy), "arc", self.purpose, (current, next_node), distance, ())
+        agv._depleted(Depleted(battery.level, energy), "arc", self.purpose, (current, next_node), distance)
 
-    def _rest_plan(self, current: Node, next_node: Node, battery_pct: float) -> _ArcPlan:
-        """The rest-to-rest plan of the arc from the profile's ``travel_time`` and motion description at the battery
-        level `battery_pct`, a share of the capacity.
+    def _rest_plan(self, battery_pct: float) -> _ArcPlan:
+        """The rest-to-rest plan of the next arc from the profile's ``travel_time`` and motion description at the
+        battery level `battery_pct`, a share of the capacity.
 
         On an arc of :attr:`passings` the speed limit given to both is the pass's cap of the arc's length over its
         travel time without the pass, which already respects the arc's own limit, and no more than that limit. An arc
         whose travel time without the pass is not finite and positive is not slowed, nor one whose cap is not below
         that speed.
         """
-        agv = self.agv
-        graph = self.fleet.graph
-        distance = graph.length(current, next_node)
-        load_weight = self.load_weight
-        arc = graph.arc_between(current, next_node)
-        assert arc is not None
-        speed_limit = arc.speed_limit
-        profile = agv.agv_type.speed_profile
+        index, load_weight = self.index, self.load_weight
+        distance, speed_limit = self.lengths[index], self.speed_limits[index]
+        profile = self.agv.agv_type.speed_profile
         travel_time = profile.travel_time(distance, load_weight, battery_pct, speed_limit=speed_limit)
-        slow = self.passings.get(self.index)
+        slow = self.passings.get(index)
         if slow is not None and math.isfinite(travel_time) and travel_time > 0:
             speed = distance / travel_time
             cap = slow.cap(speed)
@@ -830,7 +812,7 @@ class _Trip:
                 travel_time = profile.travel_time(distance, load_weight, battery_pct, speed_limit=speed_limit)
         # Described now, with the arguments the travel time was just computed from.
         description = describe_motion(profile, distance, load_weight, battery_pct, speed_limit)
-        return _ArcPlan(distance, load_weight, travel_time, description, lambda covered: travel_time)
+        return _ArcPlan(travel_time, description, lambda covered: travel_time)
 
     # Turning
 
@@ -916,11 +898,7 @@ class _Trip:
                 caps[position] = slow.cap(caps[position])
         return caps
 
-    def _forget_arc_caps(self) -> None:
-        """Drop the arc caps of :meth:`_arc_caps`: the route or the limits changed, or a grant carried a pass."""
-        self.arc_caps = None
-
-    def _start_run(self, kin: Kinematics | None = None) -> None:
+    def _start_run(self, kin: Kinematics | None) -> None:
         """A run starts from rest at the AGV's node: sample the limits of a kinematic profile for the whole run, set the
         look-ahead (its braking distance plus the fleet's margin, 0 when the limits cannot move the AGV or for a
         profile without limits) and drop the previous plan.
@@ -936,7 +914,7 @@ class _Trip:
         if not self.kinematic:
             return
         kin = self.kin = self._limits() if kin is None else kin
-        self._forget_arc_caps()
+        self.arc_caps = None
         self.stalled = cannot_move(kin)
         self.lookahead = 0.0 if self.stalled else kin.v_max**2 / (2 * kin.decel) + self.fleet.lookahead_margin
 
@@ -945,19 +923,18 @@ class _Trip:
 
         The run is planned from the AGV's node and planned speed to the end node, which is the horizon, and never nearer
         than the end of the plan in force; after a stop request it is the node where the AGV can be at rest
-        (:meth:`_stop`), whatever the plan in force was. The battery level does not shorten it. The plan
+        (:meth:`_stop_from`), whatever the plan in force was. The battery level does not shorten it. The plan
         is kept while that end does not move, so under free flow it is computed once per run. Arc caps are
         ``min(v_max, speed_limit)``, node caps the smaller cap of the two arcs at the node. A stalled run gets an arc
         that is never left.
         """
-        index, agv = self.index, self.agv
-        length, load_weight, speed_limit = self.lengths[index], self.load_weight, self.speed_limits[index]
-        kin = self.kin
+        index, kin = self.index, self.kin
         assert kin is not None
         if self.stalled:
-            profile = agv.agv_type.speed_profile
-            description = describe_motion(profile, length, load_weight, _level_pct(agv), speed_limit)
-            return _ArcPlan(length, load_weight, math.inf, description, lambda covered: math.inf)
+            profile, level = self.agv.agv_type.speed_profile, _level_pct(self.agv)
+            limit = self.speed_limits[index]
+            description = describe_motion(profile, self.lengths[index], self.load_weight, level, limit)
+            return _ArcPlan(math.inf, description, lambda covered: math.inf)
         end = max(self.end, self.horizon)
         if self.stop_at is not None:  # a stop beyond the horizon is planned to as the claims come
             end = min(self.stop_at, end)
@@ -967,7 +944,7 @@ class _Trip:
             self.profiles = plan_run(self.speed, self.lengths[index:end], caps, node_caps, kin)
             self.plan_from, self.end = index, end
         profile = self.profiles[index - self.plan_from]
-        return _ArcPlan(length, load_weight, profile.duration, _described(profile), profile.time_at, profile.v_out)
+        return _ArcPlan(profile.duration, _described(profile), profile.time_at, profile.v_out)
 
     def _interior_caps(self, first: int, arcs: Sequence[float]) -> list[float]:
         """The caps of the nodes between consecutive arcs of `arcs`, which starts with the arc that enters position
@@ -977,21 +954,15 @@ class _Trip:
             return [min(before, after) for before, after in zip(arcs, arcs[1:])]
         return [min(before, after, self._node_cap(first + i)) for i, (before, after) in enumerate(zip(arcs, arcs[1:]))]
 
-    def _stop(self, node: int, speed: float) -> None:
-        """A stop request received while moving (an interrupt). `node` is the position of the next node
-        event, where the AGV passes at the planned speed `speed`: the end of the arc being traversed.
-
-        No further claim is requested. The plan is cut at the first node from `node` on, within the plan in force, whose
-        distance from `node` is at least the braking distance ``speed ** 2 / (2 * decel)``, or at `node` for an AGV
-        that arrives at rest. The next node event replans to it; the profile of the arc being traversed is not changed.
-        Only the first interrupt of a travel makes a request (:meth:`_sleep`). A node of :attr:`passing` gives way to
-        the first later node of the route that is not one: the travel claims on to it (:meth:`_claim_end`).
-        """
-        self.stop_at = self._stop_from(node, speed, self.passing or frozenset())
-
     def _stop_from(self, node: int, speed: float, passing: frozenset[Node]) -> int:
-        """The position at which a stop request at position `node`, passed at the planned speed `speed`, brings the
-        AGV to rest (:meth:`_stop`), past the nodes of `passing` while the route has a later node; pure."""
+        """The position at which a stop request received before the node event at position `node`, passed at the planned
+        speed `speed`, brings the AGV to rest; pure.
+
+        It is the first node from `node` on, within the plan in force, whose distance from `node` is at least the
+        braking distance ``speed ** 2 / (2 * decel)``, or `node` for an AGV that arrives at rest; a node of `passing`
+        gives way to the first later node of the route that is not one. The profile of the arc being traversed is not
+        changed: the next node event replans to the stop, and the travel claims up to it only (:meth:`_claim_end`).
+        """
         stop = node
         if speed > 0.0:
             kin = self.kin
@@ -1006,7 +977,7 @@ class _Trip:
 
     def stop_position(self, passing: frozenset[Node] = frozenset()) -> int:
         """The position of the node at which an interrupt received now would bring the AGV to rest: the one a stop
-        request already chose; on the arc being traversed, the one :meth:`_stop` would choose; otherwise the position of
+        request already chose; on an arc, the one :meth:`_stop_from` gives for the arc's end; otherwise the position of
         the AGV's node, or past it when it is a node of `passing` and the run is not stalled (:meth:`_stop_at_rest`).
         The nodes an announced interrupt gave (:attr:`passing`) replace `passing` (:meth:`TravelExecutor.stop_node`).
 
@@ -1059,7 +1030,7 @@ class _Trip:
 
     def _passes(self) -> bool:
         """Whether the AGV, at rest after a stop request, stands on a node of :attr:`passing` before the node at which
-        the request brings it to rest: it travels on (:meth:`_stop`)."""
+        the request brings it to rest: it travels on."""
         stop = self.stop_at
         passing = self.passing
         return stop is not None and passing is not None and self.index < stop and self.route[self.index] in passing
@@ -1102,26 +1073,22 @@ class _Trip:
         offered: the row's path is fixed."""
         return here in self.tail or here in self.host.head(self.agv)
 
-    def _no_route(self, origin: Node) -> NoReturn:
-        """The router found no route from `origin` to the goal for a travel its fleet accepted: a defect of the router
-        or the model, not a failure of the run."""
-        raise ValueError(
-            f"{type(self.fleet.router).__name__} returned no route from {origin.id} to {self.goal.id} for "
-            f"{self.agv.id}, a travel its fleet validated"
-        )
+    def _adopt(self, origin: Node, reason: str) -> None:
+        """Route from `origin` to the goal and follow that route.
 
-    def _adopt(self, origin: Node, destination: Node, reason: str) -> bool:
-        """Route from `origin` to `destination` and follow that route; false, with the error logged under the
-        executor's component, when there is none."""
-        route = self._route(origin, destination)
+        Without one the error is logged under the executor's component and the run fails when the battery is empty,
+        which may be why. Otherwise ``ValueError``: no route for a travel the fleet accepted is a defect of the router
+        or of the model, not a failure of the run."""
+        route = self._route(origin, self.goal)
         if route is None:
-            self.env.error(
-                f"No path from {origin.id} to {destination.id} for {self.agv.agv_id}",
-                component=self.executor.component,
+            agv, goal = self.agv, self.goal
+            self.env.error(f"No path from {origin.id} to {goal.id} for {agv.agv_id}", component=self.executor.component)
+            agv._fail_if_emptied(moving=True)
+            raise ValueError(
+                f"{type(self.fleet.router).__name__} returned no route from {origin.id} to {goal.id} for {agv.id}, "
+                "a travel its fleet validated"
             )
-            return False
         self._follow(route, reason)
-        return True
 
     def _follow(self, route: Route, reason: str) -> None:
         """Make `route` the current route, nothing granted ahead and no pass, and emit ``agv.routed``. The AGV is at
@@ -1141,7 +1108,7 @@ class _Trip:
             offsets.append(offsets[-1] + arc.length)
         self.lengths, self.speed_limits, self.offsets = tuple(lengths), tuple(limits), tuple(offsets)
         self.passings.clear()
-        self._forget_arc_caps()
+        self.arc_caps = None
         # Heading changes matter only to a type that turns; for any other they are never read.
         self.turns = heading_changes(nodes, self.agv.heading) if self.turning else ()
         self.turned = -1
@@ -1181,12 +1148,9 @@ class _Trip:
                 agv, controller.next_claim(agv, self.route, self.horizon), self.hooks
             )
             if not request.event.triggered:
-                self._listen(request)
+                request.event.callbacks.append(lambda _: self._granted_later(request))
                 return
             self._granted(request)
-
-    def _listen(self, request: ClaimRequest) -> None:
-        request.event.callbacks.append(lambda _: self._granted_later(request))
 
     def _granted_later(self, request: ClaimRequest) -> None:
         """The callback of a request not granted at once: take the grant and, while moving, claim on."""
@@ -1299,7 +1263,7 @@ class _Trip:
                     self.passings[k] = slow
                     added = True
             if added:
-                self._forget_arc_caps()
+                self.arc_caps = None
         if self.occupancy:
             entries = self.executor._trail(self.agv).entries
             for item in claim.items:
@@ -1315,7 +1279,7 @@ class _Trip:
         self.request = None
         if self.passings:
             self.passings.clear()
-            self._forget_arc_caps()
+            self.arc_caps = None
         self._retain()
 
     def _retain(self) -> None:
@@ -1360,7 +1324,7 @@ class _Trip:
         if request is not None:
             self.controller.withdraw(request)
         if self.interrupt is not None:  # a stop request that was to go on past this node: the run cannot, it ends here
-            executor._end_segment(agv, current, moved=False)
+            executor._end_segment(agv, current)
             self._retain()
             executor._interrupted(agv, self.interrupt.cause)
             raise self.interrupt
@@ -1368,7 +1332,7 @@ class _Trip:
         try:
             yield self.env.event()  # never triggered
         except simpy.Interrupt as interrupt:
-            executor._end_segment(agv, current, moved=False)
+            executor._end_segment(agv, current)
             self._retain()
             executor._interrupted(agv, interrupt.cause)
             raise
@@ -1386,7 +1350,7 @@ class _Trip:
         the AGV comes to rest on a node of capacity above 1.
         """
         executor, agv, env = self.executor, self.agv, self.env
-        distance, travel_time = plan.length, plan.duration
+        distance, travel_time = self.lengths[self.index], plan.duration
         self.moving = True  # before the host hears of the departure: what it asks of the travel sees it on the arc
         self.arrival_speed = plan.exit_speed
         self.host.departed(agv, current)
@@ -1435,9 +1399,9 @@ class _Trip:
         # vehicle without a battery drains nothing.
         if agv.battery is not None:
             avg_speed = distance / travel_time if travel_time > 0 else 0.0
-            energy = _arc_energy(agv, current, next_node, distance, plan.load_weight, avg_speed)
+            energy = _arc_energy(agv, current, next_node, distance, self.load_weight, avg_speed)
             agv._drain_move(energy, travel_time, purpose=self.purpose, arc=(current, next_node), distance=distance)
-        executor._end_segment(agv, next_node, source=current, last=self.index + 1 == len(self.route) - 1)
+        executor._end_segment(agv, next_node, current, last=self.index + 1 == len(self.route) - 1)
         self.index += 1
         agv._route_from = self.index  # where a failure's diagnosis starts the route (agv._remaining_route)
         self.speed = plan.exit_speed
@@ -1467,7 +1431,7 @@ class _Trip:
             except simpy.Interrupt as interrupt:
                 if self.interrupt is None:
                     self.interrupt = interrupt
-                    self._stop(self.index + 1, self.arrival_speed)
+                    self.stop_at = self.stop_position()
 
     def _release(self, trail: _Trail, resources: list[Resource]) -> None:
         """Release the given trail entries that are still in the trail. A grant taken while the AGV moves may have

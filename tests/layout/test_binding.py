@@ -195,7 +195,7 @@ def test_noncanonical_movement_is_atomic_before_equality_or_motion_clear(endpoin
     for move in (
         lambda: setattr(cart, "current_node", bad),
         lambda: cart._relocate(bad),
-        lambda: fleet.executor.travels._end_segment(cart, bad),
+        lambda: fleet.executor.travels._end_segment(cart, bad, current),
         lambda: env.entities.bind_node(bad),
     ):
         with pytest.raises(LayoutError, match="canonical"):
@@ -207,7 +207,7 @@ def test_noncanonical_movement_is_atomic_before_equality_or_motion_clear(endpoin
     cart.current_node = current
     cart.current_node = None
     cart.current_node = fleet.graph.nodes[1]
-    fleet.executor.travels._end_segment(cart, current)
+    fleet.executor.travels._end_segment(cart, current, fleet.graph.nodes[1])
     binding = env.entities.node_binding(current)
     assert binding is not None and binding.agvs == [cart.id]
 
