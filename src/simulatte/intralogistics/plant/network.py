@@ -7,23 +7,8 @@ share a segment, splits every connection at every node that lies on it, and adds
 Euclidean length. Every coordinate is the float of the geometry's exact fraction, and every length the float of an exact
 difference, never a sum of floats.
 
-Node ids are fixed; the parts of an id are separated by ``:``, which the entity registry accepts:
-
-- line ``i``: ``L<i>`` (from 1);
-- backbone of interface ``f`` in ``A``, ``B``, ``C``: ``<f>:<j>``, ``j`` from 0 at y = 0 upwards; its base ends
-  ``<f>:base-`` and ``<f>:base+``; the parking path node ``<f>:park`` and the parking node ``P<f>``; the station path
-  node ``<f>:charge`` and the station node ``S<f>``;
-- service aisle ``k``: its verticals ``W<k>:<v>`` (``v`` from 0 along the aisle); longitudinal, its accesses
-  ``W<k>:in`` (left edge) and ``W<k>:out`` (right edge);
-- an internal cross aisle ``m`` (from the left longitudinal, from the bottom transverse) crossing aisle ``k``:
-  ``X<m>:<k>``;
-- transverse, horizontal aisle ``h`` (0 the lower end aisle, then the internal cross aisles, then the upper end aisle):
-  its crossing with an end aisle ``H<h>:<k>`` (a crossing with an internal cross aisle is ``X<m>:<k>``, ``m = h - 1``),
-  its accesses ``H<h>:in`` and ``H<h>:out``;
-- staging area ``(g, a)``: position (r, c) ``SA<g>.<a>:<r>.<c>``, row accesses ``SA<g>.<a>:<r>.in`` (left) and
-  ``SA<g>.<a>:<r>.out`` (right), ``r`` (rows) and ``c`` (columns) from 1; dock ``g``: ``D<g>``;
-- the lane zone of a row: ``lane:SA<g>.<a>:<r>``;
-- the zone of service aisle ``k``: ``aisle:W<k>``.
+Node ids are fixed: https://simulatte.dev/plant/reference/geometry/#node-ids lists their forms. The parts of an id are
+separated by ``:``, which the entity registry accepts.
 """
 
 from __future__ import annotations
@@ -167,42 +152,10 @@ class _Builder:
 def plant_network(geometry: PlantGeometry, config: PlantConfig, *, backbone_lanes: Literal[1, 2] = 2) -> PlantNetwork:
     """Generate the network of a plant from its geometry.
 
-    The connections:
-
-    - Backbones: each interface ``f`` has a vertical backbone at ``x_f`` from y = 0 to the highest height connected to
-      it,
-      with a node at y = 0 and at every height where something connects and no other; at y = 0 the base segment from
-      ``(x_f - 1, 0)`` through ``(x_f, 0)`` to ``(x_f + 1, 0)``.
-    - Interfaces: interface A joins each line and each warehouse access at the left edge, B each access at the right
-      edge and
-      each row's left access node, C each row's right access node and each dock, each by a horizontal connection at
-      its own height.
-    - Warehouse: longitudinal, each service aisle is a chain from its left access to its right one through its verticals
-      and
-      its crossings with the cross aisles, and each cross aisle a vertical chain between its crossings with the service
-      aisles; transverse, each service aisle is a vertical chain from the centre of the lower end aisle to that of the
-      upper one through its verticals and its crossings, and each end aisle and internal cross aisle a horizontal chain
-      from its access at the left edge to its access at the right edge through its crossings. The warehouse's
-      orientation is the configuration's ``warehouse_layout``.
-    - Staging rows: each staging row is the chain of its left access node, its 11 positions and its right access node;
-      its lane
-      zone has capacity 1, hold-back and as members those 13 nodes and the 12 pairs of consecutive ones.
-    - Aisle zones: each service aisle ``k`` is one zone ``aisle:W<k>`` of capacity 1 with hold-back whose members are
-      the nodes of its chain that are not crossings with a cross or end aisle (longitudinal, with its two warehouse
-      accesses) and the pairs of consecutive ones inside each block, the stretch between two crossings; the
-      crossings, and the connections that join a block to them or to a backbone, are not members, so that a vehicle
-      that finds the aisle held waits on the crossing or the backbone. The builder passes their nodes to the
-      reservation controller's ``no_corridor``: no corridor is derived over them.
-    - Parking and stations: below each backbone, the parking path ``(x_f, -2)``, ``(x_f - 1, -2)``, ``(x_f - 1, 0)`` and
-      the station
-      path ``(x_f, -5)``, ``(x_f + 1, -5)``, ``(x_f + 1, 0)``, with no arc between the two.
-
-    Capacities: ``node_capacity`` for every node, except the parking node of interface ``f``
-    (``parking_capacity[f]``, which ``with_defaults`` fills with ``N_f`` when absent), its station node (``N_f``), the
-    nodes on an internal cross aisle and, in a transverse warehouse, on an end aisle (``cross_aisle_capacity``; in a
-    transverse warehouse the two accesses of an end or internal cross aisle are the ends of its chain and count), and,
-    with ``backbone_lanes`` 2, every backbone node from y = 0 to the top (``BACKBONE_CAPACITY``). The arcs along an
-    internal cross aisle or an end aisle pass, and with two lanes those between consecutive backbone nodes.
+    The reference page of the geometry describes the
+    [network](https://simulatte.dev/plant/reference/geometry/#the-network), its
+    [node ids and zones](https://simulatte.dev/plant/reference/geometry/#node-ids) and its
+    [capacities](https://simulatte.dev/plant/reference/geometry/#capacities).
 
     Args:
         geometry: The plant's geometry, from ``plant_geometry(config)``.
