@@ -43,6 +43,7 @@ from simulatte._wire import FrozenMap, freeze, new_packer, pack, prepared, prepa
 from simulatte.trace.sink import FileSink, TraceSink
 from simulatte.entities import KINDS
 from simulatte.events import CATALOG, Deltas, DomainEvent, Event, KpiSample, Op, Subscription, apply_deltas
+from simulatte.kpi import KPI, RECORDED_FIELDS
 from simulatte.trace.format import (
     OPTIONAL_FEATURES,
     REQUIRED_FEATURES,
@@ -474,24 +475,24 @@ class TraceRecorder:
         collectors = self._env._collectors
         if self._known_collectors == len(collectors):
             return
-        declarations: Any = {
-            f"{collector._scope_id}/{name}": {
-                k: v for k, v in dataclasses.asdict(kpi).items() if k not in ("interpolation", "missing")
-            }
-            for collector in collectors[self._known_collectors :]
-            for name, kpi in collector._declared.items()
-            if self._selected_kpis is None or f"{collector._scope_id}/{name}" in self._selected_kpis
-        }
-        display = {
-            f"{collector._scope_id}/{name}": {"interpolation": kpi.interpolation, "missing": kpi.missing}
-            for collector in collectors[self._known_collectors :]
-            for name, kpi in collector._declared.items()
-            if self._selected_kpis is None or f"{collector._scope_id}/{name}" in self._selected_kpis
-            if "series" in kpi.kind
-        }
+        new: dict[str, KPI] = {}
+        for collector in collectors[self._known_collectors :]:
+            for name, kpi in collector._declared.items():
+                key = f"{collector._scope_id}/{name}"
+                if self._selected_kpis is None or key in self._selected_kpis:
+                    new[key] = kpi
         self._known_collectors = len(collectors)
-        if declarations:
-            record: Any = {"declarations": declarations, "series_display": display}
+        if new:
+            record: Any = {
+                "declarations": {
+                    key: {name: getattr(kpi, name) for name in RECORDED_FIELDS} for key, kpi in new.items()
+                },
+                "series_display": {
+                    key: {"interpolation": kpi.interpolation, "missing": kpi.missing}
+                    for key, kpi in new.items()
+                    if "series" in kpi.kind
+                },
+            }
             payload = pack(record)
             self._enqueue("record", len(payload), (RecordType.KPI, payload))
 

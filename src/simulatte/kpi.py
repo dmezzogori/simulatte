@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping
-from dataclasses import KW_ONLY, dataclass
+from dataclasses import KW_ONLY, dataclass, fields
 from typing import TYPE_CHECKING, ClassVar, Literal, Self
 
 from simulatte._wire import FrozenMap, wire_float
@@ -110,6 +110,10 @@ class KPI:
                 raise ValueError(f"KPI {self.name!r}: {field} must be one of {sorted(allowed)}, got {value!r}")
         if self.empty is not None:
             object.__setattr__(self, "empty", float(self.empty))
+
+
+RECORDED_FIELDS = tuple(f.name for f in fields(KPI) if f.name not in ("interpolation", "missing"))
+"""The fields of a :class:`KPI` that a trace records as its declaration: all but the presentation settings."""
 
 
 # ---------------------------------------------------------------------------------------------------------
