@@ -1,17 +1,16 @@
 """Travel execution: moving an AGV along a route through the claims of its traffic controller.
 
-:class:`TravelExecutor` runs the travels of whatever runs missions, its :class:`TravelHost`: it reads
-the host's members and nothing else. For one travel it asks the host's router for a route, emits ``agv.routed``,
-requests claims from the controller and waits, at rest and in ``TRAFFIC_WAIT``, while the claim it needs next is
-pending. A vehicle whose profile reports kinematic limits moves in runs: it keeps claims one arc plus its braking
-distance ahead, plans its speeds from its node to the last node it holds and passes nodes at speed. A
-profile without limits traverses each arc rest to rest with its travel time and motion description. At a node the
-AGV type's ``corner_speed`` caps the speed and its ``turn_time`` makes the vehicle stop and wait at rest before it
-leaves. An arc for which a grant names a pass (``Granted.passings``) is crossed under the lower cap the pass gives
-it. An interrupt received while moving truncates the plan at the first node of the horizon where the vehicle can be
-at rest. A run plans to its claim horizon whatever the battery level: each arc's energy is drained on
-arrival, and a drain that would take the level below zero fails the run.
-With a controller that controls occupancy it keeps a trail of the nodes and segments behind the vehicle and
+:class:`TravelExecutor` runs the travels of the missions, moves and charges of a fleet for the fleet's mission executor,
+its host. For one travel it asks the fleet's router for a route, emits ``agv.routed``, requests claims from the
+controller and waits, at rest and in ``TRAFFIC_WAIT``, while the claim it needs next is pending. A vehicle whose profile
+reports kinematic limits moves in runs: it keeps claims one arc plus its braking distance ahead, plans its speeds from
+its node to the last node it holds and passes nodes at speed. A profile without limits traverses each arc rest to rest
+with its travel time and motion description. At a node the AGV type's ``corner_speed`` caps the speed and its
+``turn_time`` makes the vehicle stop and wait at rest before it leaves. An arc for which a grant names a pass
+(``Granted.passings``) is crossed under the lower cap the pass gives it. An interrupt received while moving truncates
+the plan at the first node of the horizon where the vehicle can be at rest. A run plans to its claim horizon whatever
+the battery level: each arc's energy is drained on arrival, and a drain that would take the level below zero fails the
+run. With a controller that controls occupancy it keeps a trail of the nodes and segments behind the vehicle and
 releases each when the tail clears it. A waiting travel answers the controller through its
 :class:`~simulatte.intralogistics.traffic.WaitHooks`: it accepts a reroute or a step aside by staging the new route.
 """
@@ -22,7 +21,7 @@ import math
 from dataclasses import dataclass
 from enum import Enum, auto
 from heapq import heapify, heappop
-from typing import TYPE_CHECKING, NoReturn, Protocol, cast
+from typing import TYPE_CHECKING, NoReturn, cast
 
 import simpy
 
@@ -51,100 +50,20 @@ from simulatte.intralogistics.traffic import GaveUp, Granted, Rerouted, WaitHook
 from simulatte.intralogistics.traffic_view import ReservationView
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Mapping, Sequence
+    from collections.abc import Callable, Collection, Sequence
 
     from simpy.events import ProcessGenerator, Timeout
 
-    from simulatte.environment import Environment
     from simulatte.intralogistics.agv import AGV
     from simulatte.intralogistics.battery import Battery
-    from simulatte.intralogistics.graph import LayoutGraph
+    from simulatte.intralogistics.fleet import Fleet
     from simulatte.intralogistics.kinematics import ArcProfile, Kinematics
-    from simulatte.intralogistics.lanes import Lane
+    from simulatte.intralogistics.mission import MissionExecutor
     from simulatte.intralogistics.network import Claim, Resource
-    from simulatte.intralogistics.parking import ParkingArea
-    from simulatte.intralogistics.routing import Router
     from simulatte.intralogistics.speed import MotionDescription
     from simulatte.intralogistics.traffic import ClaimRequest, Passing, TrafficController
 
-__all__ = ["TravelExecutor", "TravelHost", "TravelOutcome", "estimate_arc_energy", "standard_target"]
-
-
-class TravelHost(Protocol):
-    """What the travel executor reads of whatever runs its travels: a fleet's ``MissionExecutor``. The
-    executor reads these members and nothing else.
-
-    ``lanes``, :meth:`head` and the ``tail`` of :meth:`TravelExecutor.travel` compose the routes into and out of
-    lanes (:func:`~simulatte.intralogistics.lanes.lane_route`): with no lane node a travel asks its
-    router once, as it always did.
-    """
-
-    @property
-    def env(self) -> Environment:
-        """The environment of the travels."""
-        ...
-
-    @property
-    def graph(self) -> LayoutGraph:
-        """The graph the travels run on: the layout's resolved graph, whose nodes are the canonical ones."""
-        ...
-
-    @property
-    def router(self) -> Router:
-        """The router of the travels and of the standard search."""
-        ...
-
-    @property
-    def traffic_controller(self) -> TrafficController:
-        """The controller that grants the travels' claims."""
-        ...
-
-    @property
-    def lookahead_margin(self) -> float:
-        """Distance added to the braking distance of a kinematic vehicle when its travels claim ahead."""
-        ...
-
-    @property
-    def parking_areas(self) -> Sequence[ParkingArea]:
-        """The parking areas the standard search for an idle vehicle prefers."""
-        ...
-
-    @property
-    def service_nodes(self) -> frozenset[Node]:
-        """The nodes an idle vehicle should not rest on."""
-        ...
-
-    @property
-    def lanes(self) -> Mapping[Node, Lane]:
-        """The lane of each node of a lane; empty while there are no lanes."""
-        ...
-
-    def head(self, agv: AGV) -> tuple[Node, ...]:
-        """The in-row path out from `agv`'s node, which a travel of `agv` must start with, or ``()``."""
-        ...
-
-    def departed(self, agv: AGV, node: Node) -> None:
-        """`agv` leaves `node` for another node: called for every node it leaves, as each of its moves along an arc
-        starts, the travel's goal included (a step aside can pass through the goal and come back to it). What the
-        host holds at the goal for the travel in progress it keeps through such a departure, and releases when the
-        travel ends away from the goal, as ``MissionExecutor`` does for the parking place of a rest move."""
-        ...
-
-    def may_give_up(self, agv: AGV, retry_after: float) -> bool:
-        """Whether the waiting travel of `agv` may give up now, to retry after `retry_after` (the ``give_up`` hook).
-
-        On a true answer the controller ends the wait with a give-up and the travel returns ``GAVE_UP``, which carries
-        no delay, so a host that honours the delay keeps `retry_after` from this call. The answer does not decide how
-        the travel ends: an interrupt delivered at the same instant wins, and the travel ends with the interrupt, not
-        with ``GAVE_UP``. A host that stores `retry_after` here must clear it when the travel ends any other way."""
-        ...
-
-    def give_ups(self, agv: AGV) -> int:
-        """The give-ups that count against a traffic policy's bound for `agv`'s travel so far (the ``give_ups`` hook):
-        ``MissionExecutor`` answers its mission's for a mission's travel, for a rest or make-way move the vehicle's
-        give-ups of moves since its last move that arrived or mission that concluded, and for a charge's travel
-        the charge's."""
-        ...
+__all__ = ["TravelExecutor", "TravelOutcome", "estimate_arc_energy", "standard_target"]
 
 
 class TravelOutcome(Enum):
@@ -210,9 +129,9 @@ def _reached(clear: float, odometer: float) -> bool:
     return clear <= odometer + _TOLERANCE * max(1.0, abs(odometer))
 
 
-def _check_route(host: TravelHost, route: Route, origin: Node, destination: Node) -> None:
+def _check_route(fleet: Fleet, route: Route, origin: Node, destination: Node) -> None:
     """Raise `ValueError`, naming the router's class, unless `route` is a simple path of arcs from `origin` to
-    `destination` through the nodes of the host's graph themselves: an AGV moves to canonical nodes only, so a node
+    `destination` through the nodes of the fleet's graph themselves: an AGV moves to canonical nodes only, so a node
     equal to the graph's and another object is refused here, before any move."""
     nodes = route.nodes
     problem = None
@@ -225,7 +144,7 @@ def _check_route(host: TravelHost, route: Route, origin: Node, destination: Node
     elif len(nodes) == 1 and nodes[0] is not origin:  # the origin is the AGV's node, a node of the graph
         problem = f"its node {origin.id} is not the node of that id in the host's graph (equal to it, another object)"
     else:
-        graph = host.graph
+        graph = fleet.graph
         for u, v in zip(nodes, nodes[1:]):
             arc = graph.arc_between(u, v)
             if arc is None:
@@ -239,7 +158,7 @@ def _check_route(host: TravelHost, route: Route, origin: Node, destination: Node
                 break
     if problem is not None:
         raise ValueError(
-            f"{type(host.router).__name__} returned an invalid route from {origin.id} to {destination.id}: {problem}"
+            f"{type(fleet.router).__name__} returned an invalid route from {origin.id} to {destination.id}: {problem}"
         )
 
 
@@ -269,6 +188,17 @@ def _node_of(agv: AGV) -> Node:
     return node
 
 
+def _reserving(fleet: Fleet) -> ReservationController | None:
+    """The controller of `fleet` when it is the built-in one that controls occupancy, with its own view, on the fleet's
+    graph: a claim with a blocked item is then never admissible, which the idle search relies on. None otherwise."""
+    controller = fleet.traffic_controller
+    if type(controller) is ReservationController:
+        view = controller.view
+        if type(view) is ReservationView and view.graph is fleet.graph:
+            return controller
+    return None
+
+
 def _first_claim_blocked(controller: ReservationController, agv: AGV, claim: Claim) -> bool:
     """Whether an item of `claim` that `agv` does not hold yet has holders that make it inadmissible for `agv` now: the
     first test of ``ReservationController``'s admissibility, which calls no user code; a claim it holds is never
@@ -278,7 +208,7 @@ def _first_claim_blocked(controller: ReservationController, agv: AGV, claim: Cla
 
 
 def standard_target(
-    host: TravelHost,
+    host: MissionExecutor,
     agv: AGV,
     *,
     concerned: Sequence[AGV] = (),
@@ -290,7 +220,7 @@ def standard_target(
 ) -> Node | None:
     """The node of the standard search for `agv`, or None when no node qualifies.
 
-    A candidate is any node other than the AGV's that has a free slot now, that the host's router reaches with a
+    A candidate is any node other than the AGV's that has a free slot now, that the fleet's router reaches with a
     first claim admissible now, and that does not lie ahead on the remaining route of an AGV in `concerned` unless it
     would still have a free slot for each of them after the move. The cheapest by router cost wins, ties by node id.
 
@@ -313,19 +243,19 @@ def standard_target(
     0 for the node of a parking area with a free slot when `idle`, else 1); keys differ in their node ids. The order in
     which candidates are examined is not specified; the result is.
 
-    Routes are composed with the host's lanes (:func:`~simulatte.intralogistics.lanes.lane_route`): each starts with
+    Routes are composed with the rows' paths (:func:`~simulatte.intralogistics.lanes.lane_route`): each starts with
     ``host.head(agv)`` and has no other lane node, so a node of a lane is never a candidate.
 
     Unless it answers at once (last paragraph), the search asks the router once for each node that passes the checks
-    that need no route, or twice when the host has lane nodes and the plain route crosses a row, in the order of
+    that need no route, or twice when there are lanes and the plain route crosses a row, in the order of
     ``view.graph.nodes``, and keeps each node that has a route with its key. It then
     examines the kept candidates from the least key up and returns the first that passes the checks of its route; those
-    checks read the controller and the host without changing them, so the first that passes is the one of least key
+    checks read the controller and the fleet without changing them, so the first that passes is the one of least key
     among all that pass. When the cost of a route is NaN or not exactly a ``float`` or an ``int`` (a subclass of either
     does not count), the candidates are examined in node order instead and their keys compared among those that pass
     only, so that no two costs are compared that the rule does not compare. A route is checked as a simple path of the
-    host's graph from the AGV's node to the candidate, through the graph's own nodes (``ValueError`` otherwise). When
-    the router's type is exactly one of the three built-in routers and the view's graph is the host's graph, a route is
+    fleet's graph from the AGV's node to the candidate, through the graph's own nodes (``ValueError`` otherwise). When
+    the router's type is exactly one of the three built-in routers and the view's graph is the fleet's graph, a route is
     checked only when its candidate is examined: those routers return paths along the arcs of the view's graph, so the
     check cannot fail for them. Any other router's route, and every route under a view that shows another graph, is
     checked when the router returns it, so an invalid one raises wherever its candidate ranks.
@@ -340,7 +270,7 @@ def standard_target(
     candidate is examined.
 
     Under the built-in controller and its own view (their types exactly ``ReservationController`` and its view, the
-    view's graph the host's), the search relies on a property of that controller: a claim with an item that its
+    view's graph the fleet's), the search relies on a property of that controller: a claim with an item that its
     holders make inadmissible for the AGV now (a blocked item, as ``view.blockers`` reports them) is never admissible.
     Every candidate's first claim holds the items of the leg by which its route leaves the AGV's node, so when every
     arc leaving that node has a blocked item now no candidate can pass, and an idle search (`idle`) answers None at
@@ -353,12 +283,16 @@ def standard_target(
     which the controller's own admissibility test does not read for such a claim either. Any other controller or view
     gets the whole search.
     """
-    controller = host.traffic_controller
+    fleet = host.fleet
+    controller, router, graph = fleet.traffic_controller, fleet.router, fleet.graph
     view = controller.view
     origin = _node_of(agv)
-    # the built-in controller and its own view, on the host's graph: a claim with a blocked item is never admissible
-    built_in = type(controller) is ReservationController and type(view) is ReservationView and view.graph is host.graph
-    if idle and built_in and all(view.blockers(agv, origin, target) for target, _ in host.graph.outgoing(origin)):
+    reserving = _reserving(fleet)
+    if (
+        idle
+        and reserving is not None
+        and all(view.blockers(agv, origin, target) for target, _ in graph.outgoing(origin))
+    ):
         return None  # every candidate's first claim holds the items of a leg leaving `origin`, all of them blocked
     ahead = [view.route_of(other)[1:] for other in concerned]
     lanes, head = host.lanes, host.head(agv)
@@ -366,12 +300,12 @@ def standard_target(
     full: set[Node] = set()  # nodes of parking areas that are all full
     service: frozenset[Node] = frozenset()
     if idle:
-        for area in host.parking_areas:
+        for area in fleet.parking_areas:
             (parking if area.available > 0 else full).add(area.node)
         full -= parking
-        service = host.service_nodes
-    # a built-in router's routes on the host's own graph are checked when examined, any other route when returned
-    checked = type(host.router) not in _BUILT_IN_ROUTERS or view.graph is not host.graph
+        service = fleet.service_nodes
+    # a built-in router's routes on the fleet's own graph are checked when examined, any other route when returned
+    checked = type(router) not in _BUILT_IN_ROUTERS or view.graph is not graph
     keys: list[tuple[tuple[int, float, str], int]] = []  # each routed candidate's key and its index in `found`
     found: list[tuple[Node, Route]] = []
     ordered = True  # every cost is an exact float other than NaN or an exact int
@@ -396,18 +330,17 @@ def standard_target(
             if named and free - 1 < named:
                 continue
         request = RouteRequest(agv, origin, node, load_weight, purpose=purpose)
-        route = lane_route(host.router, view, request, lane_nodes=lanes, head=head)
+        route = lane_route(router, view, request, lane_nodes=lanes, head=head)
         if route is None:
             continue
         if checked:
-            _check_route(host, route, origin, node)
+            _check_route(fleet, route, origin, node)
         cost = route.cost
         if ordered and not ((type(cost) is float and cost == cost) or type(cost) is int):
             ordered = False
         keys.append(((rank, cost, node.id), len(found)))
         found.append((node, route))
 
-    reserving = cast("ReservationController", controller)  # read only under the built-in controller
     first_claims: dict[Claim, bool] = {}  # under the built-in controller, whether each first claim tested is blocked
 
     def passes(node: Node, route: Route) -> bool:
@@ -416,9 +349,9 @@ def standard_target(
         per distinct claim of the search, and the other checks follow in the order in which the search made them
         before it ranked its candidates."""
         if not checked:
-            _check_route(host, route, origin, node)
+            _check_route(fleet, route, origin, node)
         claim = None
-        if built_in:
+        if reserving is not None:
             claim = controller.next_claim(agv, route.nodes, 0)
             blocked = first_claims.get(claim)
             if blocked is None:
@@ -454,25 +387,22 @@ def standard_target(
     return best
 
 
-def blocked_ways(host: TravelHost, agv: AGV) -> frozenset[Resource] | None:
+def blocked_ways(fleet: Fleet, agv: AGV) -> frozenset[Resource] | None:
     """The resources that block every way out of the node of `agv`, or None when they do not explain an idle search
     that finds nothing.
 
-    Under the built-in controller and its own view on the host's graph (the condition of :func:`standard_target`'s
-    shortcut), when every arc leaving the node has a blocked item now (``view.blockers``), the blocked resources of all
-    those arcs: no candidate of an idle search can pass until another vehicle releases one of them. None otherwise
-    (some arc has no blocked item, the node has no arc, or another controller or view): then nothing names what keeps
-    the search from a node."""
-    controller = host.traffic_controller
-    view = controller.view
-    built_in = type(controller) is ReservationController and type(view) is ReservationView and view.graph is host.graph
-    if not built_in:
+    Under the built-in controller and its own view (:func:`_reserving`), when every arc leaving the node has a blocked
+    item now (``view.blockers``), the blocked resources of all those arcs: no candidate of an idle search can pass until
+    another vehicle releases one of them. None otherwise (some arc has no blocked item, the node has no arc, or another
+    controller or view): then nothing names what keeps the search from a node."""
+    controller = _reserving(fleet)
+    if controller is None:
         return None
     origin = _node_of(agv)
     found: set[Resource] = set()
-    arcs = host.graph.outgoing(origin)
+    arcs = fleet.graph.outgoing(origin)
     for target, _ in arcs:
-        leg = view.blockers(agv, origin, target)
+        leg = controller.view.blockers(agv, origin, target)
         if not leg:
             return None
         found.update(resource for resource, _ in leg)
@@ -504,15 +434,16 @@ class _ArcPlan:
 
 
 class TravelExecutor:
-    """Runs the travels of the AGVs of one host through its traffic controller and router.
+    """Runs the travels of the vehicles of one fleet, for its mission executor `host`, through the fleet's traffic
+    controller and router.
 
     `component` is the name its log messages are recorded under (a travel without a route logs an error); None, the
-    default, is the host's class name. A host whose own messages use a fixed name passes it, so that a subclass of the
-    host does not change it.
+    default, is the host's class name.
     """
 
-    def __init__(self, host: TravelHost, *, component: str | None = None) -> None:
+    def __init__(self, host: MissionExecutor, *, component: str | None = None) -> None:
         self.host = host
+        self.env = host.env
         self.component = type(host).__name__ if component is None else component
         self._trails: dict[AGV, _Trail] = {}
         self._resolutions: dict[tuple[AGV, Node], int] = {}
@@ -544,7 +475,6 @@ class TravelExecutor:
         until then it refuses a reroute, a step aside and a give-up. A wait that has already ended with one of these,
         not carried out yet, decides the way on: the interrupt takes effect where the AGV stands.
         """
-        host = self.host
         if agv.current_node == goal:
             return TravelOutcome.ARRIVED
         trip = _Trip(self, agv, goal, loaded, purpose, tail)
@@ -559,7 +489,7 @@ class TravelExecutor:
             # Every travel ends here. A route still set was not cleared by an event of the trip (``agv.move_ended`` at
             # its last node, ``agv.move_interrupted``): the AGV's next ``agv.state_changed`` clears it.
             # A travel that a failure ends leaves the vehicle as it was.
-            if host.env.failure is None:
+            if self.env.failure is None:
                 agv._end_route()
 
     def stop_node(self, agv: AGV, passing: frozenset[Node] = frozenset()) -> Node:
@@ -613,7 +543,7 @@ class TravelExecutor:
         `description` is the speed profile's description of the segment. A non-finite travel time ends at ``+inf``
         and marks the segment ``stalled``.
         """
-        env = self.host.env
+        env = self.env
         t_start = float(env.now)
         motion: dict[str, object] = {"from": source.id, "to": target.id, "t_start": t_start}
         if math.isfinite(travel_time):
@@ -657,7 +587,7 @@ class TravelExecutor:
         if relocated is not None and source is not None:
             agv.heading = math.atan2(node.y - source.y, node.x - source.x)
         cleared = last and agv._clear_route()
-        env = self.host.env
+        env = self.env
         if env.wants(AgvMoveEnded):
             level = agv.battery
             battery = None if level is None else wire_float(level.level)
@@ -678,7 +608,7 @@ class TravelExecutor:
         """Emit ``agv.move_interrupted`` at the node where the interrupted AGV is at rest; the travel ends, and the
         event's deltas clear its route."""
         cleared = agv._clear_route()
-        env = self.host.env
+        env = self.env
         if env.wants(AgvMoveInterrupted):
             node = agv.current_node
             env.emit(
@@ -697,11 +627,11 @@ class _Trip:
     def __init__(
         self, executor: TravelExecutor, agv: AGV, goal: Node, loaded: bool, purpose: str, tail: tuple[Node, ...]
     ) -> None:
-        host = executor.host
         self.executor = executor
-        self.host = host
-        self.env = host.env
-        self.controller: TrafficController = host.traffic_controller
+        self.host = executor.host
+        self.fleet = executor.host.fleet
+        self.env = executor.env
+        self.controller: TrafficController = self.fleet.traffic_controller
         self.occupancy = bool(self.controller.controls_occupancy)
         self.agv = agv
         self.goal = goal
@@ -869,7 +799,7 @@ class _Trip:
         that speed.
         """
         agv = self.agv
-        graph = self.host.graph
+        graph = self.fleet.graph
         distance = graph.length(current, next_node)
         load_weight = self.load_weight
         arc = graph.arc_between(current, next_node)
@@ -978,7 +908,7 @@ class _Trip:
 
     def _start_run(self, kin: Kinematics | None = None) -> None:
         """A run starts from rest at the AGV's node: sample the limits of a kinematic profile for the whole run, set the
-        look-ahead (its braking distance plus the host's margin, 0 when the limits cannot move the AGV or for a
+        look-ahead (its braking distance plus the fleet's margin, 0 when the limits cannot move the AGV or for a
         profile without limits) and drop the previous plan.
 
         `kin` are limits the profile gave for the same load and battery level just before (at rest, with no turn wait
@@ -994,7 +924,7 @@ class _Trip:
         kin = self.kin = self._limits() if kin is None else kin
         self._forget_arc_caps()
         self.stalled = cannot_move(kin)
-        self.lookahead = 0.0 if self.stalled else kin.v_max**2 / (2 * kin.decel) + self.host.lookahead_margin
+        self.lookahead = 0.0 if self.stalled else kin.v_max**2 / (2 * kin.decel) + self.fleet.lookahead_margin
 
     def _run_plan(self) -> _ArcPlan:
         """The plan of the next arc of a run.
@@ -1137,7 +1067,7 @@ class _Trip:
 
         It is composed (:func:`~simulatte.intralogistics.lanes.lane_route`) with the host's head of the AGV when
         `origin` is the AGV's node and with the travel's tail when `destination` is the goal."""
-        host, agv = self.host, self.agv
+        host, fleet, agv = self.host, self.fleet, self.agv
         request = RouteRequest(
             agv,
             origin,
@@ -1148,9 +1078,9 @@ class _Trip:
         )
         head = host.head(agv) if origin == agv.current_node else ()
         tail = self.tail if destination == self.goal else ()
-        route = lane_route(host.router, self.controller.view, request, lane_nodes=host.lanes, head=head, tail=tail)
+        route = lane_route(fleet.router, self.controller.view, request, lane_nodes=host.lanes, head=head, tail=tail)
         if route is not None:
-            _check_route(host, route, origin, destination)
+            _check_route(fleet, route, origin, destination)
         return route
 
     def _in_row(self, here: Node) -> bool:
@@ -1159,10 +1089,10 @@ class _Trip:
         return here in self.tail or here in self.host.head(self.agv)
 
     def _no_route(self, origin: Node) -> NoReturn:
-        """The router found no route from `origin` to the goal for a travel its host accepted: a defect of the router
+        """The router found no route from `origin` to the goal for a travel its fleet accepted: a defect of the router
         or the model, not a failure of the run."""
         raise ValueError(
-            f"{type(self.host.router).__name__} returned no route from {origin.id} to {self.goal.id} for "
+            f"{type(self.fleet.router).__name__} returned no route from {origin.id} to {self.goal.id} for "
             f"{self.agv.id}, a travel its fleet validated"
         )
 
@@ -1185,7 +1115,7 @@ class _Trip:
         nodes = self.route = route.nodes
         self.index = self.horizon = self.end = self.plan_from = 0
         self.profiles = ()
-        graph = self.host.graph
+        graph = self.fleet.graph
         lengths: list[float] = []
         limits: list[float | None] = []
         offsets = [0.0]

@@ -396,8 +396,7 @@ class Coordinator(Entity, kind="coordinator"):
 
     def _keep(self, agv: AGV) -> None:
         """Keep `agv`, which must move and got no move from the rest slot, until a release concerns it."""
-        fleet = self._fleet_of(agv)
-        self._kept[agv] = travel.blocked_ways(fleet.executor, agv)
+        self._kept[agv] = travel.blocked_ways(self._fleet_of(agv), agv)
 
     def _forget(self, agv: AGV) -> None:
         """`agv` takes work (an applied ``Assign``, ``Send`` or ``Charge``, a make-way move): it is no longer kept."""

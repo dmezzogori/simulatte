@@ -4,10 +4,9 @@ A :class:`Mission` moves one pallet from its position to a destination position 
 with an id (``mission-<n>``, counted from 0 per environment), not a registry entity: what happens to it is
 recorded as events and in the ``mission`` and ``queue`` of the vehicle that carries it out.
 
-A :class:`MissionExecutor` belongs to one :class:`~simulatte.intralogistics.fleet.Fleet`. It is the
-:class:`~simulatte.intralogistics.travel.TravelHost` of the fleet's travels and runs, for each vehicle, one activity
-at a time: a mission, a move without a pallet or a charge. The fleet validates its commands and then asks the executor
-to apply them; the executor takes no decision of its own.
+A :class:`MissionExecutor` belongs to one :class:`~simulatte.intralogistics.fleet.Fleet`. It runs, for each vehicle, one
+activity at a time: a mission, a move without a pallet or a charge. The fleet validates its commands and then asks the
+executor to apply them; the executor takes no decision of its own.
 """
 
 from __future__ import annotations
@@ -32,7 +31,7 @@ from simulatte.intralogistics.routing import RouteRequest
 from simulatte.intralogistics.travel import TravelExecutor, TravelOutcome
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Mapping
 
     from simpy.events import ProcessGenerator
 
@@ -41,12 +40,10 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.charging import ChargingStation
     from simulatte.intralogistics.coordinator import TransportRequest
     from simulatte.intralogistics.fleet import Fleet, SendPurpose
-    from simulatte.intralogistics.graph import LayoutGraph, Node
+    from simulatte.intralogistics.graph import Node
     from simulatte.intralogistics.lanes import Lane
     from simulatte.intralogistics.pallet import Operation, Pallet, Phase, Position
     from simulatte.intralogistics.parking import ParkingArea
-    from simulatte.intralogistics.routing import Router
-    from simulatte.intralogistics.traffic import TrafficController
 
 __all__ = ["Mission", "MissionExecutor", "MissionState"]
 
@@ -276,10 +273,9 @@ class MissionExecutor:
     Each :class:`~simulatte.intralogistics.fleet.Fleet` makes one, as ``fleet.executor``; you do not build one, and you
     do not call its commands. The fleet validates every command and then asks the executor to apply it
     (:meth:`start`, :meth:`move`, :meth:`charge`, :meth:`revoked`); the executor takes no decision of its own. It runs
-    one activity at a time per vehicle and is the :class:`~simulatte.intralogistics.travel.TravelHost` of the fleet's
-    travels, so the travel executor calls :meth:`departed`, :meth:`may_give_up` and :meth:`give_ups` while it moves a
-    vehicle. Its queries are read by the fleet and the view: use :class:`~simulatte.intralogistics.fleet.Fleet`
-    and :class:`~simulatte.intralogistics.view.View` instead.
+    one activity at a time per vehicle; the travel executor calls :meth:`departed`, :meth:`may_give_up` and
+    :meth:`give_ups` while it moves a vehicle. Its queries are read by the fleet and the view: use
+    :class:`~simulatte.intralogistics.fleet.Fleet` and :class:`~simulatte.intralogistics.view.View` instead.
 
     Args:
         fleet: The fleet whose vehicles it runs.
@@ -295,11 +291,12 @@ class MissionExecutor:
 
     def __init__(self, fleet: Fleet) -> None:
         self.fleet = fleet
+        self.env = fleet.env
         self.travels = TravelExecutor(self)
         """The travel executor of the fleet's travels."""
         self._vehicles: dict[AGV, _Vehicle] = {}
         self._lanes: dict[Node, Lane] | None = None  # what `lanes` answers, computed at activation
-        fleet.env.on_activate(self._parked_at_start)
+        self.env.on_activate(self._parked_at_start)
 
     def _parked_at_start(self) -> None:
         """Activation initializer: a vehicle that a parking area of the fleet recorded on its place before activation
@@ -319,35 +316,7 @@ class MissionExecutor:
                 if agv in area.parked:
                     self._record(agv).parked = area
 
-    # TravelHost
-
-    @property
-    def env(self) -> Environment:
-        return self.fleet.env
-
-    @property
-    def graph(self) -> LayoutGraph:
-        return self.fleet.graph
-
-    @property
-    def router(self) -> Router:
-        return self.fleet.router
-
-    @property
-    def traffic_controller(self) -> TrafficController:
-        return self.fleet.traffic_controller
-
-    @property
-    def lookahead_margin(self) -> float:
-        return self.fleet.lookahead_margin
-
-    @property
-    def parking_areas(self) -> Sequence[ParkingArea]:
-        return self.fleet.parking_areas
-
-    @property
-    def service_nodes(self) -> frozenset[Node]:
-        return self.fleet.service_nodes
+    # What the travel executor asks
 
     @property
     def lanes(self) -> Mapping[Node, Lane]:
@@ -585,8 +554,9 @@ class MissionExecutor:
         if goal == node:
             return True
         request = RouteRequest(agv, node, goal, 0.0, purpose=purpose)
-        view = self.traffic_controller.view
-        return lane_route(self.router, view, request, lane_nodes=self.lanes, tail=tail) is not None
+        fleet = self.fleet
+        view = fleet.traffic_controller.view
+        return lane_route(fleet.router, view, request, lane_nodes=self.lanes, tail=tail) is not None
 
     def waiting_to_charge(self, agv: AGV) -> bool:
         """Whether `agv` stands still in ``CHARGING_WAIT`` with a charge.
@@ -755,7 +725,7 @@ class MissionExecutor:
             else:
                 coordinator.raise_trigger(Trigger.VEHICLE_READY, agv)
         elif coordinator is None:
-            self.traffic_controller.idle(agv)
+            self.fleet.traffic_controller.idle(agv)
         else:
             coordinator.raise_trigger(Trigger.VEHICLE_IDLE, agv)
 
@@ -887,7 +857,7 @@ class MissionExecutor:
         record.activity = "queued"
         agv.transition_to(AGVState.CHARGING_WAIT)
         if self.fleet._coordinator is None:
-            self.traffic_controller.idle(agv)
+            self.fleet.traffic_controller.idle(agv)
         else:
             self._raise(Trigger.VEHICLE_IDLE, agv)
 
@@ -917,7 +887,7 @@ class MissionExecutor:
         agv.transition_to(AGVState.CHARGING_WAIT)
         delay = charge.delay = object()
         if self.fleet._coordinator is None:
-            self.traffic_controller.idle(agv)
+            self.fleet.traffic_controller.idle(agv)
         else:
             self._raise(Trigger.VEHICLE_IDLE, agv)
         self.env.timeout(retry).callbacks.append(lambda _: self._charge_retry(agv, charge, delay))
@@ -938,8 +908,8 @@ class MissionExecutor:
         retry, record.retry = record.retry, None
         if retry is None:
             raise RuntimeError(
-                f"{type(self.traffic_controller).__name__} ended a travel of {agv.id} with GaveUp without asking its "
-                "give_up hook"
+                f"{type(self.fleet.traffic_controller).__name__} ended a travel of {agv.id} with GaveUp without asking "
+                "its give_up hook"
             )
         return retry
 
@@ -948,7 +918,8 @@ class MissionExecutor:
         with ``GaveUp`` without asking the ``give_up`` hook can cause it."""
         if outcome is TravelOutcome.GAVE_UP:
             raise RuntimeError(
-                f"{type(self.traffic_controller).__name__} ended a travel of {agv.id} that may not give up with GaveUp"
+                f"{type(self.fleet.traffic_controller).__name__} ended a travel of {agv.id} that may not give up with "
+                "GaveUp"
             )
 
     # Missions
@@ -1065,7 +1036,7 @@ class MissionExecutor:
         agv.transition_to(AGVState.TRAFFIC_WAIT)  # the travel's state came back with the give-up: the delay is a wait
         delay = record.delay = _Delay(mission)
         if self.fleet._coordinator is None:
-            self.traffic_controller.idle(agv)
+            self.fleet.traffic_controller.idle(agv)
         else:
             self._raise(Trigger.MISSION_RETURNED, mission)
         env.timeout(retry).callbacks.append(lambda _: self._retry(agv, delay))

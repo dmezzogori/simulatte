@@ -672,7 +672,7 @@ class Fleet:
 
     def make_way(self, agv, target=None, *, concerned=()) -> bool: ...  # asks the coordinator; False without one
 
-    executor: MissionExecutor  # also the TravelHost of the fleet's travels
+    executor: MissionExecutor  # carries out the missions, moves and charges; its `lanes` maps lane nodes to lanes
 
 
 SendPurpose = Literal["rest", "make_way", "charging"]
