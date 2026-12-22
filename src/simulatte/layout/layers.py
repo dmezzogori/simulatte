@@ -90,6 +90,11 @@ class ResolvedValues:
                 return ancestor
         return LeafValue()
 
+    def stage_of(self, path: Sequence[str]) -> str | None:
+        """The stage whose code declared or unset the value at `path`; None when the file did or nothing did."""
+        source = self.at(path).source
+        return None if source is None else source.stage
+
     def require(self, path: Sequence[str], *, explicit: bool = False) -> Any:
         """Require an input at actual use, rather than during a partial stage merge."""
         leaf = self.at(path, explicit=explicit)

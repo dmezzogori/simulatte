@@ -3,21 +3,22 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from .dependencies import DependencyClosure
-from .errors import LayoutDiagnostic, LayoutError
+from .errors import LayoutDiagnostic, LayoutError, sort_diagnostics
 from .geometry import ExactPoint, Rectangle, exact, materialize, segment_intersection
 from .layers import ResolvedValues
 from .refs import Address
+from .topology import predecessors_of, reached, strong_components
 from .types import Direction, LayoutLimits, Point
 
 
 if TYPE_CHECKING:
-    from simulatte.intralogistics.graph import LayoutGraph, Node
+    from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
     from simulatte.intralogistics.network import Zone
 
 
@@ -50,8 +51,8 @@ class EdgeDefinition:
 class NetworkDefinitions:
     """Immutable definitions, including disabled explicit elements.
 
-    Adjacency contains only base-enabled traversals (before overrides); it is not a
-    runtime graph. Explicit blockers are retained for validation after overrides.
+    Adjacency holds the traversals of the graph, and only the definitions of a resolved
+    network have it. Explicit blockers are retained for validation after overrides.
     Pruned lattice candidates are absent, so no override can resurrect them.
     Lineage maps each source lane segment to all of its split child edges.
     """
@@ -103,6 +104,8 @@ def _obstacles(values: ResolvedValues, network: Mapping[str, Any]) -> tuple[Rect
 
 
 class _Builder:
+    """The elements of a base network; the generator that adds them keeps their number within `limits`."""
+
     def __init__(self, network: Mapping[str, Any], obstacles: tuple[Rectangle, ...], limits: LayoutLimits) -> None:
         self.network = network
         self.obstacles = obstacles
@@ -112,7 +115,6 @@ class _Builder:
         self.edges: dict[Address, EdgeDefinition] = {}
         self.aliases: dict[Address, Address] = {}
         self.lineage: dict[Address, list[Address]] = {}
-        self.arc_count = 0
 
     def point_blockers(self, point: Point) -> tuple[str, ...]:
         return tuple(o.id for o in self.obstacles if o.blocks_point(point, self.clearance))
@@ -130,7 +132,6 @@ class _Builder:
         capacity: int | None = None,
         inherit_capacity: bool = True,
     ) -> None:
-        _limit(len(self.nodes) + 1, self.limits.max_nodes, "max_nodes")
         self.nodes[address] = NodeDefinition(
             address,
             id or address.encoded_id,
@@ -156,15 +157,12 @@ class _Builder:
             raise LayoutError(
                 f"{address.to_dict()}: geometry precision: zero-length edge after float64 materialization"
             )
-        direction = attributes.get("direction", default_direction)
-        self.arc_count += 2 if direction == "both" else 1
-        _limit(self.arc_count, self.limits.max_directed_arcs, "max_directed_arcs")
         self.edges[address] = EdgeDefinition(
             address,
             source,
             target,
             attributes.get("enabled", True),
-            direction,
+            attributes.get("direction", default_direction),
             attributes.get("speed_limit"),
             lineage,
             self.segment_blockers(a, b),
@@ -176,22 +174,13 @@ class _Builder:
             self.lineage.setdefault(parent, []).append(address)
 
     def finish(self) -> NetworkDefinitions:
-        adjacency: dict[Address, list[tuple[Address, Address]]] = {a: [] for a in self.nodes}
-        for address, edge in self.edges.items():
-            if not edge.enabled or not self.nodes[edge.source].enabled or not self.nodes[edge.target].enabled:
-                continue
-            if edge.direction in ("both", "forward"):
-                adjacency[edge.source].append((edge.target, address))
-            if edge.direction in ("both", "backward"):
-                adjacency[edge.target].append((edge.source, address))
         return NetworkDefinitions(
             self.nodes,
             self.edges,
             self.aliases,
             {a: tuple(children) for a, children in self.lineage.items()},
-            {a: tuple(neighbors) for a, neighbors in adjacency.items()},
-            self.obstacles,
-            self.clearance,
+            obstacles=self.obstacles,
+            clearance=self.clearance,
         )
 
 
@@ -584,15 +573,11 @@ def resolve_zones(
         for i, member in enumerate(values.require(path, explicit=True)):
             selected_nodes, selected_edges = _matches(unsplit, member)
             if not selected_nodes and not selected_edges:
-                source = values.at((*path, str(i))).source
+                member_path = (*path, str(i))
+                message = "zone member matches no network element"
                 diagnostics.append(
                     LayoutDiagnostic(
-                        "stale-zone-member",
-                        "warning",
-                        (*path, str(i)),
-                        source.stage if source else None,
-                        zone_id,
-                        "zone member matches no network element",
+                        "stale-zone-member", "warning", member_path, values.stage_of(member_path), zone_id, message
                     )
                 )
             found.update(nodes[a] for a in selected_nodes if a in nodes)
@@ -709,58 +694,6 @@ class ResolvedNetwork:
         return tuple(results)
 
 
-def _components(
-    adjacency: Mapping[Address, tuple[tuple[Address, Address], ...]],
-) -> tuple[tuple[tuple[Address, ...], ...], tuple[tuple[Address, ...], ...]]:
-    reverse: dict[Address, list[Address]] = {a: [] for a in adjacency}
-    for source, neighbors in adjacency.items():
-        for target, _ in neighbors:
-            reverse[target].append(source)
-    seen: set[Address] = set()
-    weak = []
-    for start in adjacency:
-        if start in seen:
-            continue
-        seen.add(start)
-        pending = [start]
-        for node in pending:
-            for neighbor in [*(a for a, _ in adjacency[node]), *reverse[node]]:
-                if neighbor not in seen:
-                    seen.add(neighbor)
-                    pending.append(neighbor)
-        weak.append(tuple(sorted(pending, key=lambda a: a._json)))
-    seen.clear()
-    finished = []
-    for start in adjacency:
-        if start in seen:
-            continue
-        seen.add(start)
-        stack = [(start, iter(adjacency[start]))]
-        while stack:
-            node, neighbors = stack[-1]
-            child = next(neighbors, None)
-            if child is None:
-                finished.append(node)
-                stack.pop()
-            elif child[0] not in seen:
-                seen.add(child[0])
-                stack.append((child[0], iter(adjacency[child[0]])))
-    seen.clear()
-    strong = []
-    for start in reversed(finished):
-        if start in seen:
-            continue
-        seen.add(start)
-        pending = [start]
-        for node in pending:
-            for neighbor in reverse[node]:
-                if neighbor not in seen:
-                    seen.add(neighbor)
-                    pending.append(neighbor)
-        strong.append(tuple(sorted(pending, key=lambda a: a._json)))
-    return tuple(weak), tuple(strong)
-
-
 def _physical_inputs(values: ResolvedValues, dependencies: DependencyClosure) -> None:
     # Structural absence is physical even when no graph has been declared.
     dependencies.record(values, ("network",), kind="presence")
@@ -791,45 +724,17 @@ def _physical_inputs(values: ResolvedValues, dependencies: DependencyClosure) ->
                     dependencies.read(values, ("placements", entity, "ports", port))
 
 
-def resolve_network(
-    values: ResolvedValues, dependencies: DependencyClosure, *, limits: LayoutLimits
-) -> ResolvedNetwork:
-    """Compile once, recording explicit physical inputs and negative predicates.
+def _sorted_groups(groups: Iterable[Iterable[Address]]) -> tuple[tuple[Address, ...], ...]:
+    return tuple(tuple(sorted(group, key=lambda address: address._json)) for group in groups)
 
-    The preparation coordinator tags these queries as network-owned. Direct callers
-    needing late candidate extension should use ``dependencies.network_queries()``.
-    Requirements declared by later stages use ``result.validate``; no callbacks,
-    environment, binding, RNG or second graph are involved.
-    """
-    from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 
-    from .connectors import add_connectors
-    from .overrides import _matches, apply_overrides
+def _enabled_graph(
+    definitions: NetworkDefinitions,
+) -> tuple[dict[Address, Node], dict[tuple[Address, Address], Arc], dict[Address, tuple[tuple[Address, Address], ...]]]:
+    """The graph of the enabled elements: its nodes, its one-way arcs by their ends, and for each node its traversals
+    as pairs of a target and the edge taken."""
+    from simulatte.intralogistics.graph import Arc, Node
 
-    _physical_inputs(values, dependencies)
-    definitions = add_connectors(values, generate_base_network(values, limits=limits), limits=limits)
-    dependencies.record(values, ("overrides",), kind="membership")
-    for i, record in enumerate(values.explicit_data.get("overrides", ())):
-        path = ("overrides", str(i))
-        if record["target"]["kind"] in GENERATED_KINDS:
-            source = values.at(path).source
-            raise LayoutError(
-                f"override {record['id']!r}: {record['target']['kind']} is a generated element and cannot be "
-                f"targeted: {dict(record['target'])}",
-                code="generated-override-target",
-                path=(*path, "target"),
-                stage=source.stage if source else None,
-                target=record["id"],
-            )
-        dependencies.read(values, (*path, "target"))
-        selected_nodes, selected_edges = _matches(definitions, record["target"])
-        if selected_nodes or selected_edges:
-            dependencies.read(values, (*path, "properties"))
-    definitions, override_diagnostics = apply_overrides(values, definitions)
-    unsplit = definitions
-    spec = values.explicit_data.get("network", {})
-    if "block_length" in spec:
-        definitions = split_blocks(definitions, spec["block_length"], capacity=spec.get("capacity"), limits=limits)
     nodes = {}
     ids = set()
     for address, definition in definitions.nodes.items():
@@ -858,53 +763,61 @@ def resolve_network(
             except ValueError as error:  # a recorded length under the chord
                 raise LayoutError(f"edge {address.to_dict()}: {error}") from error
             reverse = arcs.get((target, source))
-            if reverse is not None and reverse.passing != arc.passing:
-                raise LayoutError(
-                    f"conflicting passing on the two directions: {source.to_dict()} <-> {target.to_dict()}"
-                )
-            if reverse is not None and reverse.length != arc.length:
-                raise LayoutError(
-                    f"conflicting length on the two directions: {source.to_dict()} <-> {target.to_dict()}"
-                )
+            for name in ("passing", "length"):
+                if reverse is not None and getattr(reverse, name) != getattr(arc, name):
+                    raise LayoutError(
+                        f"conflicting {name} on the two directions: {source.to_dict()} <-> {target.to_dict()}"
+                    )
             if (source, target) in arcs:
                 if arcs[source, target] != arc:
                     raise LayoutError(f"conflicting effective directed edges: {source.to_dict()} -> {target.to_dict()}")
                 continue
             arcs[source, target] = arc
             adjacency[source].append((target, address))
+    return nodes, arcs, {a: tuple(traversals) for a, traversals in adjacency.items()}
+
+
+def resolve_network(
+    values: ResolvedValues, dependencies: DependencyClosure, *, limits: LayoutLimits
+) -> ResolvedNetwork:
+    """Compile once, recording explicit physical inputs and negative predicates.
+
+    The preparation coordinator tags these queries as network-owned. Direct callers
+    needing late candidate extension should use ``dependencies.network_queries()``.
+    Requirements declared by later stages use ``result.validate``; no callbacks,
+    environment, binding, RNG or second graph are involved.
+    """
+    from simulatte.intralogistics.graph import LayoutGraph
+
+    from .connectors import add_connectors
+    from .overrides import apply_overrides
+
+    _physical_inputs(values, dependencies)
+    base = add_connectors(values, generate_base_network(values, limits=limits), limits=limits)
+    dependencies.record(values, ("overrides",), kind="membership")
+    unsplit, override_diagnostics = apply_overrides(values, base, dependencies)
+    definitions = unsplit
+    spec = values.explicit_data.get("network", {})
+    if "block_length" in spec:
+        definitions = split_blocks(unsplit, spec["block_length"], capacity=spec.get("capacity"), limits=limits)
+    nodes, arcs, adjacency = _enabled_graph(definitions)
     _limit(len(arcs), limits.max_directed_arcs, "max_directed_arcs")
-    final_adjacency = {a: tuple(neighbors) for a, neighbors in adjacency.items()}
-    definitions = NetworkDefinitions(
-        definitions.nodes,
-        definitions.edges,
-        definitions.aliases,
-        definitions.lineage,
-        final_adjacency,
-        definitions.obstacles,
-        definitions.clearance,
-    )
-    weak, strong = _components(final_adjacency)
+    definitions = replace(definitions, adjacency=adjacency)
+    successors = {address: [target for target, _ in traversals] for address, traversals in adjacency.items()}
+    predecessors = predecessors_of(successors)
+    weak = _sorted_groups(reached(successors, lambda address: (*successors[address], *predecessors[address])))
+    strong = _sorted_groups(strong_components(successors, predecessors))
     zones, zone_diagnostics = resolve_zones(values, unsplit, definitions, nodes, arcs)
-    diagnostics = list(values.diagnostics) + list(override_diagnostics) + list(zone_diagnostics)
+    diagnostics = [*override_diagnostics, *zone_diagnostics]
     if len(weak) > 1:
-        diagnostics.append(
-            LayoutDiagnostic(
-                "disconnected-network",
-                "warning",
-                ("network",),
-                None,
-                None,
-                f"optional network has {len(weak)} weak and {len(strong)} strong components",
-            )
-        )
-    stage_order = {name: i for i, (name, _) in enumerate(values.bundle.code_stages)}
-    diagnostics.sort(key=lambda d: (stage_order.get(d.stage, len(stage_order)), d.path, d.code, d.target or ""))
+        message = f"optional network has {len(weak)} weak and {len(strong)} strong components"
+        diagnostics.append(LayoutDiagnostic("disconnected-network", "warning", ("network",), None, None, message))
     return ResolvedNetwork(
         LayoutGraph._from_layout(nodes.values(), arcs.values()),
         definitions,
         nodes,
         {node: definitions.nodes[a].capacity for a, node in nodes.items()},
-        tuple(diagnostics),
+        sort_diagnostics(diagnostics, [stage for stage, _ in values.bundle.code_stages]),
         weak,
         strong,
         zones,

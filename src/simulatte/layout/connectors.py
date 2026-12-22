@@ -96,16 +96,13 @@ def add_connectors(values: ResolvedValues, base: NetworkDefinitions, *, limits: 
         for name, port_data in sorted(placement.get("ports", {}).items()):
             if "connector" not in port_data:
                 continue
-            source = values.at(("placements", entity, "ports", name)).source
-            with diagnostic_context(
-                path=("placements", entity, "ports", name), target=entity, stage=source.stage if source else None
-            ):
-                path = ("placements", entity)
+            path = ("placements", entity)
+            port_path = (*path, "ports", name)
+            with diagnostic_context(path=port_path, target=entity, stage=values.stage_of(port_path)):
                 position = Point(*values.require((*path, "position"), explicit=True))
                 rotation = values.require((*path, "rotation"), explicit=True)
                 width = values.require((*path, "footprint", "width"), explicit=True)
                 depth = values.require((*path, "footprint", "depth"), explicit=True)
-                port_path = (*path, "ports", name)
                 local = Point(*values.require((*port_path, "position"), explicit=True))
                 vector = Point(*values.require((*port_path, "approach"), explicit=True))
                 _outward(local, vector, width, depth)

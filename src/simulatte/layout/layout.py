@@ -790,10 +790,9 @@ class Layout:
         assert self._auto is not None
         entities = self.env.entities
         explicitly_named = frozenset(entity.id for entity in entities.live() if entities.is_named(entity.id))
-        layer_codes = {"orphan-placement", "kind-mismatch", "non-placeable-target"}
         diagnostics = [
             *coordinator.values.diagnostics,
-            *(item for item in coordinator.network.diagnostics if item.code not in layer_codes),
+            *coordinator.network.diagnostics,
             *self._auto.diagnostics,
             *validate_file_eligibility(
                 coordinator.values,
