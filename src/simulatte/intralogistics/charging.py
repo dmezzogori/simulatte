@@ -329,4 +329,4 @@ class ChargingStation(OnNode, Entity, kind="charging_station"):
         self.total_recharges += 1
 
 
-register_kind(ComponentKind("charging_station", nodes=("node",), placement="centred"))
+register_kind(ComponentKind("charging_station", nodes=("node",)))

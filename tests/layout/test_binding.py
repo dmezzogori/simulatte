@@ -774,9 +774,9 @@ def test_assigning_the_node_of_an_agv_whose_node_is_pending_names_the_assignment
     ("kind", "spec"),
     [
         ("agv", ComponentKind("agv", nodes=("node",), relocate=True)),
-        ("buffer", ComponentKind("buffer", nodes=("node",), placement="beside")),
-        ("charging_station", ComponentKind("charging_station", nodes=("node",), placement="centred")),
-        ("parking_area", ComponentKind("parking_area", nodes=("node",), placement="centred")),
+        ("buffer", ComponentKind("buffer", nodes=("node",))),
+        ("charging_station", ComponentKind("charging_station", nodes=("node",))),
+        ("parking_area", ComponentKind("parking_area", nodes=("node",))),
         ("fleet", ComponentKind("fleet", graph=True)),
     ],
 )
@@ -798,14 +798,6 @@ def test_register_kind_twice(monkeypatch):
     assert registered("buffer") == spec
 
 
-def test_a_placement_must_agree_with_the_static_table(monkeypatch):
-    monkeypatch.setattr(binding, "_KINDS", dict(binding._KINDS))
-    with pytest.raises(ValueError, match="'probe'.*PLACEMENTS"):
-        register_kind(ComponentKind("probe", nodes=("node",), placement="beside"))
-    with pytest.raises(ValueError, match="'buffer'.*PLACEMENTS"):
-        register_kind(ComponentKind("buffer", nodes=("node",)))
-
-
 def test_an_outline_goes_with_the_outlined_placement_only(monkeypatch):
     monkeypatch.setattr(binding, "_KINDS", dict(binding._KINDS))
 
@@ -813,9 +805,11 @@ def test_an_outline_goes_with_the_outlined_placement_only(monkeypatch):
         raise AssertionError
 
     with pytest.raises(ValueError, match="'probe'.*outline is required"):
-        register_kind(ComponentKind("probe", nodes=("node",), placement="outlined"))
+        register_kind(ComponentKind("probe", nodes=("node",), outline=outline))
+    with pytest.raises(ValueError, match="'rack'.*outline is required"):
+        register_kind(ComponentKind("rack", nodes=("aisle",)))
     with pytest.raises(ValueError, match="'buffer'.*outline is required"):
-        register_kind(ComponentKind("buffer", nodes=("node",), placement="beside", outline=outline))
+        register_kind(ComponentKind("buffer", nodes=("node",), outline=outline))
     assert registered("probe") is None
 
 

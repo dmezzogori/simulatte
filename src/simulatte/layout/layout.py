@@ -763,7 +763,7 @@ class Layout:
         for key, (entity, spec, by_field) in components.items():
             node_ids = self._bound_nodes(facilities.get(key, ())) or None
             outline = None
-            if node_ids is not None and spec is not None and spec.placement == "outlined":
+            if node_ids is not None and spec is not None and spec.outline is not None:
                 outline = spec.outline(
                     entity, {field: self._bound_nodes(refs) for field, refs in by_field.items()}, geometry
                 )

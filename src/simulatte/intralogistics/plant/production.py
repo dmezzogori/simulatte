@@ -236,7 +236,7 @@ class ProductionLine(OnNode, Entity, kind="production_line"):
         return f"ProductionLine(name={self.name!r}, index={self.index}, state={self._state!r})"
 
 
-register_kind(ComponentKind("production_line", nodes=("node",), placement="beside"))
+register_kind(ComponentKind("production_line", nodes=("node",)))
 
 
 def production_times(config: PlantConfig) -> dict[str, float]:

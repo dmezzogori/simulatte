@@ -68,4 +68,4 @@ class Stand(Holder, OnNode, Entity, kind="stand"):
         return f"Stand(name={self.name!r}, node={node})"
 
 
-register_kind(ComponentKind("stand", nodes=("node",), placement="beside"))
+register_kind(ComponentKind("stand", nodes=("node",)))

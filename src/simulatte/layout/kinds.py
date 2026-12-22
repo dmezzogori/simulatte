@@ -1,8 +1,8 @@
 """The automatic placement rule of each component kind that is placed at its node (layered-v2, layered-v3).
 
 This is a static table, not a registry: a bundle reader must know the rules without importing the component modules.
-A component module registers its kind with `simulatte.layout.binding.register_kind`, whose `placement` must agree with
-this table.
+A component module registers with `simulatte.layout.binding.register_kind` how its kind is bound, and, for a kind this
+table calls ``"outlined"``, how its outline is computed.
 """
 
 from __future__ import annotations

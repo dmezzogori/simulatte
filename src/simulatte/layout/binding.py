@@ -113,17 +113,16 @@ class ComponentKind:
 
     `nodes` names the fields bound from node handles, in order: the handles of a field are held in ``_pending_<f>``
     and the node (or the tuple of nodes, when the field holds a tuple of handles) is set on ``_<f>``. `graph` names a
-    component holding ``_pending_graph``, bound to the network's graph after the traffic controllers. `placement` is
-    the automatic placement of a facility at its first node and must agree with `simulatte.layout.kinds.PLACEMENTS`;
-    `relocate` binds the single field ``node`` through the ``current_node`` setter, which emits ``agv.placed``.
-    `outline` computes the four corners of an outlined facility from the entity, the ids of the nodes bound to each
-    node field and the network; it is required exactly when `placement` is ``"outlined"``.
+    component holding ``_pending_graph``, bound to the network's graph after the traffic controllers. `relocate` binds
+    the single field ``node`` through the ``current_node`` setter, which emits ``agv.placed``. `outline` computes the
+    four corners of an outlined facility from the entity, the ids of the nodes bound to each node field and the network;
+    it is required exactly when `simulatte.layout.kinds.PLACEMENTS`, which holds the automatic placement of each kind,
+    says ``"outlined"``.
     """
 
     kind: str
     nodes: tuple[str, ...] = ()
     graph: bool = False
-    placement: Placement | None = None
     relocate: bool = False
     outline: Callable[[Any, Mapping[str, tuple[str, ...]], NetworkGeometry], Outline] | None = None
 
@@ -134,15 +133,12 @@ _KINDS: dict[str, ComponentKind] = {}
 def register_kind(spec: ComponentKind) -> None:
     """Register how `spec.kind` is bound. An equal spec again is a no-op; a different one raises `ValueError`."""
     kind = spec.kind
-    if (spec.placement == "outlined") != (spec.outline is not None):
-        raise ValueError(f"component kind {kind!r}: an outline is required exactly when the placement is 'outlined'")
+    if (PLACEMENTS.get(kind) == "outlined") != (spec.outline is not None):
+        raise ValueError(
+            f"component kind {kind!r}: an outline is required exactly when layout.kinds.PLACEMENTS says 'outlined'"
+        )
     if spec.relocate and spec.nodes != ("node",):
         raise ValueError(f"component kind {kind!r}: a relocated component binds the single field 'node'")
-    if PLACEMENTS.get(kind) != spec.placement:
-        raise ValueError(
-            f"component kind {kind!r}: placement {spec.placement!r} disagrees with layout.kinds.PLACEMENTS "
-            f"({PLACEMENTS.get(kind)!r})"
-        )
     existing = _KINDS.get(kind)
     if existing is not None and existing != spec:
         raise ValueError(f"component kind {kind!r} is already registered with different fields")

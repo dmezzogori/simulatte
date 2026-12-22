@@ -198,4 +198,4 @@ class Buffer(Holder, OnNode, Entity, kind="buffer"):
         return f"Buffer(name={self.name!r}, node={node}, capacity={self.capacity})"
 
 
-register_kind(ComponentKind("buffer", nodes=("node",), placement="beside"))
+register_kind(ComponentKind("buffer", nodes=("node",)))

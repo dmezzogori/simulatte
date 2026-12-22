@@ -436,4 +436,4 @@ def _outline(area: StagingArea, nodes: Mapping[str, tuple[str, ...]], geometry: 
     )
 
 
-register_kind(ComponentKind("staging_area", nodes=("positions", "access"), placement="outlined", outline=_outline))
+register_kind(ComponentKind("staging_area", nodes=("positions", "access"), outline=_outline))
