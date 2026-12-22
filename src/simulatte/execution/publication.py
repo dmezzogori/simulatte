@@ -234,8 +234,7 @@ def publish(
     checkpoint("renamed")
     checkpoint("before_commit")
     with store._transaction() as db:
-        row = store._require_active(db, key)
-        if row["status"] != "finalizing":
+        if store._require_active(db, key)["status"] != "finalizing":
             raise ValueError("Attempt left finalizing state")
         db.execute(
             "INSERT INTO results VALUES (?,?,?,?)", (key.attempt_id, _blob(manifest), _blob(fingerprint), time.time())
@@ -246,7 +245,6 @@ def publish(
             db.execute(
                 "INSERT INTO artifacts VALUES (?,?,?,?)", (key.attempt_id, item["path"], item["length"], item["sha256"])
             )
-        db.execute("UPDATE attempts SET status='succeeded',updated=? WHERE id=?", (time.time(), key.attempt_id))
-        db.execute("UPDATE slots SET active=NULL WHERE name=?", (row["slot"],))
+        store._end_attempt(db, key.attempt_id, "succeeded", {})
     checkpoint("committed")
     return PublishedResult(key, destination, _mapping(manifest), _mapping(fingerprint))

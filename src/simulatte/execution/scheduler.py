@@ -14,12 +14,11 @@ import heapq
 from typing import Any
 
 from simulatte.execution.schema import AttemptKey, ExecutionRequest, Revision, content_id, request_id
-from simulatte.execution.store import _ACTIVE, MAX_DISPATCHES, RunStore, _blob, experiment_run_id
+from simulatte.execution.store import _ACTIVE, _OUTCOME, MAX_DISPATCHES, RunStore, _blob, experiment_run_id
 
 # Request fields that differ between the replications of one run; the rest is the stored template.
 VARYING = ("layout_hash", "parameters", "seed", "runtime")
 REPLICATION_STATES = ("pending", "dispatched", "succeeded", "failed", "lost", "cancelled", "reused")
-_FAILED = ("failed", "validation_failed", "disk_full")
 
 
 def run_status(store: RunStore, run_id: str) -> str:
@@ -291,16 +290,7 @@ class Scheduler:
             if row is None or row["status"] != "dispatched" or status in _ACTIVE:
                 return  # A stale attempt, or an attempt that never became durably terminal (recovery decides).
             run_id, configuration, index = row["run"], row["configuration"], row["idx"]
-            # Lost and superseded attempts ended without a result through no fault of the model.
-            target = (
-                "succeeded"
-                if status == "succeeded"
-                else "failed"
-                if status in _FAILED
-                else "cancelled"
-                if status == "cancelled"
-                else "lost"
-            )
+            target = _OUTCOME.get(status, "lost")
             self.store.set_replication_status(run_id, configuration, index, target, attempt=key.attempt_id)
             # A lost attempt is dispatched again, with the same request, at most twice.
             if target == "lost" and row["dispatches"] < MAX_DISPATCHES and run_id in self._runs:

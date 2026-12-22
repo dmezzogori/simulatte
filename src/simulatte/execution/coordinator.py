@@ -273,13 +273,7 @@ class Coordinator:
             raise ValueError("Run store is unavailable for reproduction")
         with RunStore.open(root / ".simulatte") as store:
             request = store.request(identity)
-            with store._transaction() as db:
-                row = db.execute(
-                    "SELECT manifest FROM snapshots WHERE id=? AND kind='preparation'", (identity,)
-                ).fetchone()
-            if row is None:
-                raise ValueError("Captured preparation is unavailable for this request")
-            data = _read(row[0])["project"]
+            data = store.preparation(identity)["project"]
         project: Any = {**data, "root": root}
         return cls(ProjectSpec(**project), reference=request.model)
 
@@ -466,13 +460,7 @@ class Coordinator:
             )
 
     def _preparation(self, request):
-        with self.store._transaction() as db:
-            row = db.execute(
-                "SELECT manifest FROM snapshots WHERE id=? AND kind='preparation'", (request_id(request),)
-            ).fetchone()
-        if row is None:
-            raise ValueError("Captured preparation is unavailable for this request")
-        manifest = _read(row[0])
+        manifest = self.store.preparation(request_id(request))
         if ExecutionRequest.from_dict(manifest["request"]) != request:
             raise ValueError("Captured preparation request mismatch")
         if request.runtime["trusted_runtime_hash"] != self.runtime.content_hash:
