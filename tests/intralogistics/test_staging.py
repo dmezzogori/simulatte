@@ -372,8 +372,8 @@ def test_a_junction_inside_the_area_is_refused() -> None:
 
 
 def test_a_position_joined_to_another_row_is_refused() -> None:
-    """The lane world with a two-way arc between ``P0_1`` and ``P1_1``: the lane nodes joined to a row would reach the
-    other row, so the row is refused at activation (``lane_route`` tells a head and a tail in one lane by that walk)."""
+    """The lane world with a two-way arc between ``P0_1`` and ``P1_1``: a vehicle could go from one row into the other
+    beside their access nodes, so the row is refused at activation."""
     env = Environment()
     lane_world(env)
     graph = lane_graph(3, 4, "loop")

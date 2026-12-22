@@ -301,7 +301,8 @@ junction outside the area); not exactly one zone on the row, or of capacity othe
 nodes are not exactly the row's (segments between consecutive row nodes may be members); a position joined to a node of
 another row or area; a junction that is a row node of another area. Positions, access nodes and junctions are service
 nodes. `simulatte.intralogistics.lanes.lane_route(router, view, request, *, lane_nodes, head=(), tail=())` composes a route
-with a row's path (internal to the fleet layer; every router call goes through it).
+with a row's path (internal to the fleet layer; every router call goes through it); `lane_nodes` maps each node of a lane
+to its `Lane` (`fleet.executor.lanes`).
 
 ```python
 class Dock(Entity):  # kind "dock"; one truck at a time

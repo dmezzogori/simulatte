@@ -76,9 +76,7 @@ class Lane:
 
 
 def live_lanes(env: Environment) -> dict[Node, Lane]:
-    """The lane of each node of a lane (access nodes and positions) of a live holder of `env` (``Holder.lanes``); the
-    fleet's executor reads it for its lane nodes and the reservation controller for the nodes it derives no corridor
-    over."""
+    """The lane of each node of a lane (access nodes and positions) of a live holder of `env` (``Holder.lanes``)."""
     found: dict[Node, Lane] = {}
     for entity in env.entities.live():
         if isinstance(entity, Holder):
@@ -122,8 +120,7 @@ def resolve_lanes(
     joined, in either direction, to a node of another row of the area or to a node of `others`; no junction is a node
     of `others`; and exactly one zone has a member on the row, of capacity 1, with hold-back, whose node members are
     exactly the row's nodes and whose node-pair members join consecutive row nodes. `others` maps the nodes of the
-    rows of the environment's other staging areas to the rows they belong to (``"StagingArea 'B', row 0"``). So the
-    lane nodes joined by arcs to a row's node are exactly that row's nodes, which ``lane_route`` relies on.
+    rows of the environment's other staging areas to the rows they belong to (``"StagingArea 'B', row 0"``).
     """
     other_rows = {} if others is None else others
     area_nodes = {node for row in rows for node in row} | {node for pair in access for node in pair}
@@ -225,28 +222,34 @@ def lane_route(
     view: TrafficView,
     request: RouteRequest,
     *,
-    lane_nodes: frozenset[Node],
+    lane_nodes: Mapping[Node, Lane],
     head: tuple[Node, ...] = (),
     tail: tuple[Node, ...] = (),
 ) -> Route | None:
-    """The route of `request` composed with the rows' paths, or None: every router call of the fleet layer goes
-    through this function.
+    """The route of `request` composed with the rows' paths; every router call of the fleet layer goes through this
+    function.
 
-    `lane_nodes` are the nodes of every lane. `head`, when given, is the in-row path from ``request.origin`` to an
-    access node, which the route must start with (the vehicle leaves its row by the side it entered); `tail`, when
-    given, the in-row path from an access node to ``request.destination``, which the route must end with. A route has
-    the shape when it starts with `head`, ends with `tail` and has no other lane node.
+    A route has the shape when it starts with `head`, ends with `tail` and has no other lane node. The router is asked
+    `request` as it is and its answer kept when it has the shape; else it is asked once more, to avoid also every lane
+    node that is not in `head` or `tail`, and that answer kept when it has the shape. With no lane nodes the router is
+    asked once and its answer returned, whatever `head` and `tail`.
 
-    With no lane nodes the router is asked `request` once and its answer returned, whatever `head` and `tail`. Otherwise
-    the answer is None, without a router call, for a head and a tail in one lane (the lane nodes joined by arcs to the
-    head's access node reach the tail's access node: a row is left and entered again by its two ends, or by one end),
-    for an origin that is a lane node and starts neither `head` nor `tail`, and for a destination that is a lane node
-    without `tail` (a route goes into a row only to a position, by its approach). Else the router is asked `request`
-    as it is and its answer kept when it has the shape (so a router's kept searches still serve it); else it is asked
-    once more with ``avoid = request.avoid | (lane_nodes - head - tail)`` and that answer kept when it has the shape;
-    else None.
-    The route and its cost are the router's. ``ValueError`` for a head that does not start at the origin or a tail
-    that does not end at the destination.
+    Args:
+        router: The router.
+        view: The traffic view the router reads.
+        request: The request; the route and its cost are the router's.
+        lane_nodes: The lane of every node of a lane: ``fleet.executor.lanes``, or
+            ``{node: lane for lane in area.lanes() for node in lane.nodes}`` over the staging areas.
+        head: The in-row path from ``request.origin`` to an access node, for a vehicle in a row, which leaves it by the
+            side it entered.
+        tail: The in-row path from an access node to ``request.destination``, for a position in a row.
+
+    Returns:
+        The route, or None when none has the shape. The router is not asked for a `head` and a `tail` in one lane, for
+            an origin that is a lane node and starts neither, or for a destination that is a lane node without a `tail`.
+
+    Raises:
+        ValueError: `head` does not start at the origin, or `tail` does not end at the destination.
     """
     origin, destination = request.origin, request.destination
     if head and head[0] != origin:
@@ -255,16 +258,18 @@ def lane_route(
         raise ValueError(f"lane_route: the tail {_ids(tail)} does not end at the destination {destination.id}")
     if not lane_nodes:
         return router.route(request, view)
-    if head and tail and _one_lane(view.graph, lane_nodes, head[-1], tail[0]):
-        return None
+    if head and tail:
+        lane = lane_nodes.get(head[-1])
+        if lane is not None and lane is lane_nodes.get(tail[0]):
+            return None
     if origin in lane_nodes and not head and not (tail and tail[0] == origin):
         return None
     if destination in lane_nodes and not tail:
         return None
-    route = router.route(request, view)
+    route = router.route(request, view)  # as it is first: a router's kept searches answer only what avoids nothing
     if route is not None and _shaped(route.nodes, lane_nodes, head, tail):
         return route
-    avoid = request.avoid | (lane_nodes - set(head) - set(tail))
+    avoid = request.avoid | set(lane_nodes).difference(head, tail)
     route = router.route(replace(request, avoid=avoid), view)
     if route is not None and _shaped(route.nodes, lane_nodes, head, tail):
         return route
@@ -272,57 +277,10 @@ def lane_route(
 
 
 def _shaped(
-    nodes: tuple[Node, ...], lane_nodes: frozenset[Node], head: tuple[Node, ...], tail: tuple[Node, ...]
+    nodes: tuple[Node, ...], lane_nodes: Mapping[Node, Lane], head: tuple[Node, ...], tail: tuple[Node, ...]
 ) -> bool:
     """Whether `nodes` starts with `head`, ends with `tail` and has no other lane node."""
     first, last = len(head), len(nodes) - len(tail)
     if last < first or nodes[:first] != head or nodes[last:] != tail:
         return False
     return not any(node in lane_nodes for node in nodes[first:last])
-
-
-def _row_junctions(graph: LayoutGraph, lane_nodes: frozenset[Node], access: Node) -> frozenset[Node]:
-    """The two junctions of the row whose access node is `access` (:attr:`Lane.junctions`), from the graph and the
-    lane nodes alone; empty when `access` is not a lane node.
-
-    The row is the set of lane nodes joined by arcs to `access` (as in ``lane_route``, the walk stays in the row);
-    its access nodes are its nodes with exactly one neighbour, ignoring direction, among the lane nodes (a position has
-    its two row neighbours), and the junction of each is its one neighbour that is not a lane node. Exact because
-    :func:`resolve_lanes` joins consecutive row nodes both ways, gives each access node exactly two neighbours, its
-    row end and a junction that is no node of a row, and joins no position to a node of another row; a node that is
-    not a lane node and is joined to a position is no junction."""
-    if access not in lane_nodes:
-        return frozenset()
-    row = {access}
-    stack = [access]
-    while stack:
-        node = stack.pop()
-        for target, _ in graph.outgoing(node):
-            if target in lane_nodes and target not in row:
-                row.add(target)
-                stack.append(target)
-    neighbours = _undirected(graph, [node for node in graph.nodes if node in row])
-    return frozenset(
-        other
-        for node, around in neighbours.items()
-        if len(around & lane_nodes) == 1
-        for other in around
-        if other not in lane_nodes
-    )
-
-
-def _one_lane(graph: LayoutGraph, lane_nodes: frozenset[Node], start: Node, goal: Node) -> bool:
-    """Whether the lane nodes joined by arcs to `start`, itself a lane node, reach `goal`: the two access nodes, or the
-    one, of a row. The walk stays in the row of `start`: :func:`resolve_lanes` refuses a junction that is a node of a
-    row and a position joined to a node of another row."""
-    seen = {start}
-    stack = [start]
-    while stack:
-        node = stack.pop()
-        if node == goal:
-            return True
-        for target, _ in graph.outgoing(node):
-            if target in lane_nodes and target not in seen:
-                seen.add(target)
-                stack.append(target)
-    return False

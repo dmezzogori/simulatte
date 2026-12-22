@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import ast
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +33,7 @@ from simulatte.intralogistics.events import (
 )
 from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import LayoutGraph, Node
+from simulatte.intralogistics.lanes import Lane
 from simulatte.intralogistics.policies import StayInPlace
 from simulatte.intralogistics.routing import Route, RouteRequest, Router, ShortestDistanceRouter
 from simulatte.intralogistics.traffic import FreeFlowController, Reaction, TrafficController, TrafficView, TrafficWait
@@ -196,7 +197,7 @@ def test_the_executor_reads_its_host_only() -> None:
         "lookahead_margin",
         "parking_areas",
         "service_nodes",
-        "lane_nodes",
+        "lanes",
         "head",
         "departed",
         "may_give_up",
@@ -247,8 +248,8 @@ class MinimalHost:
         return frozenset()
 
     @property
-    def lane_nodes(self) -> frozenset[Node]:
-        return frozenset()
+    def lanes(self) -> Mapping[Node, Lane]:
+        return {}
 
     def head(self, agv: AGV) -> tuple[Node, ...]:
         return ()
@@ -311,8 +312,8 @@ def test_a_minimal_hosts_lanes_compose_its_travel(where: str, monkeypatch: pytes
     if where == "head":
         monkeypatch.setattr(MinimalHost, "head", lambda self, agv: (nodes["PARK"], nodes["C1"]))
     if where in ("lane", "lane_tail"):
-        lanes = frozenset({nodes["C2"]} if where == "lane" else {nodes["C2"], nodes["LINE_IN"]})
-        monkeypatch.setattr(MinimalHost, "lane_nodes", property(lambda self: lanes))
+        lanes = dict.fromkeys([nodes["C2"]] if where == "lane" else [nodes["C2"], nodes["LINE_IN"]], object())
+        monkeypatch.setattr(MinimalHost, "lanes", property(lambda self: lanes))
     outcomes: list[object] = []
 
     def run() -> ProcessGenerator:
@@ -407,7 +408,7 @@ def test_the_mission_executor_is_the_host_of_its_fleets_travels() -> None:
     fleet = Fleet(env=env, graph=declared.graph, vehicles=[agv])
     env.activate()
     host: TravelHost = fleet.executor
-    assert host.lane_nodes == frozenset()
+    assert host.lanes == {}
     assert host.head(agv) == ()
     assert fleet.vehicles == (agv,)
     assert host.may_give_up(agv, 1.0) is False  # neither a mission nor a move

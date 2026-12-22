@@ -32,7 +32,7 @@ from simulatte.intralogistics.routing import RouteRequest
 from simulatte.intralogistics.travel import TravelExecutor, TravelOutcome
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from simpy.events import ProcessGenerator
 
@@ -298,8 +298,7 @@ class MissionExecutor:
         self.travels = TravelExecutor(self)
         """The travel executor of the fleet's travels."""
         self._vehicles: dict[AGV, _Vehicle] = {}
-        self._lanes: dict[Node, Lane] | None = None  # the lane of each lane node, computed at activation
-        self._lane_nodes: frozenset[Node] = frozenset()
+        self._lanes: dict[Node, Lane] | None = None  # what `lanes` answers, computed at activation
         fleet.env.on_activate(self._parked_at_start)
 
     def _parked_at_start(self) -> None:
@@ -307,8 +306,7 @@ class MissionExecutor:
         (``ParkingArea.arrive``) holds it until it departs. The lanes of the environment's holders are resolved, and a
         vehicle that stands on a node of a lane raises ``ValueError`` naming it and the lane: it would have no side it
         entered by."""
-        lanes = self._lanes = self._find_lanes()
-        self._lane_nodes = frozenset(lanes)
+        lanes = self._lanes = live_lanes(self.env)
         for agv in self.fleet.vehicles:
             node = agv.current_node
             lane = None if node is None else lanes.get(node)
@@ -320,10 +318,6 @@ class MissionExecutor:
             for area in areas:
                 if agv in area.parked:
                     self._record(agv).parked = area
-
-    def _find_lanes(self) -> dict[Node, Lane]:
-        """The lane of each node of a lane of a live holder of the environment."""
-        return live_lanes(self.env)
 
     # TravelHost
 
@@ -356,12 +350,15 @@ class MissionExecutor:
         return self.fleet.service_nodes
 
     @property
+    def lanes(self) -> Mapping[Node, Lane]:
+        """The lane of each node of a lane of the environment's holders (``Holder.lanes``), computed at activation;
+        before activation, those of the live holders now."""
+        return live_lanes(self.env) if self._lanes is None else self._lanes
+
+    @property
     def lane_nodes(self) -> frozenset[Node]:
-        """The nodes of every lane of the environment's holders (``Holder.lanes``), computed at activation; before
-        activation, those of the live holders now."""
-        if self._lanes is None:
-            return frozenset(self._find_lanes())
-        return self._lane_nodes
+        """The nodes of :attr:`lanes`."""
+        return frozenset(self.lanes)
 
     def head(self, agv: AGV) -> tuple[Node, ...]:
         """The way out of its staging row that the next travel of `agv` starts with.
@@ -589,7 +586,7 @@ class MissionExecutor:
             return True
         request = RouteRequest(agv, node, goal, 0.0, purpose=purpose)
         view = self.traffic_controller.view
-        return lane_route(self.router, view, request, lane_nodes=self.lane_nodes, tail=tail) is not None
+        return lane_route(self.router, view, request, lane_nodes=self.lanes, tail=tail) is not None
 
     def waiting_to_charge(self, agv: AGV) -> bool:
         """Whether `agv` stands still in ``CHARGING_WAIT`` with a charge.
@@ -825,8 +822,7 @@ class MissionExecutor:
         if agv.state is not state:
             agv.transition_to(state)
         outcome: TravelOutcome | None = None
-        lanes = self._lanes
-        lane = None if not tail or lanes is None else lanes.get(tail[0])
+        lane = self.lanes.get(tail[0]) if tail else None
         record.trip = None if lane is None else _Entry(lane, tail)
         try:
             outcome = yield from self.travels.travel(agv, goal, loaded=loaded, purpose=purpose, tail=tail)

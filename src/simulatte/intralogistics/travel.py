@@ -32,7 +32,7 @@ from simulatte.intralogistics.battery import Depleted
 from simulatte.intralogistics.events import AgvMoveEnded, AgvMoveInterrupted, AgvMoveStarted, AgvRouted
 from simulatte.intralogistics.graph import Node
 from simulatte.intralogistics.kinematics import backward_pass, plan_run
-from simulatte.intralogistics.lanes import lane_route, _row_junctions
+from simulatte.intralogistics.lanes import lane_route
 from simulatte.intralogistics.network import Segment
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.routing import (
@@ -51,7 +51,7 @@ from simulatte.intralogistics.traffic import GaveUp, Granted, Rerouted, WaitHook
 from simulatte.intralogistics.traffic_view import ReservationView
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Sequence
+    from collections.abc import Callable, Collection, Mapping, Sequence
 
     from simpy.events import ProcessGenerator, Timeout
 
@@ -60,6 +60,7 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.battery import Battery
     from simulatte.intralogistics.graph import LayoutGraph
     from simulatte.intralogistics.kinematics import ArcProfile, Kinematics
+    from simulatte.intralogistics.lanes import Lane
     from simulatte.intralogistics.network import Claim, Resource
     from simulatte.intralogistics.parking import ParkingArea
     from simulatte.intralogistics.routing import Router
@@ -73,7 +74,7 @@ class TravelHost(Protocol):
     """What the travel executor reads of whatever runs its travels: a fleet's ``MissionExecutor``. The
     executor reads these members and nothing else.
 
-    ``lane_nodes``, :meth:`head` and the ``tail`` of :meth:`TravelExecutor.travel` compose the routes into and out of
+    ``lanes``, :meth:`head` and the ``tail`` of :meth:`TravelExecutor.travel` compose the routes into and out of
     lanes (:func:`~simulatte.intralogistics.lanes.lane_route`): with no lane node a travel asks its
     router once, as it always did.
     """
@@ -114,8 +115,8 @@ class TravelHost(Protocol):
         ...
 
     @property
-    def lane_nodes(self) -> frozenset[Node]:
-        """The nodes of every lane; empty while there are no lanes."""
+    def lanes(self) -> Mapping[Node, Lane]:
+        """The lane of each node of a lane; empty while there are no lanes."""
         ...
 
     def head(self, agv: AGV) -> tuple[Node, ...]:
@@ -360,7 +361,7 @@ def standard_target(
     if idle and built_in and all(view.blockers(agv, origin, target) for target, _ in host.graph.outgoing(origin)):
         return None  # every candidate's first claim holds the items of a leg leaving `origin`, all of them blocked
     ahead = [view.route_of(other)[1:] for other in concerned]
-    lane_nodes, head = host.lane_nodes, host.head(agv)
+    lanes, head = host.lanes, host.head(agv)
     parking: set[Node] = set()  # nodes of parking areas with a free slot
     full: set[Node] = set()  # nodes of parking areas that are all full
     service: frozenset[Node] = frozenset()
@@ -395,7 +396,7 @@ def standard_target(
             if named and free - 1 < named:
                 continue
         request = RouteRequest(agv, origin, node, load_weight, purpose=purpose)
-        route = lane_route(host.router, view, request, lane_nodes=lane_nodes, head=head)
+        route = lane_route(host.router, view, request, lane_nodes=lanes, head=head)
         if route is None:
             continue
         if checked:
@@ -516,9 +517,6 @@ class TravelExecutor:
         self._trails: dict[AGV, _Trail] = {}
         self._resolutions: dict[tuple[AGV, Node], int] = {}
         self._trips: dict[AGV, _Trip] = {}  # the travel in progress of each AGV, which :meth:`stop_node` reads
-        # the host's lane nodes and graph, and the junctions of the rows :meth:`tail_junctions` found for them, by the
-        # first node of a tail
-        self._junctions_of: tuple[frozenset[Node], LayoutGraph, dict[Node, frozenset[Node]]] | None = None
 
     def travel(
         self, agv: AGV, goal: Node, *, loaded: bool, purpose: str = "travel", tail: tuple[Node, ...] = ()
@@ -588,21 +586,10 @@ class TravelExecutor:
             trip.passing = passing
 
     def tail_junctions(self, tail: tuple[Node, ...]) -> frozenset[Node]:
-        """The two junctions of the row that `tail` enters (:attr:`~simulatte.intralogistics.lanes.Lane.junctions`,
-        :func:`~simulatte.intralogistics.lanes._row_junctions`), or none for an empty tail or one that does not start
-        on a lane node. Kept by the tail's access node; what is kept assumes that the host's lane nodes and graph are
-        fixed after activation, and is dropped when either is another object than the last time."""
-        if not tail:
-            return frozenset()
-        host = self.host
-        lane_nodes, graph = host.lane_nodes, host.graph
-        known = self._junctions_of
-        if known is None or known[0] is not lane_nodes or known[1] is not graph:
-            known = self._junctions_of = (lane_nodes, graph, {})
-        junctions = known[2].get(tail[0])
-        if junctions is None:
-            junctions = known[2][tail[0]] = _row_junctions(graph, lane_nodes, tail[0])
-        return junctions
+        """The two junctions of the row that `tail` enters (:attr:`~simulatte.intralogistics.lanes.Lane.junctions`),
+        or none for an empty tail or one that does not start on a lane node."""
+        lane = self.host.lanes.get(tail[0]) if tail else None
+        return frozenset() if lane is None else frozenset(lane.junctions)
 
     def _trail(self, agv: AGV) -> _Trail:
         trail = self._trails.get(agv)
@@ -1161,7 +1148,7 @@ class _Trip:
         )
         head = host.head(agv) if origin == agv.current_node else ()
         tail = self.tail if destination == self.goal else ()
-        route = lane_route(host.router, self.controller.view, request, lane_nodes=host.lane_nodes, head=head, tail=tail)
+        route = lane_route(host.router, self.controller.view, request, lane_nodes=host.lanes, head=head, tail=tail)
         if route is not None:
             _check_route(host, route, origin, destination)
         return route

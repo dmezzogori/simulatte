@@ -812,8 +812,8 @@ class Fleet(Entity, kind="fleet"):
         if agv._stranded_on_station():  # at 0 on its station: it can charge there, and move nowhere
             return False
         request = RouteRequest(agv, origin, destination, load_weight, purpose=purpose)
-        view, lane_nodes = self.traffic_controller.view, self.executor.lane_nodes
-        return lane_route(self.router, view, request, lane_nodes=lane_nodes, head=head, tail=tail) is not None
+        view, lanes = self.traffic_controller.view, self.executor.lanes
+        return lane_route(self.router, view, request, lane_nodes=lanes, head=head, tail=tail) is not None
 
     def _check_routes(
         self,

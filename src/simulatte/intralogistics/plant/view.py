@@ -726,15 +726,15 @@ class PlantView(View):
 
     def _distance(self, start: Node, goal: Node, head: tuple[Node, ...], tail: tuple[Node, ...]) -> float:
         fleet = self._plant.fleets[0]
-        lane_nodes = fleet.executor.lane_nodes
-        if (start in lane_nodes and not head) or (goal in lane_nodes and not tail):
+        lanes = fleet.executor.lanes
+        if (start in lanes and not head) or (goal in lanes and not tail):
             return math.inf  # a node of a row that no approach reaches or leaves
         request = RouteRequest(None, start, goal, 0.0)
         route = lane_route(
             self._distance_router,
             fleet.traffic_controller.view,
             request,
-            lane_nodes=lane_nodes,
+            lane_nodes=lanes,
             head=head,
             tail=tail,
         )
