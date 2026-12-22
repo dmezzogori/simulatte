@@ -35,7 +35,9 @@ def data(nodes=None, connector=None, placement=None, network=None, overrides=Non
     if overrides is not None:
         patch["overrides"] = overrides
     return resolve_layers(
-        (("declare", patch),), FileLayer({"schema_version": "1.0", **(file or {})}), targets={"wh": "warehouse"}
+        (("declare", FileLayer(patch).data),),
+        FileLayer({"schema_version": "1.0", **(file or {})}),
+        targets={"wh": "warehouse"},
     )
 
 

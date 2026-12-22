@@ -15,7 +15,7 @@ def values(network, grid=None, placements=None):
     if placements is not None:
         data["placements"] = placements
     return resolve_layers(
-        (("declaration", data),),
+        (("declaration", FileLayer(data).data),),
         FileLayer({"schema_version": "1.0"}),
         targets={k: v["kind"] for k, v in (placements or {}).items()},
     )

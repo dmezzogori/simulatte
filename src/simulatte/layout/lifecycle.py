@@ -113,7 +113,7 @@ class PreparationCoordinator:
 
     def _resolve(self, *, final: bool = False) -> ResolvedValues:
         targets = self._target_provider() if final and self._target_provider else self._targets
-        return resolve_layers(self._code, self.file_layer, targets=targets, final=final, code_checked=True)
+        return resolve_layers(self._code, self.file_layer, targets=targets, final=final)
 
     def ref(self, *path: str) -> ValueRef:
         return ValueRef(self.owner, tuple(path))
@@ -239,7 +239,7 @@ class PreparationCoordinator:
         if values.at(("network",), explicit=True).state != "present":
             # No network is declared: the view is small and only asked for once or twice, so nothing is kept (keeping
             # the targets of a model of thousands of servers would cost more than resolving again).
-            return resolve_layers(bundle.code_stages, bundle.file_layer, targets=targets, final=True, code_checked=True)
+            return resolve_layers(bundle.code_stages, bundle.file_layer, targets=targets, final=True)
         stages, items = bundle.code_stages, tuple(targets.items())
         # Preparation asks for the view twice with the same layers and targets (building the network, then checking the
         # changes): the second ask gets the first's answer, which is immutable. The patches are compared by identity.
@@ -254,7 +254,7 @@ class PreparationCoordinator:
                 and all(a is b for a, b in zip(last_stages, stages))
             ):
                 return last_view
-        view = resolve_layers(stages, bundle.file_layer, targets=targets, final=True, code_checked=True)
+        view = resolve_layers(stages, bundle.file_layer, targets=targets, final=True)
         self._last_view = (stages, bundle.file_layer, items, view)
         return view
 

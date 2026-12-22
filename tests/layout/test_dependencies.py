@@ -11,9 +11,9 @@ from simulatte.layout.layers import FileLayer, resolve_layers
 
 def values(patch=None, auto=None):
     return resolve_layers(
-        [("declare", {"schema_version": "1.0", **(patch or {})})],
+        [("declare", FileLayer({"schema_version": "1.0", **(patch or {})}).data)],
         FileLayer({"schema_version": "1.0"}),
-        auto,
+        None if auto is None else FileLayer(auto).data,
         targets={"a": "server", "b": "server"},
     )
 
@@ -105,7 +105,7 @@ def test_sealed_parent_coverage_and_snapshot_reevaluation_before_auto():
     ):
         with pytest.raises(LayoutError, match="sealed"):
             action()
-    auto = {"schema_version": "1.0", "placements": {"a": {"kind": "server", "rotation": 0}}}
+    auto = FileLayer({"schema_version": "1.0", "placements": {"a": {"kind": "server", "rotation": 0}}}).data
     later = resolve_layers(resolved.bundle.code_stages, resolved.bundle.file_layer, auto, targets=resolved.targets)
     assert not closure.changed(later)
     assert not closure.reevaluate(later.bundle.code_stages, later.bundle.file_layer)

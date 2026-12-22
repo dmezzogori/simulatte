@@ -23,7 +23,7 @@ def test_wrong_kind_is_quarantined_and_unknown_remains_pending_until_final():
             },
         }
     )
-    code = {"schema_version": "1.0", "placements": {"a": {"kind": "server", "position": [0, 0, 0]}}}
+    code = FileLayer({"schema_version": "1.0", "placements": {"a": {"kind": "server", "position": [0, 0, 0]}}}).data
     values = resolve_layers((("declare", code),), file)
     assert values.data["placements"]["a"]["position"] == (0, 0, 0)
     assert "later" not in values.data["placements"]
@@ -78,15 +78,15 @@ def test_supplementary_unicode_is_valid_and_encoded_in_addresses():
 
 def test_code_diagnostic_order_is_stage_order_before_paths():
     stages = (
-        ("first", {"schema_version": "1.0", "placements": {"z": {"kind": "job"}}}),
-        ("second", {"schema_version": "1.0", "placements": {"a": {"kind": "order"}}}),
+        ("first", FileLayer({"schema_version": "1.0", "placements": {"z": {"kind": "job"}}}).data),
+        ("second", FileLayer({"schema_version": "1.0", "placements": {"a": {"kind": "order"}}}).data),
     )
     values = resolve_layers(stages, FileLayer({"schema_version": "1.0", "placements": {"0": {"kind": "server"}}}))
     assert [(d.stage, d.target) for d in validate_targets(values, {})] == [("first", "z"), ("second", "a"), (None, "0")]
 
 
 def test_final_targets_are_authoritative_for_unmatched_code_and_removed_targets():
-    code = {"schema_version": "1.0", "placements": {"unattached": {"kind": "server"}}}
+    code = FileLayer({"schema_version": "1.0", "placements": {"unattached": {"kind": "server"}}}).data
     file = FileLayer({"schema_version": "1.0", "placements": {"removed": {"kind": "warehouse"}}})
     values = resolve_layers((("declare", code),), file, targets={"removed": "warehouse"})
     assert not values.diagnostics
@@ -105,7 +105,8 @@ def test_caller_supplied_unbound_graph_definition_is_valid_final_target():
 
 
 def test_final_resolution_excludes_orphans_without_losing_author_data():
-    code = {"schema_version": "1.0", "placements": {"unattached": {"kind": "server", "position": [1, 2, 0]}}}
+    placement = {"kind": "server", "position": [1, 2, 0]}
+    code = FileLayer({"schema_version": "1.0", "placements": {"unattached": placement}}).data
     file = FileLayer({"schema_version": "1.0"})
     values = resolve_layers((("declare", code),), file, targets={}, final=True)
     assert "unattached" not in values.data["placements"]

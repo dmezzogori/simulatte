@@ -352,7 +352,7 @@ def test_prior_parent_read_survives_later_auto_fill_and_final_target_revalidatio
         return resolve_layers(
             engine.values.bundle.code_stages,
             engine.file_layer,
-            {"schema_version": "1.0", "placements": {"hall": {"kind": "area", "rotation": 0}}},
+            FileLayer({"schema_version": "1.0", "placements": {"hall": {"kind": "area", "rotation": 0}}}).data,
             targets=engine.values.targets,
             final=True,
         )
@@ -383,7 +383,7 @@ def test_unused_bind_parent_read_rejects_auto_descendants():
         return resolve_layers(
             engine.values.bundle.code_stages,
             engine.file_layer,
-            {"schema_version": "1.0", "placements": {"hall": {"kind": "area", "rotation": 0}}},
+            FileLayer({"schema_version": "1.0", "placements": {"hall": {"kind": "area", "rotation": 0}}}).data,
             targets=engine.values.targets,
             final=True,
         )
