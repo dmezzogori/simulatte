@@ -22,6 +22,8 @@ if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Callable
 
     from simulatte.job import ProductionJob
+    from simulatte.router import Router
+    from simulatte.shopfloor import ShopFloor
 
 
 def build_immediate_release_system(
@@ -141,6 +143,19 @@ def build_focus_system(
     return BuiltSystem(psp=None, servers=servers, shop_floor=sf, router=router, policy=None)
 
 
+def _pull_shop(
+    env: Environment, scenario: Scenario | None, prefix: str, default_metrics: bool, collect_workload: bool
+) -> tuple[PreShopPool, tuple[Server, ...], ShopFloor, Router]:
+    """The pool, servers, shop floor and router of a pull system, ready for its release policy."""
+    scenario = Scenario() if scenario is None else scenario
+    sf, servers = scenario.build_floor(
+        env, prefix=prefix, default_metrics=default_metrics, collect_workload=collect_workload
+    )
+    psp = PreShopPool(env=env, shopfloor=sf, name=f"{prefix}psp")
+    router = scenario.build_router(env, sf, servers, psp=psp, prefix=prefix)
+    return psp, servers, sf, router
+
+
 def build_lumscor_system(
     *,
     env: Environment,
@@ -196,12 +211,7 @@ def build_lumscor_system(
         International Journal of Production Economics, 104(2), 625-638.
         https://doi.org/10.1016/j.ijpe.2005.03.001
     """
-    scenario = Scenario() if scenario is None else scenario
-    sf, servers = scenario.build_floor(
-        env, prefix=prefix, default_metrics=default_metrics, collect_workload=collect_workload
-    )
-    psp = PreShopPool(env=env, shopfloor=sf, name=f"{prefix}psp")
-    router = scenario.build_router(env, sf, servers, psp=psp, prefix=prefix)
+    psp, servers, sf, router = _pull_shop(env, scenario, prefix, default_metrics, collect_workload)
     # LumsCor self-wires CorrectedWIPStrategy, router.priority_policies (PST),
     # the periodic release trigger, shop_floor.on_processing_end, and
     # psp.on_arrival(starvation_avoidance).
@@ -271,12 +281,7 @@ def build_slar_system(
         International Journal of Production Economics, 56-57, 347-364.
         https://doi.org/10.1016/S0925-5273(98)00052-8
     """
-    scenario = Scenario() if scenario is None else scenario
-    sf, servers = scenario.build_floor(
-        env, prefix=prefix, default_metrics=default_metrics, collect_workload=collect_workload
-    )
-    psp = PreShopPool(env=env, shopfloor=sf, name=f"{prefix}psp")
-    router = scenario.build_router(env, sf, servers, psp=psp, prefix=prefix)
+    psp, servers, sf, router = _pull_shop(env, scenario, prefix, default_metrics, collect_workload)
     policy = Slar(shopfloor=sf, psp=psp, router=router, allowance_factor=allowance_factor)
     return BuiltSystem(psp=psp, servers=servers, shop_floor=sf, router=router, policy=policy)
 
@@ -337,12 +342,7 @@ def build_slar_limit_system(
         International Journal of Production Economics, 231, 107881.
         https://doi.org/10.1016/j.ijpe.2020.107881
     """
-    scenario = Scenario() if scenario is None else scenario
-    sf, servers = scenario.build_floor(
-        env, prefix=prefix, default_metrics=default_metrics, collect_workload=collect_workload
-    )
-    psp = PreShopPool(env=env, shopfloor=sf, name=f"{prefix}psp")
-    router = scenario.build_router(env, sf, servers, psp=psp, prefix=prefix)
+    psp, servers, sf, router = _pull_shop(env, scenario, prefix, default_metrics, collect_workload)
     # SlarLimit self-wires CorrectedWIPStrategy, router.priority_policies (PST),
     # shop_floor.on_processing_end, and psp.on_arrival(starvation_avoidance).
     policy = SlarLimit(shopfloor=sf, psp=psp, router=router, wl_norm=wl_norm_level, allowance_factor=allowance_factor)
@@ -405,12 +405,7 @@ def build_draco_system(
         Journal of Production Economics*, 257, 108768.
         https://doi.org/10.1016/j.ijpe.2022.108768
     """
-    scenario = Scenario() if scenario is None else scenario
-    sf, servers = scenario.build_floor(
-        env, prefix=prefix, default_metrics=default_metrics, collect_workload=collect_workload
-    )
-    psp = PreShopPool(env=env, shopfloor=sf, name=f"{prefix}psp")
-    router = scenario.build_router(env, sf, servers, psp=psp, prefix=prefix)
+    psp, servers, sf, router = _pull_shop(env, scenario, prefix, default_metrics, collect_workload)
     # Draco self-wires router.priority_policies, shop_floor.on_processing_end,
     # and psp.on_arrival(starvation_avoidance).
     policy = Draco(
@@ -471,12 +466,7 @@ def build_conwip_system(
         28(5), 879-894.
         https://doi.org/10.1080/00207549008942761
     """
-    scenario = Scenario() if scenario is None else scenario
-    sf, servers = scenario.build_floor(
-        env, prefix=prefix, default_metrics=default_metrics, collect_workload=collect_workload
-    )
-    psp = PreShopPool(env=env, shopfloor=sf, name=f"{prefix}psp")
-    router = scenario.build_router(env, sf, servers, psp=psp, prefix=prefix)
+    psp, servers, sf, router = _pull_shop(env, scenario, prefix, default_metrics, collect_workload)
     policy = ConWIP(shopfloor=sf, psp=psp, wip_cap=wip_cap)
     return BuiltSystem(psp=psp, servers=servers, shop_floor=sf, router=router, policy=policy)
 
@@ -532,12 +522,7 @@ def build_continuous_release_system(
         Economics, 131(1), 257-262.
         https://doi.org/10.1016/j.ijpe.2010.09.026
     """
-    scenario = Scenario() if scenario is None else scenario
-    sf, servers = scenario.build_floor(
-        env, prefix=prefix, default_metrics=default_metrics, collect_workload=collect_workload
-    )
-    psp = PreShopPool(env=env, shopfloor=sf, name=f"{prefix}psp")
-    router = scenario.build_router(env, sf, servers, psp=psp, prefix=prefix)
+    psp, servers, sf, router = _pull_shop(env, scenario, prefix, default_metrics, collect_workload)
     # ContinuousRelease self-wires CorrectedWIPStrategy, the completion-triggered
     # release, and psp.on_arrival.
     policy = ContinuousRelease(shopfloor=sf, psp=psp, wl_norm=wl_norm_level, allowance_factor=allowance_factor)
@@ -583,12 +568,7 @@ def build_starvation_avoidance_system(
         >>> psp, servers, shop_floor, router, _ = build_starvation_avoidance_system(env=env)
         >>> env.run(until=1000)
     """
-    scenario = Scenario() if scenario is None else scenario
-    sf, servers = scenario.build_floor(
-        env, prefix=prefix, default_metrics=default_metrics, collect_workload=collect_workload
-    )
-    psp = PreShopPool(env=env, shopfloor=sf, name=f"{prefix}psp")
-    router = scenario.build_router(env, sf, servers, psp=psp, prefix=prefix)
+    psp, servers, sf, router = _pull_shop(env, scenario, prefix, default_metrics, collect_workload)
 
     def _release_idle_first_server(_triggering_job: ProductionJob, _server: Server) -> None:
         for job in list(psp.jobs):
