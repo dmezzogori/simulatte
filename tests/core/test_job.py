@@ -30,47 +30,6 @@ def test_production_job_type() -> None:
     assert isinstance(job, BaseJob)
 
 
-def test_production_job_material_requirements() -> None:
-    """ProductionJob should support material requirements per operation."""
-    env = Environment()
-    sf = ShopFloor(env=env)
-    s1 = Server(env=env, capacity=1, shopfloor=sf)
-    s2 = Server(env=env, capacity=1, shopfloor=sf)
-
-    materials = {
-        0: {"steel": 2, "bolts": 10},
-        1: {"paint": 1},
-    }
-    job = ProductionJob(
-        env=env,
-        sku="A",
-        servers=[s1, s2],
-        processing_times=[5, 3],
-        due_date=20,
-        material_requirements=materials,
-    )
-
-    assert job.get_materials_for_operation(0) == {"steel": 2, "bolts": 10}
-    assert job.get_materials_for_operation(1) == {"paint": 1}
-    assert job.get_materials_for_operation(2) == {}  # No requirements
-
-
-def test_production_job_default_no_materials() -> None:
-    """ProductionJob without material_requirements should have empty dict."""
-    env = Environment()
-    sf = ShopFloor(env=env)
-    server = Server(env=env, capacity=1, shopfloor=sf)
-    job = ProductionJob(
-        env=env,
-        sku="A",
-        servers=[server],
-        processing_times=[5],
-        due_date=10,
-    )
-    assert job.material_requirements == {}
-    assert job.get_materials_for_operation(0) == {}
-
-
 def test_base_job_is_abstract() -> None:
     """BaseJob should not be directly instantiable."""
     env = Environment()

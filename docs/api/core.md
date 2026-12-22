@@ -41,8 +41,7 @@ The parts of a production system. The [builders](utilities.md#builders) wire the
 
 ## Extension points
 
-What you pass to a `ShopFloor` to change how it counts work in process, what happens around an operation and
-how materials are supplied.
+What you pass to a `ShopFloor` to change how it counts work in process and what happens around an operation.
 
 ::: simulatte.shopfloor.OperationHook
 
@@ -51,8 +50,6 @@ how materials are supplied.
 ::: simulatte.shopfloor.StandardWIPStrategy
 
 ::: simulatte.shopfloor.CorrectedWIPStrategy
-
-::: simulatte.shopfloor.MaterialCoordinator
 
 
 ## Run failures

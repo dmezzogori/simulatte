@@ -372,15 +372,13 @@ class BaseJob(ABC):
 
 
 class ProductionJob(BaseJob, Entity, kind="job"):
-    """A production job that flows through servers with optional material requirements.
+    """A production job that flows through servers.
 
     Production jobs represent manufacturing orders that require processing at one or more
-    servers. They can optionally specify material requirements that must be delivered
-    before processing can begin at each operation. Each job is an entity with id
-    ``job-<n>`` (a per-environment counter).
+    servers. Each job is an entity with id ``job-<n>`` (a per-environment counter).
     """
 
-    __slots__ = ("__weakref__", "_op_index", "_shopfloor_id", "label", "material_requirements")
+    __slots__ = ("__weakref__", "_op_index", "_shopfloor_id", "label")
 
     state_schema: ClassVar[StateSchema] = StateSchema(
         {
@@ -405,7 +403,6 @@ class ProductionJob(BaseJob, Entity, kind="job"):
         processing_times: Sequence[float],
         due_date: SimTime,
         priority_policy: Callable[[Any, Server], float] | None = None,
-        material_requirements: dict[int, dict[str, int]] | None = None,
     ) -> None:
         """Initialize a production job.
 
@@ -416,10 +413,6 @@ class ProductionJob(BaseJob, Entity, kind="job"):
             processing_times: Processing time at each server.
             due_date: Target completion time.
             priority_policy: Optional function to compute priority at each server.
-            material_requirements: Optional mapping from operation index to required
-                materials. Format: {op_index: {product_name: quantity}}.
-                Example: {0: {"steel": 2, "bolts": 10}} means operation 0 requires
-                2 units of steel and 10 bolts to be delivered before processing.
         """
         super().__init__(
             env=env,
@@ -430,7 +423,6 @@ class ProductionJob(BaseJob, Entity, kind="job"):
             due_date=due_date,
             priority_policy=priority_policy,
         )
-        self.material_requirements = material_requirements or {}
         # Entity state with no other home; it stays null until shop-floor flow events set it.
         self._op_index: int | None = None
         self._shopfloor_id: str | None = None
@@ -458,15 +450,3 @@ class ProductionJob(BaseJob, Entity, kind="job"):
             "shopfloor": self._shopfloor_id,
             "label": self.label,
         }
-
-    def get_materials_for_operation(self, op_index: int) -> dict[str, int]:
-        """Get material requirements for a specific operation.
-
-        Args:
-            op_index: The operation index (0-based).
-
-        Returns:
-            Dictionary mapping product names to required quantities,
-            or empty dict if no materials required.
-        """
-        return self.material_requirements.get(op_index, {})

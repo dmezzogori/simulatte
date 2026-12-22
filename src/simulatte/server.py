@@ -285,7 +285,7 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
 
     @property
     def current_jobs(self) -> tuple[BaseJob, ...]:
-        """Jobs currently occupying active server slots (includes hook/material phases)."""
+        """Jobs currently occupying active server slots (also while a hook of the operation runs)."""
         return tuple(cast(ServerPriorityRequest, request).job for request in self.users)
 
     @property

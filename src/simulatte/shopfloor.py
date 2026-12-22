@@ -10,7 +10,6 @@ The ShopFloor integrates with:
 
 - Server: Processing resources that handle jobs
 - ProductionJob: Jobs flowing through the shop floor
-- MaterialCoordinator: Optional material delivery coordination (protocol)
 - Environment: The SimPy-based simulation environment
 
 Extensibility is provided through:
@@ -136,35 +135,6 @@ class WIPStrategy(Protocol):
         ...
 
 
-@runtime_checkable
-class MaterialCoordinator(Protocol):
-    """Protocol for material delivery coordination.
-
-    A material coordinator ensures that required materials are delivered
-    to a server before processing begins. Implementations must provide
-    an ``ensure`` method that yields SimPy events to block until delivery
-    is complete.
-    """
-
-    def ensure(
-        self,
-        job: ProductionJob,
-        server: Server,
-        op_index: int,
-    ) -> ProcessGenerator:
-        """Ensure materials are delivered before processing can begin.
-
-        Args:
-            job: The production job requiring materials.
-            server: The server where processing will occur.
-            op_index: The operation index (0-based).
-
-        Yields:
-            SimPy events for the delivery process.
-        """
-        ...
-
-
 # =============================================================================
 # Built-in WIP Strategies
 # =============================================================================
@@ -283,7 +253,7 @@ class ShopFloorEntered(DomainEvent):
 
 @event_type("operation.started", touches={"job": ("op_index",)})
 class OperationStarted(DomainEvent):
-    """A granted operation starts processing, after the before-operation hooks and material delivery.
+    """A granted operation starts processing, after the before-operation hooks.
 
     The job's ``op_index`` is set (its location is already ``server:<server>`` from ``job.granted``);
     `planned_end` is the start time plus `processing_time`.
@@ -341,11 +311,10 @@ class ShopFloor(Entity, kind="shopfloor"):
 
     :meth:`add` releases a job onto the shop floor; it then queues at each server of its routing in turn. You
     extend the flow with operation hooks (``on_before_operation``, ``on_after_operation``), a WIP strategy,
-    callbacks on finished jobs, a material coordinator, and :meth:`attach_dispatcher`.
+    callbacks on finished jobs, and :meth:`attach_dispatcher`.
 
     Attributes:
         env: The simulation environment providing time and process management.
-        material_coordinator: Optional coordinator for material delivery.
         servers: List of servers registered with this shop floor.
         jobs: Jobs currently on the shop floor, as an insertion-ordered dict keyed by job (values are
             None): membership, ``len`` and iteration in entry order.
@@ -392,7 +361,6 @@ class ShopFloor(Entity, kind="shopfloor"):
         *,
         env: Environment,
         ema_alpha: float = 0.01,
-        material_coordinator: MaterialCoordinator | None = None,
         wip_strategy: WIPStrategy | None = None,
         default_metrics: bool = True,
         on_before_operation: OperationHook | Sequence[OperationHook] | None = None,
@@ -408,10 +376,6 @@ class ShopFloor(Entity, kind="shopfloor"):
                 event scheduling, and process coordination.
             ema_alpha: Smoothing factor of the default EMACollector, in
                 range (0, 1]. Defaults to 0.01.
-            material_coordinator: Optional coordinator for handling material
-                delivery to servers. When provided, the shop floor will
-                ensure materials are delivered before processing begins
-                at each operation, implementing FIFO blocking behavior.
             wip_strategy: Strategy for WIP calculation. Defaults to
                 StandardWIPStrategy which uses full processing times.
             default_metrics: If True (the default), attach an
@@ -419,7 +383,7 @@ class ShopFloor(Entity, kind="shopfloor"):
                 Pass False to run without it; other collectors from
                 :mod:`simulatte.collectors` are attached with ``attach(env)``.
             on_before_operation: Hook(s) called after acquiring server but before
-                material delivery and processing. Can be a single hook or list.
+                processing. Can be a single hook or list.
             on_after_operation: Hook(s) called after processing completes but
                 before signaling. Can be a single hook or list.
             on_job_finished: Callback(s) called when a job completes its
@@ -428,7 +392,6 @@ class ShopFloor(Entity, kind="shopfloor"):
             label: Optional display label; defaults to the id.
         """
         self.env = env
-        self.material_coordinator = material_coordinator
 
         self._before_operation: list[OperationHook] = _as_list(on_before_operation)
         self._after_operation: list[OperationHook] = _as_list(on_after_operation)
@@ -475,8 +438,8 @@ class ShopFloor(Entity, kind="shopfloor"):
         Hooks registered after construction run after the hooks passed to the constructor, in registration order.
 
         Args:
-            hook: Called with the job and the server once the server is acquired, before material delivery and
-                processing. It may be a generator, which the shop floor then waits for.
+            hook: Called with the job, the server, the index of the operation and its processing time once the
+                server is acquired, before processing. It may be a generator, which the shop floor then waits for.
         """
         self._before_operation.append(hook)
 
@@ -664,18 +627,17 @@ class ShopFloor(Entity, kind="shopfloor"):
     def main(self, job: ProductionJob) -> ProcessGenerator:
         """Run one job through its routing; :meth:`add` starts it as a process, so do not call it yourself.
 
-        At each server the job queues and is granted the server, runs the before-operation hooks, waits for its
-        material (with a material coordinator), is processed, updates the WIP, runs the after-operation hooks
-        and signals the end of processing. At the end of the routing the job moves from ``jobs`` to
-        ``jobs_done``, ``job.finished`` is emitted, the ``on_job_finished`` callbacks run,
-        ``job_finished_event`` is triggered and the job is retired from the entity registry (``jobs_done``
-        keeps it).
+        At each server the job queues and is granted the server, runs the before-operation hooks, is processed,
+        updates the WIP, runs the after-operation hooks and signals the end of processing. At the end of the
+        routing the job moves from ``jobs`` to ``jobs_done``, ``job.finished`` is emitted, the
+        ``on_job_finished`` callbacks run, ``job_finished_event`` is triggered and the job is retired from the
+        entity registry (``jobs_done`` keeps it).
 
         Args:
             job: The production job to process through its routing.
 
         Yields:
-            SimPy events for server requests, hooks, material delivery, and processing.
+            SimPy events for server requests, hooks, and processing.
         """
         env = self.env
         for op_index, (server, processing_time) in enumerate(job.server_processing_times):
@@ -685,10 +647,6 @@ class ShopFloor(Entity, kind="shopfloor"):
                 # Before-operation hooks
                 if self._before_operation:
                     yield from self._run_hooks(self._before_operation, job, server, op_index, processing_time)
-
-                # Material coordination (if configured)
-                if self.material_coordinator is not None:
-                    yield from self.material_coordinator.ensure(job, server, op_index)
 
                 # Process job
                 job._op_index = op_index

@@ -117,7 +117,6 @@ ShopFloor(
     *,
     env: Environment,
     ema_alpha: float = 0.01,                    # EMA smoothing (0, 1]
-    material_coordinator=None,                  # Experimental, skip
     wip_strategy: WIPStrategy | None = None,    # Default: StandardWIPStrategy
     default_metrics: bool = True,                # Attach EMACollector as shopfloor.metrics
     on_before_operation: OperationHook | list[OperationHook] | None = None,
@@ -198,7 +197,6 @@ ProductionJob(
     processing_times: Sequence[float],          # Must match len(servers)
     due_date: SimTime,                          # ABSOLUTE sim time, not offset
     priority_policy: Callable[[job, Server], float] | None = None,
-    material_requirements: dict[int, dict[str, int]] | None = None,  # Experimental
 )
 ```
 
