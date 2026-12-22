@@ -513,7 +513,7 @@ def test_a_mission_reads_as_its_route_and_state() -> None:
     assert repr(mission) == f"Mission('mission-0', {pallet.id} WH-A/0 -> WH-B/0, unloaded_travel)" and mission.live
     w.env.run()
     assert not mission.live
-    assert w.fleet.executor.lane_nodes == frozenset()
+    assert w.fleet.executor.lanes == {}
     assert w.fleet.service_nodes == {w.nodes["WH_A_OUT"], w.nodes["WH_B_IN"]}
 
 

@@ -240,7 +240,7 @@ def minimal_world() -> tuple[Environment, MinimalHost, AGV, dict[str, Node], Ful
 def test_a_minimal_host_drives_a_travel_with_the_expected_arrival_times() -> None:
     env, host, agv, nodes, replay = minimal_world()
     executor = TravelExecutor(host)
-    assert executor.component == "MinimalHost"  # without a component, the host's class name
+    assert executor.component == "MinimalHost"  # the host's class name
     outcomes: list[object] = []
 
     def run() -> ProcessGenerator:

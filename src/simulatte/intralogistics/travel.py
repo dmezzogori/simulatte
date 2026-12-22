@@ -447,16 +447,13 @@ class _ArcPlan:
 
 class TravelExecutor:
     """Runs the travels of the vehicles of one fleet, for its mission executor `host`, through the fleet's traffic
-    controller and router.
+    controller and router."""
 
-    `component` is the name its log messages are recorded under (a travel without a route logs an error); None, the
-    default, is the host's class name.
-    """
-
-    def __init__(self, host: MissionExecutor, *, component: str | None = None) -> None:
+    def __init__(self, host: MissionExecutor) -> None:
         self.host = host
         self.env = host.env
-        self.component = type(host).__name__ if component is None else component
+        self.component = type(host).__name__
+        """The name its log messages are recorded under: a travel without a route logs an error."""
         self._trails: dict[AGV, _Trail] = {}
         self._resolutions: dict[tuple[AGV, Node], int] = {}
         self._trips: dict[AGV, _Trip] = {}  # the travel in progress of each AGV, which :meth:`stop_node` reads

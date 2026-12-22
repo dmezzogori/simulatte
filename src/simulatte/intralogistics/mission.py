@@ -297,11 +297,6 @@ class MissionExecutor:
         before activation, those of the live holders now."""
         return live_lanes(self.env) if self._lanes is None else self._lanes
 
-    @property
-    def lane_nodes(self) -> frozenset[Node]:
-        """The nodes of :attr:`lanes`."""
-        return frozenset(self.lanes)
-
     def head(self, agv: AGV) -> tuple[Node, ...]:
         """The way out of its staging row that the next travel of `agv` starts with.
 

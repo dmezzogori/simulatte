@@ -277,7 +277,7 @@ def test_a_drop_off_enters_by_the_drop_off_side(controller: str) -> None:
     (_, empty, _), (_, loaded, _) = routed(replay, "B-0")
     assert empty == ["SRC", "SB", "EB"]
     assert loaded == ["EB", "SB", "SJ0", "SJ1", "SA1", "P1_0", "P1_1", "P1_2"]
-    lane_nodes = {node.id for node in w.fleets["B"].executor.lane_nodes}
+    lane_nodes = {node.id for node in w.fleets["B"].executor.lanes}
     assert [node for node in loaded if node in lane_nodes] == ["SA1", "P1_0", "P1_1", "P1_2"]
     assert ids(w.fleets["B"].executor.head(agv)) == ["P1_2", "P1_1", "P1_0", "SA1"]
 
@@ -512,7 +512,7 @@ def test_a_vehicle_left_in_a_row_is_sent_out() -> None:
     assert failed.value.kind == "invalid_decision"
     assert failed.value.diagnosis.rule == "stay_on_service_node" and slot.stays == [(10.0, "B-0")]
     target = view.standard_target(agv)
-    assert target is not None and target not in w.fleets["B"].executor.lane_nodes
+    assert target is not None and target not in w.fleets["B"].executor.lanes
     assert ids(w.fleets["B"].executor.head(agv)) == ["P0_2", "P0_1", "P0_0", "SA0"]
     route = lane_route(
         w.fleets["B"].router,
@@ -554,7 +554,7 @@ def test_a_row_held_by_a_vehicle_with_no_mission_is_not_failed_by_the_round() ->
             assert answers == [(13.0, None)] and not any(isinstance(answer, Wait) for _, answer in rest.answers)
             assert out[0][0] == 23.0 and (23.0, "B-0") in rest.freed
         assert out[0][1][:2] == ["SA0", "SJ0"]
-        assert b.current_node not in w.fleets["B"].executor.lane_nodes and not w.fleets["B"].executor.head(b)
+        assert b.current_node not in w.fleets["B"].executor.lanes and not w.fleets["B"].executor.head(b)
 
 
 @pytest.mark.parametrize("kind", ["reroute", "step_aside"])

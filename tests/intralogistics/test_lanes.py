@@ -429,7 +429,7 @@ def leave(vehicle: str, target: str) -> Callable[[LaneWorld], None]:
         agv = w.vehicles[vehicle]
         fleet = agv.fleet
         assert isinstance(fleet, Fleet)
-        if agv.current_node in fleet.executor.lane_nodes and not fleet.busy(agv):
+        if agv.current_node in fleet.executor.lanes and not fleet.busy(agv):
             fleet.send(agv, w.node(target), "rest")
 
     return act
