@@ -56,7 +56,7 @@ from simulatte.execution.snapshot import (
 )
 from simulatte.execution.bootstrap_remote import RUNTIME_MISSING, UV_MISSING
 from simulatte.execution.ssh import BootstrapError, SshTransport
-from simulatte.execution.scheduler import Scheduler, report as _report, run_status as _run_status
+from simulatte.execution.scheduler import VARYING, Scheduler, report as _report, run_status as _run_status
 from simulatte.execution.slots import SlotConfig, remote_slots
 from simulatte.execution.staging import RemoteStepError, provision, stage_blob
 from simulatte.execution.store import INTERACTIVE, RunStore, StaleAttempt, RevisionConflict, _blob, _read, _remove
@@ -416,15 +416,6 @@ class Coordinator:
                 self._preview_lock.release()
                 self._preview_done.set()
 
-    def make_request(
-        self, prepared: PreparedModel, *, parameters=None, seed=0, stopping=None, level="full", kpis=()
-    ) -> ExecutionRequest:
-        request = self._build_request(
-            prepared, parameters=parameters, seed=seed, stopping=stopping, level=level, kpis=kpis
-        )
-        self._remember(prepared, request)
-        return request
-
     @staticmethod
     def _build_request(prepared, *, parameters=None, seed=0, stopping=None, level="full", kpis=()):
         selected = selected_model(prepared.metadata)
@@ -449,15 +440,6 @@ class Coordinator:
             "documents": prepared.documents,
             "project": {**asdict(prepared.snapshot.source.project), "root": str(self.project.root)},
         }
-
-    def _remember(self, prepared, request):
-        manifest = self._preparation_manifest(prepared, request)
-        with self.store._transaction() as db:
-            if prepared.revision != self.store._current_revision(db):
-                raise RevisionConflict("Prepared model belongs to an obsolete revision")
-            db.execute(
-                "INSERT OR REPLACE INTO snapshots VALUES (?,?,?)", (request_id(request), "preparation", _blob(manifest))
-            )
 
     def _preparation(self, request):
         manifest = self.store.preparation(request_id(request))
@@ -798,7 +780,7 @@ class Coordinator:
         template = {
             name: value
             for name, value in expanded.requests[(0, 0, min(runtimes))].to_dict().items()
-            if name not in ("layout_hash", "parameters", "seed", "runtime")
+            if name not in VARYING
         }
         preparation = {
             "revision": asdict(prepared.revision),
@@ -1163,9 +1145,7 @@ class SlotActor:
                 metadata = c._metadata(receiver, reference, "model-info")
                 selected_model(metadata)
                 document = c._document("model-info", metadata)
-                c.store.complete_inspection(
-                    key, reference, execution_exited=True, descendants_cleaned=True, document=document
-                )
+                c.store.complete_inspection(key, reference, document=document)
                 c._emit("model_info", key, {"document": document})
                 return
             elif message.type == "result":
@@ -1231,7 +1211,7 @@ class SlotActor:
             raise ValueError("Unknown resolved manifest schema")
         proposal = ResultProposal(**data, resolved_manifest=ResolvedManifest(**resolved))
         c.store.transition(key, "finalizing")
-        result = publish(c.store, key, proposal, execution_exited=True, descendants_cleaned=True)
+        result = publish(c.store, key, proposal)
         c._emit("result", key, {"attempt_id": result.key.attempt_id})
 
     def _next(self):

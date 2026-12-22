@@ -299,8 +299,6 @@ def test_views_bind_only_interactive_attempts(tmp_path):
         with pytest.raises(ValueError, match="interactive"):
             store.bind_ready_view(key, bundle)
         with pytest.raises(ValueError, match="interactive"):
-            store.bind_view(revision, key, bundle)
-        with pytest.raises(ValueError, match="interactive"):
             store.create_revision({"layout": "paint"}, expected=revision, view=(key, bundle))
         assert store.presentation_view() is None
         assert store.current_revision() == revision

@@ -400,12 +400,6 @@ class RunStore:
             "INSERT OR REPLACE INTO views VALUES (?,?,?)", (revision.number, key.attempt_id, _blob(bundle.to_dict()))
         )
 
-    def bind_view(self, revision, key, bundle):
-        with self._transaction() as db:
-            if revision != self._current_revision(db):
-                raise RevisionConflict("Project revision changed before view binding")
-            self._put_view(db, revision, key, bundle)
-
     def bind_ready_view(self, key, bundle):
         """Associate the first verified INITIAL only with its assigned inputs."""
         with self._transaction() as db:
@@ -631,19 +625,9 @@ class RunStore:
                 raise ValueError("Stored inspection request identity mismatch")
             return request
 
-    def complete_inspection(
-        self,
-        key: AttemptKey,
-        reference: dict,
-        *,
-        execution_exited: bool,
-        descendants_cleaned: bool,
-        document: dict | None = None,
-    ) -> None:
+    def complete_inspection(self, key: AttemptKey, reference: dict, *, document: dict | None = None) -> None:
         from simulatte.execution.receipts import validate_descriptor
 
-        if not execution_exited or not descendants_cleaned:
-            raise ValueError("Inspection completion requires exit and cleanup")
         reference = validate_descriptor(reference)
         if reference["stream"] != "metadata/model-info" or reference["offset"] != 0:
             raise ValueError("Invalid inspection metadata reference")

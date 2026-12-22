@@ -230,7 +230,7 @@ def test_inspection_metadata_larger_than_control_frame_uses_durable_fragments(tm
             assert _plain(unpack(receiver.segment_path(reference["id"]).read_bytes())) == metadata
             thread.join(3)
             assert results == [0]
-            store.complete_inspection(key, reference, execution_exited=True, descendants_cleaned=True)
+            store.complete_inspection(key, reference)
         finally:
             try:
                 left.shutdown(socket.SHUT_RDWR)

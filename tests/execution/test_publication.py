@@ -84,7 +84,7 @@ def test_verified_result_becomes_visible_only_after_index_commit(tmp_path, level
                 count = db.execute("SELECT count(*) FROM results").fetchone()[0]
             assert count == int(stage == "committed")
 
-        result = m.publish(store, key, proposal, execution_exited=True, descendants_cleaned=True, checkpoint=observe)
+        result = m.publish(store, key, proposal, checkpoint=observe)
         assert result.key == key
         assert result.path == store.root / "results" / key.attempt_id
         assert Trace.open(result.path / "run.simtrace").check() is None
@@ -94,17 +94,6 @@ def test_verified_result_becomes_visible_only_after_index_commit(tmp_path, level
     with type(store).open(store.root) as reopened:
         assert reopened.result(key.attempt_id).path == result.path
         assert result.path.exists()
-
-
-@pytest.mark.parametrize("exited,cleaned", [(False, False), (True, False), (False, True)])
-def test_publication_requires_execution_exit_and_cleanup(tmp_path, exited, cleaned):
-    m = api()
-    store, key, proposal, _ = prepared(tmp_path)
-    with store:
-        with pytest.raises(ValueError, match="cleanup"):
-            m.publish(store, key, proposal, execution_exited=exited, descendants_cleaned=cleaned)
-        with pytest.raises(KeyError):
-            store.result(key.attempt_id)
 
 
 @pytest.mark.parametrize("changed", ["trace", "fingerprint", "manifest"])
@@ -119,7 +108,7 @@ def test_proposal_mismatch_never_publishes(tmp_path, changed):
         proposal = replace(proposal, simulation_manifest={})
     with store:
         with pytest.raises(ValueError, match="mismatch"):
-            m.publish(store, key, proposal, execution_exited=True, descendants_cleaned=True)
+            m.publish(store, key, proposal)
         with pytest.raises(KeyError):
             store.result(key.attempt_id)
 
@@ -135,7 +124,7 @@ def test_revoke_during_finalization_cannot_publish(tmp_path, stage):
                 store.revoke(key, "cancelled")
 
         with pytest.raises(ValueError):
-            m.publish(store, key, proposal, execution_exited=True, descendants_cleaned=True, checkpoint=revoke)
+            m.publish(store, key, proposal, checkpoint=revoke)
         with pytest.raises(KeyError):
             store.result(key.attempt_id)
     with type(store).open(store.root) as reopened:
@@ -157,7 +146,7 @@ def test_crc_valid_but_semantically_wrong_trace_is_rejected(tmp_path):
     store, key, proposal, _ = prepared(tmp_path, transform=corrupt)
     with store:
         with pytest.raises(ValueError, match="semantic"):
-            m.publish(store, key, proposal, execution_exited=True, descendants_cleaned=True)
+            m.publish(store, key, proposal)
         with pytest.raises(KeyError):
             store.result(key.attempt_id)
 
@@ -176,7 +165,7 @@ def test_artifacts_are_assembled_and_indexed_including_empty_files(tmp_path):
             ),
         )
         store.transition(key, "finalizing")
-        result = m.publish(store, key, proposal, execution_exited=True, descendants_cleaned=True)
+        result = m.publish(store, key, proposal)
         assert (result.path / "artifacts/data/output.txt").read_bytes() == data
         assert (result.path / "artifacts/empty.txt").read_bytes() == b""
         with store._transaction() as db:
@@ -217,7 +206,7 @@ if stage=='rename_before_sync':
     def move(source,destination):
         os.replace(source,destination); crash()
     m.replace_durable=move
-m.publish(store,key,proposal,execution_exited=True,descendants_cleaned=True,checkpoint=checkpoint)
+m.publish(store,key,proposal,checkpoint=checkpoint)
 """
     result = subprocess.run(
         [sys.executable, "-c", script, str(tmp_path), stage, crash], capture_output=True, text=True, timeout=15
@@ -317,7 +306,7 @@ def test_disk_failures_never_index_a_result_and_recover(tmp_path, monkeypatch, f
 
             monkeypatch.setattr(store, "_db", FailingDB(store._db))
         with pytest.raises((OSError, sqlite3.OperationalError)):
-            m.publish(store, key, proposal, execution_exited=True, descendants_cleaned=True)
+            m.publish(store, key, proposal)
         with pytest.raises(KeyError):
             store.result(key.attempt_id)
     with type(store).open(store.root) as reopened:
@@ -367,7 +356,7 @@ def test_invalid_staged_result_fails_verification(tmp_path, failure):
         if failure == "undeclared":
             store.transition(key, "finalizing")
         with pytest.raises(ValueError):
-            m.publish(store, key, proposal, execution_exited=True, descendants_cleaned=True)
+            m.publish(store, key, proposal)
         with pytest.raises(KeyError):
             store.result(key.attempt_id)
 
@@ -379,7 +368,7 @@ def test_kpi_scalars_are_indexed_with_the_verified_result(tmp_path):
     m = api()
     store, key, proposal, _ = prepared(tmp_path, build=lambda env: _desk_system(env, jobs=[(0.0, 0.5)]))
     with store:
-        m.publish(store, key, proposal, execution_exited=True, descendants_cleaned=True)
+        m.publish(store, key, proposal)
         with store._transaction() as db:
             scalars = {row[0]: _read(row[1]) for row in db.execute("SELECT name,value FROM kpis")}
         assert scalars["desk/completed"] == 1.0
@@ -409,7 +398,7 @@ def test_incomplete_or_preexisting_publication_is_refused(tmp_path, failure):
         if failure == "upload":
             store.transition(key, "finalizing")
         with pytest.raises(ValueError):
-            m.publish(store, key, proposal, execution_exited=True, descendants_cleaned=True)
+            m.publish(store, key, proposal)
         with pytest.raises(KeyError):
             store.result(key.attempt_id)
 
@@ -430,7 +419,7 @@ def test_trace_policy_cannot_disagree_with_execution_request(tmp_path):
     store, key, proposal, _ = prepared(tmp_path, transform=change_policy)
     with store:
         with pytest.raises(ValueError, match="requested stopping_policy"):
-            m.publish(store, key, proposal, execution_exited=True, descendants_cleaned=True)
+            m.publish(store, key, proposal)
 
 
 def test_artifact_short_copy_is_not_successful(tmp_path):
@@ -485,7 +474,7 @@ def test_publication_reads_many_receipts_in_bounded_batches(tmp_path):
             proposal, artifacts=({"path": "many.txt", "length": len(data), "sha256": hashlib.sha256(data).hexdigest()},)
         )
         store.transition(key, "finalizing")
-        result = m.publish(store, key, proposal, execution_exited=True, descendants_cleaned=True)
+        result = m.publish(store, key, proposal)
         assert (result.path / "artifacts/many.txt").read_bytes() == data
 
 
@@ -511,6 +500,6 @@ def test_execution_provenance_is_bound_to_published_result(tmp_path, failure):
                 proposal, resolved_manifest=replace(proposal.resolved_manifest, runtime={"different": True})
             )
         with pytest.raises(ValueError, match="execution"):
-            api().publish(store, key, proposal, execution_exited=True, descendants_cleaned=True)
+            api().publish(store, key, proposal)
         with pytest.raises(KeyError):
             store.result(key.attempt_id)

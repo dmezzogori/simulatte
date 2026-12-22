@@ -83,21 +83,13 @@ def _sync(file) -> None:
 
 
 def publish(
-    store: RunStore,
-    key: AttemptKey,
-    proposal: ResultProposal,
-    *,
-    execution_exited: bool,
-    descendants_cleaned: bool,
-    checkpoint=lambda stage: None,
+    store: RunStore, key: AttemptKey, proposal: ResultProposal, *, checkpoint=lambda stage: None
 ) -> PublishedResult:
     """Caller must have observed child exit and successful descendant cleanup.
 
     Failed staging/renamed directories are intentionally left unindexed for
     recovery. No automatic retry can adopt them or overwrite immutable results.
     """
-    if not execution_exited or not descendants_cleaned:
-        raise ValueError("Publication requires execution exit and descendant cleanup")
     with store._transaction() as db:
         row = store._require_active(db, key)
         if row["status"] != "finalizing":

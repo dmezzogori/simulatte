@@ -54,6 +54,18 @@ def project(tmp_path, model=MODEL):
     return discover_project(root / "plant.py", root)
 
 
+def make_request(coordinator, prepared, **options):
+    """A request of the prepared model that ``submit`` accepts: its preparation is in the store."""
+    from simulatte.execution.schema import request_id
+    from simulatte.execution.store import _blob
+
+    request = coordinator._build_request(prepared, **options)
+    manifest = _blob(coordinator._preparation_manifest(prepared, request))
+    with coordinator.store._transaction() as db:
+        db.execute("INSERT OR REPLACE INTO snapshots VALUES (?,?,?)", (request_id(request), "preparation", manifest))
+    return request
+
+
 def test_prepare_rejects_stale_revision_before_capture_or_child(tmp_path, monkeypatch):
     m = api()
     with m.Coordinator(project(tmp_path)) as coordinator:
@@ -93,7 +105,7 @@ def test_capture_inspect_run_publish_and_reproduce_survive_working_tree_edits(tm
     spec = project(tmp_path)
     with m.Coordinator(spec) as coordinator:
         prepared = coordinator.prepare(timeout=10)
-        request = coordinator.make_request(prepared, parameters={"n": 3})
+        request = make_request(coordinator, prepared, parameters={"n": 3})
         (spec.root / "input.txt").write_text("100")
         (spec.root / "plant.py").write_text("raise RuntimeError('working tree must not run')\n")
         key = coordinator.submit(request, prepared.revision, timeout=10)
@@ -148,7 +160,7 @@ def test_bad_build_is_terminal_and_cannot_become_a_result(tmp_path):
     spec = project(tmp_path, MODEL[: MODEL.index("    cell = Cell(env)")] + "    env.run(until=1)\n")
     with m.Coordinator(spec) as coordinator:
         prepared = coordinator.prepare(timeout=10)
-        key = coordinator.submit(coordinator.make_request(prepared), prepared.revision, timeout=10)
+        key = coordinator.submit(make_request(coordinator, prepared), prepared.revision, timeout=10)
         with pytest.raises(m.ExecutionFailure):
             coordinator.wait(key, timeout=15)
         assert coordinator.store.attempt(key)["status"] == "validation_failed"
@@ -179,12 +191,14 @@ def test_cancellation_and_supersession_cannot_publish_old_attempt(tmp_path, repl
     started = None
     with m.Coordinator(spec) as coordinator:
         prepared = coordinator.prepare(timeout=10)
-        old = coordinator.submit(coordinator.make_request(prepared, parameters={"n": 1}), prepared.revision, timeout=20)
+        old = coordinator.submit(
+            make_request(coordinator, prepared, parameters={"n": 1}), prepared.revision, timeout=20
+        )
         until_running(coordinator, old)
         started = time.monotonic()
         if replacement:
             new = coordinator.submit(
-                coordinator.make_request(prepared, parameters={"n": 3}), prepared.revision, timeout=10
+                make_request(coordinator, prepared, parameters={"n": 3}), prepared.revision, timeout=10
             )
             result = coordinator.wait(new, timeout=15)
             assert (result.path / "artifacts/answer.txt").read_text() == "8"
@@ -208,7 +222,7 @@ def test_external_runtime_change_fails_before_build(tmp_path):
     with m.Coordinator(spec) as coordinator:
         prepared = coordinator.prepare(timeout=10)
         changed = replace(prepared, runtime={**prepared.runtime, "dependencies_hash": "0" * 64})
-        request = coordinator.make_request(changed)
+        request = make_request(coordinator, changed)
         key = coordinator.submit(request, prepared.revision, timeout=10)
         with pytest.raises(m.ExecutionFailure, match="runtime"):
             coordinator.wait(key, timeout=15)
@@ -224,7 +238,7 @@ def test_publication_storage_failure_never_hangs_or_reports_success(tmp_path, mo
     spec = project(tmp_path)
     with m.Coordinator(spec) as coordinator:
         prepared = coordinator.prepare(timeout=10)
-        request = coordinator.make_request(prepared)
+        request = make_request(coordinator, prepared)
 
         def full(*args, **kwargs):
             raise OSError(errno.ENOSPC, "publication disk full")
@@ -251,7 +265,7 @@ def test_timeout_includes_materialization_before_child_launch(tmp_path, monkeypa
     spec = project(tmp_path)
     with m.Coordinator(spec) as coordinator:
         prepared = coordinator.prepare(timeout=10)
-        request = coordinator.make_request(prepared)
+        request = make_request(coordinator, prepared)
         materialize = m.materialize
 
         def slow(*args, **kwargs):
@@ -329,7 +343,7 @@ def test_ready_and_result_metadata_must_match_committed_trace(tmp_path, monkeypa
             return data
 
         monkeypatch.setattr(coordinator, "_metadata", metadata)
-        key = coordinator.submit(coordinator.make_request(prepared), prepared.revision, timeout=10)
+        key = coordinator.submit(make_request(coordinator, prepared), prepared.revision, timeout=10)
         if corrupt == "delayed":
             assert coordinator.wait(key, timeout=15).key == key
         else:
@@ -337,12 +351,3 @@ def test_ready_and_result_metadata_must_match_committed_trace(tmp_path, monkeypa
                 coordinator.wait(key, timeout=15)
             with pytest.raises(KeyError):
                 coordinator.store.result(key.attempt_id)
-
-
-def test_obsolete_preparation_cannot_create_request(tmp_path):
-    m = api()
-    with m.Coordinator(project(tmp_path)) as coordinator:
-        prepared = coordinator.prepare(timeout=10)
-        coordinator.store.create_revision({"changed": True})
-        with pytest.raises(m.RevisionConflict):
-            coordinator.make_request(prepared)

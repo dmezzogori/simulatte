@@ -402,7 +402,7 @@ def test_presentation_validation_reply_is_fenced_after_concurrent_apply(tmp_path
         key = coordinator.store.assign(state.request, state.revision)
         coordinator.store.transition(key, "preparing")
         coordinator.store.transition(key, "ready")
-        coordinator.store.bind_view(state.revision, key, layout_bundle())
+        coordinator.store.bind_ready_view(key, layout_bundle())
         entered, release = threading.Event(), threading.Event()
         original = inputs.reresolve_presentation
 
@@ -534,7 +534,7 @@ def test_presentation_reuse_requires_equal_inputs_and_still_valid_attempt(tmp_pa
         key = coordinator.store.assign(request, state.revision)
         coordinator.store.transition(key, "preparing")
         coordinator.store.transition(key, "ready")
-        coordinator.store.bind_view(state.revision, key, layout_bundle())
+        coordinator.store.bind_ready_view(key, layout_bundle())
         if change == "cancel_during_validation":
             original = inputs.reresolve_presentation
 

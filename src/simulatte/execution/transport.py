@@ -10,13 +10,9 @@ from __future__ import annotations
 from collections import deque
 import threading
 import time
-from typing import TYPE_CHECKING, Any, Protocol
 
 from simulatte.execution.protocol import DATA_TYPES, FrameCodec, MAGIC, Message, encode_message
 from simulatte.execution.schema import AttemptKey
-
-if TYPE_CHECKING:
-    from simulatte.execution.diagnostics import Diagnostics
 
 
 def envelope(kind, body, sequence, key: AttemptKey | None):
@@ -58,11 +54,6 @@ class FramedChannel:
         """The first reader/writer failure (EOF, protocol violation, pipe error), if any."""
         with self._condition:
             return self._error
-
-    @property
-    def pending_bytes(self):
-        with self._condition:
-            return sum(self._sizes)
 
     def _fail(self, error):
         with self._condition:
@@ -174,19 +165,6 @@ class FramedChannel:
         # before joining, so shutdown never waits on an inherited child pipe.
         for thread in self._threads:
             thread.join(timeout=0.2)
-
-
-class Transport(Protocol):
-    """A coordinator-side supervisor session: framed channel, bounded diagnostics, owned process."""
-
-    channel: FramedChannel
-    diagnostics: Diagnostics
-
-    def send(self, kind: str, body: Any, **kwargs: Any) -> None: ...
-
-    def receive(self, timeout: float = 5) -> Message: ...
-
-    def close(self) -> None: ...
 
 
 class _PipeTransport:

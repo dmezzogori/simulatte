@@ -35,7 +35,7 @@ def test_inspection_rejects_nonlocal_or_ambiguous_reference(model):
         schema.InspectionRequest(model=model, source_hash="a" * 64, runtime={})
 
 
-def test_inspection_completion_needs_durable_metadata_and_cleanup(tmp_path):
+def test_inspection_completion_needs_durable_metadata(tmp_path):
     request = inspection()
     with RunStore.open(tmp_path / ".simulatte") as store:
         revision = store.create_revision({"source": request.source_hash})
@@ -45,20 +45,17 @@ def test_inspection_completion_needs_durable_metadata_and_cleanup(tmp_path):
         store.transition(key, "preparing")
         metadata = descriptor(b"metadata", stream="metadata/model-info")
         with pytest.raises(ValueError, match="receipt"):
-            store.complete_inspection(key, metadata, execution_exited=True, descendants_cleaned=True)
+            store.complete_inspection(key, metadata)
         receiver = SegmentReceiver(store, key)
         receiver.receive(metadata, 0, b"metadata")
-        for exited, cleaned in ((False, True), (True, False)):
-            with pytest.raises(ValueError, match="cleanup"):
-                store.complete_inspection(key, metadata, execution_exited=exited, descendants_cleaned=cleaned)
-        store.complete_inspection(key, metadata, execution_exited=True, descendants_cleaned=True)
+        store.complete_inspection(key, metadata)
         assert store.attempt(key)["status"] == "succeeded"
         with pytest.raises(KeyError):
             store.result(key.attempt_id)
         with pytest.raises(ValueError):
             store.request(key.request_id)
         with pytest.raises(StaleAttempt):
-            store.complete_inspection(key, metadata, execution_exited=True, descendants_cleaned=True)
+            store.complete_inspection(key, metadata)
     with RunStore.open(tmp_path / ".simulatte") as reopened:
         assert reopened.inspection_request(key.request_id) == request
         assert reopened.attempt(key)["status"] == "succeeded"
@@ -70,9 +67,7 @@ def test_superseded_inspection_cannot_publish_metadata(tmp_path):
         old = store.assign_inspection(inspection(), revision)
         store.assign_inspection(inspection(), revision)
         with pytest.raises(StaleAttempt):
-            store.complete_inspection(
-                old, descriptor(b"x", stream="metadata/model-info"), execution_exited=True, descendants_cleaned=True
-            )
+            store.complete_inspection(old, descriptor(b"x", stream="metadata/model-info"))
 
 
 def test_inspection_lookup_detects_missing_and_tampered_identity(tmp_path):
@@ -97,11 +92,9 @@ def test_inspection_cannot_complete_wrong_stream_state_or_pending_upload(tmp_pat
         key = store.assign_inspection(inspection(), store.create_revision({}))
         reference = descriptor(b"metadata", stream="metadata/model-info")
         with pytest.raises(ValueError, match="reference"):
-            store.complete_inspection(
-                key, reference | {"stream": "trace"}, execution_exited=True, descendants_cleaned=True
-            )
+            store.complete_inspection(key, reference | {"stream": "trace"})
         with pytest.raises(ValueError, match="preparing"):
-            store.complete_inspection(key, reference, execution_exited=True, descendants_cleaned=True)
+            store.complete_inspection(key, reference)
         store.transition(key, "preparing")
         receiver = SegmentReceiver(store, key)
         receiver.receive(reference, 0, b"metadata")
@@ -109,7 +102,7 @@ def test_inspection_cannot_complete_wrong_stream_state_or_pending_upload(tmp_pat
         pending = descriptor(data, id="second", sequence=2, stream="metadata/resolved-manifest")
         receiver.receive(pending, 0, data[:MAX_FRAGMENT])
         with pytest.raises(ValueError, match="incomplete"):
-            store.complete_inspection(key, reference, execution_exited=True, descendants_cleaned=True)
+            store.complete_inspection(key, reference)
         assert store.attempt(key)["status"] == "preparing"
 
 

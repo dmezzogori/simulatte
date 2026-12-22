@@ -50,7 +50,7 @@ def test_outbound_queue_is_bounded_without_a_reader():
         with pytest.raises(BufferError):
             for _ in range(64):
                 channel.send("artifact_fragment", {"payload_bytes": 1 << 20}, payload=b"x" * (1 << 20))
-        assert channel.pending_bytes <= (20 << 20)
+        assert sum(channel._sizes) <= (20 << 20)
         # The data budget cannot consume the reserved control slots.
         channel.send("cancel", {})
     finally:
