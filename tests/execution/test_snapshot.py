@@ -598,7 +598,7 @@ def test_source_growth_during_read_is_not_silently_captured(tmp_path, monkeypatc
             return self.actual.hexdigest()
 
     monkeypatch.setattr(m.hashlib, "sha256", Digest)
-    with pytest.raises(ValueError, match="limit|snapshot_changed"):
+    with pytest.raises(ValueError, match="limit|changed while reading"):
         m._copy(tmp_path, "plant.py", None, remaining)
 
 

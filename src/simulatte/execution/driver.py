@@ -7,16 +7,15 @@ import hashlib
 import inspect
 import os
 from pathlib import Path
-import stat
 import threading
 
 from simulatte import Environment, Provenance, TraceRecorder
 from simulatte._wire import pack, freeze
 from simulatte.execution.bootstrap import load_configuration
 from simulatte.execution.hashing import canonical_hash
-from simulatte.execution.references import read_document
+from simulatte.execution.references import open_unchanged, read_document
 from simulatte.execution.schema import ExecutionRequest, ResolvedManifest, request_id, _plain
-from simulatte.execution.snapshot import _identity, _path
+from simulatte.execution.snapshot import _path
 from simulatte.failures import RunFailure
 from simulatte.layout import Layout
 from simulatte.layout.identity import layout_hash
@@ -65,28 +64,18 @@ def _artifacts(root, spool):
             if relative.casefold() in names or len(names) >= 100_000:
                 raise ValueError("Artifact paths collide or exceed 100000 files")
             names.add(relative.casefold())
-            before = path.lstat()
-            if not stat.S_ISREG(before.st_mode) or not path.resolve().is_relative_to(root):
+            if not path.resolve().is_relative_to(root):
                 raise ValueError("Artifact must be a regular file inside artifacts_dir")
-
             digest = hashlib.sha256()
             sink = SegmentSink(spool, stream="artifact/" + relative)
             try:
-                with path.open("rb") as file:
-                    opened = os.fstat(file.fileno())
-                    if _identity(opened) != _identity(before):
-                        raise ValueError("Artifact changed before reading")
+                with open_unchanged(path, "Artifact") as (file, _):
                     while data := file.read(1 << 20):
                         spool.control.check()
                         sink.write(data)
                         digest.update(data)
                         # Fixed-size segments bound disk/memory even for huge outputs.
                         sink.commit()
-                    after = os.fstat(file.fileno())
-                    if _identity(after) != _identity(before) or after.st_ctime_ns != opened.st_ctime_ns:
-                        raise ValueError("Artifact changed while reading")
-                if _identity(path.lstat()) != _identity(before) or sink.tell() != before.st_size:
-                    raise ValueError("Artifact changed after reading")
                 result.append({"path": relative, "length": sink.tell(), "sha256": digest.hexdigest()})
             finally:
                 sink.close()

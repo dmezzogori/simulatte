@@ -1,6 +1,7 @@
 """Fresh-process execution must await durable readiness and publish verified bytes."""
 
 from dataclasses import asdict
+import os
 from pathlib import Path
 import sysconfig
 import time
@@ -359,7 +360,8 @@ def test_artifact_mutation_and_name_collisions_are_refused(tmp_path, monkeypatch
     path = root / "a"
     path.write_bytes(b"original")
     spool = Spool(tmp_path / "spool")
-    original = Path.open
+    original, open_descriptor, open_file = Path.open, os.open, os.fdopen
+    descriptors = []
     if when == "collision":
         (root / "A").write_bytes(b"second file on case-sensitive filesystems")
         monkeypatch.setattr(driver.os, "walk", lambda *a, **kw: [(root, [], ["a", "A"])])
@@ -389,15 +391,22 @@ def test_artifact_mutation_and_name_collisions_are_refused(tmp_path, monkeypatch
                 if when == "after":
                     path.write_bytes(b"changed")
 
-        def open_file(self, *args, **kwargs):
-            if self == path and args == ("rb",) and when == "before":
+        def open_path(name, *args, **kwargs):
+            if name == path and when == "before":
                 # Replace between stat and open; Windows disallows unlinking an open file.
                 path.unlink()
                 path.write_bytes(b"replacement")
-            file = original(self, *args, **kwargs)
-            return Changed(file) if self == path and args == ("rb",) else file
+            descriptor = open_descriptor(name, *args, **kwargs)
+            if name == path:
+                descriptors.append(descriptor)
+            return descriptor
 
-        monkeypatch.setattr(Path, "open", open_file)
+        def open_changed(descriptor, *args, **kwargs):
+            file = open_file(descriptor, *args, **kwargs)
+            return Changed(file) if descriptor in descriptors else file
+
+        monkeypatch.setattr(os, "open", open_path)
+        monkeypatch.setattr(os, "fdopen", open_changed)
     with pytest.raises(ValueError, match="changed|collide"):
         driver._artifacts(root, spool)
 

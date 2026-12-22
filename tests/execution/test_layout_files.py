@@ -142,6 +142,9 @@ def test_layout_read_detects_mutation_during_read_and_closes_descriptor(tmp_path
                     path.write_bytes(b"after edit")
                     return raw
 
+                def fileno(self):
+                    return stream.fileno()
+
             yield Reader()
 
     monkeypatch.setattr(m.os, "fdopen", changing)
