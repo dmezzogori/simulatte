@@ -106,7 +106,7 @@ def test_an_unknown_controller_or_router_is_refused():
         large_fleet.build_world(Environment(log_level="CRITICAL"), router="nope", **SMALL)
 
 
-@pytest.mark.parametrize("router", ["astar", "fastest", "congestion"])
+@pytest.mark.parametrize("router", ["fastest", "congestion"])
 def test_every_router_runs_the_small_world(router):
     env = Environment(log_level="CRITICAL")
     world = large_fleet.build_world(env, router=router, **SMALL)
@@ -331,15 +331,12 @@ def test_the_controller_and_the_router_are_the_ones_named():
 
     routers = {
         "default": routing.ShortestDistanceRouter,
-        "astar": routing.ShortestDistanceRouter,
         "fastest": routing.FastestRouter,
         "congestion": routing.CongestionAwareRouter,
     }
     for name, kind in routers.items():
         router = large_fleet.build_world(Environment(log_level="CRITICAL"), router=name, **SMALL).fleet.router
         assert type(router) is kind
-        if kind is routing.ShortestDistanceRouter:
-            assert (router.algorithm == "astar") == (name == "astar")
     free = large_fleet.build_world(Environment(log_level="CRITICAL"), controller="free", **SMALL)
     reservation = large_fleet.build_world(Environment(log_level="CRITICAL"), controller="reservation", **SMALL)
     assert type(free.traffic) is FreeFlowController and type(reservation.traffic) is ReservationController
@@ -347,7 +344,7 @@ def test_the_controller_and_the_router_are_the_ones_named():
 
 class Asking:
     """The fleet's router with a record of every request: who asked (the module of the caller), what for, and whether a
-    kept search answered it (`routing.continued` ran)."""
+    kept search answered it (`SearchStates.continued` ran)."""
 
     def __init__(self, router, answers: list[int]):
         self.router, self.answers = router, answers
@@ -367,8 +364,8 @@ class Asking:
 
 def ask(monkeypatch, controller: str, router: str) -> tuple[Asking, large_fleet.World]:
     answers: list[int] = []
-    continued = routing.continued
-    monkeypatch.setattr(routing, "continued", lambda *args: answers.append(1) or continued(*args))
+    continued = routing.SearchStates.continued
+    monkeypatch.setattr(routing.SearchStates, "continued", lambda *args: answers.append(1) or continued(*args))
     env = Environment(seed=1, log_level="CRITICAL")
     world = large_fleet.build_world(env, controller=controller, router=router, **SMALL)
     asking = Asking(world.fleet.router, answers)
@@ -385,9 +382,8 @@ def ask(monkeypatch, controller: str, router: str) -> tuple[Asking, large_fleet.
 def test_the_librarys_own_callers_are_answered_from_kept_searches(controller, router, monkeypatch):
     # The routers' tests call them with requests and views of their own making. This one watches the callers of the
     # library (the view's route costs, which the slots rank by, the fleet's route checks of its commands, the travel and
-    # its moves to rest and to make way) on the benchmark world: a caller that handed the router a wrapped view, a copy
-    # of a node or a request that avoids something would lose the gain of a kept search with every route and fingerprint
-    # unchanged.
+    # its moves to rest and to make way) on the benchmark world: a caller that handed the router a copy of a node or a
+    # request that avoids something would lose the gain of a kept search with every route and fingerprint unchanged.
     asking, world = ask(monkeypatch, controller, router)
     plain = [asked for asked in asking.asked if asked[2]]
     assert len(plain) > 150 and all(kept for *_, kept in plain)
@@ -397,13 +393,12 @@ def test_the_librarys_own_callers_are_answered_from_kept_searches(controller, ro
     assert len(world.fleet.router.router._states) > 0
 
 
-@pytest.mark.parametrize("router", ["astar", "congestion"])
 @pytest.mark.parametrize("controller", ["reservation", "free"])
-def test_a_search_is_never_kept_for_astar_or_for_a_request_with_a_penalty(controller, router, monkeypatch):
+def test_a_search_is_never_kept_for_a_request_with_a_penalty(controller, monkeypatch):
     # every request of this world has an AGV, so a congestion-aware request carries a penalty
-    asking, world = ask(monkeypatch, controller, router)
+    asking, world = ask(monkeypatch, controller, "congestion")
     assert len(asking.asked) > 150 and not any(kept for *_, kept in asking.asked)
-    assert len(getattr(asking.router, "base", asking.router)._states) == 0
+    assert len(asking.router.base._states) == 0
 
 
 # The documented world has 2,562 nodes and 4,962 arcs; the check of its layout bundle at the end of the test (see

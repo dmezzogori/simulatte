@@ -62,6 +62,16 @@ def chord_length(ax: float, ay: float, bx: float, by: float) -> float:
     return math.hypot(bx - ax, by - ay)
 
 
+def arc_direction(source: Node, target: Node) -> float:
+    """The direction of the chord from `source` to `target` in radians.
+
+    The two nodes of an arc of a resolved network never share a position, so every such arc has a direction. For two
+    nodes at one position, which a graph built by hand and given to a router directly can still hold, it returns 0.0,
+    the ``atan2`` of a zero vector.
+    """
+    return math.atan2(target.y - source.y, target.x - source.x)
+
+
 @dataclass(frozen=True)
 class Arc:
     """An arc between two nodes of a :class:`LayoutGraph`.
@@ -431,7 +441,7 @@ class LayoutGraph:
         Returns:
             The nodes of the path, both ends included, or ``None`` when ``target`` cannot be reached.
         """
-        from simulatte.intralogistics.routing import shortest_path
+        from simulatte.intralogistics.route_search import LengthSearch, index_of
 
-        found = shortest_path(self, source, target)
+        found = LengthSearch(index_of(self, source)[0], source).reach(target, self.path_length)
         return None if found is None else list(found[0])

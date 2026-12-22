@@ -9,7 +9,8 @@ unchanged from the baseline except for names (``shortest_path`` is :func:`oracle
 (``arc_direction``, ``heading_change``, ``checked_limits``, ``cannot_move``, ``checked_turning`` and the heading
 tolerance), so that a change to one of them in ``routing.py`` is seen as a difference. It imports from ``routing.py``
 only the request and route types (and ``KinematicProfile``, the profile class the copied code tests against, from
-``speed.py``). The graph and the view are used through their own methods.
+``speed.py``). The graph and the view are used through their own methods; a leg's length and speed limit are those of
+the view's graph.
 
 Below the copy are :class:`CheckingRouter`, which asks a built-in router and the oracle the same request and fails on
 any difference, and :func:`checked_worlds`, which runs random worlds with every fleet's router wrapped in one.
@@ -21,10 +22,12 @@ import dataclasses
 import heapq
 import math
 import struct
+import weakref
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from simulatte.intralogistics.graph import Arc, LayoutGraph
 from simulatte.intralogistics.routing import Route, RouteRequest
 from simulatte.intralogistics.speed import KinematicProfile
 from tests.intralogistics import random_worlds
@@ -34,7 +37,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from simulatte.intralogistics.agv import AGV, AGVType
-    from simulatte.intralogistics.graph import LayoutGraph, Node
+    from simulatte.intralogistics.graph import Node
     from simulatte.intralogistics.kinematics import Kinematics
     from simulatte.intralogistics.network import Resource
     from simulatte.intralogistics.traffic import TrafficView
@@ -198,7 +201,7 @@ class _Timing:
         """The time of the arc from `u` to `v` and its speed cap ``min(v_max, speed_limit)`` (infinite if no limits)."""
         leg = self._legs.get((u, v))
         if leg is None:
-            length, limit = self.view.length(u, v), self.view.speed_limit(u, v)
+            length, limit = _length_and_limit(self.view.graph, u, v)
             kin = self.kin
             if kin is not None:
                 cap = kin.v_max if limit is None else min(kin.v_max, limit)
@@ -307,6 +310,13 @@ class _Timing:
         return None
 
 
+def _length_and_limit(graph: LayoutGraph, u: Node, v: Node) -> tuple[float, float | None]:
+    """The travelled length and the speed limit of the arc from `u` to `v`; ``ValueError`` when there is none."""
+    length, arc = graph.length(u, v), graph.arc_between(u, v)
+    assert arc is not None
+    return length, arc.speed_limit
+
+
 def _without_loops(path: Sequence[Node]) -> tuple[Node, ...]:
     """`path` with every loop cut at the first visit of the node it returns to."""
     kept: list[Node] = []
@@ -348,16 +358,15 @@ class _Congestion:
 
 
 def _shortest_route(
-    algorithm: str, request: RouteRequest, view: TrafficView, penalty: Callable[[Node, Node, float], float] | None
+    request: RouteRequest, view: TrafficView, penalty: Callable[[Node, Node, float], float] | None
 ) -> Route | None:
-    """``ShortestDistanceRouter._route`` of the baseline, for a router of `algorithm`."""
+    """``ShortestDistanceRouter._route`` of the baseline."""
     graph = view.graph
     found = oracle_shortest_path(
         graph,
         request.origin,
         request.destination,
         allowed=_leg_filter(request.avoid, view),
-        heuristic=algorithm == "astar",
         penalty=penalty,
     )
     if found is None:
@@ -379,7 +388,7 @@ def _fastest_route(
     """``FastestRouter._route`` of the baseline."""
     agv, origin, destination = request.agv, request.origin, request.destination
     if agv is None or origin == destination:
-        return _shortest_route("dijkstra", request, view, None)
+        return _shortest_route(request, view, None)
     timing = _Timing(agv, request.load_weight, view)
     if timing.stalled:
         return None
@@ -406,11 +415,11 @@ def _is(router: Any, name: str) -> bool:
 
 def oracle_route(router: Any, request: RouteRequest, view: TrafficView) -> Route | None:
     """The route the oracle's search gives for `request` under the built-in `router` (or a subclass of one, whose own
-    ``route`` is not called), computed with the code of this file only. The router's public settings (``algorithm``,
-    ``base``, ``wait_weight``, ``horizon``) are read as the baseline reads them, at each request. A router of another
-    type is a ``TypeError``."""
+    ``route`` is not called), computed with the code of this file only. The router's public settings (``base``,
+    ``wait_weight``, ``horizon``) are read as the baseline reads them, at each request. A router of another type is a
+    ``TypeError``."""
     if _is(router, "ShortestDistanceRouter"):
-        return _shortest_route(router.algorithm, request, view, None)
+        return _shortest_route(request, view, None)
     if _is(router, "FastestRouter"):
         return _fastest_route(request, view, None)
     if _is(router, "CongestionAwareRouter"):
@@ -420,7 +429,7 @@ def oracle_route(router: Any, request: RouteRequest, view: TrafficView) -> Route
             return oracle_route(base, request, view)
         penalty = _Congestion(agv, view, router.wait_weight, router.horizon)
         if _is(base, "ShortestDistanceRouter"):
-            return _shortest_route(base.algorithm, request, view, penalty)
+            return _shortest_route(request, view, penalty)
         return _fastest_route(request, view, penalty)
     raise TypeError(f"no oracle for {type(router).__name__}")
 
@@ -490,17 +499,39 @@ class _ProxyView:
         return getattr(self._view, name)
 
 
+_SCALED: weakref.WeakKeyDictionary[LayoutGraph, LayoutGraph] = weakref.WeakKeyDictionary()
+"""The graph :class:`_ScaledView` shows for each graph, made once."""
+
+
+def _scaled(graph: LayoutGraph) -> LayoutGraph:
+    """A graph of the same node objects as `graph` and built as it was (by a layout or by hand), with every length
+    doubled and every speed limit halved (0.7 where an arc has none)."""
+    scaled = _SCALED.get(graph)
+    if scaled is None:
+        arcs = [
+            Arc(
+                node,
+                target,
+                bidirectional=False,
+                speed_limit=0.7 if arc.speed_limit is None else 0.5 * arc.speed_limit,
+                length=2.0 * graph.length(node, target),
+            )
+            for node in graph.nodes
+            for target, arc in graph.outgoing(node)
+        ]
+        make = LayoutGraph._from_layout if graph._layout_frozen else LayoutGraph
+        scaled = _SCALED[graph] = make(graph.nodes, arcs)
+    return scaled
+
+
 class _ScaledView(_ProxyView):
-    """A view that is none of the built-in classes and answers differently from the graph: every length doubled, every
-    speed limit halved (0.7 where an arc has none). A router that reads the graph instead of the view, or reuses what
-    it found on another view, gives a route that the oracle, which asks the view, does not."""
+    """A view that is none of the built-in classes and shows another graph (:func:`_scaled`) over the same node objects.
+    A router that reads another graph than the view's, or reuses what it found on another view, gives a route that the
+    oracle, which asks the view, does not."""
 
-    def length(self, u: Node, v: Node) -> float:
-        return 2.0 * self._view.length(u, v)
-
-    def speed_limit(self, u: Node, v: Node) -> float | None:
-        limit = self._view.speed_limit(u, v)
-        return 0.7 if limit is None else 0.5 * limit
+    @property
+    def graph(self) -> LayoutGraph:
+        return _scaled(self._view.graph)
 
 
 class CheckingRouter:
@@ -512,8 +543,8 @@ class CheckingRouter:
 
     Two variants impose conditions the random worlds do not draw, each by asking more than the request and discarding
     the answers, so that the run itself is answered from the request as made. With `wrap_view` the request is asked
-    again on a view that is none of the built-in classes and whose lengths and speed limits differ from the graph's,
-    and the router's answer is compared with the oracle's on that view. With `equal_origin` it is asked again from an
+    again on a view that is none of the built-in classes and whose graph has other lengths and speed limits, and the
+    router's answer is compared with the oracle's on that view. With `equal_origin` it is asked again from an
     equal copy of its origin node. The request as made is checked in every case.
     """
 
@@ -557,13 +588,12 @@ class CheckingRouter:
 
 # --- random worlds with every router checked --------------------------------------------------------------------
 
-VARIANTS = ("astar", "shared", "turning", "plain", "weighted", "wrapped_view", "equal_origin")
-"""The conditions `checked_worlds` can impose from outside the draw: A* in the shortest-distance router (and in the base
-of the congestion-aware one), one router object shared by every fleet of a world, a turning model (``turn_time`` and
-``corner_speed``) on every vehicle, a profile without limits on every vehicle whose travel time depends on the load and
-the battery level, a congestion-aware router over a shortest-distance base with a ``wait_weight`` other than 0 and 1, a
-view that is not a built-in one and answers differently from the graph, and an origin that is an equal copy of a
-node."""
+VARIANTS = ("shared", "turning", "plain", "weighted", "wrapped_view", "equal_origin")
+"""The conditions `checked_worlds` can impose from outside the draw: one router object shared by every fleet of a world,
+a turning model (``turn_time`` and ``corner_speed``) on every vehicle, a profile without limits on every vehicle whose
+travel time depends on the load and the battery level, a congestion-aware router over a shortest-distance base with a
+``wait_weight`` other than 0 and 1, a view that is not a built-in one and shows another graph over the same nodes, and
+an origin that is an equal copy of a node."""
 
 
 @dataclass(frozen=True)
@@ -643,9 +673,6 @@ def _checked_run(spec: WorldSpec, controller: str, router: str, variants: tuple[
     def builtin() -> Any:
         if "weighted" in variants and router == "congestion":
             return CongestionAwareRouter(base=ShortestDistanceRouter(), wait_weight=WEIGHTED_WAIT_WEIGHT)
-        if "astar" in variants and router != "fastest":
-            astar = ShortestDistanceRouter("astar")
-            return astar if router == "shortest" else CongestionAwareRouter(base=astar)
         return {"shortest": ShortestDistanceRouter, "fastest": FastestRouter, "congestion": CongestionAwareRouter}[
             router
         ]()

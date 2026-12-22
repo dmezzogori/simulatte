@@ -161,7 +161,7 @@ class TestCheckingRouter:
         with pytest.raises(RouteMismatch, match=r"the router raised ValueError\(no\), the oracle RuntimeError"):
             CheckingRouter(Raises()).route(blocked, broken)
 
-    def test_the_request_is_asked_again_on_a_view_that_differs_from_the_graph_when_asked_to(self) -> None:
+    def test_the_request_is_asked_again_on_a_view_of_another_graph_when_asked_to(self) -> None:
         graph, n = square()
         view = free_view(graph)
         agv = Vehicle("V", cart(), SimpleNamespace(level=1.0, capacity=1.0), None)
@@ -170,7 +170,7 @@ class TestCheckingRouter:
 
         class Spy(FastestRouter):
             def route(self, request: RouteRequest, view: TrafficView) -> Route | None:
-                seen.append((type(view), view.length(n["A"], n["B"])))
+                seen.append((type(view), view.graph.length(n["A"], n["B"])))
                 return super().route(request, view)
 
         plain = CheckingRouter(Spy()).route(request, view)
@@ -182,19 +182,19 @@ class TestCheckingRouter:
         assert real is type(view) and scaled is not type(view) and scaled.__name__ == "_ScaledView"
         assert doubled == 2.0 * length == 2.0 and checking.calls == 1
 
-    def test_a_router_that_reads_the_graph_instead_of_the_view_fails_the_view_that_differs(self) -> None:
+    def test_a_router_that_reads_another_graph_than_the_views_fails_the_view_that_differs(self) -> None:
         graph, n = square()
         view = free_view(graph)
         agv = Vehicle("V", cart(), SimpleNamespace(level=1.0, capacity=1.0), None)
         request = RouteRequest(agv, n["A"], n["D"])  # type: ignore[arg-type]
 
-        class ReadsTheGraph(FastestRouter):
+        class ReadsOneGraph(FastestRouter):
             def route(self, request: RouteRequest, view: TrafficView) -> Route | None:
-                return super().route(request, free_view(view.graph))  # the answer of the plain view, whatever the view
+                return super().route(request, free_view(graph))  # the answer of the plain view, whatever the view
 
-        assert CheckingRouter(ReadsTheGraph()).route(request, view) is not None  # nothing differs on the real view
+        assert CheckingRouter(ReadsOneGraph()).route(request, view) is not None  # nothing differs on the real view
         with pytest.raises(RouteMismatch, match="cost differs"):
-            CheckingRouter(ReadsTheGraph(), wrap_view=True).route(request, view)
+            CheckingRouter(ReadsOneGraph(), wrap_view=True).route(request, view)
 
     def test_a_router_that_reuses_an_answer_for_any_view_fails_the_view_that_differs(self) -> None:
         graph, n = square()
@@ -400,7 +400,7 @@ def world_runs(
 
 
 def imposed_runs(variant: str, seed: int) -> list[Any]:
-    routers = {"astar": ("shortest", "congestion"), "weighted": ("congestion",)}.get(variant, ROUTERS)
+    routers = ("congestion",) if variant == "weighted" else ROUTERS
     return world_runs(variant, seed, routers=routers)
 
 
@@ -471,21 +471,21 @@ class TestWorlds:
 
     def test_the_set_of_runs_is_the_standing_one(self) -> None:
         """Nothing is run here: the lists of runs that the sweeps above take their items from have the sizes the sample
-        has (50 worlds and the first five, both controllers, three routers, 6 variants of 2 to 6 runs, the worlds of two
+        has (50 worlds and the first five, both controllers, three routers, 5 variants of 2 or 6 runs, the worlds of two
         fleets), and every variant of the oracle but ``shared`` is in the variants' list."""
         assert [len(runs) for runs in (BASE_RUNS, WRAPPING_RUNS, AGAIN_RUNS, VARIANT_RUNS, SHARED_RUNS)] == [
             300,
             30,
             10,
-            150,
+            130,
             30,
         ]
         assert {run.values[0] for run in VARIANT_RUNS} == {variant for variant in VARIANTS if variant != "shared"}
         assert len(TWO_FLEETS) == 5 and len(FIRST_FIVE) == 5 and len(SEEDS) == 50
 
     def test_a_variant_is_one_of_those_named_and_the_draw_is_not_touched(self) -> None:
-        with pytest.raises(ValueError, match=r"unknown variants \['astarr'\]"):
-            list(checked_worlds([FIRST_FIVE[0]], variants=("astarr",)))
+        with pytest.raises(ValueError, match=r"unknown variants \['weighed'\]"):
+            list(checked_worlds([FIRST_FIVE[0]], variants=("weighed",)))
         spec = world_spec(FIRST_FIVE[0])
         assert impose(spec, ()) == spec
         for fleet, imposed in zip(spec.fleets, impose(spec, ("turning", "plain")).fleets):

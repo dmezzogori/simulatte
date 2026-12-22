@@ -9,7 +9,7 @@ import simpy
 from simulatte._wire import freeze
 from simulatte.environment import Environment
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
-from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
+from simulatte.intralogistics.graph import Node
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.layout import NodeRef
 from simulatte.intralogistics.network import Claim
@@ -24,7 +24,7 @@ from simulatte.intralogistics.traffic import (
     TrafficView,
     WaitHooks,
 )
-from tests.intralogistics.traffic_support import declare, line
+from tests.intralogistics.traffic_support import line
 
 
 def _make_agv(env: Environment, node: NodeRef | None = None) -> AGV:
@@ -110,8 +110,7 @@ class TestFreeFlowController:
         controller, _, agv, nodes = self._controller()
         view = controller.view
         n0, n1 = nodes["N0"], nodes["N1"]
-        assert view.length(n0, n1) == 10.0
-        assert view.speed_limit(n0, n1) is None
+        assert view.graph.length(n0, n1) == 10.0
         assert view.capacity(n0) == 1
         assert view.resources(n0, n1) == ()
         assert view.holders(n0) == ()
@@ -189,13 +188,6 @@ class TestFreeFlowController:
     def test_view_graph_requires_a_fleet(self) -> None:
         with pytest.raises(RuntimeError):
             FreeFlowController().view.graph
-
-    def test_view_speed_limit_reads_the_arc(self) -> None:
-        a, b = Node("A", 0, 0), Node("B", 10, 0)
-        world = declare(Environment(), LayoutGraph([a, b], [Arc(a, b, speed_limit=1.5)]))
-        controller = FreeFlowController()
-        controller.register_fleet(SimpleNamespace(graph=world.canonical_graph()))  # type: ignore[arg-type]
-        assert controller.view.speed_limit(world.node("A"), world.node("B")) == 1.5
 
     @pytest.mark.parametrize(
         ("state", "moving", "expected"),

@@ -286,30 +286,6 @@ class TrafficView(Protocol):
         """The graph of the network."""
         ...
 
-    def length(self, u: Node, v: Node) -> float:
-        """The travelled length of the arc from `u` to `v`.
-
-        Args:
-            u: The node the arc leaves.
-            v: The node it enters.
-
-        Returns:
-            The arc's length.
-        """
-        ...
-
-    def speed_limit(self, u: Node, v: Node) -> float | None:
-        """The speed limit of the arc from `u` to `v`.
-
-        Args:
-            u: The node the arc leaves.
-            v: The node it enters.
-
-        Returns:
-            The arc's speed limit, or None when it has none.
-        """
-        ...
-
     def capacity(self, node: Node) -> int:
         """The capacity of `node`: how many vehicles may hold it at once.
 
@@ -712,15 +688,6 @@ class _FreeFlowView:
         if fleet is None:
             raise RuntimeError("no fleet registered with the traffic controller")
         return fleet.graph
-
-    def length(self, u: Node, v: Node) -> float:
-        return self.graph.length(u, v)
-
-    def speed_limit(self, u: Node, v: Node) -> float | None:
-        arc = self.graph.arc_between(u, v)
-        if arc is None:
-            raise ValueError(f"Nodes {u.id} and {v.id} are not connected by an arc")
-        return arc.speed_limit
 
     def capacity(self, node: Node) -> int:
         return 1

@@ -91,10 +91,10 @@ class Router(Protocol):
     def route(self, request: RouteRequest, view: TrafficView) -> Route | None: ...
 
 
-ShortestDistanceRouter(algorithm="dijkstra", *, max_states=1024)  # or "astar"; default router; cost = path length
+ShortestDistanceRouter(*, max_states=1024)  # default router; cost = path length
 FastestRouter(*, max_states=1024)  # cost = travel time with the AGV's limits, speed limits, turn_time / corner_speed
 CongestionAwareRouter(base=FastestRouter(), wait_weight=1.0, horizon=60.0)  # heuristic; base exactly one of the two
-# Dijkstra and FastestRouter keep at most max_states searches (one per origin and key; 0 keeps none); a count, not
+# The first two keep at most max_states searches on each network (one per origin and key; 0 keeps none); a count, not
 # memory: set it lower on a large layout. CongestionAwareRouter's searches are its base's.
 ```
 

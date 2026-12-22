@@ -84,7 +84,7 @@ SPACING = 3.0
 """Distance between neighbouring lattice nodes, in metres."""
 
 CONTROLLERS = ("reservation", "free")
-ROUTERS = ("default", "astar", "fastest", "congestion")
+ROUTERS = ("default", "fastest", "congestion")
 
 _PARKING_AT = [(fx, fy) for fy in (0.3, 0.7) for fx in (0.2, 0.4, 0.6, 0.8)]  # eight areas, as fractions of the side
 _CHARGERS_AT = [(0.1, 0.5), (0.9, 0.5), (0.5, 0.1), (0.5, 0.9), (0.35, 0.5), (0.65, 0.5)]  # six stations
@@ -114,8 +114,6 @@ def _lattice_id(i: int, j: int) -> str:
 def _make_router(name: str) -> routing.Router | None:
     if name == "default":
         return None  # the fleet's own default
-    if name == "astar":
-        return routing.ShortestDistanceRouter("astar")
     if name == "fastest":
         return routing.FastestRouter()
     if name == "congestion":

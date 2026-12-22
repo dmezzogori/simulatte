@@ -440,17 +440,17 @@ moves and give-ups. See `examples/intralogistics_traffic.py`.
 
 ### Routing
 
-`Fleet(router=...)`: `ShortestDistanceRouter()` (default; `"astar"` for A*),
-`FastestRouter()` (travel time with the AGV's limits, speed limits and turning
-model) or `CongestionAwareRouter(base=FastestRouter(), wait_weight=1.0,
-horizon=60.0)` (a heuristic that penalises legs blocked now). Costs are
-comparable only within one router. The slots rank candidates by the router's
-cost, one router call per candidate. `ShortestDistanceRouter` (Dijkstra) and
-`FastestRouter` keep the search from each origin and continue it for the next
-destination, at most `max_states` (default 1024; a count, not an amount of
-memory). A*, a router or view of your own and a `CongestionAwareRouter` request
-that carries a penalty pay one search per candidate. A router that finds no route
-for a travel the fleet validated raises `ValueError`.
+`Fleet(router=...)`: `ShortestDistanceRouter()` (default), `FastestRouter()`
+(travel time with the AGV's limits, speed limits and turning model) or
+`CongestionAwareRouter(base=FastestRouter(), wait_weight=1.0, horizon=60.0)` (a
+heuristic that penalises legs blocked now). Costs are comparable only within one
+router. The slots rank candidates by the router's cost, one router call per
+candidate. `ShortestDistanceRouter` and `FastestRouter` keep the search from each origin and continue it for the next destination, at
+most `max_states` on each network (default 1024; a count, not an amount of
+memory). A router of your own and a `CongestionAwareRouter` request that carries
+a penalty pay one search per candidate. A router reads lengths and speed limits
+from `view.graph`. A router that finds no route for a travel the fleet validated
+raises `ValueError`.
 
 ## Fleet configuration
 
