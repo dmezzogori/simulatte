@@ -10,17 +10,20 @@ from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import asdict, dataclass, field
 import re
 from threading import Lock
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from simulatte._wire import freeze
-from .auto import NetworkGeometry, TargetMetadata, auto_algorithm, auto_layout
-from .dependencies import DependencyClosure, evaluate_query
+from .auto import AutoLayer, NetworkGeometry, TargetMetadata, auto_algorithm, auto_layout
+from .dependencies import DependencyClosure, DependencyQuery, evaluate_query
 from .errors import LayoutDiagnostic, LayoutError, sort_diagnostics
 from .schema import layout_version, traffic_fields, validate_definition
 from .identity import ALGORITHMS, AUTO_ALGORITHMS, hashes, normalize, normalized_query
 from .kinds import KINDS_1_2
 from .layers import FileLayer, ResolvedValues, _thaw, resolve_layers
 from .topology import StaticTopology
+
+if TYPE_CHECKING:
+    from .network import RequiredPathResult, ResolvedNetwork
 
 _VERSIONS = ("1.0", "1.1", "1.2")
 """The bundle versions this reader knows: 1.1 adds ``passing`` to edges and arcs and the resolved zones; 1.2 is a bundle
@@ -416,13 +419,13 @@ class ResolvedLayout:
     # Every field is immutable once preparation finished (frozen values and automatic layer, a frozen graph, a
     # sealed dependency closure, names read at preparation), so a bundle built late, after the run or from another
     # thread, describes the layout as prepared; the lock makes concurrent first reads get the same bundle.
-    values: Any
-    auto: Any
-    network: Any
-    closure: Any
-    stage_records: Any
-    required_paths: Any
-    diagnostics: Any
+    values: ResolvedValues
+    auto: AutoLayer
+    network: ResolvedNetwork
+    closure: DependencyClosure
+    stage_records: Mapping[str, Any]
+    required_paths: tuple[RequiredPathResult, ...]
+    diagnostics: tuple[LayoutDiagnostic, ...]
     explicitly_named: frozenset[str]
     _lock: Any = field(default_factory=Lock, init=False, repr=False, compare=False)
 
@@ -576,29 +579,7 @@ def _version(values: Any, targets: Iterable[TargetMetadata]) -> str:
     return "1.1" if any(traffic_fields(patch) for patch in patches) else "1.0"
 
 
-def finalize_layout(prepared: Any) -> ResolvedLayout:
-    """Build the :class:`ResolvedLayout` of a finished preparation. Called by :meth:`Layout.prepare`.
-
-    Args:
-        prepared: The record of the preparation: its values, automatic placement, network, dependency record,
-            stage records, required paths, diagnostics and explicitly named entities.
-
-    Returns:
-        The result, whose bundle is built on first read.
-    """
-    return ResolvedLayout(
-        prepared.values,
-        prepared.auto,
-        prepared.network,
-        prepared.closure,
-        prepared.stage_records,
-        prepared.required_paths,
-        prepared.diagnostics,
-        prepared.explicitly_named,
-    )
-
-
-def _build_bundle(prepared: Any) -> LayoutBundle:
+def _build_bundle(prepared: ResolvedLayout) -> LayoutBundle:
     """The bundle of a prepared layout, with its hashes."""
     values, auto, network = prepared.values, prepared.auto, prepared.network
     version = _version(values, auto.targets.values())
@@ -644,7 +625,6 @@ def validate_file_eligibility(
     explicitly_named: frozenset[str],
     definitions: set[str],
     replay: bool = False,
-    resolver: Any = resolve_layers,
 ) -> tuple[LayoutDiagnostic, ...]:
     """Source eligibility shared by fresh preparation and saved-file replacement.
 
@@ -670,12 +650,32 @@ def validate_file_eligibility(
             and not isinstance(leaf.value, (Mapping, tuple))
         ):
             file_paths.setdefault(path[1], []).append(path)
-    empty_file = FileLayer({"schema_version": "1.0"})
     file_version = values.bundle.file_layer.data["schema_version"]
-    for entity_id in values.bundle.file_layer.data.get("placements", {}):
+    empty_file = FileLayer({"schema_version": "1.0"})
+
+    def alone(
+        entity_id: str, query: DependencyQuery, file_layer: FileLayer, views: dict[int, ResolvedValues]
+    ) -> ResolvedValues:
+        """The layers of one entity, with the code patches that `query` saw and `file_layer`; kept in `views`.
+
+        A selection consumes the membership and the predicate flags of its members, so the rest of the model is left
+        out."""
+        if query.code_count not in views:
+            patches = [
+                (stage, patch) for index, stage, patch in code_placements.get(entity_id, ()) if index < query.code_count
+            ]
+            kind = query.targets.get(entity_id)
+            views[query.code_count] = resolve_layers(
+                patches, file_layer, targets={} if kind is None else {entity_id: kind}, final=True
+            )
+        return views[query.code_count]
+
+    for entity_id, file_placement in values.bundle.file_layer.data.get("placements", {}).items():
         if entity_id in definitions or entity_id not in values.targets or entity_id in explicitly_named:
             continue
         prefix = ("placements", entity_id)
+        own_file = {"schema_version": file_version, "placements": {entity_id: file_placement}}
+        file_alone = FileLayer(own_file) if replay else empty_file
         physical_paths = []
         predicate_paths = []
         structural_override = False
@@ -689,25 +689,7 @@ def validate_file_eligibility(
             elif kind == "selection" and path == ("placements",):
                 observation = query.observed
                 if replay:
-                    if query.code_count not in current_views:
-                        patches = tuple(
-                            (stage, patch)
-                            for index, stage, patch in code_placements.get(entity_id, ())
-                            if index < query.code_count
-                        )
-                        target_kind = query.targets.get(entity_id)
-                        current_views[query.code_count] = resolver(
-                            patches,
-                            FileLayer(
-                                {
-                                    "schema_version": file_version,
-                                    "placements": {entity_id: values.bundle.file_layer.data["placements"][entity_id]},
-                                }
-                            ),
-                            targets={} if target_kind is None else {entity_id: target_kind},
-                            final=True,
-                        )
-                    observation = evaluate_query(current_views[query.code_count], query.descriptor)
+                    observation = evaluate_query(alone(entity_id, query, file_alone, current_views), query.descriptor)
                 flags = observation["flags"].get(entity_id)
                 if flags is not None:
                     if query.descriptor["predicate"] == "obstacle":
@@ -716,25 +698,9 @@ def validate_file_eligibility(
                         predicate_paths.append((*prefix, "ports"))
                         for port in flags["ports"]:
                             predicate_paths.extend(((*prefix, "ports", port), (*prefix, "ports", port, "connector")))
-                # A selection consumes this target's membership/predicate flags,
-                # not visual descendants. Replay only its code placement prefix;
-                # the once-built index avoids remerging the whole model per target.
-                if query.code_count not in baseline_views:
-                    patches = tuple(
-                        (stage, patch)
-                        for index, stage, patch in code_placements.get(entity_id, ())
-                        if index < query.code_count
-                    )
-                    target_kind = query.targets.get(entity_id)
-                    baseline_views[query.code_count] = resolver(
-                        patches,
-                        empty_file,
-                        targets={} if target_kind is None else {entity_id: target_kind},
-                        final=True,
-                    )
                 baseline = normalized_query(
                     query.descriptor,
-                    evaluate_query(baseline_views[query.code_count], query.descriptor),
+                    evaluate_query(alone(entity_id, query, empty_file, baseline_views), query.descriptor),
                     origin=query.origin,
                     targets=query.targets,
                 )["observed"]

@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, fields, is_dataclass, replace
+from dataclasses import fields, is_dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .bundle import ResolvedLayout, finalize_layout, validate_file_eligibility
+from .bundle import ResolvedLayout, validate_file_eligibility
 from .auto import _BOUND_KINDS, AutoLayer, NetworkGeometry, TargetMetadata, auto_layout
 from .binding import _loaded, bind_components, registered
 from .dependencies import MISSING, DependencyClosure
-from .errors import LayoutDiagnostic, LayoutError, LayoutNotReady, sort_diagnostics
+from .errors import LayoutError, LayoutNotReady, sort_diagnostics
 from .io import load_layout, save_layout
 from .kinds import KINDS_1_2
 from .layers import FileLayer, ResolvedValues, _thaw, resolve_layers
@@ -70,20 +70,6 @@ def _binds(obj: Entity, node: Node) -> bool:
     from simulatte.intralogistics.graph import NodeBinding
 
     return type(obj) is NodeBinding and obj.node is node
-
-
-@dataclass(frozen=True)
-class _PreparedLayout:
-    """Internal input of the finalizer; no provisional hashes or bundle format."""
-
-    values: ResolvedValues
-    auto: AutoLayer
-    network: ResolvedNetwork
-    closure: DependencyClosure
-    stage_records: Mapping[str, Any]
-    required_paths: tuple[Any, ...]
-    diagnostics: tuple[LayoutDiagnostic, ...]
-    explicitly_named: frozenset[str]
 
 
 class Layout:
@@ -814,33 +800,27 @@ class Layout:
 
     def _finalize(self, coordinator: PreparationCoordinator) -> ResolvedLayout:
         assert self._auto is not None
+        entities = self.env.entities
+        explicitly_named = frozenset(entity.id for entity in entities.live() if entities.is_named(entity.id))
         layer_codes = {"orphan-placement", "kind-mismatch", "non-placeable-target"}
         diagnostics = [
             *coordinator.values.diagnostics,
             *(item for item in coordinator.network.diagnostics if item.code not in layer_codes),
             *self._auto.diagnostics,
-        ]
-        diagnostics.extend(
-            validate_file_eligibility(
+            *validate_file_eligibility(
                 coordinator.values,
                 coordinator.closure,
-                explicitly_named=frozenset(
-                    entity.id for entity in self.env.entities.live() if self.env.entities.is_named(entity.id)
-                ),
+                explicitly_named=explicitly_named,
                 definitions={definition.id for definition in coordinator.network.definitions.nodes.values()},
-                resolver=resolve_layers,
-            )
-        )
-        assert self._auto is not None
-        return finalize_layout(
-            _PreparedLayout(
-                coordinator.values,
-                self._auto,
-                coordinator.network,
-                coordinator.closure,
-                _freeze(coordinator.stage_records()),
-                self._required_paths,
-                sort_diagnostics(diagnostics, [stage for stage, _ in coordinator.values.bundle.code_stages]),
-                frozenset(entity.id for entity in self.env.entities.live() if self.env.entities.is_named(entity.id)),
-            )
+            ),
+        ]
+        return ResolvedLayout(
+            coordinator.values,
+            self._auto,
+            coordinator.network,
+            coordinator.closure,
+            _freeze(coordinator.stage_records()),
+            self._required_paths,
+            sort_diagnostics(diagnostics, [stage for stage, _ in coordinator.values.bundle.code_stages]),
+            explicitly_named,
         )

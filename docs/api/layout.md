@@ -20,8 +20,6 @@ Every environment has one layout, `env.layout`. It positions the entities and ho
 
 ::: simulatte.layout.PresentationResult
 
-::: simulatte.layout.finalize_layout
-
 
 ## Geometry and networks
 
