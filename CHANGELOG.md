@@ -2,6 +2,15 @@
 
 All notable changes to Simulatte are documented here.
 
+## Unreleased
+
+### Fixed
+
+- `BuiltinDemand.check`, and so `build_plant`, refuses saved profiles whose construction record was made under other
+  parameters also with `profile_mode` `automatic` and `concentration_mode` `advanced`, as `prepare_demand` does. With
+  `profile_mode` `manual` it no longer reads a construction record that stays beside the profiles, so a prepared
+  configuration switched to manual profiles is accepted after an edit of a construction parameter.
+
 ## 0.20.0 — 2026-12-18
 
 The reference plants have vehicles with a body, and passing on a two-lane arc can cost time: a passing speed, off

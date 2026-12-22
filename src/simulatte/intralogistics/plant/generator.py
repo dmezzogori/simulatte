@@ -465,6 +465,9 @@ def _profiles_problems(config: PlantConfig, composition: Profiles) -> list[Probl
         checker = _Validator(config, True)
         checker.manual_profiles(specs, known, advanced=advanced)
         problems.extend(checker.problems)
+        if composition.construction is not None and isinstance(demand.skus, tuple):
+            skus = [record.id for record in demand.skus]
+            problems.extend(_construction_problems(composition, specs, composition.construction, skus))
     if not (automatic and advanced):  # there manual_profiles has reported an absent alpha already
         for i, spec in enumerate(specs):
             if isinstance(spec, ProfileSpec) and spec.alpha is None:
@@ -477,9 +480,6 @@ def _profiles_problems(config: PlantConfig, composition: Profiles) -> list[Probl
                         "missing_alpha",
                     )
                 )
-        if composition.construction is not None and isinstance(demand.skus, tuple):
-            skus = [record.id for record in demand.skus]
-            problems.extend(_construction_problems(composition, specs, composition.construction, skus))
     if composition.concentration_mode == "simplified" and all(isinstance(spec, ProfileSpec) for spec in specs):
         problems.extend(_calibration_problems(composition, specs, demand.Q))
     return problems
