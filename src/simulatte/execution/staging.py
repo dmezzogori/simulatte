@@ -15,6 +15,7 @@ from typing import Any
 
 from simulatte.execution.protocol import MAX_FRAGMENT
 from simulatte.execution.schema import AttemptKey, _plain
+from simulatte.execution.transport import receive_for
 
 WINDOW = 16 << 20
 # Beyond the worker's own provisioning timeout: a live but silent worker ends the step.
@@ -34,7 +35,7 @@ def _none():
 
 
 def _await(transport, key: AttemptKey, *, check: Callable[[], None], notify, deadline: float | None = None):
-    """The next message for ``key``: heartbeats are reported and skipped, ``error`` raises.
+    """The next answer for ``key``: heartbeats and diagnostics are reported and skipped, ``error`` raises.
 
     Loss of the channel or of heartbeats raises ``ConnectionError``, which callers treat as
     ``lost``; local file errors stay ordinary ``OSError``.
@@ -44,27 +45,18 @@ def _await(transport, key: AttemptKey, *, check: Callable[[], None], notify, dea
         if deadline is not None and time.monotonic() >= deadline:
             raise RemoteStepError("provisioning_failed", {"reason": "timeout", "message": "Worker did not answer"})
         try:
-            message = transport.receive(0.1)
+            message = receive_for(transport, key)
         except TimeoutError as error:
-            if time.monotonic() - transport.channel.last_heartbeat >= 5:
-                raise ConnectionError("Worker heartbeat lost") from error
-            continue
+            raise ConnectionError("Worker heartbeat lost") from error
         except OSError as error:
             raise ConnectionError(f"Worker transport closed: {error}") from error
-        identity = (message.envelope["request_id"], message.envelope["attempt_id"], message.envelope["generation"])
-        mine = identity == (key.request_id, key.attempt_id, key.generation)
-        if message.type == "heartbeat":
-            if mine:
-                notify("heartbeat", message.body)
-            continue  # Heartbeats are liveness only, whichever step they describe.
-        if not mine:
-            raise ValueError("Worker message belongs to another assignment")
-        if message.type == "diagnostics":
-            notify("diagnostics", message.body)
+        if message is None:
             continue
         if message.type == "error":
             raise RemoteStepError(str(message.body.get("code", "remote_error")), message.body)
-        return message
+        if message.type not in ("heartbeat", "diagnostics"):
+            return message
+        notify(message.type, message.body)
 
 
 def _send(transport, kind, body, key, payload=b""):

@@ -1,5 +1,7 @@
 """Coordinator ownership and terminal state under broken worker peers and storage."""
 
+import errno
+import sqlite3
 from types import SimpleNamespace
 import time
 
@@ -90,6 +92,47 @@ def test_broken_peer_never_publishes_or_leaves_attempt_active(coordinator, monke
     assert error.value.status == status
     with pytest.raises(KeyError):
         coordinator.store.result(key.attempt_id)
+
+
+@pytest.mark.parametrize(
+    "kind,details,status",
+    [
+        ("cancelled", {"code": "cancelled", "phase": "running"}, "cancelled"),
+        ("cancelled", {"code": "disk_full"}, "cancelled"),
+        ("error", {"code": "disk_full", "phase": "preparing"}, "disk_full"),
+        ("error", {"code": "timeout", "phase": "preparing"}, "failed"),
+        ("error", {"code": "runtime_changed", "phase": "ready"}, "failed"),
+        ("error", {"code": "child_error", "phase": "preparing"}, "validation_failed"),
+        ("error", {"code": "child_error", "phase": "inspecting"}, "validation_failed"),
+        ("error", {"code": "child_error", "phase": "ready"}, "validation_failed"),
+        ("error", {"code": "run_failure", "phase": "running"}, "failed"),
+        ("error", {"code": "child_crashed"}, "failed"),
+    ],
+)
+def test_status_of_an_attempt_that_its_worker_ended(kind, details, status):
+    assert m._reported_status(kind, details) == status
+
+
+@pytest.mark.parametrize(
+    "error,status,details",
+    [
+        (OSError(errno.ENOSPC, "full"), "disk_full", {"message": "[Errno 28] full"}),
+        (sqlite3.OperationalError("database or disk is full"), "disk_full", {"message": "database or disk is full"}),
+        (OSError(errno.EIO, "broken"), "failed", {"message": "[Errno 5] broken"}),
+        (m.WorkerLost("Worker heartbeat lost"), "lost", {"message": "Worker heartbeat lost"}),
+        (m.WorkerUnreachable("Worker handshake failed"), "lost", {"message": "Worker handshake failed"}),
+        (m.BootstrapError("uv_missing", "no uv"), "failed", {"message": "no uv", "code": "uv_missing"}),
+        (
+            m.RemoteStepError("stage_mismatch", {"sha256": "0", "message": "other bytes"}),
+            "failed",
+            {"sha256": "0", "message": "other bytes", "code": "stage_mismatch"},
+        ),
+        (m.RemoteStepError("disk_full", {}), "disk_full", {"message": "disk_full", "code": "disk_full"}),
+        (ValueError("x" * 5000), "failed", {"message": "x" * 4096}),
+    ],
+)
+def test_status_and_details_of_an_attempt_that_an_error_ended(error, status, details):
+    assert m._failure(error) == (status, details)
 
 
 def test_late_heartbeat_of_the_previous_attempt_does_not_end_the_next(coordinator, monkeypatch):
@@ -230,8 +273,6 @@ def test_cached_preparation_cannot_change_request_or_runtime(coordinator, change
 
 
 def test_cancel_with_unwritable_index_reports_undurable_failure(coordinator, monkeypatch):
-    import sqlite3
-
     key = coordinator.store.assign(request(schema), coordinator.store.create_revision({}))
 
     def fail(*args, **kwargs):
