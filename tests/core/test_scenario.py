@@ -6,9 +6,9 @@ from simulatte.distributions import (
     Deterministic,
     Erlang,
     Exponential,
+    GeneralFlowShopRouting,
+    PureJobShopRouting,
     TruncatedErlang,
-    general_flow_shop_routing,
-    pure_job_shop_routing,
 )
 from simulatte.environment import Environment
 from simulatte.psp import PreShopPool
@@ -148,15 +148,15 @@ def test_skufamily_mean_routing_length_inherits_shop_type() -> None:
 
 def test_skufamily_routing_override_requires_expected_length() -> None:
     with pytest.raises(ValueError, match="expected_routing_length"):
-        SkuFamily(routing_factory=pure_job_shop_routing)
-    f = SkuFamily(routing_factory=pure_job_shop_routing, expected_routing_length=2.0)
+        SkuFamily(routing_factory=PureJobShopRouting)
+    f = SkuFamily(routing_factory=PureJobShopRouting, expected_routing_length=2.0)
     assert f.mean_routing_length(ShopType.PFS, n_servers=6) == 2.0  # override wins over shop type
-    assert f.routing_for(ShopType.PFS) is pure_job_shop_routing
+    assert f.routing_for(ShopType.PFS) is PureJobShopRouting
 
 
 def test_skufamily_routing_for_inherits_shop_type() -> None:
-    assert SkuFamily().routing_for(ShopType.GFS) is general_flow_shop_routing
-    assert SkuFamily().routing_for(ShopType.PJS) is pure_job_shop_routing
+    assert SkuFamily().routing_for(ShopType.GFS) is GeneralFlowShopRouting
+    assert SkuFamily().routing_for(ShopType.PJS) is PureJobShopRouting
 
 
 def test_skufamily_weight_must_be_positive() -> None:

@@ -13,9 +13,6 @@ from simulatte.distributions import (
     GeneralFlowShopRouting,
     PureJobShopRouting,
     Uniform,
-    general_flow_shop_routing,
-    pure_flow_shop_routing,
-    pure_job_shop_routing,
 )
 from simulatte.environment import Environment
 from simulatte.events import Event, LogEvent
@@ -299,12 +296,12 @@ def test_router_stream_names() -> None:
 # --- routing descriptions --------------------------------------------------------------------------------
 
 
-def test_routing_factories_return_descriptions() -> None:
+def test_routing_descriptions_freeze_their_servers() -> None:
     env = Environment()
     _, servers = _floor(env, 3)
-    assert pure_job_shop_routing(servers) == PureJobShopRouting(tuple(servers))
-    assert general_flow_shop_routing(servers) == GeneralFlowShopRouting(tuple(servers))
-    assert pure_flow_shop_routing(servers) == FlowShopRouting(tuple(servers))
+    assert PureJobShopRouting(servers) == PureJobShopRouting(tuple(servers))
+    assert GeneralFlowShopRouting(servers) == GeneralFlowShopRouting(tuple(servers))
+    assert FlowShopRouting(servers) == FlowShopRouting(tuple(servers))
     assert PureJobShopRouting(servers).servers == tuple(servers)  # frozen to a tuple
     with pytest.raises(ValueError, match="at least one server"):
         PureJobShopRouting(())

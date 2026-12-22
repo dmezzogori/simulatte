@@ -739,9 +739,9 @@ shops — the PFS therefore arrives slower (mean inter-arrival ≈1.099) than th
 shop / general flow shop (≈0.641). Reusing one arrival rate across shop types
 would drive the PFS unstable (`rho > 1`). Any builder takes `scenario=`, so the
 same preset composes with the workload-control methods (LumsCor, SLAR, DRACO,
-…). The routing factories and rate/due-date helpers live in
-`simulatte.distributions` (`pure_job_shop_routing`, `general_flow_shop_routing`,
-`pure_flow_shop_routing`, `arrival_rate_for_utilization`, `twk_due_date`).
+…). The routing descriptions and rate/due-date helpers live in
+`simulatte.distributions` (`PureJobShopRouting`, `GeneralFlowShopRouting`,
+`FlowShopRouting`, `arrival_rate_for_utilization`, `twk_due_date`).
 
 ## Dispatching Rules
 
@@ -828,31 +828,25 @@ from simulatte.distributions import (
     LogNormal,
     Uniform,
     Deterministic,
-    pure_job_shop_routing,
-    RunningStats,
+    PureJobShopRouting,
+    GeneralFlowShopRouting,
+    FlowShopRouting,
 )
 ```
 
 **Distribution built-ins** (callable variates with a `.mean` property satisfying the `Distribution` protocol):
 - `TruncatedErlang(rate, shape=2, max_value=inf)` — Erlang truncated by rejection resampling; `shape=2` reproduces the classic benchmark service process. Also `Exponential(rate)`, `Erlang(rate, shape=2)`, `LogNormal(mu, sigma)`, `Uniform(low, high)`, `Deterministic(value)`.
 
-**Routing factories** (each returns a frozen routing *description*, not a sampler; pass it
+**Routing descriptions** (frozen; each is a *description*, not a sampler; pass it
 to `Router(sku_routings=...)`, which binds it to the `<router>/routing/<sku>` stream, or
 bind it yourself with `env.bind(description, kind="routing", stream=..., owner=...)` to get
 a `Callable[[], Sequence[Server]]`):
-- `pure_job_shop_routing(servers) -> PureJobShopRouting` — Pure Job
-  Shop (PJS) routing: random length `U[1, len]`, random order, without
-  replacement (no re-entry).
-- `general_flow_shop_routing(servers) -> GeneralFlowShopRouting` —
-  General Flow Shop (GFS) routing: random length `U[1, len]`, subset sorted into
-  a directed flow (ascending server index).
-- `pure_flow_shop_routing(servers) -> FlowShopRouting` — Pure
-  Flow Shop (PFS) routing: every job visits all servers in the same fixed
-  (directed) sequence.
-
-**Statistics:**
-- `RunningStats` — Welford's algorithm for online mean/variance/std.
-  Methods: `.update(x)`, `.mean`, `.variance`, `.std`, `.z_norm(x)`.
+- `PureJobShopRouting(servers)` — Pure Job Shop (PJS) routing: random length
+  `U[1, len]`, random order, without replacement (no re-entry).
+- `GeneralFlowShopRouting(servers)` — General Flow Shop (GFS) routing: random
+  length `U[1, len]`, subset sorted into a directed flow (ascending server index).
+- `FlowShopRouting(servers)` — Pure Flow Shop (PFS) routing: every job visits
+  all servers in the same fixed (directed) sequence.
 
 ## Type Aliases
 

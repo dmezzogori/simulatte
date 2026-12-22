@@ -24,12 +24,12 @@ from simulatte.collectors import CurrentWorkloadCollector, ServerTimeSeries
 from simulatte.distributions import (
     Distribution,
     Exponential,
+    FlowShopRouting,
+    GeneralFlowShopRouting,
+    PureJobShopRouting,
     TruncatedErlang,
     Uniform,
     arrival_rate_for_utilization,
-    general_flow_shop_routing,
-    pure_flow_shop_routing,
-    pure_job_shop_routing,
     twk_due_date,
 )
 from simulatte.router import Router
@@ -54,9 +54,9 @@ class ShopType(Enum):
 
 
 _ROUTING = {
-    ShopType.PJS: pure_job_shop_routing,
-    ShopType.GFS: general_flow_shop_routing,
-    ShopType.PFS: pure_flow_shop_routing,
+    ShopType.PJS: PureJobShopRouting,
+    ShopType.GFS: GeneralFlowShopRouting,
+    ShopType.PFS: FlowShopRouting,
 }
 
 _DEFAULT_SERVICE_TIME = TruncatedErlang(rate=2.0, shape=2, max_value=4.0)

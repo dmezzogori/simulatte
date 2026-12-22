@@ -66,17 +66,9 @@ cannot describe it.
 
 ::: simulatte.distributions.FlowShopRouting
 
-::: simulatte.distributions.pure_job_shop_routing
-
-::: simulatte.distributions.general_flow_shop_routing
-
-::: simulatte.distributions.pure_flow_shop_routing
-
 ::: simulatte.distributions.arrival_rate_for_utilization
 
 ::: simulatte.distributions.twk_due_date
-
-::: simulatte.distributions.RunningStats
 
 
 ## Log sinks
