@@ -26,6 +26,7 @@ from simulatte.intralogistics.plant.construction import (
     construct_profiles,
     target_shares,
 )
+from simulatte.intralogistics.plant.generator import prepare_demand
 from simulatte.intralogistics.plant.profiles import exact_shares
 from simulatte.intralogistics.plant.validation import ConfigError, Problem, validate
 from simulatte.rng import derive_seed
@@ -158,8 +159,8 @@ def test_class_counts_and_their_failures(monkeypatch: pytest.MonkeyPatch) -> Non
         "7": F("1/30"),
     }
     assert target_shares(ids(7), {"A": 1, "B": 2, "C": 4}, {"A": "0.5", "B": "0.3", "C": "0.2"}, 2) == expected
-    assert built.notices == ()
-    assert [(sku, cls, share) for sku, cls, share in built.ranking] == [
+    assert prepare_demand(automatic()).report.notices == ()
+    assert [(sku, cls, F(built.record.targets[sku])) for sku, cls in built.record.classes.items()] == [
         (sku, "A" if sku == "1" else "B" if sku in ("2", "3") else "C", expected[sku]) for sku in ids(7)
     ]
 
@@ -178,14 +179,14 @@ def test_class_counts_and_their_failures(monkeypatch: pytest.MonkeyPatch) -> Non
     assert "no SKU is moved" in problem.constraint
     monkeypatch.undo()
 
-    overlap = construct_profiles(automatic(pallet=("0.2", "0.5", "0.3")))
-    (notice,) = overlap.notices
+    overlap = automatic(pallet=("0.2", "0.5", "0.3"))
+    (notice,) = prepare_demand(overlap).report.notices
     assert notice.rule == "class_share_order"
     assert notice.severity == "notice"
     assert "class A" in notice.constraint and "class B" in notice.constraint
-    assert "minimum target share 0.2" in notice.constraint
-    assert "maximum target share 1/3" in notice.constraint
-    assert len(overlap.profiles) == 3
+    assert "minimum expected share 0.2" in notice.constraint
+    assert "maximum expected share 0.3333333333" in notice.constraint
+    assert len(construct_profiles(overlap).profiles) == 3
 
 
 # --- class counts, target shares and classes -------------------------------------------------------------------------
@@ -225,8 +226,8 @@ def test_class_counts_round_down_and_break_ties_in_class_order(
 def test_ratio_one_gives_equal_shares_and_a_single_sku_its_class_share() -> None:
     targets = target_shares(ids(7), {"A": 1, "B": 2, "C": 4}, {"A": "0.5", "B": "0.3", "C": "0.2"}, 1)
     assert targets == {"1": F("1/2"), "2": F("3/20"), "3": F("3/20"), **{s: F("1/20") for s in ("4", "5", "6", "7")}}
-    built = construct_profiles(automatic(ratio="1"))
-    ranked = [sku for sku, _, _ in built.ranking]
+    report = prepare_demand(automatic(ratio="1")).report
+    ranked = [sku for sku, _, _ in report.ranking]
     assert ranked == ids(7)  # equal shares keep the master order
 
 
@@ -238,15 +239,16 @@ def test_target_shares_needs_one_class_per_sku() -> None:
 def test_a_class_of_pallet_share_zero_stays_inactive() -> None:
     """The four C SKUs have target 0, enter no support and get one notice of an inactive SKU each; no notice of
     overlapping classes."""
-    built = construct_profiles(automatic(pallet=("0.6", "0.4", "0")))
+    config = automatic(pallet=("0.6", "0.4", "0"))
+    built, report = construct_profiles(config), prepare_demand(config).report
     inactive = ["4", "5", "6", "7"]
     assert all(sku not in spec.skus for spec in built.profiles for sku in inactive)
-    assert [(n.rule, n.path, n.severity) for n in built.notices] == [
+    assert [(n.rule, n.path, n.severity) for n in report.notices] == [
         ("absent_sku", f"demand.skus.{int(sku) - 1}", "notice") for sku in inactive
     ]
     assert {sku: built.record.targets[sku] for sku in inactive} == dict.fromkeys(inactive, "0")
     assert set(built.record.degrees) == {"1", "2", "3"}
-    assert [cls for _, cls, _ in built.ranking[-4:]] == ["C"] * 4
+    assert [cls for _, cls, _ in report.ranking[-4:]] == ["C"] * 4
 
 
 def test_classes_given_in_the_master_data(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -389,13 +391,14 @@ def test_supports_weights_and_probabilities() -> None:
         assert all(isinstance(w, Decimal) and float(w) > 0 for w in spec.weights)
         assert float(spec.probability) > 0
     assert math.isclose(math.fsum(float(spec.probability) for spec in built.profiles), 1.0, abs_tol=1e-12)
-    for sku, _, target in built.ranking:
+    targets = {sku: F(text) for sku, text in built.record.targets.items()}
+    for sku, target in targets.items():
         held = [(spec, spec.skus.index(sku)) for spec in built.profiles if sku in spec.skus]
         assert len(held) == built.record.degrees[sku]
         total = math.fsum(float(spec.probability) * float(spec.weights[k]) for spec, k in held)
         assert math.isclose(total, float(target), abs_tol=1e-12, rel_tol=1e-12)
     shares = exact_shares(built.profiles)
-    assert all(math.isclose(float(shares[s]), float(t), abs_tol=1e-12) for s, _, t in built.ranking)
+    assert all(math.isclose(float(shares[s]), float(t), abs_tol=1e-12) for s, t in targets.items())
     assert (
         validate(
             config.replace("demand.composition.profile_mode", "manual").replace(
@@ -462,10 +465,11 @@ def test_the_record() -> None:
     assert record.seed == SEED
 
 
-def test_ranking_by_decreasing_target_ties_in_master_order() -> None:
-    """The ranking is by decreasing target share; equal shares keep the master order."""
-    built = construct_profiles(automatic(pallet=("0.2", "0.5", "0.3")))
-    assert [(s, c) for s, c, _ in built.ranking] == [
+def test_ranking_by_decreasing_share() -> None:
+    """The report ranks the SKUs by decreasing expected share, which is the target share up to the rounding of the
+    saved weights."""
+    report = prepare_demand(automatic(pallet=("0.2", "0.5", "0.3"))).report
+    assert [(s, c) for s, c, _ in report.ranking] == [
         ("2", "B"),
         ("1", "A"),
         ("3", "B"),
@@ -474,38 +478,34 @@ def test_ranking_by_decreasing_target_ties_in_master_order() -> None:
         ("6", "C"),
         ("7", "C"),
     ]
-    assert [t for _, _, t in built.ranking] == [
-        F("1/3"),
-        F("1/5"),
-        F("1/6"),
-        F("1/10"),
-        F("1/12"),
-        F("1/15"),
-        F("1/20"),
-    ]
+    assert [share for _, _, share in report.ranking] == pytest.approx(
+        [1 / 3, 1 / 5, 1 / 6, 1 / 10, 1 / 12, 1 / 15, 1 / 20], abs=1e-12
+    )
 
 
 def test_overlapping_classes_get_a_notice_for_each_pair_ties_included() -> None:
     """A notice for each of A-B, B-C and A-C, in that order, where the preceding class's minimum is not greater
     than the following class's maximum, ties included; an empty class is in no pair."""
-    built = construct_profiles(automatic(6, ("0.5", "0", "0.5"), ("0.2", "0", "0.8"), ratio="1"))
+
+    def notices(config: PlantConfig) -> tuple[Problem, ...]:
+        return prepare_demand(config).report.notices
+
     # A: three SKUs of 1/15; C: three of 4/15. B is empty: only A-C.
-    (notice,) = built.notices
+    (notice,) = notices(automatic(6, ("0.5", "0", "0.5"), ("0.2", "0", "0.8"), ratio="1"))
     assert "class A" in notice.constraint and "class C" in notice.constraint
-    tied = construct_profiles(automatic(3, ("0.4", "0.3", "0.3"), ("0.4", "0.3", "0.3"), profile_count=2))
     # A 0.4 > B 0.3; B 0.3 == C 0.3 (a tie gives a notice); A 0.4 > C 0.3.
-    (notice,) = tied.notices
+    (notice,) = notices(automatic(3, ("0.4", "0.3", "0.3"), ("0.4", "0.3", "0.3"), profile_count=2))
     assert "class B" in notice.constraint and "class C" in notice.constraint
-    reversed_ = construct_profiles(automatic(3, ("0.4", "0.3", "0.3"), ("0.1", "0.3", "0.6"), profile_count=2))
-    assert [re.findall(r"of class (\w)", n.constraint) for n in reversed_.notices] == [
+    reversed_ = notices(automatic(3, ("0.4", "0.3", "0.3"), ("0.1", "0.3", "0.6"), profile_count=2))
+    assert [re.findall(r"of class (\w)", n.constraint) for n in reversed_] == [
         ["A", "B"],
         ["B", "C"],
         ["A", "C"],
     ]
-    assert [n.constraint.split(" of class")[0] for n in reversed_.notices] == [
-        "the minimum target share 0.1",
-        "the minimum target share 0.3",
-        "the minimum target share 0.1",
+    assert [n.constraint.split(" of class")[0] for n in reversed_] == [
+        "the minimum expected share 0.1",
+        "the minimum expected share 0.3",
+        "the minimum expected share 0.1",
     ]
 
 

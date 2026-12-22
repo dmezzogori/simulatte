@@ -428,7 +428,7 @@ report their own; severity is `error` unless the table says otherwise.
 | `class_mismatch` | `construct_profiles` | a SKU given a class other than the one the construction derives |
 | `profile_supports` | `construct_profiles` | no active SKU, too few for the profiles, or every attempt leaves a profile empty |
 | `profile_weights` | `construct_profiles` | a weight that is not a positive finite number, or weights that do not sum to 1 |
-| `class_share_order` | `construct_profiles`, `prepare_demand` | notice: a class's smallest share is not above the next class's largest |
+| `class_share_order` | `prepare_demand` | notice: a class's smallest share is not above the next class's largest |
 | `mono_target_degenerate` | `calibrate` | a mono-SKU target other than 100 % when every order is mono-SKU |
 | `mono_target_unreachable` | `calibrate` | a mono-SKU target outside what the search interval reaches |
 | `mono_search_failed` | `calibrate` | the search for the target does not converge in `max_iterations_alpha` steps |

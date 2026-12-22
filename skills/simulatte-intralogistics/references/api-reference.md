@@ -1180,7 +1180,7 @@ class SkuSummary:
     count: int | None
 
 
-# profiles, record (ConstructionRecord), ranking, notices
+# profiles, record (ConstructionRecord)
 def construct_profiles(config: PlantConfig) -> Construction: ...
 # ConfigError: an unreachable target, no convergence
 def calibrate(specs: Sequence[ProfileSpec], Q: int, settings: Profiles) -> CalibrationRecord: ...

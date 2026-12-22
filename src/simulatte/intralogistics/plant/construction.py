@@ -4,8 +4,8 @@
 initial target share, both in exact fractions. :func:`construct_profiles` checks what it can before any
 draw, then draws the supports and the weights from one
 stream, ``random.Random(derive_seed(profile_seed, "demand.profiles"))``, kept across attempts. It returns the profiles
-with their record, the ranking of the SKUs by target share and its notices. This is the only module of the plant package
-that constructs a ``random.Random``; every sum of floats here is ``math.fsum``.
+with their record. This is the only module of the plant package that constructs a ``random.Random``; every sum of floats
+here is ``math.fsum``.
 """
 
 from __future__ import annotations
@@ -20,14 +20,13 @@ from typing import Any
 
 from simulatte.intralogistics.plant.config import ConstructionRecord, PlantConfig, Profiles, ProfileSpec, SkuRecord
 from simulatte.intralogistics.plant.exact import Exact, decimal_text, exact, floor
-from simulatte.intralogistics.plant.profiles import Profile, _exact_total, expected_summary
+from simulatte.intralogistics.plant.profiles import _exact_total
 from simulatte.intralogistics.plant.validation import ConfigError, Problem
 from simulatte.rng import derive_seed
 
 __all__ = ["Construction", "class_counts", "construct_profiles", "target_shares"]
 
 _CLASSES = ("A", "B", "C")
-_PAIRS = (("A", "B"), ("B", "C"), ("A", "C"))
 _BASE = "demand.composition"
 _STREAM = "demand.profiles"
 _SUM_TOLERANCE = 1e-12
@@ -144,15 +143,11 @@ def target_shares(
 @dataclass(frozen=True)
 class Construction:
     """An automatic construction: the profiles ``P1`` ... ``PZ`` with their supports in master order,
-    weights and probabilities as the decimal text of their floats and no concentration; the record of the
-    construction, which the configuration saves; the ranking (every SKU with its class and target share, by decreasing
-    share, ties in master order); and the notices, never errors: a class whose least share does not exceed the
-    greatest share of the class after it, and a SKU without expected demand."""
+    weights and probabilities as the decimal text of their floats and no concentration; and the record of the
+    construction, which the configuration saves with them."""
 
     profiles: tuple[ProfileSpec, ...]
     record: ConstructionRecord
-    ranking: tuple[tuple[str, str, Fraction], ...]
-    notices: tuple[Problem, ...]
 
 
 def _stream(seed: int) -> random.Random:
@@ -377,34 +372,6 @@ def _weights(
     return tuple(specs)
 
 
-def _overlaps(ranking: Sequence[tuple[str, str, Fraction]], pallet: Mapping[str, Exact]) -> list[Problem]:
-    """The class-overlap notices: for each pair A-B, B-C and A-C of non-empty classes, a notice when the minimum target
-    share of the
-    preceding class is not greater than the maximum of the following one, ties included."""
-    members: dict[str, list[tuple[str, Fraction]]] = {}
-    for sku, c, share in ranking:
-        members.setdefault(c, []).append((sku, share))
-    notices: list[Problem] = []
-    for first, second in _PAIRS:
-        if first not in members or second not in members:
-            continue
-        low = min(members[first], key=lambda item: item[1])
-        high = max(members[second], key=lambda item: item[1])
-        if low[1] <= high[1]:
-            notices.append(
-                Problem(
-                    f"{_BASE}.pallet_shares",
-                    _shares_text(pallet),
-                    f"the minimum target share {decimal_text(low[1])} of class {first} (SKU {low[0]!r}) is not "
-                    f"greater than the maximum target share {decimal_text(high[1])} of class {second} (SKU "
-                    f"{high[0]!r}); classes are not reassigned from shares and nothing is corrected",
-                    "class_share_order",
-                    "notice",
-                )
-            )
-    return notices
-
-
 def construct_profiles(config: PlantConfig) -> Construction:
     """Construct the demand profiles of a configuration with automatic profiles.
 
@@ -422,7 +389,7 @@ def construct_profiles(config: PlantConfig) -> Construction:
         config: A configuration that validates, with automatic profiles.
 
     Returns:
-        The profiles, their record, the ranking and the notices.
+        The profiles and their record.
 
     Raises:
         ConfigError: Before any draw, listing every problem: a class with a positive pallet share and no SKU, a
@@ -466,15 +433,4 @@ def construct_profiles(config: PlantConfig) -> Construction:
         attempts=attempts,
         seed=seed,
     )
-    order = {sku: i for i, sku in enumerate(skus)}
-    ranking = tuple(
-        (sku, classes[sku], targets[sku]) for sku in sorted(skus, key=lambda sku: (-targets[sku], order[sku]))
-    )
-    # The notices of SKUs without expected demand depend only on which SKUs are in an active profile, not on Q or the
-    # concentrations.
-    floats = [
-        Profile(z, spec.id, spec.skus, tuple(float(w) for w in spec.weights), float(spec.probability), 1.0)
-        for z, spec in enumerate(profiles, start=1)
-    ]
-    inactive = expected_summary(floats, 1, records, classes).notices
-    return Construction(profiles, record, ranking, (*_overlaps(ranking, pallet), *inactive))
+    return Construction(profiles, record)
