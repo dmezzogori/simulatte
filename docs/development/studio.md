@@ -105,20 +105,23 @@ Every WebSocket message is a JSON object with `"v": 1` and a `type`.
 | Commands of a run | `state.get`, `run.start`, `run.cancel`, `params.set`, `project.rescan` |
 | Command of the layout | `layout.get` |
 | Commands of experiments | `experiment.define`, `experiment.start`, `experiment.cancel`, `experiment.resume`, `experiment.delete`, `comparison.get`, `series.get`, `replay.start` |
-| Notifications | `state`, `progress`, `error`, `experiment_state`, `experiment_progress`, `replay_state`, `workers_state` |
+| Notifications | `state`, `run_state`, `progress`, `trace_available`, `error`, `experiment_state`, `experiment_progress`, `replay_state`, `workers_state` |
+
+`trace_available` announces each part of the recording that a run has written, so that the browser can play the run
+live. It is not sent for the replications of an experiment or for replays, which are opened when they are complete.
 
 A command that changes the project carries the revision it was made against, and is refused when the project
 has moved on. A reconnecting tab reloads the state; it never replays a command.
 
 Large values travel over HTTP. Apart from the page's own files, Studio serves:
 
-| Request | Answer |
+| Request | What it does |
 | --- | --- |
-| `GET /api/state` | The state of the project, as `state.get` returns it |
-| `GET /api/references/<sha256>` | A value too large for a message, which carried this reference instead |
-| `GET /api/prefix/<attempt>/<generation>` | A recording, or the part of it that a run has written so far, with range requests |
-| `PUT /api/layout/validate` | The check of the layout file in the body, without saving it |
-| `PUT /api/layout` | The outcome of saving it |
+| `GET /api/state` | Returns the state of the project, as `state.get` does |
+| `GET /api/references/<sha256>` | Returns a value too large for a message, which carried this reference instead |
+| `GET /api/prefix/<attempt>/<generation>` | Returns a recording, or the part of it that a run has written so far, with range requests |
+| `PUT /api/layout/validate` | Checks the layout file in the body without saving it |
+| `PUT /api/layout` | Saves the layout file in the body |
 
 A `PUT` carries the project's revision in the header `X-Simulatte-Revision` and an id of the request in
 `X-Simulatte-Command`. The server's code is in `src/simulatte/studio/`.

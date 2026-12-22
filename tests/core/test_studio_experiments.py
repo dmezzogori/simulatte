@@ -173,12 +173,12 @@ def test_define_start_progress_compare_results_and_lifecycle(tmp_path, monkeypat
                 assert done["body"]["name"] == "sweep" and len(done["body"]["experiment_id"]) == 64
                 progress = [item for item in socket.notifications if item["type"] == "experiment_progress"]
                 assert progress and {item["body"]["run_id"] for item in progress} == {run_id}
-                # Replication attempts never surface as the interactive run's state or progress.
+                # Replication attempts never surface as the interactive run's state, progress or trace.
                 replications = {item["attempt"] for item in coordinator.store.replications(run_id)}
                 assert not any(
                     item.get("attempt_id") in replications
                     for item in socket.notifications
-                    if item["type"] in ("run_state", "progress")
+                    if item["type"] in ("run_state", "progress", "trace_available")
                 )
 
                 compared = socket.send("comparison.get", {"run_id": run_id, "baseline": "n=3/base"})

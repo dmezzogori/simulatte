@@ -363,21 +363,12 @@ class StudioServer(SessionAuth):
                     self.hub.notify(kind, body, revision=revision, key=key)
                     continue
                 if slot != INTERACTIVE:
-                    # Replications and replays keep their live trace events for inspection;
-                    # their state and progress reach clients as experiment and replay notifications.
-                    if kind == "trace_available":
-                        body = {
-                            **body,
-                            "attempt": key["attempt_id"],
-                            "url": f"/api/prefix/{key['attempt_id']}/{body['generation']}",
-                            "slot": slot,
-                        }
-                    elif kind in ("diagnostics", "cleanup_error"):
-                        body, kind = {"kind": kind, **body, "slot": slot}, "error"
-                    else:
-                        slots_changed = slots_changed or kind in _RUN_STATES
-                        continue
-                    self.hub.notify(kind, self._body(body), revision=revision, key=key)
+                    # The state and progress of replications and replays reach clients as experiment and replay
+                    # notifications, and their traces can be opened once committed. Only their errors are passed on.
+                    if kind in ("diagnostics", "cleanup_error"):
+                        body = {"kind": kind, **body, "slot": slot}
+                        self.hub.notify("error", self._body(body), revision=revision, key=key)
+                    slots_changed = slots_changed or kind in _RUN_STATES
                     continue
                 if kind == "trace_available":
                     body = {
