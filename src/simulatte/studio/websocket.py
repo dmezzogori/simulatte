@@ -25,7 +25,6 @@ EXPERIMENT_COMMANDS = frozenset(
         "comparison.get",
         "series.get",
         "replay.start",
-        "workers.get",
     )
 )
 COMMANDS = frozenset(
@@ -36,9 +35,6 @@ COMMANDS = frozenset(
         "run.start",
         "run.cancel",
         "layout.get",
-        "layout.validate",
-        "layout.write",
-        "view.select",
         *EXPERIMENT_COMMANDS,
     )
 )
@@ -243,7 +239,6 @@ class Peer:
         self.outbox = Outbox()
         self.cache = CommandCache()
         self.close_code = 1000
-        self.selected_view = None
         self.stopped = asyncio.Event()
 
     def close(self, code=None):
@@ -311,7 +306,7 @@ class ConnectionHub:
             request = decode_message(await self._message(peer.socket))
             response = peer.cache.get(request)
             if response is None:
-                body = await self.dispatch(request, peer)
+                body = await self.dispatch(request)
                 response = {"v": 1, "type": "response", "id": request["id"], "body": body}
                 peer.cache.put(request, response)
             peer.outbox.put(response)
@@ -358,7 +353,7 @@ class ConnectionHub:
             peer = Peer(socket)
             self.connections.add(peer)
             initial = self.envelope("state", None)
-            initial["body"] = await self.state(peer)
+            initial["body"] = await self.state()
             peer.outbox.put(initial, first=True)
             tasks = [
                 asyncio.create_task(self._send(peer)),

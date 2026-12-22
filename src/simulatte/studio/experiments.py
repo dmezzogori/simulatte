@@ -1,4 +1,4 @@
-"""Studio experiment, comparison, replay and worker commands.
+"""Studio experiment, comparison and replay commands, and the state of the workers.
 
 These commands fence on run ids and store state, never on the project revision, and
 run without the Studio mutation lock. Definitions are validated against the bound
@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from dataclasses import replace
 import json
-import math
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -273,17 +272,7 @@ class ExperimentCommands:
 
     def _comparison_get(self, body):
         _keys(body, {"run_id"}, {"level", "baseline", "bonferroni", "configuration"})
-        return {
-            "ok": True,
-            "report": report(
-                self.store,
-                body["run_id"],
-                level=body.get("level", 0.95),
-                baseline=body.get("baseline"),
-                bonferroni=body.get("bonferroni", False),
-                configuration=body.get("configuration"),
-            ),
-        }
+        return {"ok": True, "report": report(self.store, **body)}
 
     def _series_get(self, body):
         from simulatte.trace import Trace
@@ -384,10 +373,6 @@ class ExperimentCommands:
             with self._replaying_lock:
                 self._replaying.discard(replay)
 
-    def _workers_get(self, body):
-        _keys(body, set())
-        return {"ok": True, "workers": self.workers()}
-
     def workers(self) -> dict:
         """Configured workers (name, host, slots) and the state of every experiment slot; no other config."""
         co = self.coordinator
@@ -438,30 +423,3 @@ class ExperimentCommands:
             "slots": slots,
             "error": self.workers_error,
         }
-
-
-def parse_results_query(query) -> dict:
-    """``level``, ``baseline``, ``bonferroni`` and ``configuration`` of ``GET api/experiments/<run>/results``."""
-    if set(query) - {"level", "baseline", "bonferroni", "configuration"} or any(
-        len(query.getlist(name)) != 1 for name in query
-    ):
-        raise ValueError("Results accept one level, baseline, bonferroni and configuration each")
-    options = {}
-    if "level" in query:
-        try:
-            options["level"] = float(query["level"])
-        except ValueError:
-            raise ValueError("level must be a number between 0 and 1") from None
-        if not math.isfinite(options["level"]):
-            raise ValueError("level must be a number between 0 and 1")
-    if "baseline" in query:
-        options["baseline"] = query["baseline"]
-    if "bonferroni" in query:
-        if query["bonferroni"] not in ("true", "false"):
-            raise ValueError("bonferroni must be true or false")
-        options["bonferroni"] = query["bonferroni"] == "true"
-    if "configuration" in query:
-        if re.fullmatch(r"0|[1-9][0-9]{0,8}", query["configuration"]) is None:
-            raise ValueError("configuration must be a configuration index")
-        options["configuration"] = int(query["configuration"])
-    return options

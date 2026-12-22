@@ -198,10 +198,6 @@ def test_define_start_progress_compare_results_and_lifecycle(tmp_path, monkeypat
                 one = socket.send("comparison.get", {"run_id": run_id, "configuration": 1})["report"]
                 assert {item["configuration"] for item in one["replications"]} == {1}
                 assert one["replications_total"] == 2
-                assert client.get(f"/api/experiments/{run_id}/results?configuration=1", headers=headers).json() == one
-                for value in ("x", "-1", "01", "5"):
-                    query = f"/api/experiments/{run_id}/results?configuration={value}"
-                    assert client.get(query, headers=headers).status_code == 400
                 for value in (True, "1", 5):
                     rejected = socket.send("comparison.get", {"run_id": run_id, "configuration": value})
                     assert rejected["error"]["code"] == "validation_failed"
@@ -224,19 +220,7 @@ def test_define_start_progress_compare_results_and_lifecycle(tmp_path, monkeypat
                     "validation_failed"
                 )
 
-                url = f"/api/experiments/{run_id}/results"
-                assert client.get(url).status_code == 403
-                fetched = client.get(url + "?baseline=n%3D3%2Fbase", headers=headers)
-                assert fetched.status_code == 200 and fetched.json() == report
-                bonferroni = client.get(url + "?level=0.9&bonferroni=true", headers=headers).json()
-                assert bonferroni == adjusted["report"]
-                assert client.get(f"/api/experiments/{'f' * 64}/results", headers=headers).status_code == 404
-                assert client.get("/api/experiments/nope/results", headers=headers).status_code == 404
-                assert client.get(url + "?level=2", headers=headers).status_code == 400
-                assert client.get(url + "?other=1", headers=headers).status_code == 400
-                for query in ("?level=abc", "?level=nan", "?bonferroni=yes", "?level=0.9&level=0.8"):
-                    assert client.get(url + query, headers=headers).status_code == 400
-                for body in ({"baseline": 3}, {"bonferroni": "yes"}, {"baseline": "unknown"}):
+                for body in ({"level": 2}, {"baseline": 3}, {"bonferroni": "yes"}, {"baseline": "unknown"}):
                     rejected = socket.send("comparison.get", {"run_id": run_id, **body})
                     assert rejected["error"]["code"] == "validation_failed"
 
@@ -388,10 +372,10 @@ def test_unknown_worker_replay_series_and_interactive_filtering(tmp_path, monkey
                 assert client.get(url, headers=headers).content.startswith(b"SIMTRACE")
                 assert trace.manifest["request"]["level"] == "full"
 
-                workers = socket.send("workers.get", {})
-                assert workers["ok"] and workers["workers"]["local"] == 1
-                assert workers["workers"]["workers"] == [] and workers["workers"]["error"] is None
-                (slot,) = workers["workers"]["slots"]
+                workers = socket.send("state.get", {}, revision=None)["state"]["workers"]
+                assert workers["local"] == 1
+                assert workers["workers"] == [] and workers["error"] is None
+                (slot,) = workers["slots"]
                 assert slot["name"] == "local-1" and slot["kind"] == "local" and slot["last_status"] == "succeeded"
 
                 replay = socket.send("replay.start", {"request_id": replication["request_id"]})

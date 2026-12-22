@@ -102,16 +102,26 @@ Every WebSocket message is a JSON object with `"v": 1` and a `type`.
 
 | Direction | Types |
 | --- | --- |
-| Commands of a run | `state.get`, `run.start`, `run.cancel`, `params.set`, `project.rescan`, `view.select` |
-| Commands of the layout | `layout.get`, `layout.validate`, `layout.write` |
-| Commands of experiments | `experiment.define`, `experiment.start`, `experiment.cancel`, `experiment.resume`, `experiment.delete`, `comparison.get`, `series.get`, `replay.start`, `workers.get` |
+| Commands of a run | `state.get`, `run.start`, `run.cancel`, `params.set`, `project.rescan` |
+| Command of the layout | `layout.get` |
+| Commands of experiments | `experiment.define`, `experiment.start`, `experiment.cancel`, `experiment.resume`, `experiment.delete`, `comparison.get`, `series.get`, `replay.start` |
 | Notifications | `state`, `progress`, `error`, `experiment_state`, `experiment_progress`, `replay_state`, `workers_state` |
 
 A command that changes the project carries the revision it was made against, and is refused when the project
 has moved on. A reconnecting tab reloads the state; it never replays a command.
 
-`GET api/experiments/<run>/results` returns the report of an experiment, with the query parameters `level`,
-`baseline`, `bonferroni` and `configuration`. The server's code is in `src/simulatte/studio/`.
+Large values travel over HTTP. Apart from the page's own files, Studio serves:
+
+| Request | Answer |
+| --- | --- |
+| `GET /api/state` | The state of the project, as `state.get` returns it |
+| `GET /api/references/<sha256>` | A value too large for a message, which carried this reference instead |
+| `GET /api/prefix/<attempt>/<generation>` | A recording, or the part of it that a run has written so far, with range requests |
+| `PUT /api/layout/validate` | The check of the layout file in the body, without saving it |
+| `PUT /api/layout` | The outcome of saving it |
+
+A `PUT` carries the project's revision in the header `X-Simulatte-Revision` and an id of the request in
+`X-Simulatte-Command`. The server's code is in `src/simulatte/studio/`.
 
 ## Checks
 
