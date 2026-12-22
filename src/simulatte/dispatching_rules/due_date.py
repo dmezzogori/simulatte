@@ -9,11 +9,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover
-    from simulatte.job import BaseJob
+    from simulatte.job import ProductionJob
     from simulatte.server import Server
 
 
-def earliest_due_date(job: BaseJob, server: Server) -> float:
+def earliest_due_date(job: ProductionJob, server: Server) -> float:
     """Earliest Due Date.
 
     Returns ``job.due_date``. Jobs with earlier due dates are served
@@ -29,7 +29,7 @@ def earliest_due_date(job: BaseJob, server: Server) -> float:
     return job.due_date
 
 
-def operational_due_date(job: BaseJob, server: Server) -> float:
+def operational_due_date(job: ProductionJob, server: Server) -> float:
     """Operational Due Date at *server*.
 
     Distributes the planned shop-floor slack across the operations of
@@ -65,7 +65,7 @@ def operational_due_date(job: BaseJob, server: Server) -> float:
     return t_r + n_ij * slack_per_op
 
 
-def modified_operational_due_date(job: BaseJob, server: Server) -> float:
+def modified_operational_due_date(job: ProductionJob, server: Server) -> float:
     """Modified Operational Due Date at *server*.
 
     Defined as ``m_ij = max(o_ij, now + p_ij)`` where ``o_ij`` is the

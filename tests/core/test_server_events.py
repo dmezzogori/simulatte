@@ -115,7 +115,7 @@ def test_direct_server_use_without_shopfloor() -> None:
     assert replay.checked == ["job.queued", "job.granted", "job.released"]
     assert job.servers_entry_at[server] == 0
     assert job.servers_exit_at[server] == 3
-    assert job.current_server is server
+    assert job.previous_server is server
 
 
 def test_direct_process_job_replays_worked_time(tmp_path: Any) -> None:

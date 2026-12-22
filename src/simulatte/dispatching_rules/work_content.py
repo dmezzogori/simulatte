@@ -10,11 +10,11 @@ import math
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover
-    from simulatte.job import BaseJob
+    from simulatte.job import ProductionJob
     from simulatte.server import Server
 
 
-def _next_server_after(job: BaseJob, server: Server) -> Server | None:
+def _next_server_after(job: ProductionJob, server: Server) -> Server | None:
     """The server after *server* in *job*'s routing, or ``None`` if last/unrouted."""
     servers = job.servers
     try:
@@ -26,7 +26,7 @@ def _next_server_after(job: BaseJob, server: Server) -> Server | None:
     return servers[idx + 1]
 
 
-def work_in_next_queue(job: BaseJob, server: Server) -> float:
+def work_in_next_queue(job: ProductionJob, server: Server) -> float:
     """Work In Next Queue (WINQ).
 
     Returns the total processing time of the jobs waiting in the queue of the

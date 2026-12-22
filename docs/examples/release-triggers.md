@@ -43,7 +43,7 @@ from __future__ import annotations
 from simulatte import Environment
 from simulatte.builders import build_immediate_release_system, build_starvation_avoidance_system
 from simulatte.collectors import ShopFloorKPIs
-from simulatte.distributions import Exponential, TruncatedErlang, Uniform, pure_job_shop_routing
+from simulatte.distributions import Exponential, PureJobShopRouting, TruncatedErlang, Uniform
 from simulatte.policies.triggers import periodic_trigger
 from simulatte.psp import PreShopPool
 from simulatte.router import Router
@@ -77,7 +77,7 @@ def build_periodic_release_system(env: Environment, interval: float = 10.0) -> B
         psp=pool,
         inter_arrival_distribution=Exponential(ARRIVAL_RATE),
         sku_distributions={"F1": 1},
-        sku_routings={"F1": pure_job_shop_routing(machines)},
+        sku_routings={"F1": PureJobShopRouting(machines)},
         sku_service_times={"F1": {m: TruncatedErlang(rate=2.0, shape=2, max_value=4.0) for m in machines}},
         due_date_offset_distribution={"F1": Uniform(30, 45)},
     )

@@ -324,7 +324,7 @@ server.is_idle  # True when no users and no queue
 server.current_jobs  # tuple of jobs occupying active server slots
 ```
 
-### Dispatcher protocol
+### Dispatcher objects
 
 A dispatcher is any object implementing a subset of:
 `on_before_operation`, `on_after_operation`, `on_job_finished`,
@@ -470,7 +470,6 @@ Gymnasium-compatible RL library.
 | `shopfloor.average_time_in_system`  | Mean TIS across completed jobs       |
 | `shopfloor.jobs_done`              | List of completed jobs               |
 | `shopfloor.wip`                    | Current WIP dict `{server: float}`   |
-| `shopfloor.maximum_wip_value`      | Peak total WIP observed              |
 
 ### EMA metrics (default `EMACollector`)
 
@@ -500,6 +499,10 @@ ts.plot_job_count()
 queue.plot_qt()
 queue.plot_ut()
 ```
+
+The series are lists of `(time, value)`, so a peak is their maximum: the peak
+total WIP is `max(wip for _, wip in ts.wip_ts)` and the peak number of jobs on
+the floor `max(jobs for _, jobs in ts.job_count_ts)`.
 
 ### Window-aware KPIs
 

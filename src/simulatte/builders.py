@@ -35,7 +35,6 @@ def build_immediate_release_system(
     priority_policies: Callable[..., float] | None = None,
     collect_workload: bool = False,
     collect_time_series: bool = False,
-    retain_job_history: bool = False,
 ) -> BuiltSystem[None]:
     """Build an immediate release (push) system with no workload control.
 
@@ -56,7 +55,6 @@ def build_immediate_release_system(
         collect_workload: If True, attach a ``CurrentWorkloadCollector`` (listed in ``env.collectors``).
         collect_time_series: If True, attach a ``ServerTimeSeries`` (queue length and utilization) to each
             server (listed in ``env.collectors``).
-        retain_job_history: If True, servers retain completed job references.
 
     Returns:
         ``BuiltSystem[None]`` with ``psp=None`` (push system; no release control)
@@ -79,7 +77,6 @@ def build_immediate_release_system(
         default_metrics=default_metrics,
         collect_workload=collect_workload,
         collect_time_series=collect_time_series,
-        retain_job_history=retain_job_history,
     )
     router = scenario.build_router(env, sf, servers, psp=None, priority_policies=priority_policies, prefix=prefix)
     return BuiltSystem(psp=None, servers=servers, shop_floor=sf, router=router, policy=None)

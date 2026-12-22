@@ -97,7 +97,7 @@ def test_corrected_wip_strategy() -> None:
     assert shopfloor.wip[server3] == 2.5
 
     env.run(until=shopfloor.job_processing_end)
-    assert job1.current_server == server2
+    assert list(server2.queueing_jobs) == [job1]
     assert job1.remaining_routing == ()
 
     assert shopfloor.wip[server1] == 0
@@ -105,7 +105,7 @@ def test_corrected_wip_strategy() -> None:
     assert shopfloor.wip[server3] == 2.5
 
     env.run(until=shopfloor.job_processing_end)
-    assert job2.current_server == server3
+    assert server3.current_jobs == (job2,)
     assert job2.remaining_routing == ()
 
     assert shopfloor.wip[server1] == 0
@@ -599,7 +599,7 @@ def test_on_processing_end_via_attach_dispatcher() -> None:
 
 
 # =============================================================================
-# Dispatcher Protocol and attach_dispatcher Tests
+# attach_dispatcher Tests
 # =============================================================================
 
 

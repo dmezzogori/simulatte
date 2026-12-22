@@ -83,8 +83,7 @@ Every builder also takes:
 | `default_metrics` | `True` | attach the shop floor's `EMACollector` |
 | `collect_workload` | `False` | attach a `CurrentWorkloadCollector` |
 
-`build_immediate_release_system` also takes `collect_time_series` (a `ServerTimeSeries` on each machine) and
-`retain_job_history` (each machine keeps the jobs it processed).
+`build_immediate_release_system` also takes `collect_time_series` (a `ServerTimeSeries` on each machine).
 
 A builder returns a `BuiltSystem`, a named tuple that also unpacks in this order:
 

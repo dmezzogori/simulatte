@@ -62,7 +62,7 @@ Classes in `simulatte.shopfloor`, in the order in which they occur for a job.
 | Type and class | Emitted when | Fields |
 |---|---|---|
 | <a id="shopfloor.entered"></a>`shopfloor.entered`<br>`ShopFloorEntered` | A job enters the shop floor. | `job`, `shopfloor` |
-| <a id="operation.started"></a>`operation.started`<br>`OperationStarted` | An operation starts on its server, after the before-operation hooks and the delivery of materials. | `job`, `server`, `op_index` (int), `processing_time` (float), `planned_end` (float) |
+| <a id="operation.started"></a>`operation.started`<br>`OperationStarted` | An operation starts on its server, after the before-operation hooks. | `job`, `server`, `op_index` (int), `processing_time` (float), `planned_end` (float) |
 | <a id="operation.completed"></a>`operation.completed`<br>`OperationCompleted` | An operation ends, just after the `server.work_credited` of its server. | `job`, `server`, `op_index` (int), `processing_time` (float) |
 | <a id="shopfloor.wip_updated"></a>`shopfloor.wip_updated`<br>`ShopFloorWipUpdated` | The WIP strategy updates the WIP after an operation. | `shopfloor`, `changes` (map from server id to its new WIP) |
 | <a id="job.finished"></a>`job.finished`<br>`JobFinished` | A job completes its last operation. | `job`, `shopfloor`, `makespan` (float), `lateness` (float), `total_queue_time` (float) |

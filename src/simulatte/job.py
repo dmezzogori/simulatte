@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import math
-from abc import ABC, abstractmethod
-from enum import Enum, auto
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from simulatte._wire import wire_float
@@ -19,61 +17,63 @@ if TYPE_CHECKING:  # pragma: no cover
     from simulatte.server import Server
 
 
-class JobType(Enum):
-    """Enumeration of job types in the simulation."""
+class ProductionJob(Entity, kind="job"):
+    """A production order: a product, a routing of servers with a processing time at each, and a due date.
 
-    PRODUCTION = auto()
-
-
-class BaseJob(ABC):
-    """Abstract base class for jobs flowing through the simulation.
-
-    This class defines the common interface and state tracking for all job types.
-    Concrete implementations (e.g. ProductionJob) extend this
-    with type-specific attributes and behavior, and set ``id`` when they attach
-    to the environment's entity registry.
+    :meth:`ShopFloor.add <simulatte.shopfloor.ShopFloor.add>` moves it through its routing and stamps its times.
+    Each job is an entity with id ``job-<n>`` (a per-environment counter).
     """
 
     __slots__ = (
+        "__weakref__",
         "_env",
         "_location",
+        "_op_index",
         "_processing_times",
         "_servers",
+        "_shopfloor_id",
         "created_at",
-        "current_server",
         "done",
         "due_date",
         "finished_at",
         "id",
-        "job_type",
+        "label",
         "priority_policy",
         "psp_exit_at",
-        "release_evaluations",
-        "rework",
         "routing",
         "servers_entry_at",
         "servers_exit_at",
         "sku",
     )
 
-    id: str
+    state_schema: ClassVar[StateSchema] = StateSchema(
+        {
+            "sku": FieldSpec("str"),
+            "routing": FieldSpec("str", collection="list"),
+            "processing_times": FieldSpec("float", collection="list"),
+            "op_index": FieldSpec("int", nullable=True),
+            "location": FieldSpec("str", nullable=True),
+            "due_date": FieldSpec("float"),
+            "created_at": FieldSpec("float"),
+            "finished_at": FieldSpec("float", nullable=True),
+            "shopfloor": FieldSpec("str", nullable=True),
+        }
+    )
 
     def __init__(
         self,
         *,
         env: Environment,
-        job_type: JobType,
         sku: str,
         servers: Sequence[Server],
         processing_times: Sequence[float],
         due_date: SimTime,
         priority_policy: Callable[[Any, Server], float] | None = None,
     ) -> None:
-        """Initialize a base job.
+        """Initialize a production job.
 
         Args:
             env: The simulation environment.
-            job_type: Type of job (e.g. PRODUCTION).
             sku: Stock keeping unit identifier for the job.
             servers: Sequence of servers defining the job's routing.
             processing_times: Processing time at each server (must match servers length).
@@ -82,7 +82,6 @@ class BaseJob(ABC):
         """
         self._env = env
         self.id = None  # ty: ignore[invalid-assignment]  # set by attach; initialized so attach reads no unset slot
-        self.job_type = job_type
         self.sku = sku
         self._servers = servers
         self._processing_times = processing_times
@@ -90,23 +89,42 @@ class BaseJob(ABC):
         self.priority_policy = priority_policy
 
         self.routing: dict[Server, float] = dict(zip(self._servers, self._processing_times, strict=True))
-        self.current_server: Server | None = None
         # Where the job is: null, "psp:<id>", "queue:<server>", "server:<server>", "transit" or "done".
         self._location: str | None = None
+        # Entity state with no other home; it stays null until shop-floor flow events set it.
+        self._op_index: int | None = None
+        self._shopfloor_id: str | None = None
 
-        self.rework = False
         self.done = False
-        self.release_evaluations = 0
-
         self.created_at: float = env.now
         self.psp_exit_at: SimTime | None = None
         self.servers_entry_at: dict[Server, SimTime | None] = dict.fromkeys(self._servers)
         self.servers_exit_at: dict[Server, SimTime | None] = dict.fromkeys(self._servers)
         self.finished_at: SimTime | None = None
+        env.entities.attach(self)
 
-    @abstractmethod
     def __repr__(self) -> str:
-        """Return a string representation of the job."""
+        return f"ProductionJob(id='{self.id}', sku='{self.sku}')"
+
+    def snapshot(self) -> dict[str, Any]:
+        """Current entity state; times are floats and servers are referenced by id.
+
+        Returns:
+            The state, a mapping from field name to value, as events and traces record it.
+        """
+        finished_at = self.finished_at
+        return {
+            "sku": self.sku,
+            "routing": [server.id for server in self._servers],
+            "processing_times": [wire_float(pt) for pt in self._processing_times],
+            "op_index": self._op_index,
+            "location": self._location,
+            "due_date": wire_float(self.due_date),
+            "created_at": wire_float(self.created_at),
+            "finished_at": None if finished_at is None else wire_float(finished_at),
+            "shopfloor": self._shopfloor_id,
+            "label": self.label,
+        }
 
     @property
     def makespan(self) -> float:
@@ -265,26 +283,6 @@ class BaseJob(ABC):
             return self.finished_at - self.due_date
         raise ValueError("Job is not done or missing finish time. Cannot calculate lateness.")
 
-    @property
-    def virtual_lateness(self) -> float:
-        """Projected lateness if the job finished at current simulation time."""
-        return self._env.now - self.due_date
-
-    @property
-    def virtual_tardy(self) -> bool:
-        """True if job would be late if finished at current simulation time."""
-        return self.virtual_lateness > 0
-
-    @property
-    def virtual_early(self) -> bool:
-        """True if job would be early if finished at current simulation time."""
-        return self.virtual_lateness < 0
-
-    @property
-    def virtual_in_window(self) -> bool:
-        """True if current time is within ±7 time units of due date."""
-        return self.would_be_finished_in_due_date_window(allowance=7)
-
     def is_finished_in_due_date_window(self, window_size: float = 7) -> bool:
         """Check if the completed job finished within the due date window.
 
@@ -358,115 +356,3 @@ class BaseJob(ABC):
         if self.priority_policy is not None:
             return self.priority_policy(self, server)
         return 0
-
-    def would_be_finished_in_due_date_window(self, allowance: float = 7) -> bool:
-        """Check if current simulation time falls within the due date window.
-
-        Args:
-            allowance: Allowable deviation from due date (±allowance).
-
-        Returns:
-            True if current time is within [due_date - allowance, due_date + allowance].
-        """
-        return self.due_date - allowance <= self._env.now <= self.due_date + allowance
-
-
-class ProductionJob(BaseJob, Entity, kind="job"):
-    """A production job that flows through servers with optional material requirements.
-
-    Production jobs represent manufacturing orders that require processing at one or more
-    servers. They can optionally specify material requirements that must be delivered
-    before processing can begin at each operation. Each job is an entity with id
-    ``job-<n>`` (a per-environment counter).
-    """
-
-    __slots__ = ("__weakref__", "_op_index", "_shopfloor_id", "label", "material_requirements")
-
-    state_schema: ClassVar[StateSchema] = StateSchema(
-        {
-            "sku": FieldSpec("str"),
-            "routing": FieldSpec("str", collection="list"),
-            "processing_times": FieldSpec("float", collection="list"),
-            "op_index": FieldSpec("int", nullable=True),
-            "location": FieldSpec("str", nullable=True),
-            "due_date": FieldSpec("float"),
-            "created_at": FieldSpec("float"),
-            "finished_at": FieldSpec("float", nullable=True),
-            "shopfloor": FieldSpec("str", nullable=True),
-        }
-    )
-
-    def __init__(
-        self,
-        *,
-        env: Environment,
-        sku: str,
-        servers: Sequence[Server],
-        processing_times: Sequence[float],
-        due_date: SimTime,
-        priority_policy: Callable[[Any, Server], float] | None = None,
-        material_requirements: dict[int, dict[str, int]] | None = None,
-    ) -> None:
-        """Initialize a production job.
-
-        Args:
-            env: The simulation environment.
-            sku: Job SKU identifier.
-            servers: Sequence of servers in the job's routing.
-            processing_times: Processing time at each server.
-            due_date: Target completion time.
-            priority_policy: Optional function to compute priority at each server.
-            material_requirements: Optional mapping from operation index to required
-                materials. Format: {op_index: {product_name: quantity}}.
-                Example: {0: {"steel": 2, "bolts": 10}} means operation 0 requires
-                2 units of steel and 10 bolts to be delivered before processing.
-        """
-        super().__init__(
-            env=env,
-            job_type=JobType.PRODUCTION,
-            sku=sku,
-            servers=servers,
-            processing_times=processing_times,
-            due_date=due_date,
-            priority_policy=priority_policy,
-        )
-        self.material_requirements = material_requirements or {}
-        # Entity state with no other home; it stays null until shop-floor flow events set it.
-        self._op_index: int | None = None
-        self._shopfloor_id: str | None = None
-        env.entities.attach(self)
-
-    def __repr__(self) -> str:
-        return f"ProductionJob(id='{self.id}', sku='{self.sku}')"
-
-    def snapshot(self) -> dict[str, Any]:
-        """Current entity state; times are floats and servers are referenced by id.
-
-        Returns:
-            The state, a mapping from field name to value, as events and traces record it.
-        """
-        finished_at = self.finished_at
-        return {
-            "sku": self.sku,
-            "routing": [server.id for server in self._servers],
-            "processing_times": [wire_float(pt) for pt in self._processing_times],
-            "op_index": self._op_index,
-            "location": self._location,
-            "due_date": wire_float(self.due_date),
-            "created_at": wire_float(self.created_at),
-            "finished_at": None if finished_at is None else wire_float(finished_at),
-            "shopfloor": self._shopfloor_id,
-            "label": self.label,
-        }
-
-    def get_materials_for_operation(self, op_index: int) -> dict[str, int]:
-        """Get material requirements for a specific operation.
-
-        Args:
-            op_index: The operation index (0-based).
-
-        Returns:
-            Dictionary mapping product names to required quantities,
-            or empty dict if no materials required.
-        """
-        return self.material_requirements.get(op_index, {})

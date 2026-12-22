@@ -24,12 +24,12 @@ from simulatte.collectors import CurrentWorkloadCollector, ServerTimeSeries
 from simulatte.distributions import (
     Distribution,
     Exponential,
+    FlowShopRouting,
+    GeneralFlowShopRouting,
+    PureJobShopRouting,
     TruncatedErlang,
     Uniform,
     arrival_rate_for_utilization,
-    general_flow_shop_routing,
-    pure_flow_shop_routing,
-    pure_job_shop_routing,
     twk_due_date,
 )
 from simulatte.router import Router
@@ -54,9 +54,9 @@ class ShopType(Enum):
 
 
 _ROUTING = {
-    ShopType.PJS: pure_job_shop_routing,
-    ShopType.GFS: general_flow_shop_routing,
-    ShopType.PFS: pure_flow_shop_routing,
+    ShopType.PJS: PureJobShopRouting,
+    ShopType.GFS: GeneralFlowShopRouting,
+    ShopType.PFS: FlowShopRouting,
 }
 
 _DEFAULT_SERVICE_TIME = TruncatedErlang(rate=2.0, shape=2, max_value=4.0)
@@ -310,7 +310,6 @@ class Scenario:
         default_metrics: bool = True,
         collect_workload: bool = False,
         collect_time_series: bool = False,
-        retain_job_history: bool = False,
     ) -> tuple[ShopFloor, tuple[Server, ...]]:
         """Create the ShopFloor and ``n_servers`` single-capacity servers.
 
@@ -325,21 +324,13 @@ class Scenario:
             default_metrics: Attach the shop floor's default EMA collector.
             collect_workload: Attach a :class:`~simulatte.collectors.CurrentWorkloadCollector` to the shop floor.
             collect_time_series: Attach a :class:`~simulatte.collectors.ServerTimeSeries` to each server.
-            retain_job_history: Servers keep references to the jobs they completed.
 
         Returns:
             The shop floor and its servers.
         """
         shop_floor = ShopFloor(env=env, name=f"{prefix}shopfloor", default_metrics=default_metrics)
         servers = tuple(
-            Server(
-                env=env,
-                capacity=1,
-                shopfloor=shop_floor,
-                retain_job_history=retain_job_history,
-                name=f"{prefix}wc-{i}",
-            )
-            for i in range(self.n_servers)
+            Server(env=env, capacity=1, shopfloor=shop_floor, name=f"{prefix}wc-{i}") for i in range(self.n_servers)
         )
         if collect_workload:
             CurrentWorkloadCollector(shop_floor).attach(env)

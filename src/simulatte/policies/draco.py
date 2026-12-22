@@ -16,7 +16,7 @@ dispatching component — see ``simulatte.dispatching_rules.Focus``.
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from simulatte.dispatching_rules.focus import Focus, FocusContext, _StateMemo
 from simulatte.dispatching_rules.work_content import _next_server_after
@@ -24,7 +24,7 @@ from simulatte.policies.events import emit_decision
 from simulatte.policies.starvation_avoidance import starvation_avoidance
 
 if TYPE_CHECKING:  # pragma: no cover
-    from simulatte.job import BaseJob, ProductionJob
+    from simulatte.job import ProductionJob
     from simulatte.psp import PreShopPool
     from simulatte.router import Router
     from simulatte.server import Server
@@ -163,7 +163,7 @@ class Draco:
 
     # ----- Public API -----
 
-    def priority_policy(self, job: BaseJob, server: Server) -> float:
+    def priority_policy(self, job: ProductionJob, server: Server) -> float:
         """Return the priority of a queued job at a server (lower is served first); the router's priority policy.
 
         The job DRACO has chosen at the server is pinned with ``-inf`` until the server's next decision. Any
@@ -213,7 +213,7 @@ class Draco:
         # are consistent at this single instant.
         ctx, wip = self._ctx_memo.get(now), self._count_wip()
 
-        scores: dict[BaseJob, float] = {
+        scores: dict[ProductionJob, float] = {
             j: self._full_score(j, server_k, ctx, now, wip, in_psp=False) for j in server_k.queueing_jobs
         }
         pool_jobs = psp.jobs_starting_at(server_k) if psp is not None else []
@@ -224,9 +224,8 @@ class Draco:
 
         # The decision is authoritative: force-pin the winner at server_k so
         # the imminent Release event's sort_queue cannot put a different job at
-        # queue[0]. Queue requests and the pool both carry ProductionJob, so
-        # the cast is safe.
-        winner = cast("ProductionJob", max(scores, key=scores.__getitem__))
+        # queue[0].
+        winner = max(scores, key=scores.__getitem__)
         self._forced_at_server[server_k] = winner
         env = self._shopfloor.env
         emit_decision(env, self, winner, "force_pin")
@@ -272,7 +271,7 @@ class Draco:
             return self.loop_target[(server_k, server_u)]
         return self.loop_target
 
-    def _authorization_impact(self, job: BaseJob, server_k: Server) -> float:
+    def _authorization_impact(self, job: ProductionJob, server_k: Server) -> float:
         """The authorization impact ``A(i, k)``.
 
         Returns 1 when *server_k* is the last operation in *job*'s
@@ -290,7 +289,7 @@ class Draco:
 
     def _full_score(
         self,
-        job: BaseJob,
+        job: ProductionJob,
         server: Server,
         ctx: FocusContext,
         now: float,
@@ -307,7 +306,7 @@ class Draco:
         d_impact = self.focus.score(job, server, ctx, now)
         return self.wR * ro_r + self.wA * a_impact + self.wD * d_impact
 
-    def _queue_side_score(self, job: BaseJob, server: Server) -> float:
+    def _queue_side_score(self, job: ProductionJob, server: Server) -> float:
         """Queue-side DRACO total impact (``R = ro^Q``).
 
         Within a single synchronous sort pass the shop state is frozen, so the

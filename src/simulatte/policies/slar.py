@@ -11,7 +11,7 @@ from simulatte.policies.starvation_avoidance import starvation_avoidance
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Callable
 
-    from simulatte.job import BaseJob, ProductionJob
+    from simulatte.job import ProductionJob
     from simulatte.psp import PreShopPool
     from simulatte.router import Router
     from simulatte.server import Server
@@ -89,7 +89,7 @@ class Slar:
         self.router = router
         self.allowance_factor = allowance_factor
 
-        self._pst: Callable[[BaseJob, Server], float] = planned_slack_time(allowance=allowance_factor)
+        self._pst: Callable[[ProductionJob, Server], float] = planned_slack_time(allowance=allowance_factor)
         router.priority_policies = self._pst
         shopfloor.on_processing_end(self._consider_release)
         psp.on_arrival(starvation_avoidance)

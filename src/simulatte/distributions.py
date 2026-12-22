@@ -1,7 +1,6 @@
-"""Utility distributions and statistics for jobshop simulations.
+"""Distributions for jobshop simulations: service times, arrivals, due dates and routings.
 
-This module provides probability distributions for job routing and service times,
-as well as online statistics computation for simulation metrics.
+It also has the arrival rate that gives a target utilization and the total-work-content due-date rule.
 """
 
 from __future__ import annotations
@@ -426,42 +425,6 @@ class FlowShopRouting(_Routing):
         return lambda: routing
 
 
-def pure_job_shop_routing(servers: Sequence[Server]) -> PureJobShopRouting:
-    """Return the Pure Job Shop routing description over ``servers``; see :class:`PureJobShopRouting`.
-
-    Args:
-        servers: The servers, in the order that defines their machine index.
-
-    Returns:
-        The routing description.
-    """
-    return PureJobShopRouting(tuple(servers))
-
-
-def general_flow_shop_routing(servers: Sequence[Server]) -> GeneralFlowShopRouting:
-    """Return the General Flow Shop routing description over ``servers``; see :class:`GeneralFlowShopRouting`.
-
-    Args:
-        servers: The servers, in the order that defines their machine index.
-
-    Returns:
-        The routing description.
-    """
-    return GeneralFlowShopRouting(tuple(servers))
-
-
-def pure_flow_shop_routing(servers: Sequence[Server]) -> FlowShopRouting:
-    """Return the Pure Flow Shop routing description over ``servers``; see :class:`FlowShopRouting`.
-
-    Args:
-        servers: The servers, in the order that defines their machine index.
-
-    Returns:
-        The routing description.
-    """
-    return FlowShopRouting(tuple(servers))
-
-
 def arrival_rate_for_utilization(
     target_utilization: float,
     *,
@@ -543,68 +506,3 @@ def twk_due_date(allowance_factor: float) -> Callable[[Sequence[float]], float]:
         return allowance_factor * math.fsum(processing_times)
 
     return rule
-
-
-class RunningStats:
-    """Compute running mean, variance, and standard deviation using Welford's algorithm.
-
-    Welford's algorithm maintains numerical stability by avoiding catastrophic
-    cancellation that occurs when computing variance via the naive formula
-    (sum of squares minus squared sum). This is especially important for
-    simulations with many observations or values of similar magnitude.
-
-    Attributes:
-        n: Number of observations added.
-        mean: Current running mean of all observations.
-        M2: Sum of squared differences from the mean (internal state).
-
-    Example:
-        >>> from simulatte.distributions import RunningStats
-        >>> stats = RunningStats()
-        >>> for value in [2.0, 4.0, 6.0]:
-        ...     stats.update(value)
-        >>> stats.mean
-        4.0
-        >>> stats.std
-        2.0
-    """
-
-    def __init__(self) -> None:
-        """Initialize statistics counters to zero."""
-        self.n = 0
-        self.mean = 0.0
-        self.M2 = 0.0
-
-    def update(self, x: float) -> None:
-        """Add a new observation and update running statistics.
-
-        Args:
-            x: The new value to incorporate into the statistics.
-        """
-        self.n += 1
-        delta = x - self.mean
-        self.mean += delta / self.n
-        delta2 = x - self.mean
-        self.M2 += delta * delta2
-
-    @property
-    def variance(self) -> float:
-        """Sample variance using Bessel's correction (n-1 denominator)."""
-        return self.M2 / (self.n - 1) if self.n > 1 else 0.0
-
-    @property
-    def std(self) -> float:
-        """Sample standard deviation (square root of variance)."""
-        return self.variance**0.5
-
-    def z_norm(self, x: float) -> float:
-        """Compute the z-score (standard score) for a given value.
-
-        Args:
-            x: The value to normalize.
-
-        Returns:
-            The z-score (x - mean) / std, or 0.0 if insufficient data
-            or zero standard deviation.
-        """
-        return (x - self.mean) / self.std if self.n > 1 and self.std > 0 else 0.0

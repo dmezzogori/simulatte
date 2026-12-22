@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Callable
 
-    from simulatte.job import BaseJob
+    from simulatte.job import ProductionJob
     from simulatte.server import Server
 
 
@@ -23,8 +23,8 @@ def apparent_tardiness_cost(
     lookahead: float,
     *,
     avg_processing: float | None = None,
-    weight: Callable[[BaseJob], float] | None = None,
-) -> Callable[[BaseJob, Server], float]:
+    weight: Callable[[ProductionJob], float] | None = None,
+) -> Callable[[ProductionJob, Server], float]:
     """Build an Apparent Tardiness Cost (ATC) dispatching rule.
 
     Priority index (Vepsäläinen & Morton 1987):
@@ -68,7 +68,7 @@ def apparent_tardiness_cost(
         msg = f"avg_processing must be > 0, got {avg_processing}"
         raise ValueError(msg)
 
-    def _atc(job: BaseJob, server: Server) -> float:
+    def _atc(job: ProductionJob, server: Server) -> float:
         p = job.routing[server]
         if p <= 0:
             return float("-inf")
@@ -90,8 +90,8 @@ def apparent_tardiness_cost(
 def cost_over_time(
     lookahead: float,
     *,
-    weight: Callable[[BaseJob], float] | None = None,
-) -> Callable[[BaseJob, Server], float]:
+    weight: Callable[[ProductionJob], float] | None = None,
+) -> Callable[[ProductionJob, Server], float]:
     """Build a Cost Over Time (COVERT) dispatching rule.
 
     Priority index:
@@ -129,7 +129,7 @@ def cost_over_time(
         msg = f"lookahead must be > 0, got {lookahead}"
         raise ValueError(msg)
 
-    def _covert(job: BaseJob, server: Server) -> float:
+    def _covert(job: ProductionJob, server: Server) -> float:
         p = job.routing[server]
         if p <= 0:
             return float("-inf")

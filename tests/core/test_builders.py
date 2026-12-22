@@ -60,7 +60,6 @@ class TestBuildImmediateReleaseSystem:
             env=env,
             scenario=Scenario(n_servers=2, arrival_rate=0.5),
             collect_time_series=True,
-            retain_job_history=True,
         )
 
         assert psp is None
@@ -68,8 +67,6 @@ class TestBuildImmediateReleaseSystem:
         # One ServerTimeSeries per server
         series = [c for c in env.collectors if isinstance(c, ServerTimeSeries)]
         assert [c.scope for c in series] == list(servers)
-        # Verify job history retention is enabled
-        assert servers[0]._jobs is not None
 
 
 class TestPullSystemBuilders:

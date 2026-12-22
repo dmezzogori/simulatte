@@ -28,12 +28,6 @@ The parts of a production system. The [builders](utilities.md#builders) wire the
 
 ::: simulatte.job.ProductionJob
 
-::: simulatte.job.BaseJob
-
-::: simulatte.job.JobType
-    options:
-      show_if_no_docstring: true
-
 ::: simulatte.router.Router
 
 ::: simulatte.psp.PreShopPool
@@ -41,20 +35,15 @@ The parts of a production system. The [builders](utilities.md#builders) wire the
 
 ## Extension points
 
-What you pass to a `ShopFloor` to change how it counts work in process, what happens around an operation and
-how materials are supplied.
+What you pass to a `ShopFloor` to change how it counts work in process and what happens around an operation.
 
 ::: simulatte.shopfloor.OperationHook
-
-::: simulatte.shopfloor.Dispatcher
 
 ::: simulatte.shopfloor.WIPStrategy
 
 ::: simulatte.shopfloor.StandardWIPStrategy
 
 ::: simulatte.shopfloor.CorrectedWIPStrategy
-
-::: simulatte.shopfloor.MaterialCoordinator
 
 
 ## Run failures

@@ -11,14 +11,13 @@ from simulatte.distributions import (
     Distribution,
     Erlang,
     Exponential,
+    FlowShopRouting,
+    GeneralFlowShopRouting,
     LogNormal,
-    RunningStats,
+    PureJobShopRouting,
     TruncatedErlang,
     Uniform,
     arrival_rate_for_utilization,
-    general_flow_shop_routing,
-    pure_flow_shop_routing,
-    pure_job_shop_routing,
     twk_due_date,
 )
 from simulatte.environment import Environment
@@ -31,7 +30,7 @@ def test_pure_job_shop_routing_returns_subset() -> None:
     sf = ShopFloor(env=env)
     servers = [Server(env=env, capacity=1, shopfloor=sf) for _ in range(5)]
 
-    routing = pure_job_shop_routing(servers).sampler(random.Random(42))
+    routing = PureJobShopRouting(servers).sampler(random.Random(42))
     result = routing()
 
     assert 1 <= len(result) <= len(servers)
@@ -43,7 +42,7 @@ def test_pure_job_shop_routing_different_results_with_different_seeds() -> None:
     sf = ShopFloor(env=env)
     servers = [Server(env=env, capacity=1, shopfloor=sf) for _ in range(10)]
 
-    description = pure_job_shop_routing(servers)
+    description = PureJobShopRouting(servers)
 
     assert description.sampler(random.Random(1))() == [servers[9], servers[1], servers[4]]
     assert description.sampler(random.Random(2))() == [servers[1]]
@@ -54,7 +53,7 @@ def test_pure_flow_shop_routing_visits_all_servers_in_fixed_order() -> None:
     sf = ShopFloor(env=env)
     servers = [Server(env=env, capacity=1, shopfloor=sf) for _ in range(6)]
 
-    description = pure_flow_shop_routing(servers)
+    description = FlowShopRouting(servers)
 
     # Every job visits ALL servers in the same fixed (directed) sequence,
     # independent of the RNG state.
@@ -71,7 +70,7 @@ def test_general_flow_shop_routing_is_a_directed_subset() -> None:
     sf = ShopFloor(env=env)
     servers = [Server(env=env, capacity=1, shopfloor=sf) for _ in range(6)]
 
-    routing = general_flow_shop_routing(servers).sampler(random.Random(42))
+    routing = GeneralFlowShopRouting(servers).sampler(random.Random(42))
 
     for _ in range(100):
         result = list(routing())
@@ -90,7 +89,7 @@ def test_general_flow_shop_routing_varies_length_across_seeds() -> None:
     sf = ShopFloor(env=env)
     servers = [Server(env=env, capacity=1, shopfloor=sf) for _ in range(6)]
 
-    routing = general_flow_shop_routing(servers).sampler(random.Random(1))
+    routing = GeneralFlowShopRouting(servers).sampler(random.Random(1))
 
     # Same underlying draw as the pure job shop, but sorted into a flow:
     # seed 1 over 6 servers must yield a strictly ascending index sequence.
@@ -126,57 +125,6 @@ def test_arrival_rate_for_utilization_respects_processing_time_mean() -> None:
     base = arrival_rate_for_utilization(0.9, n_servers=6, mean_routing_length=3.5, mean_processing_time=1.0)
     faster = arrival_rate_for_utilization(0.9, n_servers=6, mean_routing_length=3.5, mean_processing_time=0.5)
     assert faster == pytest.approx(2 * base)
-
-
-def test_running_stats_empty() -> None:
-    stats = RunningStats()
-    assert stats.n == 0
-    assert stats.mean == 0.0
-    assert stats.variance == 0.0
-    assert stats.std == 0.0
-    assert stats.z_norm(5.0) == 0.0
-
-
-def test_running_stats_single_value() -> None:
-    stats = RunningStats()
-    stats.update(10.0)
-
-    assert stats.n == 1
-    assert stats.mean == 10.0
-    assert stats.variance == 0.0  # undefined with n=1, returns 0
-    assert stats.std == 0.0
-    assert stats.z_norm(10.0) == 0.0  # std is 0, so z_norm returns 0
-
-
-def test_running_stats_multiple_values() -> None:
-    stats = RunningStats()
-    values = [2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]
-    for v in values:
-        stats.update(v)
-
-    assert stats.n == 8
-    assert stats.mean == pytest.approx(5.0)
-    # Sample variance = sum((x - mean)^2) / (n-1) = 32 / 7 ≈ 4.571
-    assert stats.variance == pytest.approx(4.571428571, rel=1e-3)
-    assert stats.std == pytest.approx(2.138, rel=1e-2)
-
-
-def test_running_stats_z_norm() -> None:
-    stats = RunningStats()
-    # Add values with known mean=5, std=2
-    for v in [3.0, 5.0, 7.0]:
-        stats.update(v)
-
-    # mean = 5, variance = 4, std = 2
-    assert stats.mean == pytest.approx(5.0)
-    assert stats.std == pytest.approx(2.0)
-
-    # z_norm(7) = (7 - 5) / 2 = 1.0
-    assert stats.z_norm(7.0) == pytest.approx(1.0)
-    # z_norm(3) = (3 - 5) / 2 = -1.0
-    assert stats.z_norm(3.0) == pytest.approx(-1.0)
-    # z_norm(5) = (5 - 5) / 2 = 0.0
-    assert stats.z_norm(5.0) == pytest.approx(0.0)
 
 
 def _empirical_mean(dist: Distribution, n: int = 50_000) -> float:
