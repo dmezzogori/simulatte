@@ -1,6 +1,7 @@
 """Watcher orchestration coalesces changes without losing captured-byte fences."""
 
 import asyncio
+from dataclasses import replace
 import threading
 
 import pytest
@@ -510,5 +511,9 @@ def test_experiment_changes_notify_without_refresh_or_layout_observation(tmp_pat
         assert notified == [change]
         assert monitor._pending is None and not monitor._wake.is_set()
         assert owner.state == state
-        assert ProjectMonitor.observe_experiments(monitor, change) is None
+        coordinator.events()
+        ProjectMonitor.observe_experiments(monitor, replace(change, experiments=("one.experiment.json",)))
+        assert [(event["type"], event["body"]) for event in coordinator.events()] == [
+            ("experiments_changed", {"paths": ["one.experiment.json"]})
+        ]
         monitor.close()

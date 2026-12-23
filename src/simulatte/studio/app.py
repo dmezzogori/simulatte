@@ -346,78 +346,95 @@ class StudioServer(LocalServer):
             }
 
     async def _pump(self):
-        co = self.coordinator
+        """Pass the coordinator's events on to the browsers until the server stops.
+
+        An event that fails on the way is reported to them as an ``error``, and the loop goes on.
+        """
         while True:
-            events = co.events()
-            changed = False
-            slots_changed = False
-            for event in events:
-                kind, body, key = event["type"], event["body"], event["key"]
-                slot = INTERACTIVE
-                if key is None:
-                    current = await asyncio.to_thread(co.store.current_revision)
-                    revision = None if current is None else asdict(current)
-                else:
-                    origin = await asyncio.to_thread(self._attempt_origin, key)
-                    if origin is None:
-                        continue
-                    revision, slot = origin
-                if kind in ("experiment_state", "experiment_progress"):
-                    slots_changed = slots_changed or kind == "experiment_progress"
-                    state = await asyncio.to_thread(self._run_state, body)
-                    if state is not None:
-                        changed = True
-                        self.hub.notify("experiment_state", state, revision=revision)
-                    if kind == "experiment_progress":
-                        self.hub.notify(kind, self._body(body), revision=revision, run_id=body["run_id"])
-                    continue
-                if kind == "slot_state":  # A slot backing off from an unreachable worker.
-                    slots_changed = True
-                    continue
-                if kind == "replay_state":
-                    changed = slots_changed = True
-                    self.hub.notify(kind, body, revision=revision, key=key)
-                    continue
-                if slot != INTERACTIVE:
-                    # The state and progress of replications and replays reach clients as experiment and replay
-                    # notifications, and their traces can be opened once committed. Only their errors are passed on.
-                    if kind in ("diagnostics", "cleanup_error"):
-                        body = {"kind": kind, **body, "slot": slot}
-                        self.hub.notify("error", self._body(body), revision=revision, key=key)
-                    slots_changed = slots_changed or kind in _RUN_STATES
-                    continue
-                if kind == "trace_available":
-                    body = {
-                        **body,
-                        "attempt": key["attempt_id"],
-                        "url": f"/api/prefix/{key['attempt_id']}/{body['generation']}",
-                    }
-                elif kind == "heartbeat":
-                    kind = "progress"
-                    self.progress = {"attempt_id": key["attempt_id"], "body": body}
-                elif kind == "model_info":
-                    metadata = await asyncio.to_thread(read_document, body["document"], "model-info")
-                    body = {"metadata": self.references.put(metadata)}
-                elif kind in _RUN_STATES:
-                    body = {"status": "succeeded" if kind == "result" else kind, "details": body}
-                    kind = "run_state"
-                elif kind == "resync" or kind == "studio_state":
-                    changed = True
-                    continue
-                elif kind in ("diagnostics", "cleanup_error"):
-                    body = {"kind": kind, **body}
-                    kind = "error"
-                self.hub.notify(kind, self._body(body), revision=revision, key=key)
-                changed = changed or kind not in ("progress", "trace_available")
-            if slots_changed and self.hub.connections:
-                workers = await asyncio.to_thread(self.experiments.workers)
-                self.hub.notify("workers_state", self._body(workers))
-            if changed and self.hub.connections:
-                peers = tuple(self.hub.connections)
-                state = await self.state()
-                for peer in peers:
-                    self.hub.send(peer, "state", state)
+            outdated = set()
+            for event in self.coordinator.events():
+                try:
+                    outdated |= await self._announce(event)
+                except Exception as error:
+                    self._report(error)
+                    outdated.add("state")
+            try:
+                await self._refresh(outdated)
+            except Exception as error:
+                self._report(error)
             await asyncio.sleep(0.05)
+
+    def _report(self, error):
+        self.hub.notify("error", {"kind": "studio", "message": f"{type(error).__name__}: {error}"[:4096]})
+
+    async def _refresh(self, outdated):
+        if not self.hub.connections:
+            return
+        if "workers" in outdated:
+            workers = await asyncio.to_thread(self.experiments.workers)
+            self.hub.notify("workers_state", self._body(workers))
+        if "state" in outdated:
+            peers = tuple(self.hub.connections)
+            state = await self.state()
+            for peer in peers:
+                self.hub.send(peer, "state", state)
+
+    async def _announce(self, event):
+        """Notify the browsers of one event; the set names what is outdated after it: ``state``, ``workers``."""
+        co = self.coordinator
+        kind, body, key = event["type"], event["body"], event["key"]
+        slot = INTERACTIVE
+        if key is None:
+            current = await asyncio.to_thread(co.store.current_revision)
+            revision = None if current is None else asdict(current)
+        else:
+            origin = await asyncio.to_thread(self._attempt_origin, key)
+            if origin is None:
+                return set()
+            revision, slot = origin
+        if kind in ("experiment_state", "experiment_progress"):
+            outdated = {"workers"} if kind == "experiment_progress" else set()
+            state = await asyncio.to_thread(self._run_state, body)
+            if state is not None:
+                outdated.add("state")
+                self.hub.notify("experiment_state", state, revision=revision)
+            if kind == "experiment_progress":
+                self.hub.notify(kind, self._body(body), revision=revision, run_id=body["run_id"])
+            return outdated
+        if kind == "slot_state":  # A slot backing off from an unreachable worker.
+            return {"workers"}
+        if kind == "replay_state":
+            self.hub.notify(kind, body, revision=revision, key=key)
+            return {"state", "workers"}
+        if slot != INTERACTIVE:
+            # The state and progress of replications and replays reach clients as experiment and replay
+            # notifications, and their traces can be opened once committed. Only their errors are passed on.
+            if kind in ("diagnostics", "cleanup_error"):
+                body = {"kind": kind, **body, "slot": slot}
+                self.hub.notify("error", self._body(body), revision=revision, key=key)
+            return {"workers"} if kind in _RUN_STATES else set()
+        if kind == "trace_available":
+            body = {
+                **body,
+                "attempt": key["attempt_id"],
+                "url": f"/api/prefix/{key['attempt_id']}/{body['generation']}",
+            }
+        elif kind == "heartbeat":
+            kind = "progress"
+            self.progress = {"attempt_id": key["attempt_id"], "body": body}
+        elif kind == "model_info":
+            metadata = await asyncio.to_thread(read_document, body["document"], "model-info")
+            body = {"metadata": self.references.put(metadata)}
+        elif kind in _RUN_STATES:
+            body = {"status": "succeeded" if kind == "result" else kind, "details": body}
+            kind = "run_state"
+        elif kind == "resync" or kind == "studio_state":
+            return {"state"}
+        elif kind in ("diagnostics", "cleanup_error"):
+            body = {"kind": kind, **body}
+            kind = "error"
+        self.hub.notify(kind, self._body(body), revision=revision, key=key)
+        return set() if kind in ("progress", "trace_available") else {"state"}
 
     def _run_state(self, event):
         """The ``experiment_state`` of a command or progress event whose run status was not announced yet."""
