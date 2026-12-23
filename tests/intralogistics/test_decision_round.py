@@ -634,16 +634,25 @@ def test_a_vehicle_left_idle_on_a_service_node_fails_the_round_when_the_controll
     )
 
 
-@pytest.mark.parametrize("late", [False, True])
-def test_a_vehicle_left_idle_at_a_buffer_fails_the_round_whenever_the_buffer_was_built(late: bool) -> None:
+@pytest.mark.parametrize("moment", ["before", "activating", "after"])
+def test_a_vehicle_left_idle_at_a_buffer_fails_the_round_whenever_the_buffer_was_built(moment: str) -> None:
     w, c = coordinated(
         Controller(rest=Scripted(Trigger.VEHICLE_IDLE)),
         agv_type=builder_type(length=0.0),
         controller=reserving,
-        activate=late,
+        activate=moment == "after",
     )
-    buffer = Buffer(env=w.env, name="C", node=w.env.layout.node("N3"), capacity=1)
+    built: list[Buffer] = []
+
+    def build() -> None:
+        built.append(Buffer(env=w.env, name="C", node=w.env.layout.node("N3"), capacity=1))
+
+    if moment == "activating":
+        w.env.on_activate(build)
+    else:
+        build()
     w.env.activate()
+    (buffer,) = built
     w.fleet.assign(pallets(w)[0], buffer.positions[0], w.agvs["vehicle-0"])
     caught = fails(w)
     assert (caught.diagnosis.slot, caught.diagnosis.rule) == ("rest", "stay_on_service_node")
