@@ -14,30 +14,15 @@ from simulatte.intralogistics.parking import ParkingArea
 from simulatte.intralogistics.policies import NearestIdle, NearestParking
 from simulatte.intralogistics.routing import FastestRouter
 from simulatte.intralogistics.sku import SKU
-from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.layout import NodeRef
 from tests.intralogistics.test_resource_events import FullReplay
 from tests.intralogistics.traffic_support import declare
 
 
 @pytest.fixture
-def env() -> Environment:
-    return Environment()
-
-
-@pytest.fixture
 def parking_node(env: Environment) -> NodeRef:
     """The node ``PARK`` at the origin, declared as the network of `env`'s layout."""
     return declare(env, LayoutGraph([Node(id="PARK", x=0.0, y=0.0)], [])).ref("PARK")
-
-
-@pytest.fixture
-def agv_type() -> AGVType:
-    return AGVType(
-        name="test-agv",
-        speed_profile=TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0),
-        battery_capacity=100.0,
-    )
 
 
 def _make_agv(env: Environment, agv_type: AGVType, agv_id: str | None = None) -> AGV:
