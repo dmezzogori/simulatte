@@ -346,6 +346,17 @@ CASES = [
 ]
 
 
+@pytest.mark.parametrize("late", [False, True])
+def test_no_vehicle_is_sent_to_rest_at_a_buffer_whenever_it_was_built(late: bool) -> None:
+    """Built before or after activation, a buffer makes its node a service node of the fleet."""
+    w = line_world(activate=late)
+    buffer = Buffer(env=w.env, name="C", node=w.env.layout.node("N3"), capacity=1)
+    w.env.activate()
+    assert w.fleet.service_nodes == {w.source.node, w.sink.node, buffer.node}
+    with pytest.raises(InvalidDecision, match="^target_is_service_node: N3 is a service node"):
+        w.fleet.send(w.agvs[v0], buffer.node, "rest")
+
+
 def test_the_cases_cover_every_rule_of_the_commands() -> None:
     rules = {case.rule for case in CASES} - {"test_refused", "test_walled"}
     fleet_rules = set(control._FLEET_RULES)

@@ -262,7 +262,7 @@ class Fleet(Entity, kind="fleet"):
     @property
     def service_nodes(self) -> frozenset[Node]:
         """The nodes on which no vehicle may rest: its stations' nodes and the ``service_nodes()`` of every entity
-        of the environment that defines it (the holders), computed at activation."""
+        of the environment that defines it (the holders), found at activation; a buffer built later adds its node."""
         nodes = self._service_nodes
         return self._find_service_nodes() if nodes is None else nodes
 

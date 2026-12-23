@@ -645,6 +645,22 @@ def test_a_vehicle_left_idle_on_a_service_node_fails_the_round_when_the_controll
     )
 
 
+@pytest.mark.parametrize("late", [False, True])
+def test_a_vehicle_left_idle_at_a_buffer_fails_the_round_whenever_the_buffer_was_built(late: bool) -> None:
+    w, c = coordinated(
+        Controller(rest=Scripted(Trigger.VEHICLE_IDLE)),
+        agv_type=builder_type(length=0.0),
+        controller=reserving,
+        activate=late,
+    )
+    buffer = Buffer(env=w.env, name="C", node=w.env.layout.node("N3"), capacity=1)
+    w.env.activate()
+    w.fleet.assign(pallets(w)[0], buffer.positions[0], w.agvs["vehicle-0"])
+    caught = failure(w)
+    assert (caught.diagnosis.slot, caught.diagnosis.rule) == ("rest", "stay_on_service_node")
+    assert w.agvs["vehicle-0"].current_node == buffer.node and c.view.on_service_node(w.agvs["vehicle-0"])
+
+
 def test_without_a_rest_slot_a_vehicle_may_stay_on_a_service_node() -> None:
     w, _ = coordinated(Controller(), agv_type=builder_type(length=0.0), controller=reserving)
     w.fleet.assign(pallets(w)[0], w.sink.positions[0], w.agvs["vehicle-0"])
