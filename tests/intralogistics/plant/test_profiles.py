@@ -27,7 +27,7 @@ from simulatte.intralogistics.plant.profiles import (
     observed_summary,
 )
 from simulatte.intralogistics.plant.sizing import size
-from tests.intralogistics.plant.support import sr01_config
+from tests.intralogistics.plant.support import CountingStream, ScriptedStream, sr01_config
 
 X06 = {"abs": 1e-12, "rel": 1e-12}
 
@@ -59,29 +59,6 @@ def master(*ids: str) -> tuple[SkuRecord, ...]:
 
 def order(sequence: int, composition: tuple[tuple[str, int], ...], profile: int | None = None) -> Order:
     return Order(sequence, 0.0, composition, 0.0, 0.0, 0.0, profile)
-
-
-class Counting(random.Random):
-    """A stream that counts its calls of ``random()`` (the gamma and binomial draws call it too)."""
-
-    def __init__(self, seed: int) -> None:
-        super().__init__(seed)
-        self.count = 0
-
-    def random(self) -> float:
-        self.count += 1
-        return super().random()
-
-
-class Scripted(random.Random):
-    """A stream whose ``random()`` returns the scripted values in turn."""
-
-    def __init__(self, *values: float) -> None:
-        super().__init__(0)
-        self.values = list(values)
-
-    def random(self) -> float:
-        return self.values.pop(0)
 
 
 # --- profiles ---------------------------------------------------------------------------------------------------------
@@ -318,7 +295,7 @@ def test_the_composer_matches_its_summaries(Q: int) -> None:
 def test_a_profile_of_one_sku_draws_once_per_order() -> None:
     profiles = profiles_of(spec("P1", ("S1",), (1,), "0.5"), spec("P2", ("S2", "S3"), (1, 1), "0.5", 2))
     composer = ProfileComposer(profiles, 6)
-    rng = Counting(COMPOSER_SEED + 1)
+    rng = CountingStream(COMPOSER_SEED + 1)
     singles = 0
     for _ in range(200):
         before = rng.count
@@ -341,9 +318,9 @@ def test_the_composer_takes_the_last_active_profile_above_the_total() -> None:
         spec("P3", ("S3",), (1,), "0"),
     )
     composer = ProfileComposer(profiles, 3)
-    assert composer.compose(Scripted(0.99999999999995)) == (2, (("S2", 3),))
-    assert composer.compose(Scripted(0.0)) == (1, (("S1", 3),))
-    assert composer.compose(Scripted(0.5)) == (2, (("S2", 3),))
+    assert composer.compose(ScriptedStream(0.99999999999995)) == (2, (("S2", 3),))
+    assert composer.compose(ScriptedStream(0.0)) == (1, (("S1", 3),))
+    assert composer.compose(ScriptedStream(0.5)) == (2, (("S2", 3),))
 
 
 def test_the_composer_draws_profile_then_shares_then_quantities() -> None:

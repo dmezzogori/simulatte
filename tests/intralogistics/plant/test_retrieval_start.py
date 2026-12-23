@@ -33,28 +33,13 @@ from simulatte.intralogistics.plant import (
     AssignArea,
     AssignAtRelease,
     AssignAtRetrievalStart,
-    DemandConfig,
-    Dist,
-    DockConfig,
-    EnergyConfig,
     FixedComposer,
-    FleetsConfig,
-    NetworkConfig,
-    PlantConfig,
     PlantView,
-    ProductionConfig,
-    Profiles,
-    RunConfig,
-    VehicleConfig,
-    WarehouseConfig,
     build_plant,
     builtin_demand,
-    demand_shares,
     forbidden_reads,
     plant_environment,
     policy,
-    prepare_demand,
-    size,
 )
 from simulatte.intralogistics.plant import reference as reference_module
 from tests.intralogistics.plant.named import named_controller
@@ -67,6 +52,7 @@ from tests.intralogistics.plant.support import (
     orders_of,
     sr01_config,
     sr04_config,
+    truckload_config,
 )
 
 STEPS = 200_000
@@ -446,55 +432,6 @@ def test_one_instance_serves_two_plants() -> None:
 
 # --- A plant of truckload orders
 # ---------------------------------------------------------------------------------------
-
-
-def truckload_config() -> PlantConfig:
-    """A plant sized for orders of a truckload: 33 pallets over 12 SKUs about every
-    15 minutes, due 40 minutes after their issue; the sizer computes the counts and ``k`` (1660 s; 96 rack slots, two
-    docks of two areas, ``N_B`` 3). The run is two hours, seed 42."""
-    vehicle = dict(
-        v_loaded=1, v_unloaded=1, acceleration=0.5, deceleration=0.5, t_pickup_base=4, t_dropoff_base=4,
-        vehicle_length=0, min_gap=0,
-    )  # fmt: skip
-    lift = dict.fromkeys(("v_lift_loaded", "v_lift_unloaded", "v_descent_loaded", "v_descent_unloaded"), 0.5)
-    config = PlantConfig(
-        demand=DemandConfig(
-            sku_count=12,
-            Q=33,
-            composition=Profiles(
-                profile_count=4,
-                profile_mode="automatic",
-                code_shares={"A": 0.2, "B": 0.3, "C": 0.5},
-                pallet_shares={"A": 0.5, "B": 0.3, "C": 0.2},
-                profiles_per_sku_min=1,
-                profiles_per_sku_max=2,
-                profile_seed=1,
-                concentration_mode="simplified",
-            ),
-            order_interarrival_time=Dist.exponential(900),
-            order_lead_time=Dist.constant(2400),
-            arrival_deviation=Dist.constant(0),
-            loading_time_allowance=1800,
-        ),
-        production=ProductionConfig(pallet_production_time=20),
-        docks=DockConfig(staging_areas_by_dock=2),
-        warehouse=WarehouseConfig(warehouse_layout="longitudinal", rack_span_positions=3, n_levels=4, search_radius=1),
-        network=NetworkConfig(d_1=5, d_2=5, d_3=5),
-        fleets=FleetsConfig(
-            A=VehicleConfig(**vehicle, **lift),
-            B=VehicleConfig(**vehicle, **lift),
-            C=VehicleConfig(**vehicle),
-            management_AB="separate",
-            management_C="shared",
-        ),
-        energy=EnergyConfig(battery="inactive"),
-        run=RunConfig(warm_up=0, observation_duration=7200, seed=42),
-    )
-    config = prepare_demand(config).config
-    shares = demand_shares(config)
-    report = size(config, pallet_shares=shares)
-    assert report.ok and report.config is not None
-    return report.config
 
 
 @pytest.mark.timeout(120)  # measured: 6 s

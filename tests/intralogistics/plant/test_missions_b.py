@@ -45,33 +45,25 @@ from simulatte.intralogistics.plant import (
     build_plant,
     plant_environment,
 )
-from simulatte.intralogistics.plant.config import PlantConfig
 from simulatte.intralogistics.routing import ShortestDistanceRouter
 from simulatte.intralogistics.traffic_policy import WaitOnly
-from tests.intralogistics.plant.policies import OldestPallet, test_controller
+from tests.intralogistics.plant.policies import OldestPallet
 from tests.intralogistics.plant.support import (
     POINT_VEHICLES,
     SR01_ROWS,
     IdleSlot,
     PlantInvariants,
+    approx,
     checked_run,
     fixed_demand,
     orders_of,
+    plant_with,
     sr01_config,
 )
 
 STEPS = 100_000
 SEED = 9950120
 """The first seed of this module's runs (test_areas holds 9950100 to 9950119)."""
-
-
-def approx(value: float) -> Any:
-    return pytest.approx(value, abs=1e-9)
-
-
-def plant_of(config: PlantConfig, orders: Any = (), **slots: Any) -> Plant:
-    env = plant_environment(config)
-    return build_plant(env, config, controller=test_controller(config, **slots), demand=fixed_demand(list(orders)))
 
 
 def stocked(plant: Plant, *skus: str) -> list[Pallet]:
@@ -152,7 +144,7 @@ def test_order_1_of_the_small_plant_goes_to_staging() -> None:
         def decide(self, view: PlantView) -> None:
             spy_asked.append((view.now, view.raised()))
 
-    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), aisle_rule=False, missions_c=RowSpy())
+    plant = plant_with(config, orders_of(config, SR01_ROWS[0]), aisle_rule=False, missions_c=RowSpy())
     env = plant.env
     invariants = PlantInvariants(plant)
     confirmed: list[MissionConfirmed] = []
@@ -280,7 +272,7 @@ def test_a_pallet_is_committed_once() -> None:
                 seen.append((self.answered, view.now, view.commitment(stock), view.stock(stock.sku)))
             return None
 
-    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), missions_ab=Again())
+    plant = plant_with(config, orders_of(config, SR01_ROWS[0]), missions_ab=Again())
     (stock,) = stocked(plant, "S1")
     invariants = PlantInvariants(plant)
     checked_run(plant, steps=STEPS, until=610.0)()
@@ -318,7 +310,7 @@ def test_retrieval_answers_reserve_nothing() -> None:
                 return Assign(p1, view.drop_position(first), b2)
             return None
 
-    plant = plant_of(config, orders_of(config, *rows), missions_ab=Asker())
+    plant = plant_with(config, orders_of(config, *rows), missions_ab=Asker())
     p1, p2 = stocked(plant, "S1", "S1")
     invariants = PlantInvariants(plant)
     made = commitments(plant)
@@ -351,7 +343,7 @@ def test_retrieval_answers_are_checked() -> None:
             def choose(self, view: PlantView, order: ShippingOrder, sku: Any) -> tuple[Any, ...]:
                 return tuple(answer(plant) for answer in answers)
 
-        plant = plant_of(config, retrieval=Fixed(), missions_ab=IdleSlot())
+        plant = plant_with(config, retrieval=Fixed(), missions_ab=IdleSlot())
         s1 = plant.coordinator.skus["S1"]
         order = ShippingOrder("order-1", 1, 0.0, 1.0, 2.0, 0.0, ((s1, 2),), 2)
         stocked(plant, "S1", "S2")
@@ -370,11 +362,11 @@ def test_retrieval_answers_are_checked() -> None:
             plant.coordinator.view.retrieval(order, plant.coordinator.skus["S1"])
         assert (caught.value.rule, caught.value.slot) == (rule, "retrieval")
 
-    plant = plant_of(config, retrieval=None, storage=None, uses_helpers=False, missions_ab=IdleSlot())
+    plant = plant_with(config, retrieval=None, storage=None, uses_helpers=False, missions_ab=IdleSlot())
     s1 = plant.coordinator.skus["S1"]
     assert plant.coordinator.view.retrieval(ShippingOrder("order-1", 1, 0.0, 1.0, 2.0, 0.0, ((s1, 1),), 1), s1) == ()
 
-    plant = plant_of(config, missions_ab=IdleSlot())
+    plant = plant_with(config, missions_ab=IdleSlot())
     older, newer = stocked(plant, "S1", "S1")
     assert newer.holder is plant.racks[0].positions[2]
     view = plant.coordinator.view
@@ -396,7 +388,7 @@ def test_an_invalid_retrieval_answer_fails_the_round_as_the_retrieval_slots() ->
         def choose(self, view: PlantView, order: ShippingOrder, sku: Any) -> tuple[Pallet, ...]:
             return (other,)
 
-    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), retrieval=Wrong())
+    plant = plant_with(config, orders_of(config, SR01_ROWS[0]), retrieval=Wrong())
     _, other = stocked(plant, "S1", "S2")
     confirmed: list[MissionConfirmed] = []
     plant.env.bus.subscribe(confirmed.append, (MissionConfirmed,))
@@ -442,7 +434,7 @@ def test_an_ill_typed_assign_reaches_the_fleets_refusal() -> None:
                 return Assign(pallet, view.drop_position(orders[0]), b)
             return Assign(pallet, None, b)  # type: ignore[arg-type]
 
-    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), missions_ab=Taken())
+    plant = plant_with(config, orders_of(config, SR01_ROWS[0]), missions_ab=Taken())
     (pallet,) = stocked(plant, "S1")
     with pytest.raises(RunFailure) as failed:
         checked_run(plant, steps=STEPS, until=700.0)()
@@ -463,7 +455,7 @@ def test_revoking_a_queued_b_mission_frees_its_pallet_and_position() -> None:
     (``revoked``), leaves the queue with the other mission, which now follows the mission in progress (its expected
     origin that mission's destination), and leaves no reservation without an owner. The two others are delivered."""
     config = sr01_config().replace("run.seed", SEED + 5)
-    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), missions_ab=IdleSlot())
+    plant = plant_with(config, orders_of(config, SR01_ROWS[0]), missions_ab=IdleSlot())
     p1, p2, p3 = stocked(plant, "S1", "S1", "S1")
     env = plant.env
     invariants = PlantInvariants(plant)
@@ -543,7 +535,7 @@ def test_a_started_b_mission_keeps_its_pallet(decision: str) -> None:
                 return Revoke(mission) if decision == "revoke" else ReplacePallet(mission, other)
             return None
 
-    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), missions_ab=Late())
+    plant = plant_with(config, orders_of(config, SR01_ROWS[0]), missions_ab=Late())
     pallet, other = stocked(plant, "S1", "S1")
     invariants = PlantInvariants(plant)
     made = commitments(plant)
@@ -576,7 +568,7 @@ def test_a_held_aisle_is_waited_for_on_the_same_route() -> None:
     the end of its service. B-1 then resumes the same route, with no new ``agv.routed`` before its pick-up. No
     failure."""
     config = sr01_config().with_overrides({**POINT_VEHICLES, "run.seed": SEED + 7})
-    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), missions_ab=IdleSlot())
+    plant = plant_with(config, orders_of(config, SR01_ROWS[0]), missions_ab=IdleSlot())
     env = plant.env
     rack = plant.racks[0]
     (stock,) = stocked(plant, "S1")
@@ -629,7 +621,7 @@ def ready_b(seed: int, *skus: str, rows: Any = (SR01_ROWS[0],), observed: bool =
     """The small reference plant with `rows` (order 1 by default), the pallets of `skus` in rack 0 and a missions slot
     that decides nothing, run to 601: the order holds ``area-0.0``. `observed`: with ``PlantInvariants``."""
     config = sr01_config().replace("run.seed", seed)
-    plant = plant_of(config, orders_of(config, *rows), missions_ab=IdleSlot())
+    plant = plant_with(config, orders_of(config, *rows), missions_ab=IdleSlot())
     pallets = stocked(plant, *skus)
     if observed:
         PlantInvariants(plant)
@@ -769,7 +761,7 @@ def test_the_b_phase_does_not_depend_on_observers() -> None:
 
     def staged(observed: bool) -> tuple[Any, ...]:
         config = sr01_config().replace("run.seed", SEED + 11)
-        plant = plant_of(config, orders_of(config, SR01_ROWS[0]))
+        plant = plant_with(config, orders_of(config, SR01_ROWS[0]))
         if observed:
             PlantInvariants(plant)
         assert plant.env.wants(CommitmentMade) is observed

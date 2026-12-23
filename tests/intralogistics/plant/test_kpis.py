@@ -65,7 +65,6 @@ from simulatte.intralogistics.plant import (
 )
 from simulatte.intralogistics.plant.config import PlantConfig
 from simulatte.intralogistics.policies import StayInPlace
-from simulatte.intralogistics.traffic import GiveUp, KeepWaiting, StayIdle
 from tests.intralogistics.plant.policies import test_controller
 from tests.intralogistics.plant.support import (
     SR01_ROWS,
@@ -82,6 +81,7 @@ from tests.intralogistics.plant.support import (
     sr02_config,
     timed_order,
 )
+from tests.intralogistics.test_missions import GiveUpOnce
 
 STEPS = 100_000
 SEED = 9950460
@@ -839,26 +839,6 @@ def test_sr01_kpis_equal_the_values_of_the_events() -> None:
 
 
 # --- a mission that gave up and restarted ----------------------------------------------------------------------------
-
-
-class GiveUpOnce:
-    """A traffic policy that gives up the first wait of an unloaded travel (retry after 2.5 s), then keeps every wait
-    waiting, and never moves an idle vehicle out of the way."""
-
-    def __init__(self) -> None:
-        self.given = False
-
-    def on_blocked(self, wait: Any, view: Any) -> tuple[Any, ...]:
-        if not self.given and not wait.loaded:
-            self.given = True
-            return (GiveUp(2.5),)
-        return (KeepWaiting(None),)
-
-    def on_deadlock(self, waits: Any, view: Any) -> list[Any]:
-        return []
-
-    def make_way_target(self, blocker: Any, wait: Any, view: Any) -> StayIdle:
-        return StayIdle()
 
 
 def give_up_run(horizon: float, *, revoke: bool = False) -> tuple[Plant, list[DomainEvent]]:

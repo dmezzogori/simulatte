@@ -8,7 +8,6 @@ are given through the fleets' commands, which run the plant's rules.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from enum import StrEnum
 from typing import Any
 
 import pytest
@@ -28,51 +27,24 @@ from simulatte.intralogistics.plant import (
     PlantTrigger,
     PlantView,
     ShippingOrder,
-    build_plant,
-    plant_environment,
 )
-from simulatte.intralogistics.plant.config import PlantConfig
-from tests.intralogistics.plant.policies import ReleaseFirstFree, test_controller
+from tests.intralogistics.plant.policies import ReleaseFirstFree
 from tests.intralogistics.plant.support import (
     SR01_ROWS,
     IdleSlot,
     PlantInvariants,
+    Scripted,
+    approx,
     checked_run,
-    fixed_demand,
+    order_by_id,
     orders_of,
+    plant_with,
     sr01_config,
 )
 
 STEPS = 100_000
 SEED = 9950100
 """The first seed of this module's runs (test_missions_b holds 9950120 on)."""
-
-
-def approx(value: float) -> Any:
-    return pytest.approx(value, abs=1e-9)
-
-
-def plant_of(config: PlantConfig, orders: Any = (), **slots: Any) -> Plant:
-    env = plant_environment(config)
-    return build_plant(env, config, controller=test_controller(config, **slots), demand=fixed_demand(list(orders)))
-
-
-class Scripted:
-    """A barrier slot that listens to `listens`, records each ask (time and raised pairs) and answers the next of
-    `answers` (each a function of the view), then None."""
-
-    def __init__(self, listens: frozenset[StrEnum], *answers: Callable[[PlantView], Any]) -> None:
-        self.listens = listens
-        self.answers = list(answers)
-        self.asked: list[tuple[float, tuple[tuple[StrEnum, object | None], ...]]] = []
-
-    def decide(self, view: PlantView) -> Any:
-        self.asked.append((view.now, view.raised()))
-        return self.answers.pop(0)(view) if self.answers else None
-
-
-def order_by_id(plant: Plant, order_id: str) -> ShippingOrder:
-    return next(order for order in plant.orders() if order.id == order_id)
 
 
 # --- Area assignment -----------------------------------------------------------------------------------------------
@@ -103,7 +75,7 @@ def test_an_assignment_gives_the_area_its_dock_and_a_sequence() -> None:
 
     spy = Scripted(MISSIONS_AB_TRIGGERS)
     rows = ((600.0, (("S1", 2),)), (601.0, (("S1", 1),)))
-    plant = plant_of(config, orders_of(config, *rows), area_assignment=AtSecondIssue(), missions_ab=spy)
+    plant = plant_with(config, orders_of(config, *rows), area_assignment=AtSecondIssue(), missions_ab=spy)
     stock = create_pallet(plant.racks[0].positions[0], plant.coordinator.skus["S1"])
     invariants = PlantInvariants(plant)
     assigned: list[OrderAssigned] = []
@@ -150,7 +122,7 @@ def test_eligible_orders_and_the_release_wait() -> None:
     releasable at 2400 while both areas hold an order, gets none and stays eligible (no free area: None). Asked before
     any release, the policy waits; with no order it answers None."""
     config = sr01_config().with_overrides({"production.k": 600, "run.seed": SEED + 1})
-    plant = plant_of(config, orders_of(config, *SR01_ROWS[:3]), missions_ab=IdleSlot())
+    plant = plant_with(config, orders_of(config, *SR01_ROWS[:3]), missions_ab=IdleSlot())
     env = plant.env
     invariants = PlantInvariants(plant)
     applied: list[DecisionApplied] = []
@@ -175,11 +147,11 @@ def test_eligible_orders_and_the_release_wait() -> None:
     assert third.assignment is None and plant.coordinator.view.free_areas() == ()
 
     wait = ReleaseFirstFree()
-    fresh = plant_of(config, orders_of(config, SR01_ROWS[0]), missions_ab=IdleSlot(), area_assignment=IdleSlot())
+    fresh = plant_with(config, orders_of(config, SR01_ROWS[0]), missions_ab=IdleSlot(), area_assignment=IdleSlot())
     checked_run(fresh, steps=STEPS, until=700.0)()
     answer = wait.decide(fresh.coordinator.view)
     assert isinstance(answer, Wait) and answer.until == approx(1200.0)
-    no_orders = plant_of(config, missions_ab=IdleSlot())
+    no_orders = plant_with(config, missions_ab=IdleSlot())
     assert wait.decide(no_orders.coordinator.view) is None
 
 
@@ -201,7 +173,7 @@ def test_area_assignment_refusals(case: str, rule: str) -> None:
     run with slot ``area_assignment``, the rule's id, the order and the area in the inputs (their ids, None
     for an answer without one), and changes nothing."""
     config = sr01_config().replace("run.seed", SEED + 2)
-    other = plant_of(config)
+    other = plant_with(config)
     stranger = ShippingOrder(
         id="order-9",
         sequence=9,
@@ -240,7 +212,7 @@ def test_area_assignment_refusals(case: str, rule: str) -> None:
             return self.answers.pop(0)(view)
 
     rows = ((600.0, (("S1", 1),)), (601.0, (("S1", 1),)))
-    plant = plant_of(config, orders_of(config, *rows), area_assignment=Both(), missions_ab=IdleSlot())
+    plant = plant_with(config, orders_of(config, *rows), area_assignment=Both(), missions_ab=IdleSlot())
     assigned: list[OrderAssigned] = []
     plant.env.bus.subscribe(assigned.append, (OrderAssigned,))
     with pytest.raises(RunFailure) as failed:
@@ -272,7 +244,7 @@ def test_a_staging_area_of_the_plant_forwards_its_drop_offs() -> None:
     from simulatte.intralogistics.plant.holders import ShippingArea
 
     config = sr01_config().replace("run.seed", SEED + 3)
-    plant = plant_of(config)
+    plant = plant_with(config)
     assert all(isinstance(area, ShippingArea) and type(area).kind == "staging_area" for area in plant.areas)
     env = Environment(seed=SEED + 3)
     node = env.layout.node
@@ -289,7 +261,7 @@ def test_expected_positions_of_an_order_of_four() -> None:
     (``area.position(row - 1, column - 1)``): the last column first, and in a column the farthest row first; before its
     assignment it has none, no open column and no drop position."""
     config = sr01_config().replace("run.seed", SEED + 4)
-    plant = plant_of(config, orders_of(config, (600.0, (("S1", 4),))), area_assignment=IdleSlot())
+    plant = plant_with(config, orders_of(config, (600.0, (("S1", 4),))), area_assignment=IdleSlot())
     checked_run(plant, steps=STEPS, until=610.0)()
     (order,) = plant.orders()
     view = plant.coordinator.view
@@ -316,7 +288,7 @@ def test_drop_position_follows_the_sequence_and_opens_columns_by_history() -> No
     then (3, 10). A position whose pallet was picked up again stays used for the order."""
     config = sr01_config().replace("run.seed", SEED + 5)
     spy = Scripted(frozenset({PlantTrigger.COLUMN_OPENED, PlantTrigger.PALLET_STAGED}))
-    plant = plant_of(config, orders_of(config, (600.0, (("S1", 4),))), missions_ab=IdleSlot(), missions_c=spy)
+    plant = plant_with(config, orders_of(config, (600.0, (("S1", 4),))), missions_ab=IdleSlot(), missions_c=spy)
     env = plant.env
     rack, area = plant.racks[0], plant.areas[0]
     s1 = plant.coordinator.skus["S1"]
@@ -386,7 +358,7 @@ def test_a_used_position_stays_unavailable_to_its_order() -> None:
     though it is free, and the open column moves on by the history. A new order of the area starts
     with no history (the area's memory is reset)."""
     config = sr01_config().replace("run.seed", SEED + 6)
-    plant = plant_of(config, area_assignment=IdleSlot())
+    plant = plant_with(config, area_assignment=IdleSlot())
     area, dock = plant.areas[0], plant.docks[0]
     s1 = plant.coordinator.skus["S1"]
     order = ShippingOrder(
