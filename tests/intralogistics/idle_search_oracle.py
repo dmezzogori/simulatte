@@ -26,7 +26,7 @@ from simulatte.intralogistics.network import Segment
 from simulatte.intralogistics.routing import RouteRequest
 from tests.intralogistics import random_worlds
 from tests.intralogistics.random_worlds import RunRecord, WorldSpec, run_world
-from tests.intralogistics.route_oracle import VARIANTS, WEIGHTED_WAIT_WEIGHT, CheckingRouter, impose
+from tests.intralogistics.route_oracle import VARIANTS, impose, imposed_routers
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
@@ -371,18 +371,6 @@ search checks in pass 1, and each of which is compared with the route oracle). `
 wrap the routers too, as the route checks do."""
 
 
-class LoadSensitivePlain(random_worlds.Plain):
-    """A profile without limits whose travel time depends on the load and on the battery level, for the ``plain``
-    variant (the drawn ``Plain`` ignores both): a share of the speed is lost to the load and to a low battery. The
-    same profile as the ``plain`` variant of ``route_oracle.py``."""
-
-    def travel_time(
-        self, distance: float, load_weight: float = 0.0, battery_level: float = 1.0, speed_limit: float | None = None
-    ) -> float:
-        speed = self.speed if speed_limit is None else min(self.speed, speed_limit)
-        return distance / (speed * (1.0 - 0.01 * load_weight) * (0.5 + 0.5 * max(battery_level, 0.0)))
-
-
 @dataclass(frozen=True)
 class CheckedIdleRun:
     """A run of `checked_idle_worlds`: the world as run (variants imposed), its controller and router, the counts of
@@ -438,39 +426,10 @@ def _checked_idle_run(
     pure: bool,
     search: Callable[..., Node | None] | None,
 ) -> CheckedIdleRun:
-    from simulatte.intralogistics import CongestionAwareRouter, FastestRouter, ShortestDistanceRouter
-
-    shared: list[Any] = []
     wrapped = bool({"checked_routes", "wrapped_view", "equal_origin"} & set(variants))
-
-    def builtin() -> Any:
-        if "weighted" in variants and router == "congestion":
-            return CongestionAwareRouter(base=ShortestDistanceRouter(), wait_weight=WEIGHTED_WAIT_WEIGHT)
-        return {"shortest": ShortestDistanceRouter, "fastest": FastestRouter, "congestion": CongestionAwareRouter}[
-            router
-        ]()
-
-    def make_router(name: str) -> Any:
-        if "shared" in variants:
-            if not shared:
-                shared.append(builtin())
-            inner = shared[0]
-        else:
-            inner = builtin()
-        if not wrapped:
-            return inner
-        return CheckingRouter(inner, wrap_view="wrapped_view" in variants, equal_origin="equal_origin" in variants)
-
-    original_router, original_plain = random_worlds.make_router, random_worlds.Plain
-    random_worlds.make_router = make_router
-    if "plain" in variants:
-        random_worlds.Plain = LoadSensitivePlain  # type: ignore[misc]
     checked = CheckedSearches(search=search, calls=calls, pure=pure)
-    try:
-        with checked:
-            record = run_world(spec, router=router, controller=controller)  # type: ignore[arg-type]
-    finally:
-        random_worlds.make_router, random_worlds.Plain = original_router, original_plain
+    with imposed_routers(router, variants, wrap=wrapped), checked:
+        record = run_world(spec, router=router, controller=controller)  # type: ignore[arg-type]
     if checked.differences:
         raise AssertionError(f"seed {spec.seed}, {controller}, {router}: {checked.differences[0]}")
     return CheckedIdleRun(
