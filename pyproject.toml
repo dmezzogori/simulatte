@@ -79,11 +79,11 @@ exclude = [
 [dependency-groups]
 dev = [
     "hatchling",
-    "httpx>=0.28",
+    "httpx2>=2.18.1",
     "jsonschema>=4.0",
     "mkdocstrings[python]>=1.0.4",
     "pre-commit>=3.3.3",
-    "pytest>=8.0.0",
+    "pytest>=9.0",
     "pytest-cov>=4.1.0",
     "pytest-timeout>=2.3.0",
     "pytest-xdist>=3.8.0",
@@ -102,45 +102,14 @@ testpaths = ["tests"]
 # Set as ini keys (not in addopts) so the PyPy lane's `-o addopts=...` override keeps them.
 timeout = 60
 timeout_method = "thread"
+strict_config = true
+strict_markers = true
+strict_xfail = true
 
 [tool.coverage.run]
 omit = ["tests/*"]
 
-[tool.coverage.report]
-exclude_lines = [
-    "pragma: no cover",
-    "if TYPE_CHECKING:",
-]
-exclude_also = [
-    "\\.\\.\\.$",
-]
-
 [tool.ruff]
-# Exclude a variety of commonly ignored directories.
-exclude = [
-    ".bzr",
-    ".direnv",
-    ".eggs",
-    ".git",
-    ".git-rewrite",
-    ".hg",
-    ".mypy_cache",
-    ".nox",
-    ".pants.d",
-    ".pytype",
-    ".ruff_cache",
-    ".svn",
-    ".tox",
-    ".venv",
-    "__pypackages__",
-    "_build",
-    "buck-out",
-    "build",
-    "dist",
-    "node_modules",
-    "venv",
-]
-
 # Same as Black.
 line-length = 120
 
@@ -156,16 +125,8 @@ target-version = "py312"
 select = ["E", "F", "FA", "UP", "RUF100"]
 ignore = ["UP040", "UP046", "UP047"]
 
-# Allow autofix for all enabled rules (when `--fix`) is provided.
-fixable = ["A", "B", "C", "D", "E", "F", "G", "I", "N", "Q", "S", "T", "W", "ANN", "ARG", "BLE", "COM", "DJ", "DTZ", "EM", "ERA", "EXE", "FBT", "ICN", "INP", "ISC", "NPY", "PD", "PGH", "PIE", "PL", "PT", "PTH", "PYI", "RET", "RSE", "RUF", "SIM", "SLF", "TCH", "TID", "TRY", "UP", "YTT"]
-unfixable = []
-
-# Allow unused variables when underscore-prefixed.
-dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
-
 [tool.ruff.lint.per-file-ignores]
 "**/__init__.py" = ["F401"]
-"tests/*.py" = ["S101", "SLF001"]
 
 [tool.ruff.lint.mccabe]
 # Unlike Flake8, default to a complexity level of 10.
@@ -173,6 +134,10 @@ max-complexity = 10
 
 [tool.ruff.lint.isort]
 required-imports = ["from __future__ import annotations"]
+
+[tool.ty.src]
+# The tests are not typed for a checker.
+include = ["src"]
 
 [project.urls]
 Homepage = "https://simulatte.dev"

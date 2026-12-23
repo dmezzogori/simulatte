@@ -217,7 +217,7 @@ def plant_environment(config: PlantConfig, **kwargs: Any) -> Environment:
     """
     run = config.with_defaults().run
     env = Environment(seed=run.seed, **kwargs)
-    env.configure_kpis(warmup=float(exact(run.warm_up)))  # ty: ignore[invalid-argument-type]
+    env.configure_kpis(warmup=float(exact(run.warm_up)))
     return env
 
 
@@ -435,7 +435,7 @@ def build_plant(
     if _network_declared(env):
         raise LayoutError("build_plant: a network is declared on the layout; a plant declares its own")
     c = config.with_defaults()
-    warm_up = float(exact(c.run.warm_up))  # ty: ignore[invalid-argument-type]
+    warm_up = float(exact(c.run.warm_up))
     if env.warmup != warm_up:
         raise ValueError(
             f"build_plant: the environment's warm-up is {env.warmup!r} and run.warm_up is {warm_up!r}; build the "
@@ -596,7 +596,7 @@ def _reserve_terms(network: PlantNetwork, c: PlantConfig) -> str:
     per_metre = c.energy.consumption_by_meter
     return (
         f"the energy of {metres:.1f} m, 4 x (D + 2 x W) + bed with D {outside:.1f} m, W {way:.1f} m and the bed "
-        f"{bed:.1f} m, {float(exact(per_metre)) * metres:.4g} kWh at {per_metre} kWh a metre, "  # ty: ignore[invalid-argument-type]
+        f"{bed:.1f} m, {float(exact(per_metre)) * metres:.4g} kWh at {per_metre} kWh a metre, "
         f"against E_max {c.energy.E_max} kWh"
     )
 
@@ -869,7 +869,7 @@ def _holder(item: Pallet | Position) -> object:
 def _reserve_energy(network: PlantNetwork, c: PlantConfig) -> float:
     """The energy of the named reserve's bound in kWh: ``consumption_by_meter`` times ``4 * T +
     truck_bed_length`` metres, T :func:`_travel_bound`."""
-    per_metre = float(exact(c.energy.consumption_by_meter))  # ty: ignore[invalid-argument-type]
+    per_metre = float(exact(c.energy.consumption_by_meter))
     return per_metre * (4.0 * _travel_bound(network) + float(TRUCK_BED_LENGTH))
 
 
@@ -882,7 +882,7 @@ def _named_reserve(network: PlantNetwork, c: PlantConfig) -> float:
     move) and then the way from the destination to a station; and inside a truck it travels the bed's length.
     So a vehicle the slot leaves uncharged with more than the way to a station plus this reserve still has the way to a
     station at the next decision point."""
-    capacity = float(exact(c.energy.E_max))  # ty: ignore[invalid-argument-type]
+    capacity = float(exact(c.energy.E_max))
     return _reserve_energy(network, c) / capacity
 
 
@@ -966,9 +966,9 @@ def _vehicle_type(key: str, vehicle: VehicleConfig, c: PlantConfig, *, lifts: bo
     depletion_fn: Callable[[float, float, float], float] | None = None
     recharge_fn: Callable[[float, float], float] | None = None
     if energy.battery == "active":
-        capacity = float(exact(energy.E_max))  # ty: ignore[invalid-argument-type]
-        per_metre = float(exact(energy.consumption_by_meter))  # ty: ignore[invalid-argument-type]
-        rate = float(exact(energy.charging_rate))  # ty: ignore[invalid-argument-type]
+        capacity = float(exact(energy.E_max))
+        per_metre = float(exact(energy.consumption_by_meter))
+        rate = float(exact(energy.charging_rate))
 
         def depletion(distance: float, weight: float, speed: float) -> float:
             return per_metre * distance

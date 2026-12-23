@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Concatenate, Literal, NoReturn, ParamSpec, Protocol, TypeVar, cast, overload
+from typing import TYPE_CHECKING, Any, Concatenate, Literal, NoReturn, ParamSpec, Protocol, TypeVar, overload
 
 import simpy
 from simpy.core import StopSimulation
@@ -129,7 +129,7 @@ class Environment(simpy.Environment):
         self.time_unit = time_unit
         """Name of the unit of simulated time, or None."""
         self._provenance = provenance
-        self._parameters = cast(FrozenMap, freeze(dict(parameters or {})))
+        self._parameters = freeze(dict(parameters or {}))
         self.artifacts_dir = Path(artifacts_dir) if artifacts_dir is not None else None
         self._ready_callbacks: list[Callable[[], None]] = []
         self._population = None
@@ -802,7 +802,7 @@ class Environment(simpy.Environment):
             self,
             "stalled",
             f"settling repeated {passes} times at time {self._now} (settle_limit is {self._settle_limit})",
-            Diagnosis(time=float(self._now), detail=cast(FrozenMap, freeze(detail))),
+            Diagnosis(time=float(self._now), detail=freeze(detail)),
         )
 
     @property
@@ -831,7 +831,7 @@ class Environment(simpy.Environment):
         self._failure = failure
         self.__dict__["step"] = self._failed_step
         if self.wants(RunFailed):
-            diagnosis = cast(FrozenMap, freeze(failure.diagnosis.to_dict()))
+            diagnosis = freeze(failure.diagnosis.to_dict())
             self.emit(RunFailed(kind=failure.kind, message=failure.message, diagnosis=diagnosis))
 
     def _failed_step(self) -> NoReturn:
@@ -903,7 +903,7 @@ class Environment(simpy.Environment):
     def _log(self, level: str, message: str, component: str | None, extra: dict[str, Any]) -> None:
         if not self._closed and self.bus.wants_log(LEVELS[level]):
             # Debug mode records an immutable copy, which also rejects values that are not wire values.
-            frozen = cast("FrozenMap", freeze(extra)) if self._debug else FrozenMap(extra)
+            frozen = freeze(extra) if self._debug else FrozenMap(extra)
             self.emit(LogEvent(level=level, message=message, component=component, extra=frozen))
 
     def debug(self, message: str, *, component: str | None = None, **extra: Any) -> None:

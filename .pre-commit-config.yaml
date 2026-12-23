@@ -16,7 +16,6 @@ repos:
       name: ty check
       entry: uv run --all-extras ty check
       language: system
-      args: [--ignore, unresolved-import]
       types: [python]
       pass_filenames: false
     - id: pytest

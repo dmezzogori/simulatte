@@ -21,7 +21,7 @@ from bisect import insort
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NoReturn, cast
 
-from simulatte._wire import FrozenMap, freeze
+from simulatte._wire import freeze
 from simulatte.events import Deltas
 from simulatte.failures import Diagnosis, fail
 from simulatte.intralogistics.control import coordinator_of
@@ -765,7 +765,7 @@ class ReservationController:
             env.emit(
                 TrafficWaitStuck(
                     agv=agv.id,
-                    blockers=cast("FrozenMap", freeze(found)),
+                    blockers=freeze(found),
                     deltas=counter_deltas(Deltas.build(), "stuck_waits", counted).done(),
                 )
             )
@@ -993,7 +993,7 @@ class ReservationController:
                 vehicles=ids,
                 held=held,
                 requested=requested,
-                detail=cast(FrozenMap, freeze({"victims_tried": tried})),
+                detail=freeze({"victims_tried": tried}),
             ),
         )
 

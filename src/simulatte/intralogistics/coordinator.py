@@ -14,9 +14,9 @@ import re
 import weakref
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, ClassVar, NoReturn, cast
+from typing import TYPE_CHECKING, Any, ClassVar, NoReturn
 
-from simulatte._wire import FrozenMap, freeze
+from simulatte._wire import freeze
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.environment import deferrable
 from simulatte.events import Deltas
@@ -705,7 +705,7 @@ class Coordinator(Entity, kind="coordinator"):
             missions=(mission.id,) if isinstance(mission, Mission) else (),
             positions=tuple(positions),
             slot=slot,
-            inputs=cast("FrozenMap", freeze(self.inputs(item))),
+            inputs=freeze(self.inputs(item)),
             decision=None if item is None else repr(item),
             rule=error.rule,
         )
@@ -720,9 +720,8 @@ class Coordinator(Entity, kind="coordinator"):
         diagnosis = Diagnosis(
             time=float(self.env.now),
             slot=self.controller.asking,
-            detail=cast(
-                "FrozenMap",
-                freeze({"coordinator": self.id, "decisions": count, "max_round_decisions": self.max_round_decisions}),
+            detail=freeze(
+                {"coordinator": self.id, "decisions": count, "max_round_decisions": self.max_round_decisions}
             ),
         )
         fail(

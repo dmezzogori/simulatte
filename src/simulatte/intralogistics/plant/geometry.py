@@ -84,23 +84,23 @@ class WarehouseDimensions:
         """Read the warehouse of ``config`` with its defaults filled; the configuration must validate.
         ``pallet_depth`` is the horizontal side that is not ``pallet_front``."""
         w = config.with_defaults().warehouse
-        side_1, side_2, front = exact(w.pallet_side_1), exact(w.pallet_side_2), exact(w.pallet_front)  # ty: ignore[invalid-argument-type]
+        side_1, side_2, front = exact(w.pallet_side_1), exact(w.pallet_side_2), exact(w.pallet_front)
         return cls(
             layout=w.warehouse_layout,  # ty: ignore[invalid-argument-type]
             R=w.rack_span_positions,  # ty: ignore[invalid-argument-type]
             n_levels=w.n_levels,  # ty: ignore[invalid-argument-type]
             pallet_front=front,
             pallet_depth=side_2 if front == side_1 else side_1,
-            pallet_height=exact(w.pallet_height),  # ty: ignore[invalid-argument-type]
-            upright_thickness=exact(w.upright_thickness),  # ty: ignore[invalid-argument-type]
-            beam_height=exact(w.beam_height),  # ty: ignore[invalid-argument-type]
-            inter_pallet_clearance=exact(w.inter_pallet_clearance),  # ty: ignore[invalid-argument-type]
-            side_clearance=exact(w.side_clearance),  # ty: ignore[invalid-argument-type]
-            top_clearance=exact(w.top_clearance),  # ty: ignore[invalid-argument-type]
-            rear_clearance=exact(w.rear_clearance),  # ty: ignore[invalid-argument-type]
-            aisle_clear_width=exact(w.aisle_clear_width),  # ty: ignore[invalid-argument-type]
+            pallet_height=exact(w.pallet_height),
+            upright_thickness=exact(w.upright_thickness),
+            beam_height=exact(w.beam_height),
+            inter_pallet_clearance=exact(w.inter_pallet_clearance),
+            side_clearance=exact(w.side_clearance),
+            top_clearance=exact(w.top_clearance),
+            rear_clearance=exact(w.rear_clearance),
+            aisle_clear_width=exact(w.aisle_clear_width),
             n_cross_aisles=w.n_cross_aisles,  # ty: ignore[invalid-argument-type]
-            l_cross_aisles=exact(w.l_cross_aisles),  # ty: ignore[invalid-argument-type]
+            l_cross_aisles=exact(w.l_cross_aisles),
         )
 
     @property

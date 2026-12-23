@@ -384,7 +384,7 @@ class PlantKPIs(Collector):
     def __init__(self, plant: Plant) -> None:
         super().__init__(plant.coordinator)
         # the static description of the plant, read once here
-        self._planned = float(exact(plant.config.with_defaults().run.observation_duration))  # ty: ignore[invalid-argument-type]
+        self._planned = float(exact(plant.config.with_defaults().run.observation_duration))
         self._docks = len(plant.docks)
         self._racks = frozenset(rack.id for rack in plant.racks)
         self._slots = sum(len(rack.positions) for rack in plant.racks)

@@ -299,12 +299,12 @@ class AssignAtRetrievalStart:
             raise ValueError("AssignAtRetrievalStart: the configuration has no N_B")
         b = fleets.B
         # validation requires these speeds and base times of fleet B
-        v_unloaded = float(exact(b.v_unloaded))  # ty: ignore[invalid-argument-type]
-        v_loaded = float(exact(b.v_loaded))  # ty: ignore[invalid-argument-type]
-        t_pickup = float(exact(b.t_pickup_base))  # ty: ignore[invalid-argument-type]
-        v_lift = float(exact(b.v_lift_unloaded))  # ty: ignore[invalid-argument-type]
-        v_descent = float(exact(b.v_descent_loaded))  # ty: ignore[invalid-argument-type]
-        t_dropoff = float(exact(b.t_dropoff_base))  # ty: ignore[invalid-argument-type]
+        v_unloaded = float(exact(b.v_unloaded))
+        v_loaded = float(exact(b.v_loaded))
+        t_pickup = float(exact(b.t_pickup_base))
+        v_lift = float(exact(b.v_lift_unloaded))
+        v_descent = float(exact(b.v_descent_loaded))
+        t_dropoff = float(exact(b.t_dropoff_base))
         slots = [slot for rack in view.racks() for slot in rack.positions]
         places = [position for area in view.areas() for position in area.positions]
         loaded = [view.distance(slot, place, loaded=True) for slot in slots for place in places]
@@ -376,8 +376,8 @@ class RandomNearestSlot(_Drawing):
         rng = self._stream()
         vehicle = view.config.fleets.A
         # validation requires both speeds of fleet A, the lift speeds whatever the racks' levels
-        v_loaded = float(exact(vehicle.v_loaded))  # ty: ignore[invalid-argument-type]
-        v_lift = float(exact(vehicle.v_lift_loaded))  # ty: ignore[invalid-argument-type]
+        v_loaded = float(exact(vehicle.v_loaded))
+        v_lift = float(exact(vehicle.v_lift_loaded))
         origin = pallet.holder
         timed: list[tuple[float, int, Position]] = []
         for order, slot in enumerate(view.free_slots()):

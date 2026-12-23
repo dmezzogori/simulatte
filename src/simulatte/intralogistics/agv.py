@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import TYPE_CHECKING, Any, ClassVar, NoReturn, cast
+from typing import TYPE_CHECKING, Any, ClassVar, NoReturn
 
 from simulatte._wire import FrozenMap, freeze, wire_float
 from simulatte.entities import Entity, FieldSpec, StateSchema
@@ -717,7 +717,7 @@ class AGV(Entity, kind="agv"):
                 vehicles=(self.id,),
                 missions=() if mission is None else (mission,),
                 held=held,
-                detail=cast(FrozenMap, freeze(detail)),
+                detail=freeze(detail),
             ),
         )
 
