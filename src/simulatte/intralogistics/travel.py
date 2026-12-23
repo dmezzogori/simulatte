@@ -562,7 +562,7 @@ class TravelExecutor:
             motion["stalled"] = True
         frozen_description = cast("FrozenMap", freeze(description))
         motion["description"] = frozen_description
-        frozen = cast("FrozenMap", freeze(motion))
+        frozen = freeze(motion)
         agv.motion = frozen
         if env.wants(AgvMoveStarted):
             env.emit(

@@ -21,7 +21,7 @@ Exact = int | float | Decimal | str | Fraction
 _TIE = Fraction(1, 10**12)
 
 
-def exact(value: Exact) -> Fraction:
+def exact(value: Exact | None) -> Fraction:
     """Read ``value`` as an exact ``Fraction``.
 
     An ``int`` and a ``Fraction`` are taken as they are. A ``Decimal`` and decimal text (``"0.8"``, ``"-2.5e2"``,
@@ -30,14 +30,14 @@ def exact(value: Exact) -> Fraction:
     malformed text raise ``ValueError`` naming the value; any other type raises ``TypeError``.
 
     Args:
-        value: The number to read.
+        value: The number to read. ``None``, a field of the configuration that is not set, raises ``TypeError``.
 
     Returns:
         The exact fraction.
 
     Raises:
         ValueError: `value` is a ``bool``, a NaN, an infinity or malformed text.
-        TypeError: `value` is of another type.
+        TypeError: `value` is ``None`` or of another type.
     """
     if isinstance(value, bool):
         raise ValueError(f"exact: a boolean is not a number: {value!r}")

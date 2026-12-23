@@ -284,7 +284,7 @@ def _calibration_problems(composition: Profiles, specs: tuple[ProfileSpec, ...],
     problems: list[Problem] = []
     percentage = composition.mono_sku_percentage
     try:
-        target = exact(percentage) / 100  # ty: ignore[invalid-argument-type]
+        target = exact(percentage) / 100
     except (TypeError, ValueError):  # validate reports a percentage that is not a number
         target = None
     if calibration.target is None or target is None or exact(calibration.target) != target:

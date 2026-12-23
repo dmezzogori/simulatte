@@ -31,7 +31,7 @@ from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
 from decimal import Decimal
 from fractions import Fraction
-from typing import Any, TypeAlias
+from typing import Any, TypeAlias, overload
 
 import msgpack
 
@@ -103,6 +103,10 @@ class FrozenMap(Mapping[str, "Wire"]):
         return _canonical_sorted({k: v for k, v in self._data.items() if k not in keys})
 
 
+@overload
+def freeze(value: dict[str, Any] | FrozenMap) -> FrozenMap: ...
+@overload
+def freeze(value: Any) -> Wire: ...
 def freeze(value: Any) -> Wire:
     """Return `value` as an immutable wire value, canonical by construction.
 

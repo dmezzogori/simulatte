@@ -106,7 +106,7 @@ def _share_problem(sku: str, value: Any, constraint: str) -> Problem:
 def _production_time(config: PlantConfig, shares: Mapping[str, Exact] | None) -> Fraction:
     """The mean production time per pallet: the sum of ``p_s x pallet_production_time[s]`` over the SKUs' pallet shares
     ``p_s``, normalised to sum 1. The SKU list is not empty: validation refuses an empty one before this is called."""
-    default = exact(config.production.pallet_production_time)  # ty: ignore[invalid-argument-type]
+    default = exact(config.production.pallet_production_time)
     skus = config.demand.skus or ()
     times = {s.id: default if s.pallet_production_time is None else exact(s.pallet_production_time) for s in skus}
     if shares is None:

@@ -26,7 +26,7 @@ from __future__ import annotations
 import inspect
 import math
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Any, ClassVar, Protocol, cast, runtime_checkable
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol, runtime_checkable
 
 from simulatte._wire import FrozenMap, freeze, wire_float
 from simulatte.entities import Entity, FieldSpec, StateSchema
@@ -669,7 +669,7 @@ class ShopFloor(Entity, kind="shopfloor"):
                 self._wip_strategy.complete_operation(job, server, op_index, processing_time, self.wip)
                 if before is not None:
                     build = Deltas.build()
-                    changes = cast(FrozenMap, freeze(self._wip_deltas(build, before)))  # canonical: packs as is
+                    changes = freeze(self._wip_deltas(build, before))  # canonical: packs as is
                     env.emit(ShopFloorWipUpdated(shopfloor=self.id, changes=changes, deltas=build.done()))
 
                 # After-operation hooks (server still held)
