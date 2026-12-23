@@ -34,8 +34,6 @@ shows the steps. The reference pages state the rules: [slots and triggers](../..
 
 ::: simulatte.intralogistics.plant.PlantDecision
 
-::: simulatte.intralogistics.plant.CommitmentState
-
 ::: simulatte.intralogistics.plant.MissionType
 
 ::: simulatte.intralogistics.plant.mission_type
@@ -61,5 +59,3 @@ shows the steps. The reference pages state the rules: [slots and triggers](../..
 ::: simulatte.intralogistics.plant.CHARGING_TRIGGERS
 
 ::: simulatte.intralogistics.plant.BARRIER_SLOTS
-
-::: simulatte.intralogistics.plant.COMMITMENT_STATES

@@ -24,7 +24,7 @@ from typing import Any
 
 from simulatte.intralogistics.plant.config import _DEFAULTS, CalibrationRecord, Profiles, ProfileSpec, SkuRecord
 from simulatte.intralogistics.plant.demand import Order
-from simulatte.intralogistics.plant.exact import decimal_text, exact
+from simulatte.intralogistics.plant.exact import Exact, decimal_text, exact
 from simulatte.intralogistics.plant.validation import ConfigError, Problem
 
 __all__ = [
@@ -32,13 +32,8 @@ __all__ = [
     "ProfileComposer",
     "SkuSummary",
     "Summary",
-    "bases",
     "calibrate",
-    "calibrated_specs",
-    "exact_shares",
     "expected_summary",
-    "fingerprint",
-    "mono_probability",
     "observed_summary",
 ]
 
@@ -196,9 +191,8 @@ def _degenerate(profiles: Sequence[Profile], Q: int) -> bool:
 
 def mono_probability(profiles: Sequence[Profile], Q: int) -> float:
     """The expected share of mono-SKU orders, ``P(mono)``: ``fsum`` over z of ``w_z * P(mono | z)``, with ``P(mono |
-    z)`` the ``fsum`` over its SKUs
-    of ``(alpha_z p_zs)_[Q] / (alpha_z)_[Q]``. With ``Q = 1`` or every active profile of one SKU it is 1.0 exactly,
-    even when the probabilities sum to 1 only within the tolerance of 1e-12."""
+    z)`` the ``fsum`` over its SKUs of ``(alpha_z p_zs)_[Q] / (alpha_z)_[Q]``. With ``Q = 1`` or every active profile of
+    one SKU it is 1.0 exactly, even when the probabilities sum to 1 only within the tolerance of 1e-12."""
     if _degenerate(profiles, Q):
         return 1.0
     return math.fsum(profile.w * _mono_given(profile, Q) for profile in profiles)
@@ -232,7 +226,7 @@ def expected_summary(
 ) -> Summary:
     """The expected summary of the profile composer: per SKU of ``skus``, in master order, its pallet
     share ``fsum(w_z p_zs)``, its presence ``fsum(w_z P(presence s | z))`` and its mean quantity when present
-    ``Q x share / presence``; the mono-SKU share of :func:`mono_probability` and the class shares. A SKU's class is
+    ``Q x share / presence``; the expected share of mono-SKU orders and the class shares. A SKU's class is
     ``classes[id]`` when given, else the record's. A SKU in no active profile keeps its line, with share and presence
     0, mean None and a notice; a profile SKU outside ``skus`` raises ``ValueError``."""
     known = {record.id for record in skus}
@@ -333,9 +327,8 @@ def _exact_total(values: Iterable[Fraction]) -> Fraction:
 
 def exact_shares(specs: Sequence[ProfileSpec]) -> dict[str, Fraction]:
     """The expected pallet share of each SKU, ``sum over z of w_z x p_zs``, in exact fractions, from the decimal text of
-    the saved profiles: each
-    profile's weights and the probabilities are normalised as ``Fraction``s and ``w_z x p_zs`` summed exactly, so the
-    shares sum to 1 exactly. Keys in the order of first appearance in the profiles."""
+    the saved profiles: each profile's weights and the probabilities are normalised as ``Fraction``s and ``w_z x p_zs``
+    summed exactly, so the shares sum to 1 exactly. Keys in the order of first appearance in the profiles."""
     probabilities = [exact(spec.probability) for spec in specs]
     total_probability = _exact_total(probabilities)
     if total_probability <= 0:
@@ -354,35 +347,21 @@ def exact_shares(specs: Sequence[ProfileSpec]) -> dict[str, Fraction]:
 
 
 def bases(
-    profiles: Sequence[Profile] | Sequence[ProfileSpec],
-    shares: Mapping[str, float | Fraction],
-    *,
-    base_alpha_min: float,
-    base_alpha_max: float,
+    specs: Sequence[ProfileSpec], shares: Mapping[str, Exact], *, base_alpha_min: float, base_alpha_max: float
 ) -> tuple[float, ...]:
     """The base concentration of each profile, in profile order: the profiles are ranked by popularity ``sum_i p_zi x
-    shares[i]``,
-    descending, ties by index; rank r gets ``base_alpha_min x (base_alpha_max / base_alpha_min)^((r - 1) / (Z - 1))``,
-    and a single profile ``base_alpha_min``. No random factor.
-
-    Given ``ProfileSpec``s (index = position from 1), the popularity is exact: weights normalised as ``Fraction``s of
-    their decimal text and the shares read exactly (the ``Fraction``s of :func:`exact_shares`), so that a tie is a tie
-    of the exact values and float rounding never decides it; :func:`calibrate` ranks so. Given ``Profile``s, it is the
-    ``fsum`` of the float products."""
-    count = len(profiles)
-    keys: list[tuple[float | Fraction, int]] = []
-    for position, profile in enumerate(profiles, start=1):
-        if isinstance(profile, ProfileSpec):
-            weights = [exact(w) for w in profile.weights]
-            total = _exact_total(weights)
-            popularity: float | Fraction = _exact_total(
-                w / total * exact(shares[sku]) for sku, w in zip(profile.skus, weights, strict=True)
-            )
-            keys.append((-popularity, position))
-        else:
-            popularity = math.fsum(p * float(shares[sku]) for sku, p in zip(profile.skus, profile.p, strict=True))
-            keys.append((-popularity, profile.index))
-    ranked = sorted(range(count), key=lambda k: keys[k])
+    shares[i]``, descending, ties by index; rank r gets ``base_alpha_min x (base_alpha_max / base_alpha_min)^((r - 1) /
+    (Z - 1))``, and a single profile ``base_alpha_min``. The popularity is exact, so that a tie is a tie of the exact
+    values and float rounding never decides it."""
+    count = len(specs)
+    popularity: list[Fraction] = []
+    for spec in specs:
+        weights = [exact(w) for w in spec.weights]
+        total = _exact_total(weights)
+        popularity.append(
+            _exact_total(w / total * exact(shares[sku]) for sku, w in zip(spec.skus, weights, strict=True))
+        )
+    ranked = sorted(range(count), key=lambda k: -popularity[k])  # stable: ties keep the profiles' order
     result = [0.0] * count
     for r, k in enumerate(ranked, start=1):
         if count == 1:
@@ -470,8 +449,7 @@ def calibrate(specs: Sequence[ProfileSpec], Q: int, settings: Profiles) -> Calib
 
     Advanced mode: every profile has its ``alpha``; the record holds the expected mono-SKU share and no search
     (no target, bases, scale or error). Simplified mode: the target is ``mono_sku_percentage / 100``; the bases
-    rank the profiles by their exact popularity, from the exact pallet shares of :func:`exact_shares`. With ``Q = 1`` or
-    every
+    rank the profiles by their exact popularity, from their exact pallet shares. With ``Q = 1`` or every
     active profile of one SKU, ``P(mono)`` is 1 exactly and only a percentage of 100 is admitted, with
     ``alpha_z = b_z`` and no scale. Otherwise ``P(mono)`` at ``scale_alpha_min`` and
     ``scale_alpha_max`` is computed first, and an end within ``mono_tolerance`` of the target is accepted, the lower

@@ -4,8 +4,8 @@
 initial target share, both in exact fractions. :func:`construct_profiles` checks what it can before any
 draw, then draws the supports and the weights from one
 stream, ``random.Random(derive_seed(profile_seed, "demand.profiles"))``, kept across attempts. It returns the profiles
-with their record, the ranking of the SKUs by target share and its notices. This is the only module of the plant package
-that constructs a ``random.Random``; every sum of floats here is ``math.fsum``.
+with their record. This is the only module of the plant package that constructs a ``random.Random``; every sum of floats
+here is ``math.fsum``.
 """
 
 from __future__ import annotations
@@ -20,14 +20,13 @@ from typing import Any
 
 from simulatte.intralogistics.plant.config import ConstructionRecord, PlantConfig, Profiles, ProfileSpec, SkuRecord
 from simulatte.intralogistics.plant.exact import Exact, decimal_text, exact, floor
-from simulatte.intralogistics.plant.profiles import Profile, _exact_total, expected_summary
+from simulatte.intralogistics.plant.profiles import _exact_total
 from simulatte.intralogistics.plant.validation import ConfigError, Problem
 from simulatte.rng import derive_seed
 
-__all__ = ["Construction", "class_counts", "construct_profiles", "target_shares"]
+__all__ = ["Construction", "construct_profiles"]
 
 _CLASSES = ("A", "B", "C")
-_PAIRS = (("A", "B"), ("B", "C"), ("A", "C"))
 _BASE = "demand.composition"
 _STREAM = "demand.profiles"
 _SUM_TOLERANCE = 1e-12
@@ -51,22 +50,9 @@ def _ordered(keys: Mapping[str, Any]) -> list[str]:
 
 
 def class_counts(sku_count: int, code_shares: Mapping[str, Exact]) -> dict[str, int]:
-    """Split a number of SKUs into the classes A, B and C by their code shares.
-
-    ``sku_count x code_share`` per class is rounded down; the SKUs left go one each to the classes in decreasing
-    order of the dropped fraction, ties in the order A, B, C. Exact fractions throughout: 7 SKUs with code shares
-    0.2, 0.3 and 0.5 give A 1, B 2 and C 4.
-
-    Args:
-        sku_count: The number of SKUs.
-        code_shares: The share of the SKU codes in each class, by ``"A"``, ``"B"`` and ``"C"``.
-
-    Returns:
-        The number of SKUs in each class.
-
-    Raises:
-        ValueError: The SKUs left are fewer than 0 or more than the classes (code shares that do not sum to 1).
-    """
+    """The number of SKUs in each of the classes A, B and C: ``sku_count x code_share`` rounded down, and the SKUs left
+    one each to the classes in decreasing order of the dropped fraction, ties in the order A, B, C. 7 SKUs with code
+    shares 0.2, 0.3 and 0.5 give A 1, B 2 and C 4. ``ValueError`` for code shares that do not sum to 1."""
     classes = _ordered(code_shares)
     products = {c: sku_count * exact(code_shares[c]) for c in classes}
     counts = {c: floor(products[c]) for c in classes}
@@ -100,25 +86,11 @@ def _classes(skus: Sequence[str], counts: Mapping[str, int]) -> dict[str, str]:
 def target_shares(
     skus: Sequence[str], counts: Mapping[str, int], pallet_shares: Mapping[str, Exact], class_share_ratio: Exact
 ) -> dict[str, Fraction]:
-    """Compute the initial target pallet share of every SKU, exactly.
-
-    The SKUs are split into classes by master order; in a class of share ``S`` and ``n > 1`` SKUs ranked
-    ``j = 1 ... n``, ``a_j = r - (r - 1) (j - 1) / (n - 1)`` with ``r = class_share_ratio`` and
-    ``p_j = S a_j / sum(a)``; a single SKU gets ``S``. With a ratio of 1 the SKUs of a class share equally; with 2
-    the first has twice the share of the last. The SKUs of a class of share 0 get 0 and are inactive.
-
-    Args:
-        skus: The SKU ids in master order.
-        counts: The number of SKUs in each class, as :func:`class_counts` gives them.
-        pallet_shares: The share of the pallets in each class.
-        class_share_ratio: The ratio ``r``, at least 1.
-
-    Returns:
-        The target share of each SKU, in master order.
-
-    Raises:
-        ValueError: The counts do not add up to the number of SKUs.
-    """
+    """The initial target pallet share of every SKU, in master order and exact. The SKUs are split into classes by
+    master order; in a class of share ``S`` and ``n > 1`` SKUs ranked ``j = 1 ... n``, ``a_j = r - (r - 1) (j - 1) /
+    (n - 1)`` with ``r = class_share_ratio`` and ``p_j = S a_j / sum(a)``; a single SKU gets ``S``. With a ratio of 1
+    the SKUs of a class share equally; with 2 the first has twice the share of the last. The SKUs of a class of share 0
+    get 0 and are inactive. ``ValueError`` for counts that do not add up to the number of SKUs."""
     held = 0
     for c in counts:
         held += counts[c]
@@ -144,15 +116,11 @@ def target_shares(
 @dataclass(frozen=True)
 class Construction:
     """An automatic construction: the profiles ``P1`` ... ``PZ`` with their supports in master order,
-    weights and probabilities as the decimal text of their floats and no concentration; the record of the
-    construction, which the configuration saves; the ranking (every SKU with its class and target share, by decreasing
-    share, ties in master order); and the notices, never errors: a class whose least share does not exceed the
-    greatest share of the class after it, and a SKU without expected demand."""
+    weights and probabilities as the decimal text of their floats and no concentration; and the record of the
+    construction, which the configuration saves with them."""
 
     profiles: tuple[ProfileSpec, ...]
     record: ConstructionRecord
-    ranking: tuple[tuple[str, str, Fraction], ...]
-    notices: tuple[Problem, ...]
 
 
 def _stream(seed: int) -> random.Random:
@@ -377,43 +345,15 @@ def _weights(
     return tuple(specs)
 
 
-def _overlaps(ranking: Sequence[tuple[str, str, Fraction]], pallet: Mapping[str, Exact]) -> list[Problem]:
-    """The class-overlap notices: for each pair A-B, B-C and A-C of non-empty classes, a notice when the minimum target
-    share of the
-    preceding class is not greater than the maximum of the following one, ties included."""
-    members: dict[str, list[tuple[str, Fraction]]] = {}
-    for sku, c, share in ranking:
-        members.setdefault(c, []).append((sku, share))
-    notices: list[Problem] = []
-    for first, second in _PAIRS:
-        if first not in members or second not in members:
-            continue
-        low = min(members[first], key=lambda item: item[1])
-        high = max(members[second], key=lambda item: item[1])
-        if low[1] <= high[1]:
-            notices.append(
-                Problem(
-                    f"{_BASE}.pallet_shares",
-                    _shares_text(pallet),
-                    f"the minimum target share {decimal_text(low[1])} of class {first} (SKU {low[0]!r}) is not "
-                    f"greater than the maximum target share {decimal_text(high[1])} of class {second} (SKU "
-                    f"{high[0]!r}); classes are not reassigned from shares and nothing is corrected",
-                    "class_share_order",
-                    "notice",
-                )
-            )
-    return notices
-
-
 def construct_profiles(config: PlantConfig) -> Construction:
     """Construct the demand profiles of a configuration with automatic profiles.
 
-    The SKUs are ``config.with_defaults().demand.skus`` in master order. They are split into the classes A, B and C
-    (:func:`class_counts`), ranked within their class and given exact target shares (:func:`target_shares`). Then,
-    from a stream seeded by ``profile_seed``, each active SKU draws the profiles it is in (between
-    ``profiles_per_sku_min`` and ``profiles_per_sku_max`` of them; an attempt that leaves a profile empty is
-    discarded) and its target share is split over them. Replications use the saved profiles; nothing is constructed
-    when a plant is built.
+    The SKUs are ``config.with_defaults().demand.skus`` in master order. They are split into the classes A, B and C by
+    ``code_shares`` and ranked within their class; each gets an exact target share, its part of the class's
+    ``pallet_shares`` by its rank and ``class_share_ratio``. Then, from a stream seeded by ``profile_seed``, each active
+    SKU draws the profiles it is in (between ``profiles_per_sku_min`` and ``profiles_per_sku_max`` of them; an attempt
+    that leaves a profile empty is discarded) and its target share is split over them. Replications use the saved
+    profiles; nothing is constructed when a plant is built.
 
     In the record, ``ranks`` count from 1 within each class, ``degrees`` hold the active SKUs, ``attempts`` counts the
     attempts made with the one kept, and ``seed`` is ``profile_seed``.
@@ -422,7 +362,7 @@ def construct_profiles(config: PlantConfig) -> Construction:
         config: A configuration that validates, with automatic profiles.
 
     Returns:
-        The profiles, their record, the ranking and the notices.
+        The profiles and their record.
 
     Raises:
         ConfigError: Before any draw, listing every problem: a class with a positive pallet share and no SKU, a
@@ -466,15 +406,4 @@ def construct_profiles(config: PlantConfig) -> Construction:
         attempts=attempts,
         seed=seed,
     )
-    order = {sku: i for i, sku in enumerate(skus)}
-    ranking = tuple(
-        (sku, classes[sku], targets[sku]) for sku in sorted(skus, key=lambda sku: (-targets[sku], order[sku]))
-    )
-    # The notices of SKUs without expected demand depend only on which SKUs are in an active profile, not on Q or the
-    # concentrations.
-    floats = [
-        Profile(z, spec.id, spec.skus, tuple(float(w) for w in spec.weights), float(spec.probability), 1.0)
-        for z, spec in enumerate(profiles, start=1)
-    ]
-    inactive = expected_summary(floats, 1, records, classes).notices
-    return Construction(profiles, record, ranking, (*_overlaps(ranking, pallet), *inactive))
+    return Construction(profiles, record)

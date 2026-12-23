@@ -15,15 +15,10 @@ decision reserves anything.
 | Query | Returns |
 |---|---|
 | `orders()` | the issued orders that are not completed, by sequence |
-| `releasable()` | those of `orders()` whose release, `appointment − k`, is not later than now, by (appointment, sequence) |
 | `eligible()` | the orders that may be assigned an area: issued, not completed, never assigned; by sequence |
 | `yard()` | the orders whose truck has arrived and not entered its dock, by arrival, then sequence |
 | `order_of(area)` | the order that `area` holds, or `None` for a free area |
 | `commitment(pallet)` | the order that `pallet` is committed to, or `None` |
-| `commitment_states(order, sku=None)` | the pallets committed to `order`, of `sku` or of every SKU, counted by state |
-
-`commitment_states` has the five keys of `COMMITMENT_STATES`, in this order: `in_rack`, `to_staging`,
-`in_staging`, `to_truck` and `delivered`. [Commitment states](fixed-rules.md#commitment-states) defines each.
 
 ### The fields of an order
 
@@ -32,7 +27,7 @@ Each order is a `ShippingOrder`:
 | Field | Holds |
 |---|---|
 | `id`, `sequence` | `order-<n>` and `n`, from 1 |
-| `issue`, `appointment`, `deadline`, `release` | its times, in seconds |
+| `issue`, `appointment`, `deadline`, `release` | its times, in seconds; `release` is `appointment − k` |
 | `composition` | its `(SKU, quantity)` pairs, in the order its batches are produced |
 | `quantity` | its total number of pallets |
 | `requested(sku)`, `committed(sku)`, `residual(sku)` | pallets of `sku` it requests, that are committed to it, and the difference |
@@ -45,7 +40,7 @@ Each order is a `ShippingOrder`:
 | `expected` | its expected positions in its area, in the order of the [column rules](fixed-rules.md#columns) |
 | `open_column`, `pick_column` | the column open for drop-offs and the column for pick-ups, numbered from 1; `None` before the assignment, and `pick_column` once every pick-up has happened |
 | `column(position)` | the column of a position of its area, from 1 |
-| `dropped(position)`, `picked(position)`, `used(position)` | whether its drop-off there has happened, whether its pick-up has, and whether the position was used and emptied |
+| `dropped(position)`, `picked(position)` | whether its drop-off there has happened, and whether its pick-up has |
 
 ## Production and racks
 
@@ -108,7 +103,6 @@ its departure, so a vehicle sent there at once can wait briefly outside.
 | `free_vehicles(fleet)` | the vehicles of `fleet` with no mission in progress or queued, not sent to charge, and idle or on a rest or make-way move; in index order |
 | `dedication(agv)` | the truck that a C vehicle is dedicated to, or `None`; always `None` under shared management of C |
 | `dedicated_to(truck)` | the C vehicle dedicated to `truck`, or `None` |
-| `start_node(agv, *, pick_up=None)` | where the next travel of `agv` starts; with `pick_up`, a position, where a mission that picks up there would start |
 | `distance(origin, destination, *, loaded=False)` | the length in metres of the shortest route over the network, ignoring vehicles and batteries; `inf` without a route |
 | `route_length(agv, origin, destination, *, loaded=False)` | the length of the route that the fleet's router gives `agv`; `inf` without a route |
 | `route_cost(agv, origin, destination, *, load_weight=0.0, purpose="travel", loaded=False)` | the router's cost of that route, comparable only within one router |
@@ -122,9 +116,6 @@ drop off.
 !!! warning "A route query about a vehicle with an empty battery fails the run"
     `route_length` and `route_cost` fail the run with `battery_depleted` when the vehicle's battery is empty,
     unless the vehicle stands on a charging station of its fleet. `distance` takes no vehicle and never does.
-
-`start_node` matters for a vehicle on a rest or make-way move, which is free and can be given a mission: its
-next travel starts where the move would come to rest if it were interrupted now, not at its last node.
 
 ## The configuration
 
@@ -142,7 +133,7 @@ These come from the generic `View` and are the ones a plant policy most often ne
 | `now` | the present time |
 | `fleets()` | the plant's fleets |
 | `idle_vehicles(fleet=None)` | the idle vehicles, of one fleet or of all; a vehicle that has charged and still stands on its station is not among them |
-| `node(agv)` | the node a vehicle is on |
+| `node(agv, *, pick_up=None)` | the node a vehicle's next travel starts from: the node it is on, or the one a rest or make-way move would come to rest at if it were interrupted now; with `pick_up`, a position, where a mission that picks up there would start |
 | `charging(agv)` | whether a vehicle is sent to charge: true from the charge decision until the vehicle leaves the station |
 | `level(agv)` | a vehicle's battery level; `None` for a vehicle without a battery |
 | `stations(fleet)`, `parking(fleet)` | the charging stations and the parking areas of a fleet |

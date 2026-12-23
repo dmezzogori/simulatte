@@ -358,19 +358,6 @@ class PlantController(Controller):
         vehicle idle on a service node it can leave fails the round, the diagnosis naming the slot ``controller``."""
         return self.joint or self.rest is not None
 
-    def listens(self) -> frozenset[StrEnum]:
-        """The triggers some barrier slot listens to.
-
-        Returns:
-            The union of the slots' ``listens``.
-        """
-        found: set[StrEnum] = set()
-        for name in BARRIER_SLOTS:
-            slot = getattr(self, name)
-            if slot is not None:
-                found.update(slot.listens)
-        return frozenset(found)
-
     # The plant's coordinator passes its PlantView, and its round applies the plant's decisions: a narrower view and a
     # wider answer than the generic controller's, which no other coordinator gives this controller.
     def decide(self, view: PlantView) -> Iterator[PlantDecision | Wait]:  # ty: ignore[incompatible-method-override]

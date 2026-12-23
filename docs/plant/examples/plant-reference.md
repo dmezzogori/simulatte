@@ -120,7 +120,6 @@ from simulatte.intralogistics.plant import (
     REFERENCE_POLICIES,
     DemandConfig,
     DemandContext,
-    DemandSummary,
     Dist,
     DockConfig,
     EnergyConfig,
@@ -132,7 +131,6 @@ from simulatte.intralogistics.plant import (
     ProductionConfig,
     Profiles,
     RunConfig,
-    Targets,
     VehicleConfig,
     WarehouseConfig,
     build_plant,
@@ -296,7 +294,7 @@ def main() -> None:
     assert shares is not None
     counts = ("production.N_lines", "docks.N_docks", "warehouse.N_x", "warehouse.N_y", "fleets.N_A", "fleets.N_B")
     base = config.with_overrides(dict.fromkeys((*counts, "fleets.N_C"), None))
-    sizing = size(DemandSummary.from_config(base, pallet_shares=shares), Targets.from_config(base), base)
+    sizing = size(base, pallet_shares=shares)
     assert sizing.ok and sizing.config is not None
     same = all(sizing.config.get(path) == config.get(path) for path in (*counts, "fleets.N_C"))
     print(f"Sizer: the counts it computes equal the given ones: {same}")

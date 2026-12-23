@@ -1,7 +1,7 @@
 # Sizing
 
-`size(demand, targets, base)` computes the counts that a configuration leaves out, and an estimate of the
-production lead `k`, from the mean demand and target utilisations. This page is the reference for its inputs, its
+`size(base)` computes the counts that a configuration leaves out, and an estimate of the production lead `k`, from
+the mean demand and the target utilisations of that configuration. This page is the reference for its inputs, its
 formulas, its report and its warnings.
 
 You need the [configuration](configuration.md) fields, and [geometry](geometry.md) for the footprint formulas the
@@ -26,7 +26,7 @@ A count that `base` already holds is kept, whatever its origin, and only warned 
 estimate. Every other field the formulas read is required, as for a plant you build by hand.
 
 ```python { .run }
-from simulatte.intralogistics.plant import DemandSummary, Targets, size, sr01_config
+from simulatte.intralogistics.plant import size, sr01_config
 
 counts = (
     "production.N_lines",
@@ -38,7 +38,7 @@ counts = (
     "fleets.N_C",
 )
 base = sr01_config().with_overrides(dict.fromkeys(counts, None))  # the small reference plant without its counts
-report = size(DemandSummary.from_config(base), Targets.from_config(base), base)
+report = size(base)
 
 print(report.ok, report.k_mode, "k_reference", report.values["k_reference"])
 print({path.split(".")[1]: report.config.get(path) for path in counts}, report.config.origin("warehouse.N_x"))
@@ -61,11 +61,11 @@ back to absent with `config.with_overrides(dict.fromkeys(paths, None))`, `produc
 
 ## Inputs
 
-**`DemandSummary`**, usually `DemandSummary.from_config(base)`:
+**The demand** is read from the `demand` and `production` parts of `base`, and the formulas below name it so:
 
-| Field | Meaning |
+| Name | Meaning |
 |---|---|
-| `Q` | pallets per order; must equal `base`'s |
+| `Q` | pallets per order |
 | `T` | the mean of `order_interarrival_time`, s |
 | `L_min` | the lower bound of `order_lead_time`, s |
 | `deviation_min` | the lower bound of `arrival_deviation`, s |
@@ -73,12 +73,15 @@ back to absent with `config.with_overrides(dict.fromkeys(paths, None))`, `produc
 
 `t_prod` is the sum over the SKUs of their share of the pallets times their production time. When every SKU has
 the same production time no share is needed. Otherwise give the shares:
-`DemandSummary.from_config(base, pallet_shares=demand_shares(config))` takes them from the
+`size(base, pallet_shares=demand_shares(config))` takes them from the
 [saved profiles](profiles.md#pallet-shares-for-the-sizer). Equal shares are never assumed.
 
-**`Targets`**, usually `Targets.from_config(base)`: `line_utilization`, `dock_utilization`, `target_occupancy`,
-and `fleet_utilization` and `fleet_availability` for each fleet, all 1 by default except `target_occupancy`,
-0.8. A lower target makes the sizer add capacity.
+**The targets** are `production.line_utilization`, `docks.dock_utilization`, `warehouse.target_occupancy`, and
+`fleets.fleet_utilization` and `fleets.fleet_availability` for each fleet, all 1 by default except
+`target_occupancy`, 0.8. A lower target makes the sizer add capacity.
+
+`size` raises `ConfigError` for a validation error in a field this section reads, and for pallet shares that are
+missing or unusable. Every other error is in the [report](#the-report), a given `k` above `L_min` among them.
 
 ## Arithmetic
 
@@ -208,7 +211,7 @@ production; when an order gets a staging area is a decision of the
 |---|---|
 | `ok` | whether the sizing succeeded |
 | `config` | the completed configuration, with origin `computed` on what the sizer filled and its defaults filled; `None` after an error |
-| `inputs` | every input: the fields read from `base` by their configuration path, and the five of the demand summary as `demand.Q`, `demand.T`, `demand.L_min`, `demand.deviation_min` and `demand.t_prod` |
+| `inputs` | every input: the fields read from `base` by their configuration path, and the five of the demand as `demand.Q`, `demand.T`, `demand.L_min`, `demand.deviation_min` and `demand.t_prod` |
 | `values` | every intermediate value, by the names of the formulas above (`t_cycle_C`, `module_count`, `d_A`, `t_mission_B`, `k_reference`, ...), with the exceptions listed under the table |
 | `candidates` | the warehouse pairs examined, each with `N_x`, `N_y`, `capacity` and `admissible` |
 | `iterations` | the steps of an iterated `k`, each with `k_current`, `counts`, `X_warehouse`, `Y_warehouse` and `new_k` |
@@ -227,8 +230,8 @@ Some keys of `values` are not the names of the formulas:
 `report.to_dict()` gives the report as data that JSON can hold, with exact values as text.
 
 **Errors.** A missing `search_radius` when the warehouse is computed; a warehouse computed with `k = 0`; no
-admissible warehouse pair; a `k` above the lead time's lower bound; an iteration that fails; a `Q` that differs
-from the configuration's; and every error of validation.
+admissible warehouse pair; a `k` above the lead time's lower bound; an iteration that fails; and every error of
+validation that does not raise [`ConfigError`](#inputs).
 
 ## Nominal utilisations
 

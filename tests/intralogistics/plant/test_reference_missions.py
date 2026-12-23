@@ -406,7 +406,7 @@ def test_a_b_request_without_stock_gives_way_to_the_next_sku() -> None:
 
 
 def test_the_nearest_vehicle_and_the_tie_by_index() -> None:
-    """The nearest free vehicle by ``route_length`` from ``start_node``, ties within 1e-9 m by the fleet's order. The
+    """The nearest free vehicle by ``route_length`` from ``node``, ties within 1e-9 m by the fleet's order. The
     transverse plant's AB-1 and AB-2 stand on ``PA`` and AB-3 and AB-4 on ``PB``: at 305.5 the pallet of the
     smaller ordinal goes to AB-1 (at equal distance with AB-2, nearer than AB-3 and AB-4)."""
     config = sr03a_config()
@@ -420,7 +420,7 @@ def test_the_nearest_vehicle_and_the_tie_by_index() -> None:
         origin = pallet.holder
         assert isinstance(origin, Position)
         vehicles = view.free_vehicles(view.fleet_of("A"))
-        lengths.append([view.route_length(agv, view.start_node(agv, pick_up=origin), origin) for agv in vehicles])
+        lengths.append([view.route_length(agv, view.node(agv, pick_up=origin), origin) for agv in vehicles])
 
     ask(plant, 305.5, OldestRequestNearestVehicle(), answers, before=measure)
     checked_run(plant, steps=STEPS, until=306.0)()
@@ -1338,7 +1338,7 @@ def test_a_refusal_for_the_row_alone_reserves_nothing() -> None:
 
 
 class Recording:
-    """The plant's view that records every ``start_node`` call's ``pick_up``."""
+    """The plant's view that records every ``node`` call's ``pick_up``."""
 
     def __init__(self, view: PlantView) -> None:
         self.view = view
@@ -1347,15 +1347,15 @@ class Recording:
     def __getattr__(self, name: str) -> Any:
         return getattr(self.view, name)
 
-    def start_node(self, agv: AGV, *, pick_up: Position | None = None) -> Any:
+    def node(self, agv: AGV, *, pick_up: Position | None = None) -> Any:
         self.calls.append(pick_up)
-        return self.view.start_node(agv, pick_up=pick_up)
+        return self.view.node(agv, pick_up=pick_up)
 
 
 def test_the_distance_is_measured_from_where_a_mission_that_picks_up_there_starts() -> None:
-    """A vehicle's distance to a pallet is ``route_length`` from ``start_node(agv, pick_up=position)``, the position of
+    """A vehicle's distance to a pallet is ``route_length`` from ``node(agv, pick_up=position)``, the position of
     the pallet the mission would pick up. In the small reference plant at 606 (order 1 assigned at 600, stock of S1, the
-    line's first pallet ready), every ``start_node`` call of both mission slots names the pick-up position."""
+    line's first pallet ready), every ``node`` call of both mission slots names the pick-up position."""
     config = sr01_config()
     plant = quiet(config, orders_of(config, SR01_ROWS[0]))
     (held,) = stock(plant, "S1", (0, 23))

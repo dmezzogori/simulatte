@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import ast
 import math
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, cast
 
 from simulatte.intralogistics.control import InvalidDecision, _shown
@@ -37,7 +36,7 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.plant.production import Batch, ProductionLine
     from simulatte.intralogistics.sku import SKU
 
-__all__ = ["COMMITMENT_STATES", "CommitmentState", "PlantView", "forbidden_reads"]
+__all__ = ["PlantView", "forbidden_reads"]
 
 _OPEN = frozenset(MissionState) - {MissionState.CONCLUDED, MissionState.REVOKED}
 _TO_PICK = frozenset({MissionState.CONFIRMED, MissionState.UNLOADED_TRAVEL, MissionState.PICKING_UP})
@@ -49,13 +48,6 @@ an A mission until it is concluded or revoked, a B mission until its pallet is p
 _ROW_HOLDS = {"B": ("destination", _OPEN), "C": ("origin", _OPEN)}
 """The same for the staging rows: a B and a C mission hold their row until they are concluded or revoked."""
 
-CommitmentState = Literal["in_rack", "to_staging", "in_staging", "to_truck", "delivered"]
-"""The state of a committed pallet: in the rack awaiting its pick-up, on board towards staging, in staging, on
-board towards the truck, delivered (in its truck, or gone with it)."""
-
-COMMITMENT_STATES: tuple[CommitmentState, ...] = ("in_rack", "to_staging", "in_staging", "to_truck", "delivered")
-"""The five states of a committed pallet, in the order it passes through them."""
-
 
 class PlantView(View):
     """The plant coordinator's read-only view of the live state, passed to every slot of the plant.
@@ -63,11 +55,10 @@ class PlantView(View):
     It holds every query of the generic view and the plant's: the orders, the production lines and the batches, the
     pallets ready on the lines, the racks and their free slots, the aisle of a slot and the aisles held for a vehicle,
     the warehouse entry of a pallet, the staging areas and the orders they hold, the row of a staging position
-    and the rows held for a vehicle, the stock and the commitment of pallets with each order's committed
-    pallets by state, the position each order's next drop-off may take, the pallets its C missions may pick and the
-    truck position they may fill, the docks with their queues and the yard, the fleets by role and their free
-    vehicles, the dedication of C vehicles to trucks, lengths over the plant's network, and the storage and retrieval
-    slots' answers.
+    and the rows held for a vehicle, the stock and the commitment of pallets, the position each order's next
+    drop-off may take, the pallets its C missions may pick and the truck position they may fill, the docks with their
+    queues and the yard, the fleets by role and their free vehicles, the dedication of C vehicles to trucks, lengths
+    over the plant's network, and the storage and retrieval slots' answers.
     Lists are tuples in a fixed order.
     """
 
@@ -112,18 +103,6 @@ class PlantView(View):
             The open orders, by sequence.
         """
         return tuple(order for order in self._plant.orders() if not order.completed)
-
-    def releasable(self) -> tuple[ShippingOrder, ...]:
-        """The orders of :meth:`orders` whose release, ``appointment - k``, is not later than now, by
-        (appointment, sequence).
-
-        Returns:
-            The releasable orders, by (appointment, sequence).
-        """
-        now = self.now
-        found = [order for order in self.orders() if order.release <= now]
-        found.sort(key=lambda order: (order.appointment, order.sequence))
-        return tuple(found)
 
     def eligible(self) -> tuple[ShippingOrder, ...]:
         """The orders that may be assigned to an area: issued, not completed and never assigned, by sequence.
@@ -386,42 +365,6 @@ class PlantView(View):
         """
         return self._plant.commitment(pallet)
 
-    def commitment_states(self, order: ShippingOrder, sku: SKU | None = None) -> Mapping[CommitmentState, int]:
-        """The pallets committed to `order`, of `sku` or of every SKU, counted by state, with the five keys of
-        :data:`COMMITMENT_STATES` in that order: ``in_rack``, in a rack slot awaiting the pick-up of its B mission;
-        ``to_staging``, on board a vehicle towards staging; ``in_staging``, in a staging position; ``to_truck``, on
-        board towards the truck (its C mission picked it up); ``delivered``, in the truck or gone with it. A
-        pallet leaves a position at the end of its base pick-up and reaches one at the end of its base drop-off.
-        The counts sum to the order's committed count (``order.committed``); a change of state does not count again and
-        delivery does not decrement.
-
-        Args:
-            order: An order.
-            sku: A SKU of its composition, or None for every SKU.
-
-        Returns:
-            A read-only mapping from each of the five states to its count.
-        """
-        counts: dict[CommitmentState, int] = dict.fromkeys(COMMITMENT_STATES, 0)
-        for pallet in self._plant._committed_to(order):
-            if sku is not None and pallet.sku != sku:
-                continue
-            holder = pallet.holder
-            if isinstance(holder, Position):
-                owner = holder.holder
-                if isinstance(owner, Rack):
-                    counts["in_rack"] += 1
-                elif isinstance(owner, StagingArea):
-                    counts["in_staging"] += 1
-            else:  # on board: its mission is B towards staging, or C towards the truck
-                mission = getattr(holder, "mission", None)
-                kind = None if mission is None else mission_type(mission.origin)
-                counts["to_truck" if kind == "C" else "to_staging"] += 1
-        skus = (sku,) if sku is not None else tuple({item.id: item for item, _ in order.composition}.values())
-        committed = sum(order.committed(item) for item in skus)
-        counts["delivered"] = committed - sum(counts.values())  # in a truck, or removed with it
-        return MappingProxyType(counts)
-
     def _available(self, pallet: Pallet) -> bool:
         holder = pallet.holder
         return (
@@ -640,21 +583,6 @@ class PlantView(View):
             The vehicle, or None.
         """
         return self._plant.dedicated_to(truck)
-
-    def start_node(self, agv: AGV, *, pick_up: Position | None = None) -> Node:
-        """Where the next travel of `agv` starts (``View.node``): for a vehicle on a rest or make-way move, the node at
-        which an interrupt now would bring it to rest, otherwise its node. With `pick_up`, where a mission that picks
-        up there would start: a move does not come to rest on a junction of the row that the mission's first travel
-        enters while its route has a later node.
-
-        Args:
-            agv: A vehicle.
-            pick_up: The position a mission would pick up at, when asking for a mission.
-
-        Returns:
-            The node.
-        """
-        return self.node(agv, pick_up=pick_up)
 
     # Lengths
 

@@ -23,7 +23,6 @@ from simulatte.intralogistics.plant import (
     AREA_ASSIGNMENT_TRIGGERS,
     BARRIER_SLOTS,
     CHARGING_TRIGGERS,
-    COMMITMENT_STATES,
     MISSIONS_AB_TRIGGERS,
     MISSIONS_C_TRIGGERS,
     PERMITTED,
@@ -438,10 +437,9 @@ def test_the_view_is_the_plants() -> None:
     assert shared.coordinator.fleet_of("A") is shared.coordinator.fleet_of("B") is shared.fleets["AB"]
 
 
-def test_releasable_orders_and_the_controllers_triggers() -> None:
-    """``releasable`` holds the issued orders whose release, ``appointment - k``, is not later than now, by
-    (appointment, sequence); with ``k`` 600 s, order 1 (issued 600, due 1800) is releasable from 1200 and order 2
-    (issued 1200) from 1800. The controller listens to the union of its barrier slots' triggers."""
+def test_an_order_shows_its_release() -> None:
+    """The release of an order is ``appointment - k``: with ``k`` 600 s, order 1 (issued 600, due 1800) is releasable
+    from 1200 and order 2 (issued 1200) from 1800."""
     config = sr01_config().with_overrides({"production.k": 600, "run.seed": SEED + 14})
     plant = plant_of(config, orders_of(config, *SR01_ROWS[:2]), missions_ab=IdleSlot())
     env = plant.env
@@ -451,7 +449,8 @@ def test_releasable_orders_and_the_controllers_triggers() -> None:
         for until in (900.0, 1250.0, 1850.0):
             yield env.timeout(until - env.now)
             view = plant.coordinator.view
-            seen.append((until, [o.id for o in view.orders()], [o.id for o in view.releasable()]))
+            orders = view.orders()
+            seen.append((until, [o.id for o in orders], [o.id for o in orders if o.release <= view.now]))
 
     env.process(probe())
     checked_run(plant, steps=STEPS, until=1900.0)()
@@ -461,11 +460,6 @@ def test_releasable_orders_and_the_controllers_triggers() -> None:
         (1250.0, ["order-1", "order-2"], ["order-1"]),
         (1850.0, ["order-1", "order-2"], ["order-1", "order-2"]),
     ]
-    # the idle slot listens to nothing; the area assignment slot and missions C to their own sets
-    assert plant.coordinator.controller.listens() == AREA_ASSIGNMENT_TRIGGERS | MISSIONS_C_TRIGGERS | REST_TRIGGERS
-    assert test_controller(config).listens() == (
-        AREA_ASSIGNMENT_TRIGGERS | MISSIONS_AB_TRIGGERS | MISSIONS_C_TRIGGERS | REST_TRIGGERS
-    )
 
 
 def test_distance_is_the_composed_legs_length_and_is_kept() -> None:
@@ -530,8 +524,8 @@ def test_route_length_of_a_vehicle_in_a_row_includes_its_head() -> None:
     assert seen == [(approx(21.3), approx(21.3))]
 
 
-def test_start_node_on_a_rest_move_and_past_a_rows_junction() -> None:
-    """``start_node`` of a vehicle on a rest move is where an interrupt would stop it (``stop_node``); with a pick-up
+def test_the_node_on_a_rest_move_and_past_a_rows_junction() -> None:
+    """``node`` of a vehicle on a rest move is where an interrupt would stop it (``stop_node``); with a pick-up
     in a row whose junction that is, the node past the junction on the move's route: C-1 moving up backbone C
     from ``PC`` to ``C:4`` would stop on ``C:3``, the junction of row 3, and for a mission picking up at (3, 11) it
     stops on ``C:4``."""
@@ -555,9 +549,9 @@ def test_start_node_on_a_rest_move_and_past_a_rows_junction() -> None:
                 return
             view = plant.coordinator.view
             stop = fleet.executor.travels.stop_node(c)
-            assert view.start_node(c) == stop
+            assert view.node(c) == stop
             if stop.id == "C:3":
-                found.append((stop.id, view.start_node(c).id, view.start_node(c, pick_up=position).id))
+                found.append((stop.id, view.node(c).id, view.node(c, pick_up=position).id))
 
     env.process(probe())
     run()
@@ -711,31 +705,23 @@ def test_a_revocation_raises_mission_revoked() -> None:
     ]
 
 
-def test_the_rules_bind_once_and_check_nothing_unbound(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``PlantRules`` checks nothing until it is bound, and is bound once; ``mission_type`` reads the holder; a
-    ``WarehouseRack`` with no listener forwards nothing; the coordinator refuses a rack that cannot forward its
-    drop-offs."""
+def test_the_fleets_share_the_rules_of_the_coordinator() -> None:
+    """Every fleet of a plant has the same ``PlantRules``, those of its coordinator; ``mission_type`` reads the holder;
+    a ``WarehouseRack`` with no listener forwards nothing."""
     from simulatte.intralogistics.plant import PlantRules, mission_type
-    from simulatte.intralogistics.plant import builder as builder_module
     from simulatte.intralogistics.plant.holders import WarehouseRack
-    from simulatte.intralogistics.rack import Rack
 
     config = sr01_config().replace("run.seed", SEED + 13)
     plant = plant_of(config)
     rules = plant.fleets["A"].rules
     assert isinstance(rules, PlantRules) and rules._coordinator is plant.coordinator
     assert all(fleet.rules is rules for fleet in plant.fleets.values())
-    with pytest.raises(ValueError, match="bound"):
-        rules.bind(plant.coordinator)
     rack = plant.racks[0]
     assert isinstance(rack, WarehouseRack) and type(rack).kind == "rack"
     pallet = create_pallet(rack.positions[0], plant.coordinator.skus["S1"])
     origins = (pallet, plant.stands[0].position, plant.areas[0].positions[0])
     assert [mission_type(origin) for origin in origins] == ["B", "A", "C"]
-    unbound = PlantRules()
     b = plant.fleets["B"].vehicles[0]
-    assert unbound.check_assign(plant.fleets["A"], pallet, plant.areas[0].positions[0], b, None) is None
-    unbound.revoked(cast("Any", None))  # nothing to raise it on
     remove_pallet(pallet)
     assert mission_type(pallet) is None
     assert rules.check_assign(plant.fleets["A"], pallet, rack.positions[0], b, None) is None  # no type: no rule
@@ -745,10 +731,6 @@ def test_the_rules_bind_once_and_check_nothing_unbound(monkeypatch: pytest.Monke
     env = Environment(seed=SEED + 13)
     alone = WarehouseRack(env=env, name="rack-alone", aisle=[env.layout.node("N")], levels=[0.0])
     alone.dropped_off(alone.positions[0], pallet)  # no listener: nothing happens
-
-    monkeypatch.setattr(builder_module, "WarehouseRack", Rack)
-    with pytest.raises(TypeError, match="WarehouseRack"):
-        plant_of(config)
 
 
 # --- rest under a joint controller, slot types, the view ----------------------------------------------------------
@@ -889,39 +871,3 @@ def test_the_view_shows_every_batch_by_order_sequence() -> None:
         ("order-2/S2", "assigned", line),
     ]
     assert [batch.id for batch in plant.coordinator.batches()] == ["order-2/S2", "order-1/S1", "order-1/S2"]
-
-
-def test_the_view_counts_each_orders_committed_pallets_by_state() -> None:
-    """``commitment_states(order)`` counts the order's committed pallets in the five states, which sum to its committed
-    count. Over the small reference plant's first order under the test policies, sampled every 0.5 s, its six pallets
-    pass one at a time from the rack to staging (one B vehicle: in the rack, then on board), then one at a time to the
-    truck, and stay delivered after the truck has left with them (2052.3); by SKU, four of S1 and two of S2."""
-    config = sr01_config().replace("run.seed", SEED + 23)
-    plant = plant_of(config, orders_of(config, SR01_ROWS[0]))
-    env, view = plant.env, plant.coordinator.view
-    assert COMMITMENT_STATES == ("in_rack", "to_staging", "in_staging", "to_truck", "delivered")
-    seen: list[tuple[int, ...]] = []
-    sums: set[bool] = set()
-
-    def watch() -> Iterator[simpy.Event]:
-        while True:
-            yield env.timeout(0.5)
-            for order in plant.orders():
-                states = view.commitment_states(order)
-                assert tuple(states) == COMMITMENT_STATES
-                counts = tuple(states.values())
-                sums.add(sum(counts) == sum(order.committed(sku) for sku, _ in order.composition))
-                if any(counts) and (not seen or seen[-1] != counts):
-                    seen.append(counts)
-
-    env.process(watch())
-    checked_run(plant, steps=STEPS, until=2100.0)()
-    assert plant.env.failure is None and sums == {True}
-    staging = [step for i in range(6) for step in ((1, 0, i, 0, 0), (0, 1, i, 0, 0))]
-    loading = [step for j in range(6) for step in ((0, 0, 5 - j, 1, j), (0, 0, 5 - j, 0, j + 1))]
-    assert seen == [*staging, (0, 0, 6, 0, 0), *loading]
-    (order,) = plant.orders()
-    assert order.loading_end == approx(2052.3) and plant.coordinator._committed_to(order) == ()
-    s1, s2 = (sku for sku, _ in order.composition)
-    assert dict(view.commitment_states(order, s1)) == {**dict.fromkeys(COMMITMENT_STATES, 0), "delivered": 4}
-    assert dict(view.commitment_states(order, s2))["delivered"] == 2

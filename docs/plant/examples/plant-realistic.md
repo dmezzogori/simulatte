@@ -67,7 +67,6 @@ the rack than `AssignAtRelease` with a shorter wait of the trucks in the yard.
 
 from simulatte.intralogistics.plant import (
     DemandConfig,
-    DemandSummary,
     Dist,
     DockConfig,
     EnergyConfig,
@@ -77,7 +76,6 @@ from simulatte.intralogistics.plant import (
     ProductionConfig,
     Profiles,
     RunConfig,
-    Targets,
     VehicleConfig,
     WarehouseConfig,
     build_plant,
@@ -150,9 +148,7 @@ config = PlantConfig(
 
 # The profiles of the demand, then the sizer: it computes what is not given, the counts and the rack.
 config = prepare_demand(config).config
-report = size(
-    DemandSummary.from_config(config, pallet_shares=demand_shares(config)), Targets.from_config(config), config
-)
+report = size(config, pallet_shares=demand_shares(config))
 if not report.warnings:
     print("sizer: no warning")
 for warning in report.warnings:  # each warning: its path, its value and what it says

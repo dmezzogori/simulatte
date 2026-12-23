@@ -681,7 +681,6 @@ class _Builder:
             for f in _INTERFACES
         }
 
-        rules = PlantRules()
         fleets: dict[str, Fleet] = {}
         for key, vehicle, starts in self.fleet_plan():
             kind = self.vehicle_type(key, vehicle, lifts=key != "C")
@@ -695,7 +694,6 @@ class _Builder:
                 charging_stations=[stations["C"]] if key == "C" else [stations["A"], stations["B"]],
                 traffic_controller=traffic,
                 router=router,
-                rules=rules,
                 name=f"fleet-{key}",
             )
 
@@ -728,7 +726,9 @@ class _Builder:
             horizon=horizon,
             name="coordinator",
         )
-        rules.bind(coordinator)
+        rules = PlantRules(coordinator)
+        for fleet in fleets.values():
+            fleet.rules = rules
         for name in SLOT_NAMES:  # a slot that draws has its own stream, so a policy changes no other draw
             attach = getattr(getattr(controller, name), "attach", None)
             if callable(attach):
@@ -789,7 +789,7 @@ class _Builder:
 
     # Components
 
-    def rack(self, aisle: AisleGeometry) -> Rack:
+    def rack(self, aisle: AisleGeometry) -> WarehouseRack:
         """The rack of service aisle `aisle`: its verticals' nodes, the level heights, both sides,
         ``R`` places per span; its outline constants from the geometry (:func:`_rack_box`) and its heading along the
         aisle, given always since a rack of one vertical has none from its nodes."""
@@ -812,7 +812,7 @@ class _Builder:
         _place(env, rack, _rack_box(aisle, dimensions), heading)
         return rack
 
-    def area(self, index: int) -> StagingArea:
+    def area(self, index: int) -> ShippingArea:
         """The staging area of `index`: ``rows[r - 1][c - 1]`` the position (r, c), each row's
         access nodes, drop-offs entering from the warehouse side and pick-ups from the dock side, the pallet's
         longitudinal and transverse sides as pitch and the grid's margins; heading 0, along its rows."""

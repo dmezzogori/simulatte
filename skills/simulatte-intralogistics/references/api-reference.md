@@ -780,7 +780,6 @@ class Controller:
     asking: str  # the slot being asked: "charging", "dispatch", "rest"; a joint controller sets its own
     decides_rest: bool  # property: True when the rest slot is set
 
-    def listens(self) -> frozenset[StrEnum]: ...
     def decide(
         self, view: View
     ) -> Iterator[Decision | Wait]: ...  # charging, dispatch, rest; override to decide jointly
@@ -1003,8 +1002,7 @@ def validate(config: PlantConfig, *, complete: bool = True) -> tuple[Problem, ..
 class Problem: path: str; value: str; constraint: str; rule: str; severity: Literal["error", "warning", "notice"] = "error"
 class ConfigError(ValueError): problems: tuple[Problem, ...]
 
-def size(demand: DemandSummary, targets: Targets, base: PlantConfig) -> SizingReport: ...
-DemandSummary.from_config(config, *, pallet_shares=None); Targets.from_config(config)
+def size(base: PlantConfig, *, pallet_shares: Mapping[str, Exact] | None = None) -> SizingReport: ...  # ConfigError for an invalid demand or target, or unusable shares
 class SizingReport:  # config (None after an error), inputs, values, candidates, iterations, k_mode, utilizations, warnings, errors; ok, to_dict()
 # utilizations: lines, A, B, C, docks, staging (from the release), staging_from_retrieval (from min(k, T_B) before the
 # appointment), aisles (lambda_p x (t_mission_A + t_aisle_B) / n_aisles, one active mission per aisle)
@@ -1070,13 +1068,13 @@ answer; a missions slot answers its own mission types only (`not_permitted`). Tr
 `ORDER_COMPLETED`, `DEDICATION_ENDED` (`ROW_LEFT` and `AISLE_LEFT` come from `PlantRules.departed`). `PLANT_RULES` holds the plant's
 rule names; the diagnosis' `rule` is the name, to compare as given.
 
-`PlantView` (the generic `View` and): `k`, `config`, `orders()`, `releasable()`, `eligible()`, `lines()`, `batches()`,
+`PlantView` (the generic `View` and): `k`, `config`, `orders()`, `eligible()`, `lines()`, `batches()`,
 `ready_pallets()`, `ready_at(pallet)`, `racks()`, `free_slots()`, `level_height(slot)`, `entered_at(pallet)`, `aisle_of(slot)`,
 `vehicle_aisle(agv)`, `held_aisles(agv)`, `row_of(position)`, `vehicle_row(agv)`, `held_rows(agv)`,
-`stock(sku)`, `commitment(pallet)`, `commitment_states(order, sku=None)`,
+`stock(sku)`, `commitment(pallet)`,
 `ordinal(pallet)`, `areas()`, `free_areas()`, `order_of(area)`, `drop_position(order)`, `pick_pallets(order)`, `docks()`,
 `dock_of(area)`, `dock_queue(dock)`, `yard()`, `truck_position(order)`, `fleet_of(role)`, `free_vehicles(fleet)`, `dedication(agv)`,
-`dedicated_to(truck)`, `start_node(agv, pick_up=)`, `distance(origin, destination, loaded=)`, `route_length(...)`, `storage(pallet)`,
+`dedicated_to(truck)`, `distance(origin, destination, loaded=)`, `route_length(...)`, `storage(pallet)`,
 `retrieval(order, sku)`. A `ShippingOrder` has `id`, `sequence`, `issue`, `appointment`, `deadline`, `release`, `composition`,
 `quantity`, `residual(sku)`, `committed(sku)`, `area`, `dock`, `assignment`, `assigned_at`, `actual_arrival` (None until the
 truck arrives), `truck`, `entered_at`, `loading_end`, `completed`, `open_column`, `pick_column`. A policy reads these queries and the
@@ -1181,7 +1179,7 @@ class SkuSummary:
     count: int | None
 
 
-# profiles, record (ConstructionRecord), ranking, notices
+# profiles, record (ConstructionRecord)
 def construct_profiles(config: PlantConfig) -> Construction: ...
 # ConfigError: an unreachable target, no convergence
 def calibrate(specs: Sequence[ProfileSpec], Q: int, settings: Profiles) -> CalibrationRecord: ...

@@ -45,7 +45,7 @@ from simulatte.intralogistics.plant import (
     prepare_demand,
 )
 from simulatte.intralogistics.plant.config import Dist, Profiles
-from simulatte.intralogistics.plant.sizing import DemandSummary, Targets, size
+from simulatte.intralogistics.plant.sizing import size
 from tests.intralogistics.plant.support import PlantInvariants, checked_run
 from tests.intralogistics.plant.test_network import random_config
 
@@ -144,7 +144,7 @@ def world(seed: int) -> World:
             "production.k": 1,
         }
     )
-    report = size(DemandSummary.from_config(provisional), Targets.from_config(provisional), provisional)
+    report = size(provisional)
     assert report.values, report.errors
     peak = max(report.utilizations[role] for role in "ABC") * 1000
     T = math.ceil(float(peak) / u)

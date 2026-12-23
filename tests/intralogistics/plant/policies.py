@@ -106,8 +106,7 @@ def _nearest(view: PlantView, vehicles: tuple[AGV, ...], origin: Position) -> AG
     """The vehicle of `vehicles` of least ``(route cost from its start to origin, index in its fleet)``; None when none
     has a route. ``free_vehicles`` is in fleet order, so ties go to the smaller index."""
     costs = [
-        (view.route_cost(agv, view.start_node(agv, pick_up=origin), origin), index, agv)
-        for index, agv in enumerate(vehicles)
+        (view.route_cost(agv, view.node(agv, pick_up=origin), origin), index, agv) for index, agv in enumerate(vehicles)
     ]
     costs = [entry for entry in costs if math.isfinite(entry[0])]
     if not costs:

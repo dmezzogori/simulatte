@@ -28,7 +28,6 @@ from simulatte.intralogistics.plant import (
     CustomComposer,
     DemandContext,
     DemandError,
-    DemandSummary,
     Dist,
     Order,
     OrderIssued,
@@ -39,13 +38,10 @@ from simulatte.intralogistics.plant import (
     ProfileComposer,
     Profiles,
     ProfileSpec,
-    Targets,
     build_plant,
     builtin_demand,
     construct_profiles,
     demand_shares,
-    exact_shares,
-    fingerprint,
     plant_environment,
     prepare_demand,
     size,
@@ -53,6 +49,7 @@ from simulatte.intralogistics.plant import (
 from simulatte.intralogistics.events import MissionConcluded
 from simulatte.intralogistics.plant import generator as generator_module
 from simulatte.intralogistics.plant.coordinator import Coordinator
+from simulatte.intralogistics.plant.profiles import exact_shares, fingerprint
 from tests.intralogistics.plant.policies import test_controller
 from tests.intralogistics.plant.test_sizing import SR01_SIZING
 from tests.intralogistics.plant.support import (
@@ -182,7 +179,7 @@ def test_sr01_demand_from_the_builtin_generator() -> None:
     base = sr01_sizing_base()
     shares = demand_shares(base, composer=FixedComposer())
     assert shares is None  # FixedComposer declares no shares; the plant's SKUs share one production time
-    report = size(DemandSummary.from_config(base, pallet_shares=shares), Targets.from_config(base), base)
+    report = size(base, pallet_shares=shares)
     assert report.ok, report.errors
     assert dict(report.values) == {name: Fraction(value) for name, value in SR01_SIZING.items()}
     assert report.values["k_reference"] == 484 and report.values["k"] == 1200
@@ -626,7 +623,7 @@ def test_prepare_demand_refuses_a_stale_construction(monkeypatch: pytest.MonkeyP
 
 def test_a_tie_of_the_targets_stays_a_tie() -> None:
     """The notice of overlapping classes counts ties: with ``class_share_ratio`` 1 and classes A and B of equal pallet
-    shares and counts, every target of A equals every target of B, and the construction notices it. The saved weights
+    shares and counts, every target of A equals every target of B, as the construction records it. The saved weights
     are the decimal text of floats, so the exact shares of a construction may break the tie either way; within the
     tolerance of 1e-12 the report keeps the notice. The seed whose rounding puts the minimum of A above the maximum of B
     is searched at run time; on an interpreter where no seed of 9960700 to 9960799 does, the test is skipped, since what
@@ -638,11 +635,9 @@ def test_a_tie_of_the_targets_stays_a_tie() -> None:
             ("0.25", "0.25", "0.5"), ("0.3", "0.3", "0.4"), profile_count=4, lo=1, hi=2, seed=seed, ratio="1"
         )
         construction = construct_profiles(config)
-        assert [
-            p.rule for p in construction.notices if p.rule == "class_share_order"
-        ] and "class A" in construction.notices[0].constraint
+        classes, targets = construction.record.classes, construction.record.targets
+        assert len({targets[sku] for sku, c in classes.items() if c in ("A", "B")}) == 1
         shares = exact_shares(construction.profiles)
-        classes = construction.record.classes
         low_a = min(shares.get(sku, Fraction(0)) for sku, c in classes.items() if c == "A")
         high_b = max(shares.get(sku, Fraction(0)) for sku, c in classes.items() if c == "B")
         if low_a > high_b:

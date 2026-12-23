@@ -128,10 +128,8 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
     round runs only at an instant at which a trigger was raised, so each change that can enable an assignment raises
     one at its own instant.
 
-    **Storage**. Each rack of `racks` must be a
-    :class:`~simulatte.intralogistics.plant.holders.WarehouseRack` (``TypeError`` otherwise), whose drop-off end comes
-    here (:meth:`stored`): the pallet's warehouse entry time is set (:meth:`entered_at`) and ``PALLET_STORED`` raised
-    with the pallet as subject.
+    **Storage**. The drop-off end of each rack of `racks` comes here (:meth:`stored`): the pallet's warehouse entry
+    time is set (:meth:`entered_at`) and ``PALLET_STORED`` raised with the pallet as subject.
 
     **Aisles**. `aisles` maps the id of each aisle zone, ``aisle:W<k>``, to the ids of its member
     nodes (``PlantNetwork.aisle_zones``); :meth:`aisle_at` gives the aisle of a node. The plant's mission rules raise
@@ -140,8 +138,7 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
     aisle is a rule of a policy (the view's :meth:`~simulatte.intralogistics.plant.view.PlantView.held_aisles`).
 
     **Areas and commitment**. `areas` maps each staging area, by (dock, area),
-    to its dock; each must be a :class:`~simulatte.intralogistics.plant.holders.ShippingArea` (``TypeError`` otherwise),
-    whose drop-off and pick-up ends come here (:meth:`staged`, :meth:`unstaged`). An
+    to its dock; the area's drop-off and pick-up ends come here (:meth:`staged`, :meth:`unstaged`). An
     :class:`~simulatte.intralogistics.plant.control.AssignArea` is applied here (:meth:`apply`): the order gets the
     area, its dock and the next assignment sequence number, joins its dock's queue (:meth:`dock_queue`),
     ``order.assigned`` is emitted, ``COLUMN_OPENED`` and ``AREA_ASSIGNED`` are raised with the order as subject, and
@@ -223,15 +220,13 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         context: DemandContext,
         skus: Sequence[SKU],
         lines: Sequence[ProductionLine],
-        racks: Sequence[Rack] = (),
-        areas: Mapping[StagingArea, Dock] = MappingProxyType({}),
-        aisles: Mapping[str, Sequence[str]] = MappingProxyType({}),
+        racks: Sequence[WarehouseRack],
+        areas: Mapping[ShippingArea, Dock],
+        aisles: Mapping[str, Sequence[str]],
         roles: Mapping[str, Fleet],
         config: PlantConfig,
         horizon: float,
-        max_round_decisions: int = 10_000,
-        name: str | None = None,
-        label: str | None = None,
+        name: str,
     ) -> None:
         self._demand = demand
         self._context = context
@@ -242,20 +237,8 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         self._issued: list[Order] = []  # every issued order, canonical, by sequence
         self._trace_file: Path | None = None  # the trace's file under env.artifacts_dir, when it is set
         self._lines = tuple(sorted(lines, key=lambda line: line.index))
-        self._racks = tuple(racks)
-        for rack in self._racks:
-            if not isinstance(rack, WarehouseRack):
-                raise TypeError(
-                    f"PlantCoordinator: a rack of the plant forwards its drop-offs (a WarehouseRack); {rack.id} is a "
-                    f"{type(rack).__name__}"
-                )
-        self._areas: Mapping[StagingArea, Dock] = MappingProxyType(dict(areas))
-        for area in self._areas:
-            if not isinstance(area, ShippingArea):
-                raise TypeError(
-                    f"PlantCoordinator: a staging area of the plant forwards its drop-offs (a ShippingArea); {area.id} "
-                    f"is a {type(area).__name__}"
-                )
+        self._racks: tuple[Rack, ...] = tuple(racks)
+        self._areas: Mapping[StagingArea, Dock] = MappingProxyType({**areas})
         self._holding: dict[StagingArea, ShippingOrder | None] = dict.fromkeys(self._areas)
         self._docks: tuple[Dock, ...] = tuple(dict.fromkeys(self._areas.values()))
         self._queues: dict[Dock, list[ShippingOrder]] = {}
@@ -283,21 +266,12 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         self._records: dict[str, dict[str, Any]] = {}
         self._completed = 0
         self._late = 0
-        super().__init__(
-            env=env,
-            fleets=fleets,
-            controller=controller,
-            max_round_decisions=max_round_decisions,
-            name=name,
-            label=label,
-        )
+        super().__init__(env=env, fleets=fleets, controller=controller, name=name)
         # The generic coordinator builds its own view and takes no other: the plant's replaces it before anything reads
         # it (every read is ``self._view`` at call time).
         self._view = PlantView(self, self._raised_pairs)
-        for rack in self._racks:
-            cast("WarehouseRack", rack)._listener = self
-        for area in self._areas:
-            cast("ShippingArea", area)._listener = self
+        for holder in (*racks, *areas):
+            holder._listener = self
         self._production = Production(self, self._lines, self._production_times)
         self._start_intake()
         self._start_vehicles()
@@ -374,14 +348,6 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
     def commitment(self, pallet: Pallet) -> ShippingOrder | None:
         """The order `pallet` is committed to, or None; a commitment holds through delivery."""
         return self._commitments.get(pallet)
-
-    def _committed_to(self, order: ShippingOrder) -> tuple[Pallet, ...]:
-        """The pallets committed to `order` that are still in the model, by creation order; a pallet that left
-        with its truck is not among them."""
-        found = [
-            pallet for pallet, held in list(self._commitments.items()) if held is order and pallet.holder is not None
-        ]
-        return tuple(sorted(found, key=lambda pallet: int(pallet.id.rpartition("-")[2])))
 
     @property
     def dedicated_c(self) -> bool:
@@ -461,7 +427,7 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         if order is None or self._holding.get(cast("StagingArea", position.holder)) is not order:
             return  # a pallet of no order this area holds (a mission under other rules): no history
         before = order.open_column
-        order._drop(position, pallet)
+        order._drop(position)
         record = self._record(order, staged=self._records[order.id]["staged"] + 1)
         env = self.env
         area = cast("StagingArea", position.holder)
@@ -492,7 +458,7 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         if order is None or self._holding.get(area) is not order:
             return  # a pallet of no order this area holds (a mission under other rules): no history
         before = order.pick_column
-        order._pick(position, pallet)
+        order._pick(position)
         column = order.pick_column
         env = self.env
         if before is not None and column != before:

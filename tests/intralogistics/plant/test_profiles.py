@@ -26,7 +26,7 @@ from simulatte.intralogistics.plant.profiles import (
     mono_probability,
     observed_summary,
 )
-from simulatte.intralogistics.plant.sizing import DemandSummary
+from simulatte.intralogistics.plant.sizing import size
 from tests.intralogistics.plant.support import sr01_config
 
 X06 = {"abs": 1e-12, "rel": 1e-12}
@@ -202,8 +202,7 @@ def test_mono_decreases_between_its_limits() -> None:
         spec("P3", ("6",), (1,), "0.2"),
     )
     profiles = profiles_of(*specs)
-    shares = {sku: float(share) for sku, share in exact_shares(specs).items()}
-    b = bases(profiles, shares, base_alpha_min=0.3, base_alpha_max=15.0)
+    b = bases(specs, exact_shares(specs), base_alpha_min=0.3, base_alpha_max=15.0)
     for Q in (2, 6, 33):
         limit = math.fsum(p.w * math.fsum(q**Q for q in p.p) for p in profiles)
         values = []
@@ -239,7 +238,7 @@ def test_the_sizers_shares_are_exact() -> None:
             ),
         )
     )
-    assert DemandSummary.from_config(config, pallet_shares=shares).t_prod == Fraction(31, 5)
+    assert size(config, pallet_shares=shares).values["t_prod"] == Fraction(31, 5)
 
 
 def test_the_sizers_shares_normalise_probabilities_within_tolerance_exactly() -> None:

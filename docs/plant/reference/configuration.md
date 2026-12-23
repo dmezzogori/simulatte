@@ -257,7 +257,8 @@ capacity.
 | `passing_speed` | real, m/s: the speed of a vehicle on an arc where it passes an oncoming one | > 0 | none: absent turns the rule off |
 | `parking_capacity` | mapping of `A`, `B`, `C` to an int | > 0, at least the vehicles that start there | `N_A`, `N_B`, `N_C` |
 
-A charging station has as many places as its fleet has vehicles; that is not a field.
+A charging station has as many places as its fleet has vehicles; that is not a field. `interface_movements` has one
+value and changes nothing in a run.
 
 `passing_speed` has no default and nothing fills it. It acts only under `congestion`, on the two-lane arcs of the
 backbones and of the cross and end aisles, by the rule of
@@ -332,6 +333,9 @@ Fields of `RunConfig`, at `run.<name>`.
 | `replication_count` | int | > 0 | 10 |
 | `seed` | int | 0 to 2⁶³ − 1 | required |
 
+`replication_count` changes nothing: a configuration is one run, and an experiment states its own number of
+[replications](../../observe/experiment-reference.md#the-experiment-file).
+
 A run lasts from 0 to `warm_up + observation_duration`. `plant_environment(config)` makes an environment with the
 seed `run.seed` and the KPI warm-up `run.warm_up`. The plant itself draws from the environment's seed and never
 reads `run.seed`, so in an experiment the seed of each replication is the one that counts.
@@ -353,8 +357,9 @@ Read `path` and `constraint` to see what is wrong, as the [example above](#readi
 them. `rule` is for a program that groups or filters problems. `str(problem)` prints the problem on one line, its
 `rule` at the end in brackets.
 
-`build_plant`, `plant_geometry`, `DemandSummary.from_config` and `Targets.from_config` raise `ConfigError` when a
-problem is an error; `error.problems` holds them. Besides the ranges of the tables above, validation checks:
+`build_plant` and `plant_geometry` raise `ConfigError` when a problem is an error; `error.problems` holds them.
+`size` raises it for an error in [its inputs](sizing.md#inputs) and lists the others in its report. Besides the ranges
+of the tables above, validation checks:
 
 - every required field is present. Parameters of a mode you did not select are neither required nor checked;
 - the pallet format against the staging grid and the truck bed;
@@ -401,7 +406,7 @@ report their own; severity is `error` unless the table says otherwise.
 |---|---|---|
 | `missing_value` | `validate`, `size` | a required value is absent, or alphas are given and no concentration mode is named |
 | `wrong_type` | `validate` | a count that is not an integer, a number that is not finite, a flag that is not a boolean |
-| `invalid_value` | `validate`, `size` | a value outside its range or not one of its choices, a malformed record, or two values in the wrong order |
+| `invalid_value` | `validate` | a value outside its range or not one of its choices, a malformed record, or two values in the wrong order |
 | `shares_sum` | `validate` | shares or probabilities that do not sum to 1 within 10⁻¹² |
 | `distribution_form` | `validate` | a distribution that is not one, has an unknown form or the wrong parameters |
 | `distribution_parameters` | `validate` | a distribution whose parameters break its form's constraints, such as `min < max` |
@@ -415,7 +420,7 @@ report their own; severity is `error` unless the table says otherwise.
 | `end_aisle_deadlock` | `validate` | warning: a transverse warehouse under congestion with `cross_aisle_capacity` 1 |
 | `vehicle_blocks_junction` | `validate` | warning: under congestion, a fleet whose `vehicle_length` plus `min_gap` is above the distance from a service point it uses to its junction |
 | `passing_speed_unused` | `validate` | warning: a `passing_speed` under congestion while `vehicle_length` plus `min_gap` is 0 in every fleet |
-| `sizing_input` | `size`, `DemandSummary.from_config` | a demand the sizer cannot use: `Q`, `T` or `t_prod` not positive, unusable pallet shares, a `Q` other than the configuration's |
+| `sizing_input` | `size` | pallet shares that the sizer needs and does not get, or cannot use |
 | `warehouse_pair` | `size` | one of `N_x` and `N_y` given without the other |
 | `zero_capacity` | `size` | a required capacity of 0 with the warehouse left to the sizer |
 | `no_admissible_warehouse` | `size` | no pair `N_x`, `N_y` within `search_radius` holds the required capacity |
@@ -427,7 +432,7 @@ report their own; severity is `error` unless the table says otherwise.
 | `class_mismatch` | `construct_profiles` | a SKU given a class other than the one the construction derives |
 | `profile_supports` | `construct_profiles` | no active SKU, too few for the profiles, or every attempt leaves a profile empty |
 | `profile_weights` | `construct_profiles` | a weight that is not a positive finite number, or weights that do not sum to 1 |
-| `class_share_order` | `construct_profiles`, `prepare_demand` | notice: a class's smallest share is not above the next class's largest |
+| `class_share_order` | `prepare_demand` | notice: a class's smallest share is not above the next class's largest |
 | `mono_target_degenerate` | `calibrate` | a mono-SKU target other than 100 % when every order is mono-SKU |
 | `mono_target_unreachable` | `calibrate` | a mono-SKU target outside what the search interval reaches |
 | `mono_search_failed` | `calibrate` | the search for the target does not converge in `max_iterations_alpha` steps |

@@ -46,7 +46,6 @@ from simulatte.intralogistics.plant import (
     DedicationEnded,
     DedicationStarted,
     DemandConfig,
-    DemandSummary,
     Dist,
     DockConfig,
     EnergyConfig,
@@ -59,7 +58,6 @@ from simulatte.intralogistics.plant import (
     ProductionConfig,
     Profiles,
     RunConfig,
-    Targets,
     VehicleConfig,
     WarehouseConfig,
     build_plant,
@@ -715,9 +713,7 @@ def truckload_battery_config(hours: int) -> PlantConfig:
         run=RunConfig(warm_up=0, observation_duration=hours * 3600, seed=42),
     )
     config = prepare_demand(config).config
-    report = size(
-        DemandSummary.from_config(config, pallet_shares=demand_shares(config)), Targets.from_config(config), config
-    )
+    report = size(config, pallet_shares=demand_shares(config))
     assert report.ok, report.errors
     return report.config
 

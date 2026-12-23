@@ -228,26 +228,24 @@ def test_the_bases_rank_the_profiles_by_popularity() -> None:
     """The base concentrations: profiles ranked by popularity sum_i p_zi x share_i, descending, ties by index; rank r
     gets base_alpha_min x (base_alpha_max / base_alpha_min)^((r - 1) / (Z - 1)); a single profile gets
     base_alpha_min."""
-    profiles = profiles_at(
-        (
-            spec("P1", ("S2",), (1,), "0.25", "1"),
-            spec("P2", ("S1",), (1,), "0.5", "1"),
-            spec("P3", ("S3",), (1,), "0.25", "1"),
-        )
+    specs = (
+        spec("P1", ("S2",), (1,), "0.25", "1"),
+        spec("P2", ("S1",), (1,), "0.5", "1"),
+        spec("P3", ("S3",), (1,), "0.25", "1"),
     )
     shares = {"S1": 0.5, "S2": 0.25, "S3": 0.25}
-    b = bases(profiles, shares, base_alpha_min=0.3, base_alpha_max=15.0)
+    b = bases(specs, shares, base_alpha_min=0.3, base_alpha_max=15.0)
     ratio = 15.0 / 0.3
     assert b == (0.3 * ratio**0.5, 0.3, 0.3 * ratio**1.0)
     assert b[2] == pytest.approx(15.0, abs=1e-12, rel=1e-12)
-    [single] = profiles_at((spec("P1", ("S1", "S2"), (1, 1), 1, "1"),))
+    single = spec("P1", ("S1", "S2"), (1, 1), 1, "1")
     assert bases([single], {"S1": 0.5, "S2": 0.5}, base_alpha_min=0.3, base_alpha_max=15.0) == (0.3,)
 
 
 def test_ties_of_the_bases_are_ties_of_the_exact_popularity() -> None:
     """P1 of S2 and S3 with weights (1, 3) and probability 0.08 and P2 of S1 alone with 0.05 both have popularity 1/20
     exactly (0.049999999999999996 and 0.05 in floats), so the tie goes to the lower index: P3 (0.87) rank 1, P1 rank
-    2, P2 rank 3. Given the specs and exact shares, ``bases`` ranks by exact popularity, and so does ``calibrate``."""
+    2, P2 rank 3."""
     specs = (
         spec("P1", ("S2", "S3"), (1, 3), "0.08"),
         spec("P2", ("S1",), (1,), "0.05"),

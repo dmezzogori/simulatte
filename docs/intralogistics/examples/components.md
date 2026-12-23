@@ -366,9 +366,6 @@ class PerFleet(Controller):
         super().__init__(charging=charging, rest=rest)
         self.slots = dispatch
 
-    def listens(self) -> frozenset[StrEnum]:
-        return frozenset(super().listens() | LISTENS)
-
     def decide(self, view: View) -> Iterator[Decision | Wait]:
         raised = view.raised()
         named = [("charging", self.charging), *((slot.name, slot) for slot in self.slots), ("rest", self.rest)]
