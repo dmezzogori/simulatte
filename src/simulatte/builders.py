@@ -537,9 +537,10 @@ def build_starvation_avoidance_system(
     """Build a starvation-avoidance-only pull system.
 
     The simplest pull policy: a job is released from the Pre-Shop Pool only
-    when its first routing server is idle — checked on PSP arrival and again
-    on every job completion. There is no workload norm or WIP cap; release is
-    driven purely by first-server starvation.
+    to feed an idle first server. An arriving job whose first server is idle is
+    released at once, and a server that finishes an operation with an empty
+    queue gets the oldest job of the pool that starts on it. There is no
+    workload norm or WIP cap.
 
     Args:
         env: The simulation environment.
@@ -567,11 +568,12 @@ def build_starvation_avoidance_system(
     """
     psp, servers, sf, router = _pull_shop(env, scenario, prefix, default_metrics, collect_workload)
 
-    def _release_idle_first_server(_triggering_job: ProductionJob, _server: Server) -> None:
-        for job in list(psp.jobs):
-            if job.servers[0].is_idle:
-                psp.release(job)
+    def _feed(_triggering_job: ProductionJob, server: Server) -> None:
+        """Release the oldest job of the pool that starts on `server` when `server` has nothing left to do."""
+        waiting = psp.jobs_starting_at(server)
+        if server.is_idle and waiting:
+            psp.release(waiting[0])
 
     psp.on_arrival(starvation_avoidance)
-    sf.on_processing_end(_release_idle_first_server)
+    sf.on_processing_end(_feed)
     return BuiltSystem(psp=psp, servers=servers, shop_floor=sf, router=router, policy=None)

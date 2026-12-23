@@ -159,6 +159,28 @@ class TestPullSystemBuilders:
         # Starvation-only release keeps the first server fed, so some jobs finish.
         assert len(shop_floor.jobs_done) > 0
 
+    def test_starvation_avoidance_system_feeds_an_idle_server_one_job(self) -> None:
+        env = Environment(seed=1)
+        psp, (server,), shop_floor, _, _ = build_starvation_avoidance_system(
+            env=env, scenario=Scenario(n_servers=1, arrival_rate=1e-9)
+        )
+        first, second, third = (
+            ProductionJob(env=env, sku="F1", servers=[server], processing_times=[1.0], due_date=due)
+            for due in (30.0, 20.0, 10.0)
+        )
+        psp.add(first)
+        assert first in shop_floor.jobs  # the server is idle, so the arriving job is released at once
+        env.run(until=0.5)
+        psp.add(second)
+        psp.add(third)
+        assert list(psp.jobs) == [second, third]
+
+        # Each time the server runs out of work it gets the oldest job of the pool, and only that one.
+        env.run(until=1.5)
+        assert list(psp.jobs) == [third]
+        env.run(until=2.5)
+        assert psp.empty
+
 
 class TestScenarioShopTypes:
     """Builders compose with non-default Scenario shop-type presets."""

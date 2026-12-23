@@ -65,7 +65,7 @@ the first two, a pre-shop pool with one release policy. The API calls the pre-sh
 |---|---|---|
 | `build_immediate_release_system` | none: no pool | `priority_policies` (a dispatching rule) |
 | `build_focus_system` | none: no pool, FOCUS dispatching | `focus_weights` |
-| `build_starvation_avoidance_system` | a job is released when its first machine is idle | none |
+| `build_starvation_avoidance_system` | an idle machine gets one job that starts on it: an arriving job, or the oldest of the pool | none |
 | `build_lumscor_system` | [LUMS COR](#lums-cor) | `check_timeout`, `wl_norm_level`, `allowance_factor` |
 | `build_slar_system` | [SLAR](#slar) | `allowance_factor` |
 | `build_slar_limit_system` | [SLAR-Limit](#slar-limit) | `allowance_factor`, `wl_norm_level` |
