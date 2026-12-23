@@ -218,7 +218,7 @@ def test_schema_rejects_malformed_data_and_enum_aliases():
 
     class Aliased(Enum):
         A = 1
-        B = 1
+        B = 1  # noqa: PIE796
 
     for annotation in (Aliased, Literal[None]):
         P = make_dataclass("P", [("x", annotation)], frozen=True)

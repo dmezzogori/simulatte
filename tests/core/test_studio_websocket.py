@@ -157,7 +157,7 @@ def test_hub_send_closes_slow_peer():
     closed = []
 
     def put(message, key=None):
-        raise SlowClient()
+        raise SlowClient
 
     peer = SimpleNamespace(outbox=SimpleNamespace(put=put), close=closed.append)
     hub.send(peer, "state", {})

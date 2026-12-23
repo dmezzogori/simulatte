@@ -120,17 +120,25 @@ line-length = 120
 target-version = "py312"
 
 [tool.ruff.lint]
-# Enable pycodestyle (`E`), Pyflakes (`F`), flake8-future-annotations (`FA`),
-# pyupgrade (`UP`), and unused-noqa detection (`RUF100`).
-select = ["E", "F", "FA", "UP", "RUF100"]
-ignore = ["UP040", "UP046", "UP047"]
+# UP040, UP046 and UP047: see `target-version`. The others of `ignore` report code that is right: calls in the
+# defaults of arguments (B008), getattr and setattr with a constant name (B009, B010), an expression whose value is
+# not used (B018), `zip` without `strict` (B905), a loop variable read after the loop (B007), a function that is
+# called within the turn of the loop that defines it (B023), and `dict(a=1)` (C408).
+select = [
+    "B", "C4", "C90", "DTZ", "E", "F", "FA", "G", "I", "LOG", "PIE", "PLE", "RSE", "RUF021", "RUF022", "RUF100", "UP", "YTT",
+]
+ignore = ["B007", "B008", "B009", "B010", "B018", "B023", "B905", "C408", "UP040", "UP046", "UP047"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/__init__.py" = ["F401"]
+# Its names are in groups with a heading each, not in the order of the alphabet.
+"src/simulatte/intralogistics/__init__.py" = ["RUF022"]
+# The site shows these scripts as they are.
+"examples/**" = ["C4", "I"]
+"{benchmarks,tests}/**" = ["C901"]
 
 [tool.ruff.lint.mccabe]
-# Unlike Flake8, default to a complexity level of 10.
-max-complexity = 10
+max-complexity = 28
 
 [tool.ruff.lint.isort]
 required-imports = ["from __future__ import annotations"]

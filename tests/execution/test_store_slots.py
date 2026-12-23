@@ -402,7 +402,7 @@ def test_replication_status_transitions_are_checked(tmp_path):
         requested = replace(request(schema), layout_revision=revision.number)
         first = store.assign(requested, revision, slot="local-1", pinned=True)
         store.bind_replication(run, 0, 0, first)
-        (bound,) = [item for item in store.replications(run, status="dispatched")]
+        (bound,) = list(store.replications(run, status="dispatched"))
         assert (bound["attempt"], bound["request_id"], bound["worker_kind"], bound["dispatches"]) == (
             first.attempt_id,
             first.request_id,

@@ -115,7 +115,7 @@ def _rewrite_footer(data: bytes, change: Callable[[dict[str, Any]], None]) -> by
     (offset,) = struct.unpack(">Q", data[-16:-8])
     length = RECORD_HEADER.unpack_from(data, offset)[0]
     footer: Any = unpack(data[offset + 9 : offset + 9 + length])
-    body = {k: v for k, v in footer.items()}
+    body = dict(footer.items())
     change(body)
     out = io.BytesIO()
     out.write(data[:offset])
@@ -132,7 +132,7 @@ def _rebuild_last_chunk(
     index_offset, _, index_size = _of(data, RecordType.INDEX)[-1]
     (footer_offset,) = struct.unpack(">Q", data[-16:-8])
     body: Any = unpack(zlib.decompress(data[chunk_offset + 9 : chunk_offset + chunk_size]))
-    edited = {k: v for k, v in body.items()}
+    edited = dict(body.items())
     change(edited)
     payload = zlib.compress(pack(FrozenMap(edited))) if compressed is None else compressed
     out = io.BytesIO()

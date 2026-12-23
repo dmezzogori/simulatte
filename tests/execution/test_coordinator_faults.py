@@ -32,7 +32,7 @@ class Peer:
         if self.failure == "eof":
             raise OSError("closed")
         if self.failure == "heartbeat":
-            raise TimeoutError()
+            raise TimeoutError
         assert self.key is not None
         envelope = {
             "request_id": self.key.request_id,

@@ -414,7 +414,7 @@ def parse_parameters(schema: ParameterSchema, raw: Mapping[str, str] | Iterable[
         try:
             if kind == "bool":
                 if value not in ("true", "false"):
-                    raise ValueError()
+                    raise ValueError
                 parsed = value == "true"
             elif kind == "int":
                 if (
@@ -422,11 +422,11 @@ def parse_parameters(schema: ParameterSchema, raw: Mapping[str, str] | Iterable[
                     or not value.removeprefix("-").removeprefix("+").isascii()
                     or not value.removeprefix("-").removeprefix("+").isdigit()
                 ):
-                    raise ValueError()
+                    raise ValueError
                 parsed = int(value)
             elif kind == "float":
                 if "_" in value or value.strip() != value:
-                    raise ValueError()
+                    raise ValueError
                 parsed = float(value)
             else:
                 parsed = value

@@ -174,7 +174,7 @@ class Peer:
             self.hello = False
             return SimpleNamespace(type="hello", body={})
         if self.gate is not None and not self.gate.wait(timeout):
-            raise TimeoutError()
+            raise TimeoutError
         raise OSError("transport closed")
 
     def close(self):
@@ -224,7 +224,7 @@ class Unreachable:
     channel = SimpleNamespace(last_heartbeat=0.0)
 
     def receive(self, timeout):
-        raise TimeoutError()
+        raise TimeoutError
 
     def close(self):
         pass

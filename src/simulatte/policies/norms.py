@@ -55,7 +55,7 @@ def expand_norms(*, shopfloor: ShopFloor, wl_norm: float | dict[Server, float]) 
         norms: dict[Server, float] = {server: float(norm) for server, norm in wl_norm.items()}
     else:
         scalar = float(wl_norm)
-        norms = {server: scalar for server in shopfloor.servers}
+        norms = dict.fromkeys(shopfloor.servers, scalar)
     if not norms:
         msg = "wl_norm must not be empty"
         raise ValueError(msg)

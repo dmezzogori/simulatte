@@ -244,7 +244,7 @@ def test_batches_take_lines_in_order_and_one_pallet_follows_each_pick_up() -> No
         expected.random()
     assert env.rng("plant.line_choice").getstate() == expected.getstate()
 
-    assert len(driver.missions) == len([e for e in recorder.of(ProductionFinished)]) - len(driver.ready)
+    assert len(driver.missions) == len(list(recorder.of(ProductionFinished))) - len(driver.ready)
     assert invariants.checked > 0
     created = recorder.of(PalletCreated)
     assert {tuple(sorted(e.tags.items())) for e in created} >= {(("batch", "order-1/S1"), ("order", "order-1"))}

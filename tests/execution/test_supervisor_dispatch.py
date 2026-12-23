@@ -30,12 +30,12 @@ def actor(monkeypatch, messages=(), code=None):
         if not inbox:
             if code is not None:
                 raise OSError("child EOF")
-            raise TimeoutError()
+            raise TimeoutError
         return inbox.popleft()
 
     def wait(timeout):
         if code is None:
-            raise TimeoutError()
+            raise TimeoutError
         return code
 
     child = SimpleNamespace(

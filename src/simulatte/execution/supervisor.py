@@ -21,7 +21,7 @@ from simulatte.execution.process import ContainedProcess
 from simulatte.execution.schema import _plain
 from simulatte.execution.transport import FramedChannel
 
-__all__ = ["Control", "Cancelled", "AttemptTimeout", "Diagnostics", "Progress", "Supervisor"]
+__all__ = ["AttemptTimeout", "Cancelled", "Control", "Diagnostics", "Progress", "Supervisor"]
 
 
 class ChildProcess:

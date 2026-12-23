@@ -94,7 +94,7 @@ def _open_windows_immutable(path):
     # Deny concurrent writers and replacement; multiple HTTP readers may coexist.
     handle = api.CreateFileW(str(path), 0x80000000, 1, None, 3, 0x80, None)
     if handle == c.c_void_p(-1).value:
-        raise getattr(c, "WinError")()
+        raise getattr(c, "WinError")()  # noqa: RSE102  # a function that makes the exception
     try:
         # Ownership transfers to the CRT descriptor, then to os.fdopen below.
         return getattr(msvcrt, "open_osfhandle")(handle, os.O_RDONLY | getattr(os, "O_BINARY"))

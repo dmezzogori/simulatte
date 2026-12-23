@@ -775,7 +775,7 @@ class Environment(simpy.Environment):
                     raise self._failure
         except KeyboardInterrupt:
             self._interrupted = True
-            raise StopSimulation("KeyboardInterrupt")
+            raise StopSimulation("KeyboardInterrupt") from None
         except RunFailure as error:
             if self._failure is None:
                 self._report_failure(error)
@@ -868,7 +868,7 @@ class Environment(simpy.Environment):
             super().step()
         except KeyboardInterrupt:
             self._interrupted = True
-            raise StopSimulation("KeyboardInterrupt")
+            raise StopSimulation("KeyboardInterrupt") from None
         except RunFailure as error:
             # A failure raised without fail() is the run's from the step it reaches (manual stepping, managed runs).
             if self._failure is None:

@@ -454,7 +454,7 @@ def test_registration_validation_is_early_and_duplicate_attachment_rejected():
 
 
 def test_target_provider_is_authoritative_and_unused_grants_are_physical():
-    engine = coordinator(target_provider=lambda: {})
+    engine = coordinator(target_provider=dict)
     engine.attach_target("hall", "area")
     engine.declare(hall())
     engine.stage("one", reads=[engine.ref("placements", "hall", "footprint", "width")])(lambda ctx: None)

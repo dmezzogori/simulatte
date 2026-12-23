@@ -796,7 +796,7 @@ class _Validator:
         for name in _VEHICLE_FIELDS:
             x, y = getattr(a, name), getattr(b, name)
             # A width has no default: one given and one absent differ, since the shared fleet takes A's.
-            absent_one = name == "vehicle_width" and (x is None and _is_real(y) or y is None and _is_real(x))
+            absent_one = name == "vehicle_width" and ((x is None and _is_real(y)) or (y is None and _is_real(x)))
             if absent_one or (_is_real(x) and _is_real(y) and exact(x) != exact(y)):
                 self.add(
                     f"fleets.A.{name}",

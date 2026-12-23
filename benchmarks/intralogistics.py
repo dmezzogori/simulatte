@@ -221,7 +221,7 @@ def run(args: argparse.Namespace, *, mode: str, trace_path: Path | None) -> dict
             name="Bulk Storage",
             node=at("BULK_OUT"),
             capacity=150,
-            initial={sku: 30 for sku in skus},
+            initial=dict.fromkeys(skus, 30),
             pick_time=29.0,
             put_time=18.0,
         ),

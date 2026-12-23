@@ -487,7 +487,7 @@ def test_the_view_shows_no_future_and_no_stream() -> None:
             value = getattr(view, name)
         except Exception:  # a query that needs arguments of its own is not a stream
             continue
-        if isinstance(value, random.Random) or type(value).__name__ == "Generator" and hasattr(value, "integers"):
+        if isinstance(value, random.Random) or (type(value).__name__ == "Generator" and hasattr(value, "integers")):
             streams.append(name)
     assert streams == []
 

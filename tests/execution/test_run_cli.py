@@ -206,7 +206,7 @@ def test_keyboard_interrupt_cancels_assigned_attempt(monkeypatch, capsys):
     )
 
     def interrupt(*args):
-        raise KeyboardInterrupt()
+        raise KeyboardInterrupt
 
     state = SimpleNamespace(revision=None, request=object())
     owner = SimpleNamespace(

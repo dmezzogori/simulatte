@@ -252,7 +252,7 @@ class AGV(Entity, kind="agv"):
         self._state_entered_at: float = env.now
         self._accrued_at: float = env.now
         """The time up to which idle power has been accounted (:meth:`accrue_idle_power`)."""
-        self.state_durations: dict[AGVState, float] = {s: 0.0 for s in AGVState}
+        self.state_durations: dict[AGVState, float] = dict.fromkeys(AGVState, 0.0)
 
         env.entities.attach(self, name=agv_id, label=label)
         self._load_time = env.bind(agv_type.load_time, kind="scalar", stream=f"{self.id}/load", owner=self.id)
@@ -762,7 +762,7 @@ class AGV(Entity, kind="agv"):
         durations = self._durations_now()
         total = math.fsum(durations.values())
         if total == 0:
-            return {s: 0.0 for s in AGVState}
+            return dict.fromkeys(AGVState, 0.0)
         return {s: durations[s] / total for s in AGVState}
 
     def __repr__(self) -> str:
