@@ -85,9 +85,7 @@ def test_inspection_lookup_detects_missing_and_tampered_identity(tmp_path):
             store.inspection_request(key.request_id)
 
 
-def test_inspection_cannot_complete_wrong_stream_state_or_pending_upload(tmp_path):
-    from simulatte.execution.protocol import MAX_FRAGMENT
-
+def test_inspection_cannot_complete_wrong_stream_or_state(tmp_path):
     with RunStore.open(tmp_path / "store") as store:
         key = store.assign_inspection(inspection(), store.create_revision({}))
         reference = descriptor(b"metadata", stream="metadata/model-info")
@@ -95,15 +93,6 @@ def test_inspection_cannot_complete_wrong_stream_state_or_pending_upload(tmp_pat
             store.complete_inspection(key, reference | {"stream": "trace"})
         with pytest.raises(ValueError, match="preparing"):
             store.complete_inspection(key, reference)
-        store.transition(key, "preparing")
-        receiver = SegmentReceiver(store, key)
-        receiver.receive(reference, 0, b"metadata")
-        data = b"x" * (MAX_FRAGMENT + 1)
-        pending = descriptor(data, id="second", sequence=2, stream="metadata/resolved-manifest")
-        receiver.receive(pending, 0, data[:MAX_FRAGMENT])
-        with pytest.raises(ValueError, match="incomplete"):
-            store.complete_inspection(key, reference)
-        assert store.attempt(key)["status"] == "preparing"
 
 
 @pytest.mark.parametrize("change", [{"schema": 2}, {"kind": "execution"}, {"extra": True}])

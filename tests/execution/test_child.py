@@ -274,9 +274,9 @@ def test_inspection_reference_is_bound_to_assignment_and_runtime(tmp_path, monke
 
 
 def test_child_returns_only_after_its_control_reader_has_ended(tmp_path, monkeypatch):
-    # The reader acknowledges fragments with HMAC (OpenSSL). On PyPy a thread that has used OpenSSL and ends while
-    # the process exits races OpenSSL's atexit cleanup and the child dies of SIGABRT or SIGSEGV (issue #73), so the
-    # child must not return while the reader it stopped is still ending. The delay widens the reader's own exit.
+    # On PyPy a thread that has used OpenSSL, for a hash, and ends while the process exits races OpenSSL's atexit
+    # cleanup and the child dies of SIGABRT or SIGSEGV (issue #73), so the child must not return while a thread it
+    # stopped is still ending. The delay widens the reader's own exit.
     import time
     from types import SimpleNamespace
 

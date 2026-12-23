@@ -121,6 +121,7 @@ _DDL = (
         length INTEGER NOT NULL, sha256 TEXT NOT NULL, prefix_hash TEXT,
         PRIMARY KEY(attempt,id), UNIQUE(attempt,sequence))""",
     "CREATE INDEX receipt_stream ON receipts(attempt,stream,sequence)",
+    # Schema 2 has this table; nothing writes it.
     """CREATE TABLE uploads (attempt TEXT PRIMARY KEY REFERENCES attempts(id),
         id TEXT NOT NULL, descriptor BLOB NOT NULL, written INTEGER NOT NULL)""",
     """CREATE TABLE results (attempt TEXT PRIMARY KEY REFERENCES attempts(id),
@@ -227,7 +228,6 @@ class RunStore:
         self._lock: Any = None
         self._db: sqlite3.Connection | None = None
         self._closed = False
-        self._receiver: Any = None
 
     @classmethod
     def open(cls, root: Path) -> RunStore:
@@ -629,8 +629,6 @@ class RunStore:
             ).fetchone()
             if receipt is None or any(receipt[name] != value for name, value in reference.items()):
                 raise ValueError("Inspection metadata receipt mismatch")
-            if db.execute("SELECT 1 FROM uploads WHERE attempt=?", (key.attempt_id,)).fetchone():
-                raise ValueError("Inspection has incomplete metadata uploads")
             details = {"kind": "inspection", "metadata": reference, "document": document}
             self._end_attempt(db, key.attempt_id, "succeeded", details)
 

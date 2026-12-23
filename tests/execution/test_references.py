@@ -40,10 +40,8 @@ def test_windows_legacy_identity_without_birthtime(monkeypatch):
     assert m._identity(info) == (1, 2, 3, 4, 5)
 
 
-@pytest.mark.parametrize("reader", ["document", "source", "publication", "layout"])
+@pytest.mark.parametrize("reader", ["document", "source", "layout"])
 def test_windows_descriptor_change_time_still_detects_mutation(tmp_path, monkeypatch, reader):
-    import hashlib
-    import io
     from types import SimpleNamespace
 
     m = api()
@@ -68,8 +66,6 @@ def test_windows_descriptor_change_time_still_detects_mutation(tmp_path, monkeyp
             m.read_document(reference, "request")
         elif reader == "source":
             importlib.import_module("simulatte.execution.snapshot")._copy(tmp_path, path.name, None, 1024)
-        elif reader == "publication":
-            importlib.import_module("simulatte.execution.publication")._copy(path, io.BytesIO(), hashlib.sha256())
         else:
             importlib.import_module("simulatte.execution.layout_files").read_layout_file(tmp_path, path.name)
 

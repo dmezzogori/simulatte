@@ -1,7 +1,7 @@
 """Local execution over slots, shared by the headless CLI and Studio.
 
 Only the child imports model code. The coordinator owns immutable inputs,
-assignment fences, durable receipt credit and the result visibility point.
+assignment fences, the staging of what a worker sends and the result visibility point.
 Each slot (``interactive``, ``local-<n>`` experiment slots and ``<worker>-<n>`` remote
 slots) is one actor thread owning one transport; in the interactive slot a newer request
 supersedes the one it replaces, experiment slots are fenced by their run's state, never by project
@@ -31,7 +31,7 @@ from simulatte._wire import canonical_pack, freeze, unpack
 from simulatte.execution.durability import remove_tree
 from simulatte.execution.hashing import canonical_hash
 from simulatte.execution.layout_files import read_layout_file
-from simulatte.execution.publication import ResultProposal, publish
+from simulatte.execution.publication import ResultProposal, assemble, publish
 from simulatte.execution.receipts import SegmentReceiver, validate_descriptor
 from simulatte.execution.replay import Verification, verify_replay
 from simulatte.execution.references import write_document, read_document
@@ -1118,8 +1118,7 @@ class SlotActor:
                 if receipt.segment_complete and message.type == "trace_chunk":
                     prefix = receiver.prefix()
                     assert prefix is not None
-                    body = {"generation": prefix.generation, "length": prefix.length, "sha256": prefix.sha256}
-                    c._emit("trace_available", key, body)
+                    c._emit("trace_available", key, asdict(prefix))
             elif message.type == "ready":
                 if inspect or ready is not None:
                     raise ValueError("Unexpected duplicate readiness")
@@ -1162,7 +1161,9 @@ class SlotActor:
         prefix = receiver.prefix()
         if prefix is None or prefix.length < ready["trace_length"]:
             return False
-        trace = Trace.open(prefix.path)
+        path = receiver.root / "initial.simtrace"
+        assemble(c.store, key, "trace", path, prefix.sha256)
+        trace = Trace.open(path)
         execution = _plain(trace.execution)
         if (
             execution is None

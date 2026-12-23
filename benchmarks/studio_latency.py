@@ -1,4 +1,4 @@
-"""Benchmark-only Studio wrapper: timestamp durable trace commits, never credentials.
+"""Benchmark-only Studio wrapper: timestamp the commits of trace segments, never credentials.
 
 Invoked by studio_latency.mjs with an installed Python and an owned temporary
 project. Runtime instrumentation is local to this process; no package is edited.
@@ -7,12 +7,14 @@ project. Runtime instrumentation is local to this process; no package is edited.
 import json
 from pathlib import Path
 import sys
+import tempfile
 import time
 
 from studio_execution import MODEL
 from simulatte import Trace
 from simulatte.cli import main
 from simulatte.execution.coordinator import Coordinator
+from simulatte.execution.publication import assemble
 from simulatte.execution.receipts import SegmentReceiver
 
 root = Path(sys.argv[1])
@@ -39,7 +41,10 @@ def emitted(self, kind, key, body):
     emit(self, kind, key, body)
     if kind == "trace_available" and key is not None:
         # Read after the event is out, so that the measured latency does not contain it.
-        cursors = Trace.open(self.store.root / "staging" / key.attempt_id / "trace-prefix").cursor_range
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "prefix.simtrace"
+            assemble(self.store, key, "trace", path, body["sha256"], body["length"])
+            cursors = Trace.open(path).cursor_range
         cursor = None if cursors is None else cursors[1]
         print("STUDIO_COMMIT:" + json.dumps({"epoch_ms": commits[key.attempt_id], "cursor": cursor}), flush=True)
 

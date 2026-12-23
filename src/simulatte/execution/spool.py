@@ -1,25 +1,22 @@
-"""Bounded durable segments and authenticated, history-free duplicate ACKs."""
+"""The files that hold what the worker has recorded until the coordinator has stored it, within a quota.
+
+The spool ends with its worker, so its files are not synced.
+"""
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass
 import hashlib
-import hmac
 import math
 import os
 from pathlib import Path
-import re
-import secrets
 import tempfile
 import threading
 import time
 
 from simulatte._wire import MAX_SAFE_INT
 from simulatte.execution.control import Control
-from simulatte.execution.durability import replace_durable
-from simulatte.execution.schema import _hash
-
-_ID = re.compile(r"([0-9a-f]{16})-([0-9a-f]{16})-([0-9a-f]{8})-([0-9a-f]{64})-([0-9a-f]{64})")
 
 
 class SpoolExhausted(OSError):
@@ -54,7 +51,6 @@ class Reservation:
         self.written = 0
         self.digest = hashlib.sha256()
         self.closed = False
-        self.published_path: Path | None = None
 
     def write(self, data: bytes) -> int:
         if self.closed:
@@ -77,8 +73,6 @@ class Reservation:
         except OSError as error:
             close_error = error
         self.path.unlink(missing_ok=True)
-        if self.published_path is not None:
-            self.published_path.unlink(missing_ok=True)
         with self.spool._condition:
             self.spool._bytes -= self.size
             self.spool._files -= 1
@@ -119,9 +113,8 @@ class Spool:
         self._condition = threading.Condition()
         self._bytes = self._files = self._peak_bytes = self._peak_files = self._waiting = 0
         self._last_ack = clock()
-        self._sequence = self._acked = 0
-        self._segments: dict[str, Segment] = {}
-        self._secret = secrets.token_bytes(32)
+        self._sequence = 0
+        self._segments: deque[Segment] = deque()
 
     def _credit(self, size: int, files: int) -> None:
         if self.control.failure is not None:
@@ -153,7 +146,7 @@ class Spool:
             descriptor = None
             name = None
             try:
-                descriptor, name = tempfile.mkstemp(dir=self.root, suffix=".tmp")
+                descriptor, name = tempfile.mkstemp(dir=self.root, suffix=".segment")
                 file = os.fdopen(descriptor, "wb")
             except BaseException:
                 if descriptor is not None:
@@ -173,9 +166,6 @@ class Spool:
             self._credit(extra, 0)
             reservation.size += extra
 
-    def _tag(self, prefix: str, digest: str) -> str:
-        return hmac.digest(self._secret, (prefix + ":" + digest).encode("ascii"), "sha256").hex()
-
     def commit(self, reservation: Reservation, *, stream: str, offset: int) -> Segment:
         if reservation.spool is not self or reservation.closed or reservation.written != reservation.size:
             raise ValueError("Invalid spool reservation")
@@ -185,26 +175,15 @@ class Spool:
             raise ValueError("Invalid segment stream")
         if reservation.size == 0:
             raise ValueError("Empty segments are not published")
-        destination = None
         try:
-            reservation.file.flush()
-            os.fsync(reservation.file.fileno())
             reservation.file.close()
             with self._condition:
                 sequence = self._sequence + 1
                 if sequence > MAX_SAFE_INT:
                     raise ValueError("Segment sequence exhausted")
-                digest = reservation.digest.hexdigest()
-                stream_hash = hashlib.sha256(stream.encode("utf-8")).hexdigest()
-                prefix = f"{sequence:016x}-{offset:016x}-{reservation.size:08x}-{stream_hash}"
-                identity = prefix + "-" + self._tag(prefix, digest)
-                destination = self.root / (identity + ".segment")
-                if destination.exists():
-                    raise ValueError("Segment publication path already exists")
-                reservation.published_path = destination
-                replace_durable(reservation.path, destination)
-                segment = Segment(identity, stream, sequence, offset, reservation.size, digest, destination)
-                self._segments[identity] = segment
+                digest, name = reservation.digest.hexdigest(), f"segment-{sequence}"
+                segment = Segment(name, stream, sequence, offset, reservation.size, digest, reservation.path)
+                self._segments.append(segment)
                 self._sequence = sequence
                 reservation.closed = True
                 return segment
@@ -214,46 +193,25 @@ class Spool:
 
     def ready(self) -> tuple[Segment, ...]:
         with self._condition:
-            return tuple(self._segments.values())
+            return tuple(self._segments)
 
-    def receipt_info(self, identity: str, digest: str) -> tuple[int, int, bool]:
-        """Authenticate the opaque receipt, including already-retired segments."""
-        match = _ID.fullmatch(identity) if isinstance(identity, str) else None
-        try:
-            _hash(digest)
-        except ValueError as error:
-            raise ValueError("Invalid segment ACK digest") from error
-        if match is None or not hmac.compare_digest(self._tag(identity.rsplit("-", 1)[0], digest), match[5]):
-            raise ValueError("Invalid segment ACK identity/digest")
-        sequence, length = int(match[1], 16), int(match[3], 16)
+    def note_progress(self) -> None:
+        """A part of the oldest segment is stored: its file stays, but the coordinator is alive."""
         with self._condition:
-            return sequence, length, sequence <= self._acked
-
-    def note_progress(self, identity: str, digest: str) -> None:
-        """New durable fragment credit resets liveness without reclaiming bytes."""
-        self.receipt_info(identity, digest)
-        with self._condition:
-            if identity not in self._segments:
-                raise ValueError("Progress for an unknown segment")
             self._last_ack = self.clock()
-            self._condition.notify_all()
 
-    def ack(self, identity: str, digest: str) -> bool:
-        sequence, _, _ = self.receipt_info(identity, digest)
+    def ack(self, identity: str, digest: str) -> None:
+        """Remove the oldest segment, which the coordinator has stored."""
         with self._condition:
-            if sequence <= self._acked:
-                return False
-            segment = self._segments.get(identity)
-            if segment is None or sequence != self._acked + 1 or segment.sha256 != digest:
-                raise ValueError("Unknown or out-of-order segment ACK")
+            segment = self._segments[0] if self._segments else None
+            if segment is None or (identity, digest) != (segment.id, segment.sha256):
+                raise ValueError("Segment ACK without the id and digest of the oldest segment")
             segment.path.unlink()
-            del self._segments[identity]
-            self._acked = sequence
+            self._segments.popleft()
             self._bytes -= segment.length
             self._files -= 1
             self._last_ack = self.clock()
             self._condition.notify_all()
-            return True
 
     def stats(self) -> dict:
         with self._condition:

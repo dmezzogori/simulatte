@@ -158,9 +158,9 @@ def serve(config, connection) -> int:
             pass
         channel.close()
         if reader is not None:
-            # The reader verifies fragment ACKs with HMAC, which is OpenSSL. On PyPy a thread that has used OpenSSL
-            # and is still ending when the process exits races OpenSSL's atexit cleanup (a double free or a use after
-            # free, SIGABRT or SIGSEGV; issue #73). The closed channel ends it promptly; the bound is a backstop.
+            # No thread is left running when the process exits: on PyPy one that has used OpenSSL, for a hash, and is
+            # still ending then races OpenSSL's atexit cleanup (a double free or a use after free, SIGABRT or SIGSEGV;
+            # issue #73). The closed channel ends the reader promptly; the bound is a backstop.
             reader.join(5)
         stream.close()
         connection.close()

@@ -1,4 +1,4 @@
-"""Cancellable segment shipping with durable fragment credit and fixed memory bounds."""
+"""Cancellable segment shipping within the credit that the receipts return, and fixed memory bounds."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from simulatte.execution.control import Cancelled
 from simulatte.execution.protocol import MAX_FRAGMENT
 from simulatte.execution.spool import Spool, Segment
 
-_ACK_FIELDS = frozenset(("id", "offset", "length", "sha256", "segment_complete", "duplicate"))
+_ACK_FIELDS = ("id", "offset", "length", "sha256", "segment_complete")
 
 
 class SegmentSender:
@@ -62,40 +62,25 @@ class SegmentSender:
         with self._condition:
             return {"in_flight": self._sent - self._acked, "peak_in_flight": self._peak}
 
-    def ack(self, body: dict) -> bool:
-        if set(body) != _ACK_FIELDS or any(type(body[name]) is not bool for name in ("segment_complete", "duplicate")):
+    def ack(self, body: dict) -> None:
+        """Take the receipt of the oldest fragment in flight; the receipt of a whole segment removes its file."""
+        if set(body) != set(_ACK_FIELDS):
             raise ValueError("Invalid fragment ACK fields")
-        _, total, retired = self.spool.receipt_info(body["id"], body["sha256"])
-        offset, length = body["offset"], body["length"]
-        if (
-            type(offset) is not int
-            or type(length) is not int
-            or not 0 <= offset < total
-            or offset % MAX_FRAGMENT != 0
-            or length != min(MAX_FRAGMENT, total - offset)
-        ):
-            raise ValueError("Invalid fragment ACK extent")
-        if retired:
-            return False
-        complete = offset + length == total
-        if body["segment_complete"] != complete:
-            raise ValueError("Invalid complete-segment ACK")
         with self._condition:
-            segment = self._current
-            if segment is None or body["id"] != segment.id or offset + length > self._sent:
+            segment, offset = self._current, self._acked
+            if segment is None or offset == self._sent:
                 raise ValueError("ACK for an unsent segment fragment")
-            if offset < self._acked:
-                return False
-            if offset != self._acked:
-                raise ValueError("Out-of-order fragment ACK")
+            length = min(MAX_FRAGMENT, segment.length - offset)
+            complete = offset + length == segment.length
+            if tuple(body[name] for name in _ACK_FIELDS) != (segment.id, offset, length, segment.sha256, complete):
+                raise ValueError("ACK of another fragment than the oldest in flight")
             if complete:
                 self.spool.ack(segment.id, segment.sha256)
                 self._current = None
             else:
-                self.spool.note_progress(segment.id, segment.sha256)
+                self.spool.note_progress()
             self._acked += length
             self._condition.notify_all()
-            return True
 
     def _run(self):
         try:

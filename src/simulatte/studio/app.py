@@ -6,7 +6,6 @@ import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from functools import partial
-import hashlib
 import json
 import re
 import sqlite3
@@ -17,6 +16,7 @@ from starlette.routing import WebSocketRoute
 
 from simulatte.execution import scheduler
 from simulatte.execution.layout_files import read_layout_file, backup_layout, stage_layout
+from simulatte.execution.receipts import segment_file
 from simulatte.execution.references import read_document
 from simulatte.execution.schema import AttemptKey, Revision, _plain
 from simulatte.execution.snapshot import non_source_members
@@ -482,15 +482,7 @@ class StudioServer(LocalServer):
                     if item["offset"] != offset:
                         raise ValueError("Trace receipt gap")
                     files.append(
-                        ImmutableFile(
-                            store.root
-                            / "staging"
-                            / attempt
-                            / "segments"
-                            / (hashlib.sha256(item["id"].encode()).hexdigest() + ".segment"),
-                            item["length"],
-                            item["sha256"],
-                        )
+                        ImmutableFile(segment_file(store, attempt, item["id"]), item["length"], item["sha256"])
                     )
                     offset += item["length"]
                 if offset != length:

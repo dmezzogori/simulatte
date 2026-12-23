@@ -1,4 +1,4 @@
-"""End-to-end durable credit with a bounded sender window and cancellable waits."""
+"""End-to-end credit with a bounded sender window and cancellable waits."""
 
 from dataclasses import asdict
 import importlib
@@ -54,15 +54,14 @@ def test_fragment_credit_transfers_segment_larger_than_window(tmp_path):
         sender.wait(5)
         prefix = receiver.prefix()
         assert prefix is not None
-        assert prefix.path.read_bytes() == data
+        assert receiver.segment_path(original.id).read_bytes() == data
         assert not original.path.exists()
         assert spool.stats()["bytes"] == 0
         assert sender.stats()["peak_in_flight"] <= 2 * MAX_FRAGMENT
-        assert sender.ack(acknowledgements[0]) is False
-        assert sender.ack(acknowledgements[-1]) is False
         wrong = acknowledgements[-1] | {"sha256": "0" * 64}
-        with pytest.raises(ValueError):
-            sender.ack(wrong)
+        for body in (acknowledgements[0], acknowledgements[-1], wrong):
+            with pytest.raises(ValueError):
+                sender.ack(body)
 
 
 def test_full_window_waits_for_credit_and_cancel_needs_no_ack(tmp_path):
@@ -94,15 +93,15 @@ def test_wrong_or_out_of_order_ack_does_not_release_credit(tmp_path):
         "length": MAX_FRAGMENT,
         "sha256": original.sha256,
         "segment_complete": False,
-        "duplicate": False,
     }
     try:
         for changed in ({"offset": MAX_FRAGMENT}, {"length": 1}, {"segment_complete": True}, {"id": "unknown"}):
             with pytest.raises(ValueError):
                 sender.ack(ack | changed)
             assert sender.stats()["in_flight"] == 2 * MAX_FRAGMENT
-        assert sender.ack(ack)
-        assert sender.ack(ack) is False
+        sender.ack(ack)
+        with pytest.raises(ValueError):
+            sender.ack(ack)
         until(lambda: sender.stats()["in_flight"] == 2 * MAX_FRAGMENT)
     finally:
         spool.control.cancel()
@@ -127,7 +126,6 @@ def test_temporary_channel_backpressure_retries_without_new_reservation(tmp_path
                 "length": 3,
                 "sha256": original.sha256,
                 "segment_complete": True,
-                "duplicate": False,
             }
         )
 
@@ -140,7 +138,7 @@ def test_temporary_channel_backpressure_retries_without_new_reservation(tmp_path
     assert spool.stats()["files"] == 0
 
 
-def test_partial_durable_credit_keeps_full_spool_alive_without_reclaim(tmp_path):
+def test_partial_credit_keeps_full_spool_alive_without_reclaim(tmp_path):
     import threading
 
     m = api()
@@ -165,7 +163,6 @@ def test_partial_durable_credit_keeps_full_spool_alive_without_reclaim(tmp_path)
                     "offset": index * MAX_FRAGMENT,
                     "length": MAX_FRAGMENT,
                     "segment_complete": index == 2,
-                    "duplicate": False,
                 }
             )
             if index < 2:
@@ -203,7 +200,6 @@ def test_sender_validation_timeout_and_transport_failure(tmp_path):
                 "offset": 0,
                 "length": 3,
                 "segment_complete": True,
-                "duplicate": False,
             }
         )
     sender.start()

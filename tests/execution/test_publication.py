@@ -225,26 +225,6 @@ m.publish(store,key,proposal,checkpoint=checkpoint)
             assert not (store.root / "results" / key.attempt_id).exists()
 
 
-def test_artifact_copy_rejects_symlink_and_change_during_read(tmp_path):
-    import io
-
-    m = api()
-    source = tmp_path / "source"
-    source.write_bytes(b"abc")
-    link = tmp_path / "link"
-    link.symlink_to(source)
-    with pytest.raises(ValueError, match="regular"):
-        m._copy(link, io.BytesIO(), hashlib.sha256())
-
-    class MutatingOutput:
-        def write(self, data):
-            source.write_bytes(b"changed")
-            return len(data)
-
-    with pytest.raises(ValueError, match="changed while"):
-        m._copy(source, MutatingOutput(), hashlib.sha256())
-
-
 @pytest.mark.parametrize(
     "artifact",
     [
@@ -316,7 +296,7 @@ def test_disk_failures_never_index_a_result_and_recover(tmp_path, monkeypatch, f
 
 @pytest.mark.parametrize(
     "failure",
-    ["missing", "undeclared", "segment_hash", "segment_length", "wrong_request", "outcome", "gap", "sequence_gap"],
+    ["missing", "undeclared", "segment_hash", "segment_length", "wrong_request", "outcome", "gap", "segment_file"],
 )
 def test_invalid_staged_result_fails_verification(tmp_path, failure):
     from tests.core.test_trace_reader import _rewrite_footer
@@ -333,15 +313,17 @@ def test_invalid_staged_result_fails_verification(tmp_path, failure):
             proposal = replace(proposal, artifacts=({"path": "missing", "length": 1, "sha256": "0" * 64},))
         elif failure == "undeclared":
             receiver.receive(descriptor(b"x", id="extra", sequence=2, stream="artifact/extra"), 0, b"x")
-        elif failure in ("segment_hash", "segment_length", "gap", "sequence_gap"):
+        elif failure in ("segment_hash", "segment_length", "gap"):
             with store._transaction() as db:
                 column, value = {
                     "segment_hash": ("sha256", "0" * 64),
                     "segment_length": ("length", 1),
                     "gap": ("offset", 1),
-                    "sequence_gap": ("sequence", 2),
                 }[failure]
                 db.execute(f"UPDATE receipts SET {column}=?", (value,))
+        elif failure == "segment_file":
+            path = receiver.segment_path("segment-1")
+            path.write_bytes(path.read_bytes()[:-1] + b"?")
         elif failure == "wrong_request":
             with store._transaction() as db:
                 from simulatte.execution.store import _blob
@@ -375,19 +357,14 @@ def test_kpi_scalars_are_indexed_with_the_verified_result(tmp_path):
         assert scalars["desk/flow_time"] == 0.5
 
 
-@pytest.mark.parametrize("failure", ["phase", "upload", "no_trace", "staging_exists", "result_exists"])
+@pytest.mark.parametrize("failure", ["phase", "no_trace", "staging_exists", "result_exists"])
 def test_incomplete_or_preexisting_publication_is_refused(tmp_path, failure):
     m = api()
-    store, key, proposal, receiver = prepared(tmp_path, finalize=failure != "upload")
+    store, key, proposal, receiver = prepared(tmp_path)
     with store:
         if failure == "phase":
             with store._transaction() as db:
                 db.execute("UPDATE attempts SET status='running'")
-        elif failure == "upload":
-            data = b"x" * (MAX_FRAGMENT + 1)
-            receiver.receive(
-                descriptor(data, id="output", sequence=2, stream="artifact/output"), 0, data[:MAX_FRAGMENT]
-            )
         elif failure == "no_trace":
             with store._transaction() as db:
                 db.execute("DELETE FROM receipts")
@@ -395,8 +372,6 @@ def test_incomplete_or_preexisting_publication_is_refused(tmp_path, failure):
             (receiver.root / "publish").mkdir()
         else:
             (store.root / "results" / key.attempt_id).mkdir()
-        if failure == "upload":
-            store.transition(key, "finalizing")
         with pytest.raises(ValueError):
             m.publish(store, key, proposal)
         with pytest.raises(KeyError):
@@ -422,44 +397,7 @@ def test_trace_policy_cannot_disagree_with_execution_request(tmp_path):
             m.publish(store, key, proposal)
 
 
-def test_artifact_short_copy_is_not_successful(tmp_path):
-    from types import SimpleNamespace
-
-    m = api()
-    path = tmp_path / "data"
-    path.write_bytes(b"abc")
-    with pytest.raises(OSError, match="Incomplete"):
-        m._copy(path, SimpleNamespace(write=lambda data: 0), hashlib.sha256())
-
-
-@pytest.mark.parametrize("when", ["before", "after"])
-def test_artifact_replacement_around_open_is_detected(tmp_path, monkeypatch, when):
-    import io
-    from contextlib import contextmanager
-
-    m = api()
-    source = tmp_path / "source"
-    source.write_bytes(b"abc")
-    replacement = tmp_path / "replacement"
-    replacement.write_bytes(b"abc")
-    open_descriptor, open_file = os.open, os.fdopen
-
-    def before(*args, **kwargs):
-        replacement.replace(source)
-        return open_descriptor(*args, **kwargs)
-
-    @contextmanager
-    def after(*args, **kwargs):
-        with open_file(*args, **kwargs) as file:
-            yield file
-        replacement.replace(source)
-
-    monkeypatch.setattr(os, *(("open", before) if when == "before" else ("fdopen", after)))
-    with pytest.raises(ValueError, match="changed " + when):
-        m._copy(source, io.BytesIO(), hashlib.sha256())
-
-
-def test_publication_reads_many_receipts_in_bounded_batches(tmp_path):
+def test_publication_joins_many_segments_of_one_stream(tmp_path):
     m = api()
     store, key, proposal, receiver = prepared(tmp_path, finalize=False)
     with store:

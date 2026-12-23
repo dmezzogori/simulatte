@@ -13,7 +13,7 @@ from typing import Any
 from simulatte._wire import canonical_pack, freeze
 from simulatte.execution.durability import replace_durable, sync_directory
 from simulatte.execution.protocol import MAX_FRAGMENT
-from simulatte.execution.references import open_unchanged
+from simulatte.execution.receipts import segment_file
 from simulatte.execution.schema import AttemptKey, ResolvedManifest, _hash, _mapping, _plain
 from simulatte.execution.snapshot import _path as portable_path
 from simulatte.execution.store import RunStore, _blob, _directory
@@ -55,20 +55,36 @@ class PublishedResult:
     fingerprint: Mapping[str, Any]
 
 
-def _copy(source: Path, output, digest) -> int:
-    length = 0
-    with open_unchanged(source, "Artifact source") as (file, _):
-        while data := file.read(MAX_FRAGMENT):
-            if output.write(data) != len(data):
-                raise OSError("Incomplete artifact write")
-            digest.update(data)
-            length += len(data)
-    return length
-
-
 def _sync(file) -> None:
     file.flush()
     os.fsync(file.fileno())
+
+
+def assemble(
+    store: RunStore, key: AttemptKey, stream: str, destination: Path, sha256: str, length: int | None = None
+) -> None:
+    """Join the stored segments of ``stream`` in the new file ``destination``, checking each of them and the whole."""
+    with store._transaction() as db:
+        store._require_active(db, key)
+        receipts = db.execute(
+            "SELECT * FROM receipts WHERE attempt=? AND stream=? ORDER BY sequence", (key.attempt_id, stream)
+        ).fetchall()
+    _directory(destination.parent)
+    whole, written = hashlib.sha256(), 0
+    with destination.open("xb") as file:
+        for receipt in receipts:
+            start, digest = written, hashlib.sha256()
+            with segment_file(store, key.attempt_id, receipt["id"]).open("rb") as segment:
+                while data := segment.read(MAX_FRAGMENT):
+                    digest.update(data)
+                    whole.update(data)
+                    written += file.write(data)
+            stored = (start, written - start, digest.hexdigest())
+            if stored != (receipt["offset"], receipt["length"], receipt["sha256"]):
+                raise ValueError("Artifact segment hash/length mismatch")
+        if whole.hexdigest() != sha256 or length not in (None, written):
+            raise ValueError("Artifact concatenation hash/length mismatch")
+        _sync(file)
 
 
 def publish(
@@ -80,27 +96,13 @@ def publish(
     recovery. No automatic retry can adopt them or overwrite immutable results.
     """
     with store._transaction() as db:
-        row = store._require_active(db, key)
-        if row["status"] != "finalizing":
+        if store._require_active(db, key)["status"] != "finalizing":
             raise ValueError("Attempt is not finalizing")
-        if db.execute("SELECT 1 FROM uploads WHERE attempt=?", (key.attempt_id,)).fetchone():
-            raise ValueError("Attempt has incomplete artifact uploads")
-        count, first, last = db.execute(
-            "SELECT COUNT(*),MIN(sequence),MAX(sequence) FROM receipts WHERE attempt=?",
-            (key.attempt_id,),
-        ).fetchone()
-        if count and (first != 1 or last != count):
-            raise ValueError("Noncontiguous segment receipts")
         streams = {
-            row[0]
-            for row in db.execute(
-                "SELECT DISTINCT stream FROM receipts WHERE attempt=?",
-                (key.attempt_id,),
-            )
+            row[0] for row in db.execute("SELECT DISTINCT stream FROM receipts WHERE attempt=?", (key.attempt_id,))
         }
     request = store.request(key.request_id)
-    root = store.root / "staging" / key.attempt_id
-    output_root = root / "publish"
+    output_root = store.root / "staging" / key.attempt_id / "publish"
     if output_root.exists() or output_root.is_symlink():
         raise ValueError("Publication staging already exists")
     _directory(output_root)
@@ -113,52 +115,8 @@ def publish(
         if stream not in streams and item["length"]:
             raise ValueError("Missing artifact stream")
 
-    def rows(stream):
-        after = 0
-        extent = 0
-        while True:
-            with store._transaction() as db:
-                store._require_active(db, key)
-                batch = db.execute(
-                    """SELECT * FROM receipts
-                    WHERE attempt=? AND stream=? AND sequence>? ORDER BY sequence LIMIT 64""",
-                    (key.attempt_id, stream, after),
-                ).fetchall()
-            if not batch:
-                return
-            for receipt in batch:
-                if receipt["offset"] != extent:
-                    raise ValueError("Noncontiguous segment receipts")
-                extent += receipt["length"]
-                after = receipt["sequence"]
-                yield receipt
-
-    def assemble(stream, destination, expected_hash, expected_length=None):
-        _directory(destination.parent)
-        digest = hashlib.sha256()
-        length = 0
-        with destination.open("xb") as file:
-            for receipt in rows(stream):
-                path = root / "segments" / (hashlib.sha256(receipt["id"].encode("utf-8")).hexdigest() + ".segment")
-                segment_digest = hashlib.sha256()
-
-                # Hash each immutable segment and the concatenation in the same pass.
-                class Output:
-                    def write(self, data):
-                        digest.update(data)
-                        return file.write(data)
-
-                count = _copy(path, Output(), segment_digest)
-                if count != receipt["length"] or segment_digest.hexdigest() != receipt["sha256"]:
-                    raise ValueError("Artifact segment hash/length mismatch")
-                length += count
-            if digest.hexdigest() != expected_hash or (expected_length is not None and length != expected_length):
-                raise ValueError("Artifact concatenation hash/length mismatch")
-            _sync(file)
-        return length
-
     trace_path = output_root / "run.simtrace"
-    assemble("trace", trace_path, proposal.trace_sha256)
+    assemble(store, key, "trace", trace_path, proposal.trace_sha256)
     from simulatte.trace import Trace
 
     trace = Trace.open(trace_path)
@@ -189,7 +147,7 @@ def publish(
         if canonical_pack(freeze(trace.manifest.get(name))) != canonical_pack(freeze(expected)):
             raise ValueError(f"Trace requested {name} mismatch")
     for stream, item in expected_artifacts.items():
-        assemble(stream, output_root / "artifacts" / item["path"], item["sha256"], item["length"])
+        assemble(store, key, stream, output_root / "artifacts" / item["path"], item["sha256"], item["length"])
     checkpoint("verified")
     store.require_active(key)
     manifest = {
