@@ -14,8 +14,14 @@ if TYPE_CHECKING:  # pragma: no cover
 
 @contextmanager
 def axes(plt: ModuleType, title: str, xlabel: str, ylabel: str) -> Generator[Axes]:
-    """Give the current axes of `plt` (``matplotlib.pyplot``) to draw on, then label them and show the figure."""
+    """Give axes of `plt` (``matplotlib.pyplot``) to draw on, then label them and show the figure.
+
+    They are the current axes, so a figure that the caller has prepared is used. Where something is drawn on them
+    already, for example the plot before, which ``show`` does not remove with every backend, they are those of a new
+    figure."""
     ax = plt.gca()
+    if ax.has_data():
+        ax = plt.figure().add_subplot()
     yield ax
     ax.set(title=title, xlabel=xlabel, ylabel=ylabel)
     plt.show()

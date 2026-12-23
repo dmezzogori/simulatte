@@ -112,6 +112,18 @@ def test_buffer_fill_plot(series, shown) -> None:
     assert [text.get_text() for text in axes.get_legend().get_texts()] == ["in", "out"]
 
 
+def test_a_plot_does_not_draw_over_the_one_before(series, shown) -> None:
+    plt = pytest.importorskip("matplotlib.pyplot")
+    prepared = plt.figure()
+    collector = series[ShopFloorTimeSeries]
+    collector.wip_ts = collector.job_count_ts = POINTS
+    collector.plot_wip()
+    collector.plot_job_count()
+    assert [axes.get_title() for axes in shown] == ["Total WIP over time", "Jobs in system over time"]
+    assert [len(axes.lines) for axes in shown] == [1, 1]
+    assert shown[0].figure is prepared
+
+
 @pytest.mark.parametrize(
     ("collector", "method", "error"),
     [
