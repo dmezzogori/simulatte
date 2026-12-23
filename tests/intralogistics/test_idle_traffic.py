@@ -250,15 +250,18 @@ def mission_world(
     lookahead_margin: float = 0.0,
     rest: Any = None,
     charging: Any = None,
+    slots: Controller | None = None,
+    coordinator_type: type[Coordinator] = Coordinator,
+    capacity: int = 4,
 ) -> MissionWorld:
-    """An activated world with missions: a source buffer of ``SKU_A`` (capacity 4, pick time 1.0) for each entry of
-    `sources` and a sink buffer (capacity 4, put time 1.0) for each entry of `sinks` (name to node id); parking areas
+    """An activated world with missions: a source buffer of ``SKU_A`` (`capacity`, pick time 1.0) for each entry of
+    `sources` and a sink buffer (`capacity`, put time 1.0) for each entry of `sinks` (name to node id); parking areas
     and charging stations by name to ``(node id, size)``; one fleet with the AGVs under a coordinator that dispatches
     with ``NearestIdle`` and rests with `rest` (None: no rest slot, so a vehicle may stay on a service node) and charges
-    with `charging`. `traffic` builds the traffic controller from the environment and the graph handle (default a
-    `controller_type` with `controller_options`, or ``FreeFlowController`` without `reserve`). `battery` sets the level
-    of some AGVs before the replay starts. `shape` declares the graph on the environment's layout;
-    ``MissionWorld.nodes`` holds the canonical nodes of the resolved network."""
+    with `charging`, or that decides with `slots` instead. `traffic` builds the traffic controller from the environment
+    and the graph handle (default a `controller_type` with `controller_options`, or ``FreeFlowController`` without
+    `reserve`). `battery` sets the level of some AGVs before the replay starts. `shape` declares the graph on the
+    environment's layout; ``MissionWorld.nodes`` holds the canonical nodes of the resolved network."""
     env = Environment(debug=True)
     declared = shape(env)
     if traffic is not None:
@@ -272,12 +275,12 @@ def mission_world(
         name: AGV(env=env, agv_type=kind, agv_id=name, initial_node=declared.ref(start)) for name, start in agvs.items()
     }
     buffers = {
-        name: Buffer(env=env, name=name, node=declared.ref(node), capacity=4, source=[SKU_A], pick_time=1.0)
+        name: Buffer(env=env, name=name, node=declared.ref(node), capacity=capacity, source=[SKU_A], pick_time=1.0)
         for name, node in (sources or {}).items()
     }
     buffers.update(
         {
-            name: Buffer(env=env, name=name, node=declared.ref(node), capacity=4, sink=True, put_time=1.0)
+            name: Buffer(env=env, name=name, node=declared.ref(node), capacity=capacity, sink=True, put_time=1.0)
             for name, node in (sinks or {}).items()
         }
     )
@@ -299,9 +302,9 @@ def mission_world(
         router=router,
         lookahead_margin=lookahead_margin,
     )
-    coordinator = Coordinator(
-        env=env, fleets=[fleet], controller=Controller(dispatch=NearestIdle(), rest=rest, charging=charging)
-    )
+    if slots is None:
+        slots = Controller(dispatch=NearestIdle(), rest=rest, charging=charging)
+    coordinator = coordinator_type(env=env, fleets=[fleet], controller=slots)
     for name, level in (battery or {}).items():
         battery_of = vehicles[name].battery
         assert battery_of is not None
@@ -338,9 +341,10 @@ def chains(fleet: Fleet) -> dict[AGV, set[Node]]:
     return cast(Coordinator, fleet._coordinator)._chains
 
 
-def failure(m: MissionWorld) -> RunFailure:
+def fails(w: Any) -> RunFailure:
+    """Run the world `w` and return the ``RunFailure`` that ends the run."""
     with pytest.raises(RunFailure) as caught:
-        m.env.run()
+        w.env.run()
     return caught.value
 
 
@@ -578,7 +582,7 @@ def test_a_rest_slot_that_leaves_the_agv_on_the_delivery_bay_fails_the_run() -> 
     m = mission_world(lane, {"A": "S"}, sources={"WH-S": "S"}, sinks={"WH-D": "D"}, rest=slot)
     slot.node = m.nodes["D"]
     m.order("WH-S", "WH-D")
-    caught = failure(m)
+    caught = fails(m)
     assert (caught.kind, caught.diagnosis.slot, caught.diagnosis.rule) == (
         "invalid_decision",
         "rest",
