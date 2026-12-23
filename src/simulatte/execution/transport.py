@@ -202,6 +202,8 @@ class _PipeTransport:
             raise self._closed_error() from error
 
     def _closed_error(self) -> OSError:
+        # The end of stdout can be seen before the last of stderr is read; a process that still lives keeps it open.
+        self._errors.join(timeout=1)
         detail = self.diagnostics.tail("stderr")[-4096:].decode("utf-8", errors="replace")
         return OSError("Worker channel closed: " + detail)
 
