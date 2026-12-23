@@ -97,7 +97,7 @@ class Dock(OnNode, Entity, kind="dock"):
         return self._truck
 
     def service_nodes(self) -> frozenset[Node]:
-        """The dock's node, whether or not a truck is there: the fleet reads it once, at activation.
+        """The dock's node, whether or not a truck is there.
 
         Returns:
             The dock's node.

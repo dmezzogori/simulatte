@@ -23,7 +23,8 @@ import math
 from typing import TYPE_CHECKING, ClassVar
 
 from simulatte._optional import import_optional
-from simulatte.kpi import KPI, Collector, TimeWeighted, _ExactSum
+from simulatte._plots import axes, steps
+from simulatte.kpi import KPI, Collector, TimeWeighted, _ExactSum, _time_weighted_kpi
 from simulatte.server import JobGranted, JobQueued, JobQueueLeft, JobReleased
 from simulatte.shopfloor import JobFinished, OperationCompleted, ShopFloorEntered, ShopFloorWipUpdated
 
@@ -183,66 +184,41 @@ class ShopFloorTimeSeries(Collector):
             self.throughput_ts.append((now, len(shopfloor.jobs_done)))
             self.lateness_ts.append((now, event.lateness))
 
-    def plot_wip(self) -> None:  # pragma: no cover
+    def plot_wip(self) -> None:
         """Step plot of the total WIP over time (`RuntimeError` without data)."""
-        import_optional("matplotlib.pyplot", "plot")
-        import matplotlib.pyplot as plt
-
+        plt = import_optional("matplotlib.pyplot", "plot")
         if not self.wip_ts:
             raise RuntimeError("No WIP data collected.")
-        x, y = zip(*self.wip_ts, strict=True)
-        plt.step(x, y, where="post")
-        plt.fill_between(x, y, step="post", alpha=0.3)
-        plt.title("Total WIP over time")
-        plt.xlabel("Simulation Time")
-        plt.ylabel("WIP (total processing time)")
-        plt.show()
+        with axes(plt, "Total WIP over time", "Simulation Time", "WIP (total processing time)") as ax:
+            steps(ax, self.wip_ts, fill=0.3)
 
-    def plot_job_count(self) -> None:  # pragma: no cover
+    def plot_job_count(self) -> None:
         """Step plot of the jobs on the shop floor over time (`RuntimeError` without data)."""
-        import_optional("matplotlib.pyplot", "plot")
-        import matplotlib.pyplot as plt
-
+        plt = import_optional("matplotlib.pyplot", "plot")
         if not self.job_count_ts:
             raise RuntimeError("No job count data collected.")
-        x, y = zip(*self.job_count_ts, strict=True)
-        plt.step(x, y, where="post")
-        plt.fill_between(x, y, step="post", alpha=0.3)
-        plt.title("Jobs in system over time")
-        plt.xlabel("Simulation Time")
-        plt.ylabel("Job Count")
-        plt.show()
+        with axes(plt, "Jobs in system over time", "Simulation Time", "Job Count") as ax:
+            steps(ax, self.job_count_ts, fill=0.3)
 
-    def plot_throughput(self) -> None:  # pragma: no cover
+    def plot_throughput(self) -> None:
         """Step plot of the cumulative throughput over time (`RuntimeError` before the first completion)."""
-        import_optional("matplotlib.pyplot", "plot")
-        import matplotlib.pyplot as plt
-
+        plt = import_optional("matplotlib.pyplot", "plot")
         if len(self.throughput_ts) <= 1:
             raise RuntimeError("No throughput data collected.")
-        x, y = zip(*self.throughput_ts, strict=True)
-        plt.step(x, y, where="post")
-        plt.title("Cumulative throughput over time")
-        plt.xlabel("Simulation Time")
-        plt.ylabel("Completed Jobs")
-        plt.show()
+        with axes(plt, "Cumulative throughput over time", "Simulation Time", "Completed Jobs") as ax:
+            steps(ax, self.throughput_ts)
 
-    def plot_lateness(self) -> None:  # pragma: no cover
+    def plot_lateness(self) -> None:
         """Scatter plot of job lateness at completion, tardy jobs red and early ones green (`RuntimeError` without
         data)."""
-        import_optional("matplotlib.pyplot", "plot")
-        import matplotlib.pyplot as plt
-
+        plt = import_optional("matplotlib.pyplot", "plot")
         if not self.lateness_ts:
             raise RuntimeError("No lateness data collected.")
         x, y = zip(*self.lateness_ts, strict=True)
         colors = ["red" if lateness > 0 else "green" for lateness in y]
-        plt.scatter(x, y, c=colors, alpha=0.6)
-        plt.axhline(y=0, color="black", linestyle="--", linewidth=0.5)
-        plt.title("Job lateness over time")
-        plt.xlabel("Simulation Time")
-        plt.ylabel("Lateness (positive = tardy)")
-        plt.show()
+        with axes(plt, "Job lateness over time", "Simulation Time", "Lateness (positive = tardy)") as ax:
+            ax.scatter(x, y, c=colors, alpha=0.6)
+            ax.axhline(y=0, color="black", linestyle="--", linewidth=0.5)
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -345,34 +321,20 @@ class ServerTimeSeries(Collector):
         if isinstance(event, (JobGranted, JobReleased)):  # the busy slots changed
             self.ut.append((now, self._utilization()))
 
-    def plot_qt(self) -> None:  # pragma: no cover
+    def plot_qt(self) -> None:
         """Step plot of the queue length over time (`RuntimeError` without data)."""
-        import_optional("matplotlib.pyplot", "plot")
-        import matplotlib.pyplot as plt
-
+        plt = import_optional("matplotlib.pyplot", "plot")
         if not self.qt:
             raise RuntimeError("No queue length data collected.")
-        x, y = zip(*self.qt, strict=True)
-        plt.step(x, y, where="post")
-        plt.fill_between(x, y, step="post", alpha=1.0)
-        plt.title(f"Q(t): {self._server} queue length over time")
-        plt.xlabel("Simulation Time")
-        plt.ylabel("Queue Length")
-        plt.show()
+        with axes(plt, f"Q(t): {self._server} queue length over time", "Simulation Time", "Queue Length") as ax:
+            steps(ax, self.qt, fill=1.0)
 
-    def plot_ut(self) -> None:  # pragma: no cover
+    def plot_ut(self) -> None:
         """Step plot of the utilization over time, up to the current time."""
-        import_optional("matplotlib.pyplot", "plot")
-        import matplotlib.pyplot as plt
-
+        plt = import_optional("matplotlib.pyplot", "plot")
         ut = [*self.ut, (self._server.env.now, self.ut[-1][1])]
-        x, y = zip(*ut, strict=True)
-        plt.step(x, y, where="post")
-        plt.fill_between(x, y, step="post", alpha=1.0)
-        plt.title(f"U(t): {self._server} utilization over time")
-        plt.xlabel("Simulation Time")
-        plt.ylabel("Utilization rate")
-        plt.show()
+        with axes(plt, f"U(t): {self._server} utilization over time", "Simulation Time", "Utilization rate") as ax:
+            steps(ax, ut, fill=1.0)
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -382,18 +344,6 @@ class ServerTimeSeries(Collector):
 
 def _job_kpi(name: str, unit: str, description: str) -> KPI:
     return KPI(name, unit=unit, observation="job", cohort="completed_in_window", description=description)
-
-
-def _time_weighted_kpi(name: str, unit: str, description: str) -> KPI:
-    return KPI(
-        name,
-        unit=unit,
-        observation="time_weighted",
-        cohort="all",
-        aggregation="time_weighted_mean",
-        clip="window",
-        description=description,
-    )
 
 
 class ShopFloorKPIs(Collector):

@@ -11,7 +11,7 @@ from simulatte.intralogistics.control import InvalidDecision, Trigger
 from simulatte.intralogistics.events import FleetAgvAdded, MissionConfirmed, MissionRevoked
 from simulatte.intralogistics.lanes import lane_route
 from simulatte.intralogistics.mission import Mission, MissionExecutor, MissionState
-from simulatte.intralogistics.pallet import Position, PositionState
+from simulatte.intralogistics.pallet import Position, PositionState, _book
 from simulatte.intralogistics.parking import ParkingArea
 from simulatte.intralogistics.routing import RouteRequest, ShortestDistanceRouter
 from simulatte.intralogistics.traffic import FreeFlowController
@@ -239,7 +239,9 @@ class Fleet(Entity, kind="fleet"):
         ``lanes`` maps each node of a staging row to the row's :class:`~simulatte.intralogistics.lanes.Lane`: the
         `lane_nodes` of :func:`~simulatte.intralogistics.lanes.lane_route`."""
         self._traffic_counts: dict[TrafficCounter, int] = {"waits": 0, "stuck_waits": 0, "deadlocks": 0}
-        self._service_nodes: frozenset[Node] | None = None
+        self._service_nodes: frozenset[Node] = frozenset()
+        self._book = _book(env)
+        self._positions_seen = -1  # the environment's count of positions when the service nodes were last collected
         env.entities.attach(self, name=name, label=label)
         for agv in vehicles:
             agv.fleet = self
@@ -263,9 +265,15 @@ class Fleet(Entity, kind="fleet"):
     @property
     def service_nodes(self) -> frozenset[Node]:
         """The nodes on which no vehicle may rest: its stations' nodes and the ``service_nodes()`` of every entity
-        of the environment that defines it (the holders), found at activation; a buffer built later adds its node."""
-        nodes = self._service_nodes
-        return self._find_service_nodes() if nodes is None else nodes
+        of the environment that defines it (the holders and the docks). They are known once the environment is
+        activated; a holder built later adds its nodes."""
+        positions = self._book.positions
+        if positions != self._positions_seen:  # a holder was built, or this is the first read since the activation
+            nodes = self._service_nodes | self._find_service_nodes()
+            if not self.env.activated:
+                return nodes  # another initializer may still build a dock, which makes no position
+            self._service_nodes, self._positions_seen = nodes, positions
+        return self._service_nodes
 
     def _find_service_nodes(self) -> frozenset[Node]:
         found = {station.node for station in self.charging_stations}
@@ -275,12 +283,13 @@ class Fleet(Entity, kind="fleet"):
         return frozenset(found)
 
     def _activated(self) -> None:
-        """Activation initializer: place every vehicle that has a node with the traffic controller, and compute the
-        service nodes."""
+        """Activation initializer: place every vehicle that has a node with the traffic controller, and collect the
+        service nodes of the holders built so far."""
         controller = self.traffic_controller
         for agv in self.vehicles:
             if agv.current_node is not None:
                 controller.place(agv, agv.current_node)
+        # Not left to the first read: the node of a holder retired before that read is a service node all the same.
         self._service_nodes = self._find_service_nodes()
 
     def snapshot(self) -> dict[str, Any]:

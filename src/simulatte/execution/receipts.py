@@ -2,7 +2,8 @@
 
 A running attempt does not survive its coordinator: opening the store marks it as lost and removes what it staged. So
 the state of the transfer is in memory, and the files of the segments are not synced. The publication and Studio read
-a segment once it has its row in the store's ``receipts``, which is written when the segment is complete.
+a segment once it has its row in the store's ``receipts``, which is written when the segment is complete. The slot that
+ran the attempt removes the files after its end.
 """
 
 from __future__ import annotations

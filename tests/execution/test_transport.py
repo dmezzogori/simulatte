@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import socket
+import time
 
 import pytest
 
@@ -137,10 +138,19 @@ def test_local_heartbeat_deadline_caps_receive_wait(monkeypatch):
         transport.receive(20)
 
 
-def test_failed_worker_start_preserves_bounded_stderr(tmp_path):
+def test_failed_worker_start_preserves_bounded_stderr(tmp_path, monkeypatch):
+    from simulatte.execution.diagnostics import Diagnostics
+
+    append = Diagnostics.append
+
+    def late(*args):  # stderr is read after the end of stdout has been seen.
+        time.sleep(0.2)
+        append(*args)
+
+    monkeypatch.setattr(Diagnostics, "append", late)
     transport = m.LocalTransport.start(tmp_path)
     try:
-        with pytest.raises(OSError):
+        with pytest.raises(OSError, match="ModuleNotFoundError"):
             transport.receive(2)
     finally:
         transport.close()

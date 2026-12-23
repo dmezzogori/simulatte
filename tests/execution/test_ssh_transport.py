@@ -20,6 +20,7 @@ from simulatte.execution.bootstrap_remote import MAX_SCRIPT, bootstrap_script, p
 from simulatte.execution.snapshot import ProjectSpec, freeze_runtime
 from simulatte.execution.ssh import BootstrapError, SshTransport
 from simulatte.execution.store import INTERACTIVE
+from simulatte.execution.transport import FramedChannel
 from simulatte.execution.workers import WorkerSpec
 from tests.execution.test_schema import request
 from tests.execution.test_workers_cli import calls, fake_ssh  # noqa: F401  (fixture)
@@ -205,8 +206,25 @@ def test_ssh_environment_and_argv_follow_the_allowlist(fake_ssh, home, runtime, 
         ]
 
 
+@pytest.mark.parametrize("ended", [False, True])
 @pytest.mark.parametrize("host,code", [("uv-missing", "uv_missing"), ("runtime-missing", "runtime_missing")])
-def test_bootstrap_exit_codes_surface_as_distinct_errors(fake_ssh, home, runtime, host, code):  # noqa: F811
+def test_bootstrap_exit_codes_surface_as_distinct_errors(
+    fake_ssh,  # noqa: F811
+    home,
+    runtime,
+    host,
+    code,
+    ended,
+    monkeypatch,
+):
+    if ended:  # The remote command is over before the first message is sent.
+
+        class Ended(FramedChannel):
+            def send(self, kind, body, **kwargs):
+                wait_for(lambda: self.error is not None)
+                super().send(kind, body, **kwargs)
+
+        monkeypatch.setattr("simulatte.execution.ssh.FramedChannel", Ended)
     transport = SshTransport.start(worker(host), runtime=runtime, python=PYTHON)
     try:
         with pytest.raises(BootstrapError) as caught:

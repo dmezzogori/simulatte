@@ -21,6 +21,7 @@ import math
 from typing import TYPE_CHECKING, ClassVar
 
 from simulatte._optional import import_optional
+from simulatte._plots import axes, steps
 from simulatte.intralogistics.agv import BUSY_STATES, AGVState
 from simulatte.intralogistics.events import (
     AgvBatteryChanged,
@@ -46,7 +47,7 @@ from simulatte.intralogistics.events import (
     TrafficWaitStuck,
 )
 from simulatte.intralogistics.pallet import Holder
-from simulatte.kpi import KPI, Collector, TimeWeighted, _ExactSum
+from simulatte.kpi import KPI, Collector, TimeWeighted, _ExactSum, _time_weighted_kpi
 
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Mapping
@@ -70,26 +71,6 @@ _STATES: tuple[str, ...] = tuple(state.name for state in AGVState)
 # ---------------------------------------------------------------------------------------------------------
 
 
-class _AgvClock:
-    """Time spent by one vehicle in each state, accumulated from ``agv.state_changed`` events."""
-
-    __slots__ = ("durations", "entered_at", "state")
-
-    def __init__(self, durations: dict[str, float], state: str, entered_at: float) -> None:
-        self.durations = durations
-        self.state = state
-        self.entered_at = entered_at
-
-    def utilization(self, now: float) -> float:
-        """Share of the vehicle's time spent in utilized states up to `now`, as ``AGV.utilization`` computes it."""
-        durations = dict(self.durations)
-        durations[self.state] += now - self.entered_at
-        total = math.fsum(durations.values())
-        if total == 0:
-            return 0.0
-        return math.fsum(durations[state] for state in _UTILIZED) / total
-
-
 def _holder_of(position: str) -> str:
     """The holder id of a position id ``"<holder id>/<index>"``: everything before the last ``/`` (empty for an id
     without one, such as a vehicle's)."""
@@ -100,9 +81,7 @@ class FleetTimeSeries(Collector):
     """Fleet utilization, open requests, missions and buffer fill over time, as ``(time, value)`` lists.
 
     - ``fleet_utilization_ts``: at each ``agv.state_changed`` of a vehicle of the fleet, the mean over its vehicles of
-      the share of their lifetime spent in a busy state (``BUSY_STATES``: what ``AGV.utilization`` returns). The state
-      durations are accumulated from the events, starting from the vehicles' accounting when the collector is created;
-      the vehicles are not read afterwards.
+      the share of their lifetime spent in a busy state (``BUSY_STATES``: what ``AGV.utilization`` returns).
     - ``open_requests_ts``: at each ``request.opened`` and ``request.closed``, the number of open transport requests of
       the fleet's coordinator after the change (requests belong to the coordinator, not to one fleet); empty for a
       fleet without a coordinator.
@@ -134,14 +113,7 @@ class FleetTimeSeries(Collector):
     def __init__(self, fleet: Fleet) -> None:
         super().__init__(fleet)
         self._fleet = fleet
-        self._clocks = {
-            agv.id: _AgvClock(
-                {state.name: duration for state, duration in agv.state_durations.items()},
-                agv.state.name,
-                agv._state_entered_at,
-            )
-            for agv in fleet.vehicles
-        }
+        self._agvs = frozenset(agv.id for agv in fleet.vehicles)
         self._fills: dict[str, int] | None = None  # pallets per buffer id, from activation
         self._open_requests: int | None = None  # the coordinator's open requests, from the first request event
         self.fleet_utilization_ts: list[tuple[float, float]] = []
@@ -163,7 +135,7 @@ class FleetTimeSeries(Collector):
         if isinstance(event, AgvStateChanged):
             self._state_changed(event)
         elif isinstance(event, MissionConcluded):
-            if event.agv in self._clocks:
+            if event.agv in self._agvs:
                 self.throughput_ts.append((event.t, self.throughput_ts[-1][1] + 1))
         elif isinstance(event, (RequestOpened, RequestClosed)):
             self._request_event(event)
@@ -207,72 +179,42 @@ class FleetTimeSeries(Collector):
         self.buffer_fill_ts.setdefault(holder, []).append((t, count))
 
     def _state_changed(self, event: AgvStateChanged) -> None:
-        clocks = self._clocks
-        clock = clocks.get(event.agv)
-        if clock is None:  # a vehicle of another fleet
-            return
-        now = event.t
-        clock.durations[event.previous] += now - clock.entered_at
-        clock.state = event.state
-        clock.entered_at = now
-        mean = math.fsum(c.utilization(now) for c in clocks.values()) / len(clocks)
-        self.fleet_utilization_ts.append((now, mean))
+        if event.agv in self._agvs:
+            vehicles = self._fleet.vehicles
+            mean = math.fsum(agv.utilization() for agv in vehicles) / len(vehicles)
+            self.fleet_utilization_ts.append((event.t, mean))
 
-    def plot_fleet_utilization(self) -> None:  # pragma: no cover
+    def plot_fleet_utilization(self) -> None:
         """Step plot of the fleet utilization over time (nothing without data)."""
-        import_optional("matplotlib.pyplot", "plot")
-        import matplotlib.pyplot as plt
-
+        plt = import_optional("matplotlib.pyplot", "plot")
         if not self.fleet_utilization_ts:
             return
-        times, utils = zip(*self.fleet_utilization_ts, strict=True)
-        plt.step(times, utils, where="post")
-        plt.xlabel("Time")
-        plt.ylabel("Fleet Utilization")
-        plt.title("Fleet Utilization Over Time")
-        plt.show()
+        with axes(plt, "Fleet Utilization Over Time", "Time", "Fleet Utilization") as ax:
+            steps(ax, self.fleet_utilization_ts)
 
-    def plot_open_requests(self) -> None:  # pragma: no cover
+    def plot_open_requests(self) -> None:
         """Step plot of the open transport requests over time (nothing without data)."""
-        import_optional("matplotlib.pyplot", "plot")
-        import matplotlib.pyplot as plt
-
+        plt = import_optional("matplotlib.pyplot", "plot")
         if not self.open_requests_ts:
             return
-        times, counts = zip(*self.open_requests_ts, strict=True)
-        plt.step(times, counts, where="post")
-        plt.xlabel("Time")
-        plt.ylabel("Open Requests")
-        plt.title("Open Transport Requests Over Time")
-        plt.show()
+        with axes(plt, "Open Transport Requests Over Time", "Time", "Open Requests") as ax:
+            steps(ax, self.open_requests_ts)
 
-    def plot_throughput(self) -> None:  # pragma: no cover
+    def plot_throughput(self) -> None:
         """Step plot of the cumulative concluded missions over time."""
-        import_optional("matplotlib.pyplot", "plot")
-        import matplotlib.pyplot as plt
+        plt = import_optional("matplotlib.pyplot", "plot")
+        with axes(plt, "Throughput Over Time", "Time", "Cumulative Missions") as ax:
+            steps(ax, self.throughput_ts)
 
-        times, counts = zip(*self.throughput_ts, strict=True)
-        plt.step(times, counts, where="post")
-        plt.xlabel("Time")
-        plt.ylabel("Cumulative Missions")
-        plt.title("Throughput Over Time")
-        plt.show()
-
-    def plot_buffer_fill(self) -> None:  # pragma: no cover
+    def plot_buffer_fill(self) -> None:
         """Step plot of the pallets held by each buffer over time (nothing without data)."""
-        import_optional("matplotlib.pyplot", "plot")
-        import matplotlib.pyplot as plt
-
+        plt = import_optional("matplotlib.pyplot", "plot")
         if not self.buffer_fill_ts:
             return
-        for buffer, points in self.buffer_fill_ts.items():
-            times, counts = zip(*points, strict=True)
-            plt.step(times, counts, where="post", label=buffer)
-        plt.xlabel("Time")
-        plt.ylabel("Pallets")
-        plt.title("Buffer Fill Over Time")
-        plt.legend()
-        plt.show()
+        with axes(plt, "Buffer Fill Over Time", "Time", "Pallets") as ax:
+            for buffer, points in self.buffer_fill_ts.items():
+                steps(ax, points, label=buffer)
+            ax.legend()
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -282,18 +224,6 @@ class FleetTimeSeries(Collector):
 
 def _mission_kpi(name: str, unit: str, description: str) -> KPI:
     return KPI(name, unit=unit, observation="mission", cohort="completed_in_window", description=description)
-
-
-def _time_weighted_kpi(name: str, unit: str, description: str) -> KPI:
-    return KPI(
-        name,
-        unit=unit,
-        observation="time_weighted",
-        cohort="all",
-        aggregation="time_weighted_mean",
-        clip="window",
-        description=description,
-    )
 
 
 def _count_kpi(name: str, description: str, observation: str = "event") -> KPI:

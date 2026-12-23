@@ -26,8 +26,9 @@ All notable changes to Simulatte are documented here.
   version.
 - A file that changes while a managed run reads it (a source, the layout, an artifact) is refused with one wording:
   "changed before reading", "changed while reading" or "changed after reading".
-- While a managed run goes on, its trace is stored once in `.simulatte/staging`, not twice. What a finished run leaves there
-  until the project is next opened is about half as large.
+- While a managed run goes on, its trace is stored once in `.simulatte/staging`, not twice. The files there go when the run has
+  ended; those of an interactive run, as in Studio, when the next one starts or the project is closed. They stayed until the
+  project was next opened, about as large as all finished results together.
 - `build_starvation_avoidance_system` releases one job when a server runs out of work: the oldest job of the pool that
   starts on it. It released every such job at once. The results of this system change: in the default shop over 30 seeds
   it holds about 13 jobs on the floor instead of 24, with the same throughput, and the mean tardiness rises by about a
@@ -147,8 +148,12 @@ and the traces do not change. The upgrading note has a table of the replacements
   parameters also with `profile_mode` `automatic` and `concentration_mode` `advanced`, as `prepare_demand` does. With
   `profile_mode` `manual` it no longer reads a construction record that stays beside the profiles, so a prepared
   configuration switched to manual profiles is accepted after an edit of a construction parameter.
-- `LayoutBundle.from_dict` refuses a damaged bundle with `LayoutError`, as documented, in most of the cases that
-  raised a `KeyError`, a `TypeError`, an `AttributeError` or a plain `ValueError`.
+- `LayoutBundle.from_dict` refuses a damaged bundle with `LayoutError`, as documented. Many damages raised a `KeyError`, a
+  `TypeError`, an `AttributeError`, an `OverflowError` or a plain `ValueError`. A target's `graph_position` with two numbers
+  is refused too; it was read as if the third were 0.
+- `BuiltinDemand.check` and `prepare_demand` report saved `profiles` that are not a list, in automatic mode too, as the problem
+  `profile_record`. The first accepted them, the second raised a `TypeError`.
+- `ParkingArea` refuses a `capacity` that is not a whole number. With 0.5 the area had no place.
 - `Fleet.assign` accepts a mission from a position of a holder of your own, whose `approach` is the position's node
   alone, into a staging row, when that node is a junction of the row. It was refused as `unreachable`.
 - A layout file, and `reresolve_presentation`, accept a presentation edit of an entity with a generated id when the
@@ -169,10 +174,12 @@ and the traces do not change. The upgrading note has a table of the replacements
 - `Server.average_queue_length` counts the jobs waiting now, up to the current time. It left out the time since the queue last
   changed, so it was too low while jobs waited: by about 0.6 % on average in runs of 100 time units and 0.01 % in runs of
   5000. A request withdrawn while it waits is counted until it leaves, no longer until the next change of the queue.
-- No vehicle rests at a `Buffer` built after activation: its node is a service node of the fleets, like that of a buffer built
-  before. `fleet.send(agv, node, "rest")` to it is refused (`target_is_service_node`), and with a `ReservationController` the
-  stock rest slots move an idle vehicle off it. Vehicles rested there, and the next one waited until they made way. A rest
-  slot of your own that leaves a vehicle there fails the run (`stay_on_service_node`), as at every other service node.
+- No vehicle rests at a holder that is built late: a `Buffer` or a holder of your own class built during the run, and any
+  holder built in an `env.on_activate` callback that runs after the fleet's. Its nodes are service nodes of the fleets, like
+  those of a holder built before. `fleet.send(agv, node, "rest")` to them is refused (`target_is_service_node`), and with a
+  `ReservationController` the stock rest slots move an idle vehicle off them. Vehicles rested there, and the next one waited
+  until they made way. A rest slot of your own that leaves a vehicle there fails the run (`stay_on_service_node`), as at
+  every other service node. A holder class of your own must set `self.env` before it makes its positions.
 - `Runner.run` accepts an `extract_fn` that returns None. It raised `RuntimeError: Missing simulation result` after all
   runs had ended.
 - The SQLite log stores every warning of a trace recorder; the second one ended the run with `IntegrityError`. In the
@@ -181,6 +188,18 @@ and the traces do not change. The upgrading note has a table of the replacements
 - A worker whose name begins with `_`, `.` or `-` runs replications. The first one sent to it stopped the experiment, local
   replications included, with `Invalid slot name`. A name that is too long for the names of its slots is refused when
   `workers.toml` is read.
+- A remote worker without uv, or without its copy of Simulatte, is always reported with the code `uv_missing` or
+  `runtime_missing` and the message that says what to do. When the remote command ended very fast, the failure said only
+  "Worker channel closed".
+- The failure of a worker that ends at its start keeps the end of what the worker printed, as documented. That text could be
+  missing or cut.
+- `simulatte experiment status`, `results`, `resume`, `cancel` and `delete` say that the store has no run with the given id.
+  They printed only the id.
+- The utilization series of a `FleetTimeSeries` that is attached after the run has started is right: each point is the mean of
+  the vehicles' `utilization()`. The collector counted the time between its creation and its attachment to the wrong state.
+- Each plot of `ShopFloorTimeSeries`, `ServerTimeSeries` and `FleetTimeSeries` has a figure of its own. With a backend whose
+  `show()` leaves the figure in place, such as Agg, or with `plt.ion()`, a plot was drawn over the one before. An empty figure
+  that you have prepared, for example with `plt.figure(figsize=...)`, is used as before.
 - Studio refuses to save an experiment file under a name that not every system accepts, such as `night?`. A project that
   held one could no longer be scanned, so Studio listed no experiment file.
 - Studio goes on passing events to the browser after one that fails, and reports the failure among the diagnostics. Before,

@@ -116,6 +116,19 @@ RECORDED_FIELDS = tuple(f.name for f in fields(KPI) if f.name not in ("interpola
 """The fields of a :class:`KPI` that a trace records as its declaration: all but the presentation settings."""
 
 
+def _time_weighted_kpi(name: str, unit: str, description: str) -> KPI:
+    """The declaration of a mean over the window of a signal that changes with the events (:class:`TimeWeighted`)."""
+    return KPI(
+        name,
+        unit=unit,
+        observation="time_weighted",
+        cohort="all",
+        aggregation="time_weighted_mean",
+        clip="window",
+        description=description,
+    )
+
+
 # ---------------------------------------------------------------------------------------------------------
 # Window
 # ---------------------------------------------------------------------------------------------------------
