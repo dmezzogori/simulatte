@@ -28,6 +28,12 @@ All notable changes to Simulatte are documented here.
   "changed before reading", "changed while reading" or "changed after reading".
 - While a managed run goes on, its trace is stored once in `.simulatte/staging`, not twice. What a finished run leaves there
   until the project is next opened is about half as large.
+- `build_starvation_avoidance_system` releases one job when a server runs out of work: the oldest job of the pool that
+  starts on it. It released every such job at once. The results of this system change: in the default shop over 30 seeds
+  it holds about 13 jobs on the floor instead of 24, with the same throughput, and the mean tardiness rises by about a
+  third. An arriving job whose first server is idle is released at once, as before.
+- `Slar` and `SlarLimit` take a postponed job out of the pool together with the decision, so `psp.exited` comes earlier
+  among the events of that instant. The digest of a run under these two policies changes; its schedule and KPIs do not.
 
 ### Changed (breaking)
 
@@ -46,6 +52,15 @@ All notable changes to Simulatte are documented here.
   `label`. `ProductionLine` no longer takes `label`. `build_plant`, which builds both, gives them the same values as
   before. A rack, a staging area or a stand of another class than the plant's is no longer refused with a `TypeError`:
   the annotations name the classes.
+- `Fleet.assign`, `Fleet.revoke`, `Fleet.replace_pallet`, `Fleet.send` and `Fleet.charge` raise `RuntimeError`, with
+  nothing changed, when a subscriber of the event bus calls them: a subscriber only observes. Before, such a call could
+  work while nobody listened to the events of the command. Otherwise it could end the run with the command half applied,
+  and with an error that named another cause, as for a mission assigned at `parking.entered`. Give the command from a
+  callback of `env.at_settle`.
+- `ProductionJob` raises `ValueError` for a routing that visits a server twice. Such a job was accepted, but its times are
+  kept by server, so the second visit overwrote the first: `time_in_system` and the queue times were too short, and the
+  workload that LUMS COR, SLAR-Limit and continuous release compare with their norms was wrong. A `Router` given such a
+  routing stops the run at the first such job. The routings of `simulatte.distributions` never repeat a server.
 
 ### Removed (breaking)
 
@@ -145,6 +160,33 @@ and the traces do not change. The upgrading note has a table of the replacements
   slot is busy; replay again when one is idle". An attempt is over when its result is published, before its slot has
   removed the attempt's files; the slot counted as busy until then. The new replay now waits for the slot to finish.
   It still fails when every slot has an attempt in progress or a request waiting.
+- A release rule of your own beside `Slar` or `SlarLimit`, called when an operation or a job ends, no longer stops the run
+  with `ValueError: ... not found in the pre-shop pool`: it could release a job that the policy had already postponed.
+- `ConWIP` releases in order of due date also when a job arrives. After `wip_cap` was raised during a run, the next arriving
+  job took a free place although jobs with an earlier due date waited. The arrival now fills all free places. Runs with a
+  constant cap do not change. A direct call of `ConWIP.on_arrival_release(job, psp)` can release other jobs than the one
+  passed.
+- `Server.average_queue_length` counts the jobs waiting now, up to the current time. It left out the time since the queue last
+  changed, so it was too low while jobs waited: by about 0.6 % on average in runs of 100 time units and 0.01 % in runs of
+  5000. A request withdrawn while it waits is counted until it leaves, no longer until the next change of the queue.
+- No vehicle rests at a `Buffer` built after activation: its node is a service node of the fleets, like that of a buffer built
+  before. `fleet.send(agv, node, "rest")` to it is refused (`target_is_service_node`), and with a `ReservationController` the
+  stock rest slots move an idle vehicle off it. Vehicles rested there, and the next one waited until they made way. A rest
+  slot of your own that leaves a vehicle there fails the run (`stay_on_service_node`), as at every other service node.
+- `Runner.run` accepts an `extract_fn` that returns None. It raised `RuntimeError: Missing simulation result` after all
+  runs had ended.
+- The SQLite log stores every warning of a trace recorder; the second one ended the run with `IntegrityError`. In the
+  column `seq` these rows count down from -1. `env.log_db.query()` returns such a warning at the place where it was
+  written, no longer before all other records of the same time.
+- A worker whose name begins with `_`, `.` or `-` runs replications. The first one sent to it stopped the experiment, local
+  replications included, with `Invalid slot name`. A name that is too long for the names of its slots is refused when
+  `workers.toml` is read.
+- Studio refuses to save an experiment file under a name that not every system accepts, such as `night?`. A project that
+  held one could no longer be scanned, so Studio listed no experiment file.
+- Studio goes on passing events to the browser after one that fails, and reports the failure among the diagnostics. Before,
+  no later event arrived until Studio was started again.
+- Studio's notice that experiment files changed names every file that was added, edited or removed. It could leave out one
+  that was edited just before a scan of the project.
 
 ## 0.20.0 — 2026-12-18
 
