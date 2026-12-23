@@ -7,15 +7,15 @@ from dataclasses import dataclass, field
 import hashlib
 import os
 from pathlib import Path
-import stat
 import time
 from typing import Any
 
 from simulatte._wire import canonical_pack, freeze
 from simulatte.execution.durability import replace_durable, sync_directory
 from simulatte.execution.protocol import MAX_FRAGMENT
+from simulatte.execution.references import open_unchanged
 from simulatte.execution.schema import AttemptKey, ResolvedManifest, _hash, _mapping, _plain
-from simulatte.execution.snapshot import _identity, _path as portable_path
+from simulatte.execution.snapshot import _path as portable_path
 from simulatte.execution.store import RunStore, _blob, _directory
 
 
@@ -56,24 +56,13 @@ class PublishedResult:
 
 
 def _copy(source: Path, output, digest) -> int:
-    before = source.lstat()
-    if not stat.S_ISREG(before.st_mode):
-        raise ValueError("Artifact source is not a regular file")
     length = 0
-    with source.open("rb") as file:
-        opened = os.fstat(file.fileno())
-        if _identity(opened) != _identity(before):
-            raise ValueError("Artifact source changed before copy")
+    with open_unchanged(source, "Artifact source") as (file, _):
         while data := file.read(MAX_FRAGMENT):
             if output.write(data) != len(data):
                 raise OSError("Incomplete artifact write")
             digest.update(data)
             length += len(data)
-        after = os.fstat(file.fileno())
-        if _identity(after) != _identity(before) or after.st_ctime_ns != opened.st_ctime_ns:
-            raise ValueError("Artifact source changed during copy")
-    if _identity(source.lstat()) != _identity(before):
-        raise ValueError("Artifact source changed after copy")
     return length
 
 

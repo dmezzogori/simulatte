@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import contextmanager
 import hashlib
 import os
 from pathlib import Path
@@ -26,6 +27,25 @@ def _identity(info):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, timestamp
 
 
+@contextmanager
+def open_unchanged(path: Path, what: str, error=ValueError):
+    """A regular file open for reading, and its ``lstat``; ``error`` when its path or bytes change meanwhile."""
+    before = path.lstat()
+    if not stat.S_ISREG(before.st_mode):
+        raise ValueError(f"{what} must be a regular file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(path, flags), "rb") as file:
+        opened = os.fstat(file.fileno())
+        if _identity(opened) != _identity(before):
+            raise error(f"{what} changed before reading")
+        yield file, before
+        after = os.fstat(file.fileno())
+        if _identity(after) != _identity(before) or after.st_ctime_ns != opened.st_ctime_ns:
+            raise error(f"{what} changed while reading")
+    if _identity(path.lstat()) != _identity(before):
+        raise error(f"{what} changed after reading")
+
+
 def read_document(reference, kind):
     if not isinstance(reference, Mapping) or set(reference) != {"path", "length", "sha256"}:
         raise ValueError("Invalid document reference fields")
@@ -36,21 +56,12 @@ def read_document(reference, kind):
     if type(reference["path"]) is not str or not Path(reference["path"]).is_absolute():
         raise ValueError("Document reference path must be absolute")
     path = Path(reference["path"])
-    before = path.lstat()
-    if not stat.S_ISREG(before.st_mode) or path.resolve() != path:
+    if path.resolve() != path:
         raise ValueError("Document must be a regular file without symlink components")
-    if before.st_size != length:
-        raise ValueError("Document length mismatch")
-    with path.open("rb") as file:
-        opened = os.fstat(file.fileno())
-        if _identity(opened) != _identity(before):
-            raise ValueError("Document changed before reading")
+    with open_unchanged(path, "Document") as (file, before):
+        if before.st_size != length:
+            raise ValueError("Document length mismatch")
         data = file.read(length + 1)
-        after = os.fstat(file.fileno())
-        if _identity(after) != _identity(before) or after.st_ctime_ns != opened.st_ctime_ns:
-            raise ValueError("Document changed while reading")
-    if _identity(path.lstat()) != _identity(before):
-        raise ValueError("Document changed after reading")
     if len(data) != length or hashlib.sha256(data).hexdigest() != reference["sha256"]:
         raise ValueError("Document content hash/length mismatch")
     document = unpack(data)

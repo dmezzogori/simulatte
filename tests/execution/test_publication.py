@@ -241,7 +241,7 @@ def test_artifact_copy_rejects_symlink_and_change_during_read(tmp_path):
             source.write_bytes(b"changed")
             return len(data)
 
-    with pytest.raises(ValueError, match="changed during"):
+    with pytest.raises(ValueError, match="changed while"):
         m._copy(source, MutatingOutput(), hashlib.sha256())
 
 
@@ -435,7 +435,6 @@ def test_artifact_short_copy_is_not_successful(tmp_path):
 @pytest.mark.parametrize("when", ["before", "after"])
 def test_artifact_replacement_around_open_is_detected(tmp_path, monkeypatch, when):
     import io
-    from pathlib import Path
     from contextlib import contextmanager
 
     m = api()
@@ -443,18 +442,19 @@ def test_artifact_replacement_around_open_is_detected(tmp_path, monkeypatch, whe
     source.write_bytes(b"abc")
     replacement = tmp_path / "replacement"
     replacement.write_bytes(b"abc")
-    original = Path.open
+    open_descriptor, open_file = os.open, os.fdopen
+
+    def before(*args, **kwargs):
+        replacement.replace(source)
+        return open_descriptor(*args, **kwargs)
 
     @contextmanager
-    def swapped(path, *args, **kwargs):
-        if when == "before":
-            replacement.replace(source)
-        with original(path, *args, **kwargs) as file:
+    def after(*args, **kwargs):
+        with open_file(*args, **kwargs) as file:
             yield file
-        if when == "after":
-            replacement.replace(source)
+        replacement.replace(source)
 
-    monkeypatch.setattr(Path, "open", swapped)
+    monkeypatch.setattr(os, *(("open", before) if when == "before" else ("fdopen", after)))
     with pytest.raises(ValueError, match="changed " + when):
         m._copy(source, io.BytesIO(), hashlib.sha256())
 

@@ -14,12 +14,11 @@ import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
-import stat
 import tempfile
 
 from simulatte.execution.durability import replace_durable, sync_directory
 from simulatte.execution.hashing import canonical_hash
-from simulatte.execution.references import _identity
+from simulatte.execution.references import open_unchanged
 from simulatte.execution.store import RevisionConflict, _blob, _read
 from simulatte.layout.io import parse_layout
 from simulatte.layout.layers import FileLayer
@@ -52,33 +51,14 @@ class LayoutFile:
 
 def read_layout_file(root, name, *, limits=LayoutLimits()):
     path = _path(root, name)
-    try:
-        before = path.lstat()
-    except FileNotFoundError:
+    if not os.path.lexists(path):
         return LayoutFile(name, None)
-    if not stat.S_ISREG(before.st_mode):
-        raise ValueError("Layout must be a regular file")
-    if before.st_size > limits.max_file_bytes:
-        raise ValueError("Layout byte limit exceeded")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
-    descriptor = os.open(path, flags)
-    try:
-        opened = os.fstat(descriptor)
-        if _identity(opened) != _identity(before):
-            raise RevisionConflict("Layout changed on disk before reading")
-        with os.fdopen(descriptor, "rb", closefd=False) as stream:
-            raw = stream.read(limits.max_file_bytes + 1)
-        after = os.fstat(descriptor)
-        if (
-            len(raw) > limits.max_file_bytes
-            or _identity(after) != _identity(before)
-            or after.st_ctime_ns != opened.st_ctime_ns
-            or _identity(path.lstat()) != _identity(before)
-            or _path(root, name) != path
-        ):
-            raise RevisionConflict("Layout changed on disk while reading")
-    finally:
-        os.close(descriptor)
+    with open_unchanged(path, "Layout", RevisionConflict) as (stream, before):
+        if before.st_size > limits.max_file_bytes:
+            raise ValueError("Layout byte limit exceeded")
+        raw = stream.read(limits.max_file_bytes + 1)
+    if len(raw) > limits.max_file_bytes or _path(root, name) != path:
+        raise RevisionConflict("Layout changed while reading")
     return LayoutFile(name, raw)
 
 

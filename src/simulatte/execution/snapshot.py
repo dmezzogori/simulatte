@@ -7,6 +7,7 @@ bytes define identity; observed concurrent edits cause a bounded whole-copy retr
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import nullcontext
 from typing import Any
 from dataclasses import dataclass
 import fnmatch
@@ -18,7 +19,6 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import shutil
-import stat
 import subprocess
 import sys
 import tarfile
@@ -32,7 +32,7 @@ from simulatte.execution.hashing import canonical_hash, file_sha256
 from simulatte._wire import pack, unpack, freeze
 from simulatte.execution.schema import _hash
 from simulatte.execution.durability import replace_durable, sync_directory
-from simulatte.execution.references import _identity
+from simulatte.execution.references import open_unchanged
 
 _RESERVED = {".git", ".simulatte", ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
 
@@ -343,47 +343,24 @@ def _copy(root: Path, name: str, destination: Path | None, remaining: int) -> En
     if not resolved.is_relative_to(root):
         raise ValueError("Source symlink escapes project root")
     link = resolved.relative_to(root).as_posix() if original.is_symlink() else None
-    before = resolved.lstat()
-    if not stat.S_ISREG(before.st_mode):
-        raise ValueError("Source/input must be a regular file")
-    if before.st_size > remaining:
-        raise ValueError("Snapshot byte limit exceeded")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
-    descriptor = os.open(resolved, flags)
     digest = hashlib.sha256()
     size = 0
-    try:
-        opened = os.fstat(descriptor)
-        if not stat.S_ISREG(opened.st_mode) or _identity(before) != _identity(opened):
-            raise SnapshotChanged("snapshot_changed")
+    with open_unchanged(resolved, "Source/input", SnapshotChanged) as (source, before):
         if destination is not None:
             destination.parent.mkdir(parents=True, exist_ok=True)
-        with os.fdopen(descriptor, "rb", closefd=False) as source:
-            sink = destination.open("wb") if destination is not None else None
-            try:
-                while data := source.read(1 << 20):
-                    size += len(data)
-                    if size > remaining:
-                        raise ValueError("Snapshot byte limit exceeded")
-                    digest.update(data)
-                    if sink is not None:
-                        sink.write(data)
+        with nullcontext() if destination is None else destination.open("wb") as sink:
+            while data := source.read(1 << 20):
+                size += len(data)
+                if size > remaining:
+                    raise ValueError("Snapshot byte limit exceeded")
+                digest.update(data)
                 if sink is not None:
-                    sink.flush()
-                    os.fsync(sink.fileno())
-            finally:
-                if sink is not None:
-                    sink.close()
-        after = os.fstat(descriptor)
-        if (
-            _identity(after) != _identity(before)
-            or after.st_ctime_ns != opened.st_ctime_ns
-            or original.resolve() != resolved
-            or _identity(resolved.stat()) != _identity(before)
-        ):
-            raise SnapshotChanged("snapshot_changed")
-    finally:
-        os.close(descriptor)
+                    sink.write(data)
+            if sink is not None:
+                sink.flush()
+                os.fsync(sink.fileno())
+    if original.resolve() != resolved:
+        raise SnapshotChanged("Source/input changed while reading")
     return Entry(name, size, digest.hexdigest(), bool(before.st_mode & 0o111), link)
 
 

@@ -12,13 +12,12 @@ def api():
     return importlib.import_module("simulatte.execution.references")
 
 
-@pytest.mark.parametrize("module", ["references", "snapshot"])
-def test_windows_path_and_descriptor_identity_use_creation_time(monkeypatch, module):
+def test_windows_path_and_descriptor_identity_use_creation_time(monkeypatch):
     from types import SimpleNamespace
 
     m = api()
     monkeypatch.setattr(m, "_WINDOWS", True, raising=False)
-    identity = importlib.import_module("simulatte.execution." + module)._identity
+    identity = m._identity
     fields = {"st_dev": 1, "st_ino": 2, "st_size": 3, "st_mtime_ns": 4, "st_birthtime_ns": 5}
     path = SimpleNamespace(**fields, st_ctime_ns=5)
     opened = SimpleNamespace(**fields, st_ctime_ns=6)
