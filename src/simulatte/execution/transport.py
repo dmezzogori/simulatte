@@ -186,6 +186,10 @@ class _PipeTransport:
         self._errors = threading.Thread(target=drain_errors, daemon=True)
         self._errors.start()
         self._closed = False
+        try:
+            channel.send("hello", {})
+        except OSError:
+            pass  # The process has already ended; receive() raises the reason.
 
     def send(self, kind, body, **kwargs):
         self.channel.send(kind, body, **kwargs)
@@ -282,6 +286,4 @@ class LocalTransport(_PipeTransport):
             stderr=subprocess.PIPE,
             bufsize=0,
         )
-        channel = FramedChannel(process.stdout, process.stdin)
-        channel.send("hello", {})
-        return cls(process, channel)
+        return cls(process, FramedChannel(process.stdout, process.stdin))
