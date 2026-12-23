@@ -38,14 +38,14 @@ from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy
 from simulatte.layout import Address, Explicit, Lanes, LayoutBundle, LayoutError, LayoutNotReady
 from simulatte.trace import Trace, TraceRecorder
 from tests.intralogistics.pallet_support import SKU_A, PalletInvariants, builder_type, line_world
-from tests.intralogistics.traffic_support import FullReplay
+from tests.intralogistics.traffic_support import FullReplay, Observed
 
 LEVELS = (0.0, 1.5, 3.0)
 LIFT = LiftSpeeds(0.25, 0.5, 0.25, 0.5)
 """Up loaded, up unloaded, down loaded, down unloaded, in m/s."""
 
 
-class RackWorld:
+class RackWorld(Observed):
     """The rack ``rack-R`` on the aisle nodes `aisle` (``R`` first, then 1.25 m apart along x), a source buffer ``SRC``
     of ``A`` at ``R``, `vehicles` vehicles at ``R`` with a load time of 1.0 and an unload time of 2.0, the type's lift
     `lift`, a sink ``SNK`` at `sink` when given (``T`` is 10 m beyond ``R`` on the other side), under free flow."""
@@ -97,35 +97,10 @@ class RackWorld:
         pallet = create_pallet(slot, SKU_A)
         return pallet, self.fleet.assign(pallet, self.sink.positions[0], self.agvs[index])
 
-    def of(self, *types: type[Any], **match: Any) -> list[Any]:
-        return [
-            e
-            for e in self.replay.events
-            if isinstance(e, types) and all(getattr(e, name) == value for name, value in match.items())
-        ]
-
-    def phases(self, agv: str) -> list[tuple[float, str, float]]:
-        return [(float(e.t), e.phase, e.duration) for e in self.of(ServicePhase, agv=agv)]
-
     def services(self, agv: str) -> list[tuple[float, float]]:
         started = [float(e.t) for e in self.of(ServiceStarted, agv=agv)]
         ended = [float(e.t) for e in self.of(ServiceEnded, agv=agv)]
         return list(zip(started, ended, strict=True))
-
-    def states(self, agv: str) -> list[tuple[float, str, str]]:
-        return [(float(e.t), e.previous, e.state) for e in self.of(AgvStateChanged, agv=agv)]
-
-    def sample(self, times: tuple[float, ...], read: Any) -> list[tuple[float, Any]]:
-        """`read()` at each of `times`, from a process; filled as the run goes."""
-        env, samples = self.env, []
-
-        def look() -> Any:
-            for time in times:
-                yield env.timeout(time - env.now)
-                samples.append((time, read()))
-
-        env.process(look())
-        return samples
 
 
 # --- services --------------------------------------------------------------------------------------------------------

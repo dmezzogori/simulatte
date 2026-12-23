@@ -20,12 +20,10 @@ from simulatte.intralogistics.coordinator import Coordinator, TransportRequest
 from simulatte.intralogistics.dock import Dock, Truck
 from simulatte.intralogistics.events import (
     AgvBatteryChanged,
-    AgvStateChanged,
     MissionStateChanged,
     PalletMoved,
     PalletRemoved,
     ServiceEnded,
-    ServicePhase,
     ServiceStarted,
     TruckArrived,
     TruckDeparted,
@@ -40,7 +38,7 @@ from simulatte.intralogistics.policies import NearestIdle
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.layout import Explicit, LayoutBundle, LayoutNotReady
 from tests.intralogistics.pallet_support import SKU_A, FakeMission, PalletInvariants, builder_type
-from tests.intralogistics.traffic_support import FullReplay
+from tests.intralogistics.traffic_support import FullReplay, Observed
 
 
 class BedLimits:
@@ -90,7 +88,7 @@ class Watching(Controller):
         return ()
 
 
-class DockWorld:
+class DockWorld(Observed):
     """The dock ``dock-D`` at node ``D`` (12 m long, 2 m wide) with a source buffer ``SRC`` of ``A`` at ``D`` and
     `vehicles` vehicles there (load time 1.0, unload time 2.0, a battery of 100 and `profile`: 1.0 m/s loaded, 2.0 m/s
     unloaded), a sink ``SNK`` at ``N`` 5 m to the west when `sink`, under free flow."""
@@ -142,30 +140,6 @@ class DockWorld:
         pallet = self.source.positions[index].pallet
         assert pallet is not None
         return self.fleet.assign(pallet, position, self.agvs[index])
-
-    def of(self, *types: type[Any], **match: Any) -> list[Any]:
-        return [
-            e
-            for e in self.replay.events
-            if isinstance(e, types) and all(getattr(e, name) == value for name, value in match.items())
-        ]
-
-    def phases(self, agv: str) -> list[tuple[float, str, float]]:
-        return [(float(e.t), e.phase, e.duration) for e in self.of(ServicePhase, agv=agv)]
-
-    def states(self, agv: str) -> list[tuple[float, str, str]]:
-        return [(float(e.t), e.previous, e.state) for e in self.of(AgvStateChanged, agv=agv)]
-
-    def sample(self, times: tuple[float, ...], read: Any) -> list[tuple[float, Any]]:
-        env, samples = self.env, []
-
-        def look() -> Any:
-            for time in times:
-                yield env.timeout(time - env.now)
-                samples.append((time, read()))
-
-        env.process(look())
-        return samples
 
 
 # --- the service -------------------------------------------------------------------------------------------------
