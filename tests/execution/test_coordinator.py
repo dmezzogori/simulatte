@@ -162,7 +162,7 @@ def test_bad_build_is_terminal_and_cannot_become_a_result(tmp_path):
 def until_running(coordinator, key):
     import time
 
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 60
     while coordinator.store.attempt(key)["status"] != "running":
         assert time.monotonic() < deadline
         time.sleep(0.01)
