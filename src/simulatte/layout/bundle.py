@@ -72,6 +72,13 @@ def _strings(value: Any) -> None:
     _require(all(isinstance(item, str) for item in _array(value)), "layout record requires string paths/ids")
 
 
+def _frozen(value: Any) -> Any:
+    try:
+        return freeze(value)
+    except (TypeError, OverflowError) as error:
+        raise LayoutError(f"invalid value in a layout record: {error}") from error
+
+
 def _define(name: str, *values: Any) -> None:
     """Each of `values` is of the definition `name` of the layout schema."""
     for value in values:
@@ -292,7 +299,7 @@ def _settle(data: Any, *, check: bool) -> Any:
         data = normalize(data, canonical=False)
         for query in data["dependencies"]["queries"]:
             query.update(normalized_query(query["descriptor"], query["observed"]))
-    return freeze(data)
+    return _frozen(data)
 
 
 @dataclass(frozen=True)

@@ -138,7 +138,10 @@ class TargetMetadata:
         if not {"kind", "explicitly_placed"} <= copied.keys() <= _TARGET_FIELDS:
             raise LayoutError("invalid layout target fields")
         if "graph_position" in copied:
-            copied["graph_position"] = Point(*copied["graph_position"])
+            position = copied["graph_position"]
+            if not isinstance(position, (list, tuple)) or len(position) != 3:
+                raise LayoutError("graph_position must be a point")
+            copied["graph_position"] = Point(*position)
         for name in ("size", "node_ids", "outline"):
             if name in copied and copied[name] is None:
                 raise LayoutError(f"layout target {name} must be omitted, not null")

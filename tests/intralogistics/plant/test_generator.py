@@ -466,6 +466,11 @@ def test_check_validates_the_saved_profiles_of_automatic_mode() -> None:
     assert {(p.path, p.rule) for p in caught.value.problems} == set(found) - {
         ("demand.composition.calibration", "stale_calibration")
     }
+    no_list = prepared.replace(base, 5)
+    assert problems_of(no_list) == [(base, "profile_record")]
+    with pytest.raises(ConfigError) as caught:
+        prepare_demand(no_list)
+    assert [(p.path, p.rule) for p in caught.value.problems] == [(base, "profile_record")]
 
 
 def test_saved_profiles_without_their_record_are_refused_not_rebuilt(monkeypatch: pytest.MonkeyPatch) -> None:
