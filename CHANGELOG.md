@@ -195,6 +195,8 @@ and the traces do not change. The upgrading note has a table of the replacements
   missing or cut.
 - `simulatte experiment status`, `results`, `resume`, `cancel` and `delete` say that the store has no run with the given id.
   They printed only the id.
+- The utilization series of a `FleetTimeSeries` that is attached after the run has started is right: each point is the mean of
+  the vehicles' `utilization()`. The collector counted the time between its creation and its attachment to the wrong state.
 - Each plot of `ShopFloorTimeSeries`, `ServerTimeSeries` and `FleetTimeSeries` has a figure of its own. With a backend whose
   `show()` leaves the figure in place, such as Agg, or with `plt.ion()`, a plot was drawn over the one before. An empty figure
   that you have prepared, for example with `plt.figure(figsize=...)`, is used as before.
