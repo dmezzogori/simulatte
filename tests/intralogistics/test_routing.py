@@ -40,6 +40,7 @@ from tests.intralogistics.traffic_support import (
     declare,
     fake_hooks,
     line,
+    steady,
     two_junction_corridor,
 )
 
@@ -203,11 +204,6 @@ def test_improved_node_leaves_a_stale_entry() -> None:
 
 RIGHT = math.pi / 2
 SLOWING = 0.8333333333333334  # (1.5 - 0.5) ** 2 / (2 * 1.5) * (1 / 0.8 + 1 / 0.8) by hand; computed, one ulp below
-
-
-def steady() -> TrapezoidalProfile:
-    """``v_max=1.5``, ``accel=decel=0.8``, not slowed by a draining battery."""
-    return TrapezoidalProfile(1.5, 0.8, 0.8, battery_degradation_fn=lambda level: 1.0)
 
 
 class Plain:

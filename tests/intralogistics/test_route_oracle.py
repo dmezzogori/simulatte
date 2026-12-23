@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
 
@@ -19,8 +18,7 @@ from simulatte.intralogistics import FastestRouter
 from simulatte.intralogistics.agv import AGVType
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
-from simulatte.intralogistics.speed import TrapezoidalProfile
-from simulatte.intralogistics.traffic import FreeFlowController, TrafficView
+from simulatte.intralogistics.traffic import TrafficView
 from tests.intralogistics import route_oracle
 from tests.intralogistics.random_worlds import CONTROLLERS, ROUTERS, run_world, world_spec
 from tests.intralogistics.route_oracle import (
@@ -32,18 +30,14 @@ from tests.intralogistics.route_oracle import (
     impose,
     oracle_route,
 )
+from tests.intralogistics.test_routing import Vehicle, cart, free_view, octagon
+from tests.intralogistics.test_travel import Plain
 
 SEEDS = range(9920000, 9920050)
 """The worlds of the standing check: 50 fresh seeds, each under both controllers and the three routers."""
 FIRST_FIVE = list(SEEDS)[:5]
 TWO_FLEETS = [seed for seed in SEEDS if len(world_spec(seed).fleets) == 2][:5]
 """A router can be shared only by the fleets of a world that has two."""
-
-
-def free_view(graph: LayoutGraph) -> TrafficView:
-    controller = FreeFlowController()
-    controller.register_fleet(SimpleNamespace(graph=graph))  # type: ignore[arg-type]
-    return controller.view
 
 
 def square() -> tuple[LayoutGraph, dict[str, Node]]:
@@ -241,14 +235,6 @@ class TestCheckingRouter:
             oracle_route(object(), RouteRequest(None, n["A"], n["D"]), free_view(graph))
 
 
-def cart() -> AGVType:
-    return AGVType(
-        name="cart",
-        speed_profile=TrapezoidalProfile(1.5, 0.8, 0.8, battery_degradation_fn=lambda level: 1.0),
-        battery_capacity=1000.0,
-    )
-
-
 class Exploding:
     """A view that answers as `view` does except that it cannot say what a leg needs: ``resources`` raises."""
 
@@ -269,44 +255,6 @@ def exploding(view: TrafficView) -> TrafficView:
 def avoiding(request: RouteRequest) -> RouteRequest:
     """`request` with something to avoid (nothing the graph has), so that every leg is asked for its resources."""
     return dataclasses.replace(request, avoid=frozenset({"nothing the graph has"}))  # type: ignore[arg-type]
-
-
-@dataclass(eq=False)
-class Vehicle:
-    """The parts of an AGV that the fastest router reads; hashable, as a view's ledger would need."""
-
-    id: str
-    agv_type: AGVType
-    battery: Any
-    heading: float | None
-
-    def battery_level_now(self) -> float:
-        return self.battery.level
-
-
-class Plain:
-    """A profile with only ``travel_time``, 2 m/s: no limits."""
-
-    def travel_time(
-        self, distance: float, load_weight: float = 0.0, battery_level: float = 1.0, speed_limit: float | None = None
-    ) -> float:
-        return distance / 2.0
-
-
-def octagon() -> tuple[LayoutGraph, tuple[Node, Node, Node]]:
-    """A ring of eight gentle turns through ``A``, and ``X``, ``A``, ``Y`` at a sharp angle."""
-    a, x, y = Node("A", 0.0, 0.0), Node("X", -10.0, 0.0), Node("Y", -7.0, -7.0)
-    ring = [a]
-    for k, degrees in enumerate((-45, 0, 45, 90, 135, 180, 225), start=1):
-        ring.append(
-            Node(
-                f"V{k}",
-                ring[-1].x + 10 * math.cos(math.radians(degrees)),
-                ring[-1].y + 10 * math.sin(math.radians(degrees)),
-            )
-        )
-    arcs = [Arc(u, v) for u, v in zip(ring, [*ring[1:], a])] + [Arc(x, a), Arc(a, y)]
-    return LayoutGraph([a, x, y, *ring[1:]], arcs), (a, x, y)
 
 
 class TestLoopCut:

@@ -23,6 +23,7 @@ from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.layout import NodeRef
 from tests.intralogistics.pallet_support import line_world
 from tests.intralogistics.test_fleet import kind, model
+from tests.intralogistics.test_travel import Plain
 from tests.intralogistics.traffic_support import declare
 
 
@@ -255,15 +256,6 @@ def test_an_interrupted_charge_changes_no_level_and_frees_the_place_on_leaving(
 
 
 # ── Charges through the fleet and the choice of a station by route cost ──────────────────────────────────────────────
-
-
-class Plain:
-    """A profile without limits: 2 m/s."""
-
-    def travel_time(
-        self, distance: float, load_weight: float = 0.0, battery_level: float = 1.0, speed_limit: float | None = None
-    ) -> float:
-        return distance / 2.0
 
 
 def test_a_charge_through_the_fleet_holds_its_place_until_the_vehicle_leaves_and_the_queue_follows() -> None:

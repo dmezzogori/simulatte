@@ -43,12 +43,12 @@ from simulatte.intralogistics.route_search import (
 )
 from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
 from simulatte.intralogistics.speed import TrapezoidalProfile
-from simulatte.intralogistics.traffic import Disposition, FreeFlowController, TrafficView, _FreeFlowView
+from simulatte.intralogistics.traffic import Disposition, TrafficView, _FreeFlowView
 from simulatte.intralogistics.traffic_view import ReservationView
 from simulatte.layout import Explicit
 from tests.intralogistics.random_worlds import graph_of, world_spec
 from tests.intralogistics.route_oracle import CheckingRouter, _ScaledView, oracle_route, oracle_shortest_path
-from tests.intralogistics.test_routing import Vehicle, cart, mesh, octagon, opposed_mesh, reservation_view
+from tests.intralogistics.test_routing import Vehicle, cart, free_view, mesh, octagon, opposed_mesh, reservation_view
 from tests.intralogistics.traffic_support import declare
 
 WORLD_SEEDS = range(9920100, 9920300)
@@ -63,12 +63,6 @@ def world_graph(seed: int) -> LayoutGraph:
     graph = env.layout.prepare().network.graph
     assert graph._layout_frozen
     return graph
-
-
-def free_view(graph: LayoutGraph) -> TrafficView:
-    controller = FreeFlowController()
-    controller.register_fleet(SimpleNamespace(graph=graph))  # type: ignore[arg-type]
-    return controller.view
 
 
 def built_mesh() -> tuple[LayoutGraph, dict[str, Node]]:
