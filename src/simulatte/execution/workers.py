@@ -17,6 +17,8 @@ import shlex
 import subprocess
 import tomllib
 
+from simulatte.execution.schema import SLOT_NAME
+
 UV_INSTALL_COMMAND = "curl -LsSf https://astral.sh/uv/install.sh | sh"
 
 CREDENTIALS_MESSAGE = "credentials are not accepted in workers.toml; use ~/.ssh/config"
@@ -158,6 +160,8 @@ def _worker(path, name, entry) -> WorkerSpec:
     slots = entry.get("slots", 1)
     if type(slots) is not int or slots < 1:
         raise ValueError(f"{where}.slots: must be an integer >= 1")
+    if SLOT_NAME.fullmatch(f"{name}-{slots}") is None:
+        raise ValueError(f"{path}: worker name '{name}' is too long: '{name}-{slots}' has more than 64 characters")
     ssh_args = entry.get("ssh_args", [])
     if not isinstance(ssh_args, list) or not all(isinstance(item, str) for item in ssh_args):
         raise ValueError(f"{where}.ssh_args: must be a list of strings")

@@ -124,6 +124,13 @@ def test_invalid_names_are_rejected(tmp_path, name):
     assert message.startswith("<path>: invalid worker name ") and "letters, digits" in message
 
 
+def test_a_name_too_long_for_its_slots_is_rejected(tmp_path):
+    longest = "x" * 62
+    assert list(load_workers(write(tmp_path, f'[workers.{longest}]\nhost = "h"\nslots = 9\n'))) == [longest]
+    message = rejects(tmp_path, f'[workers.{longest}]\nhost = "h"\nslots = 10\n')
+    assert message == f"<path>: worker name '{longest}' is too long: '{longest}-10' has more than 64 characters"
+
+
 def test_localish_names_that_are_allowed(tmp_path):
     workers = load_workers(write(tmp_path, '[workers.localhost]\nhost = "h"\n[workers.a-local]\nhost = "h"\n'))
     assert list(workers) == ["localhost", "a-local"]

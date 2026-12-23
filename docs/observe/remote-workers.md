@@ -33,8 +33,8 @@ slots = 4               # replications that run there at the same time
 | `cache` | The directory Simulatte uses on the machine. | `~/.cache/simulatte` |
 | `provision_timeout` | The seconds allowed for building one environment. | 600 |
 
-A worker's name is made of letters, digits, `_`, `.` and `-`. The names `local` and `interactive`, and names
-that start with `local-`, are taken.
+A worker's name is made of letters, digits, `_`, `.` and `-`. The names of its slots, such as `lab-4`, have at
+most 64 characters. The names `local` and `interactive`, and names that start with `local-`, are taken.
 
 !!! warning "No credentials in `workers.toml`"
     The user, the port and the key of a machine come from your `~/.ssh/config`. A password, a token or a key

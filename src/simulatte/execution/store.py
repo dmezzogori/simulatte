@@ -20,6 +20,7 @@ from simulatte._wire import canonical_pack, freeze, unpack
 from simulatte.execution.hashing import canonical_hash
 from simulatte.execution.durability import remove_tree, sync_directory
 from simulatte.execution.schema import (
+    SLOT_NAME,
     AttemptKey,
     ExecutionRequest,
     InspectionRequest,
@@ -462,7 +463,7 @@ class RunStore:
         pinned: bool = False,
         content: str | None = None,
     ) -> AttemptKey:
-        if type(slot) is not str or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", slot) is None:
+        if type(slot) is not str or SLOT_NAME.fullmatch(slot) is None:
             raise ValueError("Invalid slot name")
         if slot == INTERACTIVE and pinned:
             raise ValueError("The interactive slot always runs at the current revision")
