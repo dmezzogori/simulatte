@@ -7,7 +7,6 @@ import numbers
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from simulatte.entities import Entity, FieldSpec, StateSchema
-from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.pallet import (
     POSITION_FIELDS,
     Holder,
@@ -108,10 +107,6 @@ class Buffer(Holder, OnNode, Entity, kind="buffer"):
             made = (sku for sku, count in initial.items() for _ in range(count))
             for position, sku in zip(self.positions, made, strict=False):
                 create_pallet(position, sku)
-        if env.activated:  # the fleets found their service nodes at activation
-            for entity in env.entities.live():
-                if isinstance(entity, Fleet):
-                    entity._service_nodes = entity.service_nodes | {self.node}
 
     def snapshot(self) -> dict[str, Any]:
         """Current entity state: for each occupied or reserved position its pallet, SKU and reserving missions.

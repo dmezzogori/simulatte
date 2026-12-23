@@ -5,16 +5,19 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 import pytest
 
 import simulatte.intralogistics.control as control
+from simulatte.entities import Entity, StateSchema
 from simulatte.environment import Environment
 from simulatte.intralogistics.agv import AGV
 from simulatte.intralogistics.buffer import Buffer
 from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.control import RULES, InvalidDecision, Trigger, register_rules
+from simulatte.intralogistics.dock import Dock
 from simulatte.intralogistics.events import (
     AgvMoveStarted,
     MissionConfirmed,
@@ -27,11 +30,21 @@ from simulatte.intralogistics.events import (
 from simulatte.intralogistics.fleet import Fleet, MissionRules
 from simulatte.intralogistics.graph import LayoutGraph, Node
 from simulatte.intralogistics.mission import Mission, MissionState
-from simulatte.intralogistics.pallet import Operation, Pallet, Position, PositionState, remove_pallet
+from simulatte.intralogistics.pallet import (
+    POSITION_FIELDS,
+    Holder,
+    Operation,
+    Pallet,
+    Position,
+    PositionState,
+    remove_pallet,
+)
 from simulatte.intralogistics.parking import ParkingArea
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.sku import SKU
+from simulatte.intralogistics.stand import Stand
 from simulatte.layout import Explicit
+from simulatte.layout.binding import OnNode, node_input
 from tests.intralogistics.pallet_support import SKU_A, FleetWorld, builder_type, line_world
 
 SKU_B = SKU("B", 2.0, 0.2)
@@ -347,15 +360,49 @@ CASES = [
 ]
 
 
-@pytest.mark.parametrize("late", [False, True])
-def test_no_vehicle_is_sent_to_rest_at_a_buffer_whenever_it_was_built(late: bool) -> None:
-    """Built before or after activation, a buffer makes its node a service node of the fleet."""
-    w = line_world(activate=late)
-    buffer = Buffer(env=w.env, name="C", node=w.env.layout.node("N3"), capacity=1)
+class Shelf(Holder, OnNode, Entity, kind="test_shelf"):
+    """A holder derived from ``Holder`` directly."""
+
+    state_schema = StateSchema(POSITION_FIELDS)
+
+    def __init__(self, *, env: Environment, name: str, node: Any) -> None:
+        self.env = env
+        self._node, self._pending_node = node_input(env, node, component="Shelf", parameter="node")
+        env.entities.attach(self, name=name)
+        self.positions = (Position(self, 0, lambda: self.node),)
+
+    def snapshot(self) -> dict[str, Any]:
+        return {**self._positions_state(), "label": self.label}
+
+
+@pytest.mark.parametrize(
+    ("kind", "moment"),
+    [
+        (partial(Buffer, capacity=1), "before"),
+        (partial(Buffer, capacity=1), "activating"),
+        (partial(Buffer, capacity=1), "after"),
+        (Stand, "activating"),
+        (Dock, "activating"),
+        (Shelf, "activating"),
+        (Shelf, "after"),
+    ],
+)
+def test_no_vehicle_is_sent_to_rest_at_a_holder_whenever_it_was_built(kind: Any, moment: str) -> None:
+    """Built before activation, by an initializer that runs after the fleet's, or after activation, a holder makes its
+    node a service node of the fleet."""
+    w = line_world(activate=False)
+    build = partial(kind, env=w.env, name="C", node=w.env.layout.node("N3"))
+    if moment == "before":
+        build()
+    elif moment == "activating":
+        w.env.on_activate(build)
     w.env.activate()
-    assert w.fleet.service_nodes == {w.source.node, w.sink.node, buffer.node}
+    if moment == "after":
+        assert w.fleet.service_nodes == {w.source.node, w.sink.node}
+        build()
+    assert w.fleet.service_nodes == {w.source.node, w.sink.node, w.nodes["N3"]}
     with pytest.raises(InvalidDecision, match="^target_is_service_node: N3 is a service node"):
-        w.fleet.send(w.agvs[v0], buffer.node, "rest")
+        w.fleet.send(w.agvs[v0], w.nodes["N3"], "rest")
 
 
 def test_the_cases_cover_every_rule_of_the_commands() -> None:
