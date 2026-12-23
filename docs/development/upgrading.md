@@ -120,6 +120,38 @@ def wait_for_materials(job, server, op_index, processing_time):
 
 shop_floor = ShopFloor(env=env, on_before_operation=[*other_hooks, wait_for_materials])
 ```
+- A subscriber of the event bus can no longer give a command of a fleet (`assign`, `revoke`, `replace_pallet`, `send`,
+  `charge`): the command raises `RuntimeError`. Give it from a callback of `env.at_settle`, which runs at the end of the
+  same instant, and read from the model whether there is anything to do:
+
+```python
+def work_for_a_parked_vehicle():
+    if agv in area.parked and not fleet.busy(agv) and store.pallets():
+        fleet.assign(store.pallets()[0], dock.positions[0], agv)
+
+
+env.at_settle(work_for_a_parked_vehicle)  # instead of env.bus.subscribe(..., (ParkingEntered,))
+```
+
+- A routing visits each server at most once: `ProductionJob` raises `ValueError` for one that repeats a server, also when a
+  `Router` draws it from a list or a function of your own. Write two operations in a row on one server as one operation
+  with the sum of their times. A job that returns to a server later is not supported, and nothing replaces it: the times,
+  queue times and corrected workloads of such a model were wrong before.
+- `build_starvation_avoidance_system` gives other results: a server that runs out of work gets one job of the pool, where it
+  got every job that starts on it. Run again what you compare with this system. To keep the earlier release, register this
+  rule on the system: `system.shop_floor.on_processing_end(release_all)`, with
+
+```python
+def release_all(job, server):
+    for waiting in system.psp.jobs_starting_at(server):
+        if server.is_idle:
+            system.psp.release(waiting)
+```
+
+- The digest of a run under `Slar` or `SlarLimit` differs from the one recorded with an earlier version, with the same
+  schedule and the same KPIs. Record the digests that you compare again.
+- `ConWIP.on_arrival_release(job, psp)` releases jobs in order of due date until the floor holds `wip_cap` jobs, not only the
+  job passed. To release one given job, call `psp.release(job)`.
 
 ## From 0.19
 
