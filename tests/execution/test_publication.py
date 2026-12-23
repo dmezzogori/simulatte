@@ -1,10 +1,12 @@
 """Publication exposes only a fenced, verified and durably indexed result."""
 
-from dataclasses import asdict, replace
+from __future__ import annotations
+
 import hashlib
 import importlib
 import importlib.util
 import os
+from dataclasses import asdict, replace
 
 import pytest
 
@@ -12,10 +14,10 @@ from simulatte import Environment, Trace, TraceRecorder
 from simulatte.execution import schema
 from simulatte.execution.protocol import MAX_FRAGMENT
 from simulatte.execution.receipts import SegmentReceiver
-from tests.execution.test_receipts import descriptor
-from tests.execution.test_store import api as store_api
-from tests.execution.test_schema import request
 from simulatte.stopping import Horizon, execute_until
+from tests.execution.test_receipts import descriptor
+from tests.execution.test_schema import request
+from tests.execution.test_store import api as store_api
 
 
 def api():
@@ -344,8 +346,8 @@ def test_invalid_staged_result_fails_verification(tmp_path, failure):
 
 
 def test_kpi_scalars_are_indexed_with_the_verified_result(tmp_path):
-    from tests.core.test_kpi import _desk_system
     from simulatte.execution.store import _read
+    from tests.core.test_kpi import _desk_system
 
     m = api()
     store, key, proposal, _ = prepared(tmp_path, build=lambda env: _desk_system(env, jobs=[(0.0, 0.5)]))

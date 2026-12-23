@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
 import re
-from typing import Any
 from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from typing import Any
 
 from simulatte.execution.coordinator import PreparedModel, selected_model
-from simulatte.execution.layout_files import read_layout_file, backup_layout, stage_layout
+from simulatte.execution.layout_files import backup_layout, read_layout_file, stage_layout
 from simulatte.execution.schema import AttemptKey, ExecutionRequest, Revision, _mapping, _plain
-from simulatte.execution.store import RevisionConflict
 from simulatte.execution.snapshot import discover_project
+from simulatte.execution.store import RevisionConflict
 from simulatte.layout.bundle import LayoutBundle, reresolve_presentation
 from simulatte.layout.layers import FileLayer
 from simulatte.model import ParameterSchema, validate_parameters

@@ -1,5 +1,7 @@
 """Studio experiment, comparison, replay and worker protocol over the real coordinator."""
 
+from __future__ import annotations
+
 import asyncio
 import json
 import sqlite3
@@ -16,8 +18,8 @@ from simulatte.execution.coordinator import Coordinator
 from simulatte.execution.slots import SlotConfig
 from simulatte.execution.snapshot import discover_project
 from simulatte.experiments import Experiment, load_experiment
-from simulatte.studio import experiments as studio_experiments
 from simulatte.studio import app as studio_app
+from simulatte.studio import experiments as studio_experiments
 from simulatte.studio.app import StudioServer
 from simulatte.studio.watcher import ProjectWatcher
 from simulatte.studio.websocket import ConnectionHub, Peer

@@ -481,10 +481,10 @@ def test_input_capture_rechecks_source_after_copy_and_combined_file_bound(tmp_pa
 
 @pytest.mark.parametrize("damage", ["duplicate", "traversal", "symlink", "size", "bytes", "missing"])
 def test_untrusted_archive_members_are_checked_before_materialization(tmp_path, damage):
-    from dataclasses import replace
     import hashlib
     import io
     import tarfile
+    from dataclasses import replace
 
     m = api()
     source = m.capture_source(m.discover_project(project(tmp_path)))

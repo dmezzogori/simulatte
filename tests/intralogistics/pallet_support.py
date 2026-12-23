@@ -22,7 +22,6 @@ from simulatte.intralogistics.parking import ParkingArea
 from simulatte.intralogistics.sku import SKU
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.layout import Explicit
-
 from tests.intralogistics.traffic_support import FullReplay
 
 OVER = {"concluded", "revoked"}

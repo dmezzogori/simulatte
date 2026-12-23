@@ -7,15 +7,15 @@ explicit yes.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, replace
 import math
 import os
-from pathlib import Path
 import re
 import shlex
 import subprocess
 import tomllib
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, replace
+from pathlib import Path
 
 from simulatte.execution.schema import SLOT_NAME
 

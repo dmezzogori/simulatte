@@ -14,8 +14,8 @@ from simulatte.intralogistics.fleet import MissionRules
 from simulatte.intralogistics.pallet import Position
 from simulatte.intralogistics.plant.control import PlantTrigger
 from simulatte.intralogistics.rack import Rack
-from simulatte.intralogistics.stand import Stand
 from simulatte.intralogistics.staging import StagingArea
+from simulatte.intralogistics.stand import Stand
 
 if TYPE_CHECKING:
     from simulatte.intralogistics.agv import AGV

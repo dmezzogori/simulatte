@@ -52,8 +52,8 @@ from simulatte.intralogistics.rack import Rack
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.sku import SKU
 from simulatte.intralogistics.speed import TrapezoidalProfile
-from simulatte.intralogistics.stand import Stand
 from simulatte.intralogistics.staging import StagingArea
+from simulatte.intralogistics.stand import Stand
 from simulatte.intralogistics.traffic import FreeFlowController
 from simulatte.layout import Footprint, LayoutError, Point
 

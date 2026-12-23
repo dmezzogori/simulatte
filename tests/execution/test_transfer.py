@@ -1,9 +1,11 @@
 """End-to-end credit with a bounded sender window and cancellable waits."""
 
-from dataclasses import asdict
+from __future__ import annotations
+
 import importlib
 import importlib.util
 import time
+from dataclasses import asdict
 
 import pytest
 

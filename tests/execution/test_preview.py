@@ -1,5 +1,7 @@
 """A physical preview builds captured inputs but never steps or publishes a run."""
 
+from __future__ import annotations
+
 from dataclasses import replace
 
 import pytest

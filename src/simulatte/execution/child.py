@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import os
 import errno
 import math
+import os
 import threading
 import traceback
 
-from simulatte.execution.control import Control, Cancelled, AttemptTimeout
+from simulatte.execution.control import AttemptTimeout, Cancelled, Control
 from simulatte.execution.references import read_document
 from simulatte.execution.transport import FramedChannel
 from simulatte.failures import RunFailure
@@ -67,6 +67,7 @@ def serve(config, connection) -> int:
         def start_sender():
             nonlocal sender
             from pathlib import Path
+
             from simulatte.execution.spool import Spool
             from simulatte.execution.transfer import SegmentSender
 
@@ -83,8 +84,8 @@ def serve(config, connection) -> int:
         control.check()
         if command.type == "inspect":
             from simulatte.execution.bootstrap import inspect_configuration
-            from simulatte.execution.schema import InspectionRequest, inspection_id
             from simulatte.execution.runtime import verify_runtime
+            from simulatte.execution.schema import InspectionRequest, inspection_id
 
             control.phase = "inspecting"
             inspection = InspectionRequest.from_dict(read_document(command.body["inspection_ref"], "request"))

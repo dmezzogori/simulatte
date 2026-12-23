@@ -17,7 +17,6 @@ from simulatte.intralogistics.policies import NearestIdle, NearestParking, StayI
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly
 from simulatte.intralogistics.view import View
-
 from tests.intralogistics.lane_support import lane_world
 from tests.intralogistics.pallet_support import FleetWorld, builder_type
 from tests.intralogistics.test_missions import GiveUpOnce

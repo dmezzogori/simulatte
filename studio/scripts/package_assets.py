@@ -5,10 +5,10 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
-from pathlib import Path
 import shutil
-from tempfile import TemporaryDirectory
 import tomllib
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 root = Path(__file__).resolve().parents[2]
 # The hook is also the source fingerprint authority. Its build dependency is provisioned by uv.

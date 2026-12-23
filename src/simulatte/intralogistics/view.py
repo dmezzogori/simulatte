@@ -11,12 +11,12 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Any, cast
 
+from simulatte.intralogistics import travel
 from simulatte.intralogistics.charging import StationUse
 from simulatte.intralogistics.lanes import lane_route
 from simulatte.intralogistics.pallet import Pallet, Position, PositionState, live_pallets
 from simulatte.intralogistics.routing import RouteRequest
 from simulatte.intralogistics.speed import KinematicProfile
-from simulatte.intralogistics import travel
 from simulatte.intralogistics.travel import estimate_arc_energy
 
 if TYPE_CHECKING:

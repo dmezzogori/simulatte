@@ -18,10 +18,9 @@ from simulatte.intralogistics.events import AgvStateChanged
 from simulatte.intralogistics.graph import Node
 from simulatte.intralogistics.pallet import Operation, Position
 from simulatte.intralogistics.reservation import ReservationController
-from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
+from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.travel import estimate_arc_energy, standard_target
-
 from tests.intralogistics.pallet_support import SKU_A, FleetWorld, builder_type, line_world
 from tests.intralogistics.test_missions import GiveUpOnce, reserving
 from tests.intralogistics.test_travel import Plain
@@ -119,7 +118,6 @@ def test_the_vehicle_lists_answer_before_the_layout_is_prepared() -> None:
     lists read no physical field and leave out only a vehicle declared without a node. They answer the same after
     activation."""
     from simulatte.intralogistics.control import Controller
-
     from tests.intralogistics.test_fleet import SIMPLE, line, model
 
     m = model(
@@ -283,7 +281,6 @@ def speed_world() -> Any:
     from simulatte.intralogistics.agv import AGVType
     from simulatte.intralogistics.control import Controller
     from simulatte.intralogistics.graph import Arc, LayoutGraph
-
     from tests.intralogistics.test_fleet import model
 
     a, b, c = Node("A", 0.0, 0.0), Node("B", 10.0, 0.0), Node("C", 20.0, 0.0)

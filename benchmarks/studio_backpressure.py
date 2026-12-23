@@ -5,17 +5,19 @@ withholds artifact credit while continuing to drain control frames. Run twice,
 with --action cancel and --action timeout. Only temporary owned files are used.
 """
 
-from dataclasses import asdict
+from __future__ import annotations
+
 import argparse
 import json
 import os
-from pathlib import Path
 import platform
 import resource
 import sys
 import tempfile
 import threading
 import time
+from dataclasses import asdict
+from pathlib import Path
 
 from simulatte.execution.coordinator import Coordinator
 from simulatte.execution.receipts import SegmentReceiver

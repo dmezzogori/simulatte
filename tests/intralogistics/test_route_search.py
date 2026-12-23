@@ -29,8 +29,7 @@ from typing import Any
 import pytest
 
 from simulatte.environment import Environment
-from simulatte.intralogistics import CongestionAwareRouter, FastestRouter
-from simulatte.intralogistics import route_search, routing
+from simulatte.intralogistics import CongestionAwareRouter, FastestRouter, route_search, routing
 from simulatte.intralogistics.agv import AGVType
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.kinematics import Kinematics
@@ -43,11 +42,11 @@ from simulatte.intralogistics.route_search import (
     index_of,
 )
 from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
+from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.traffic import Disposition, FreeFlowController, TrafficView, _FreeFlowView
 from simulatte.intralogistics.traffic_view import ReservationView
 from simulatte.layout import Explicit
 from tests.intralogistics.random_worlds import graph_of, world_spec
-from simulatte.intralogistics.speed import TrapezoidalProfile
 from tests.intralogistics.route_oracle import CheckingRouter, _ScaledView, oracle_route, oracle_shortest_path
 from tests.intralogistics.test_routing import Vehicle, cart, mesh, octagon, opposed_mesh, reservation_view
 from tests.intralogistics.traffic_support import declare

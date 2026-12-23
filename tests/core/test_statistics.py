@@ -1,10 +1,12 @@
 """Pure-Python statistics: t quantiles, replication-level intervals, paired differences and Welch averaging."""
 
+from __future__ import annotations
+
 import math
 
 import pytest
 
-from simulatte.statistics import _incomplete_beta, Estimate, bonferroni, paired, summarize, t_quantile, welch
+from simulatte.statistics import Estimate, _incomplete_beta, bonferroni, paired, summarize, t_quantile, welch
 
 REFERENCE = {
     1: 12.7062047362,

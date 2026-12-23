@@ -28,7 +28,6 @@ from simulatte.intralogistics.traffic import Disposition
 from simulatte.intralogistics.traffic_holdings import HoldingsLedger
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy
 from tests.intralogistics import random_worlds
-from tests.intralogistics.traffic_support import TrafficInvariants, TravelWorld, claimed_again_twice
 from tests.intralogistics.random_worlds import (
     FEATURES,
     MEASURES,
@@ -40,6 +39,7 @@ from tests.intralogistics.random_worlds import (
     run_world,
     world_spec,
 )
+from tests.intralogistics.traffic_support import TrafficInvariants, TravelWorld, claimed_again_twice
 
 ROOT = Path(__file__).resolve().parents[2]
 NOT_IN_A_SPEC = {"a traffic wait", "a stuck wait", "a deadlock", "a make-way move"}

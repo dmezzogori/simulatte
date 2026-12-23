@@ -1,5 +1,7 @@
 """Internal worker dispatch stays independent of optional Studio dependencies."""
 
+from __future__ import annotations
+
 import sys
 
 import pytest

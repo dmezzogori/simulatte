@@ -72,8 +72,9 @@ def test_progress_stall_is_separate_from_transport_liveness():
 def test_fresh_inspections_native_output_and_worker_heartbeat(tmp_path):
     import sysconfig
     from pathlib import Path
-    from simulatte.execution.transport import LocalTransport
+
     from simulatte.execution.snapshot import freeze_runtime
+    from simulatte.execution.transport import LocalTransport
     from tests.execution._worker_harness import inspected, inspection
     from tests.execution.test_driver import runtime_evidence
 
@@ -116,8 +117,9 @@ def test_fresh_inspections_native_output_and_worker_heartbeat(tmp_path):
 @pytest.mark.parametrize("behavior", ["exception", "exit", "cpu", "native_flood", "timeout"])
 def test_import_failures_and_uncooperative_cancellation(tmp_path, behavior):
     import sysconfig
-    from pathlib import Path
     import time
+    from pathlib import Path
+
     from simulatte.execution.snapshot import freeze_runtime
     from tests.execution._worker_harness import WorkerHarness, inspection
     from tests.execution.test_driver import runtime_evidence
@@ -184,6 +186,7 @@ def test_import_failures_and_uncooperative_cancellation(tmp_path, behavior):
 def forwarding_actor(messages):
     from collections import deque
     from types import SimpleNamespace
+
     from simulatte.execution.schema import AttemptKey
 
     m = api()
@@ -220,10 +223,10 @@ def forwarding_actor(messages):
 
 
 def child_message(kind, payload=b""):
-    from simulatte.execution.protocol import Message
-    from simulatte.execution.transport import envelope
-    from simulatte.execution.schema import AttemptKey
     from simulatte._wire import FrozenMap, freeze
+    from simulatte.execution.protocol import Message
+    from simulatte.execution.schema import AttemptKey
+    from simulatte.execution.transport import envelope
 
     key = AttemptKey("a" * 64, "b" * 32, 1)
     value = freeze(envelope(kind, {"payload_bytes": len(payload)}, 0, key))

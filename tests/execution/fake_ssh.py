@@ -11,14 +11,16 @@ command with the local ``/bin/sh`` (probe, stage and bootstrap scripts for real)
 simulate a supervisor session and report the runtime as already staged.
 """
 
+from __future__ import annotations
+
 import json
 import os
-from pathlib import Path
 import shlex
 import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 here = Path(__file__).resolve().parent
 argv = sys.argv[1:]

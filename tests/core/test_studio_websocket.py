@@ -1,5 +1,7 @@
 """Control framing, bounded outbound queues and reconnect-safe command identities."""
 
+from __future__ import annotations
+
 import asyncio
 import json
 
@@ -151,13 +153,14 @@ def test_finite_float_lexemes_preserve_values_above_integer_limit():
 
 def test_hub_send_closes_slow_peer():
     from types import SimpleNamespace
+
     from simulatte.studio.websocket import ConnectionHub
 
     hub = ConnectionHub(None, None, None)
     closed = []
 
     def put(message, key=None):
-        raise SlowClient()
+        raise SlowClient
 
     peer = SimpleNamespace(outbox=SimpleNamespace(put=put), close=closed.append)
     hub.send(peer, "state", {})

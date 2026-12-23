@@ -21,6 +21,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from simulatte.intralogistics.control import Trigger, _listening
+from simulatte.intralogistics.events import MissionConfirmed
 from simulatte.intralogistics.plant import (
     TRACE_FILE,
     TRACE_SCHEMA,
@@ -36,8 +38,6 @@ from simulatte.intralogistics.plant import (
 )
 from simulatte.intralogistics.plant.config import Dist, PlantConfig
 from simulatte.intralogistics.plant.control import AREA_ASSIGNMENT_TRIGGERS, PlantTrigger
-from simulatte.intralogistics.control import Trigger, _listening
-from simulatte.intralogistics.events import MissionConfirmed
 from simulatte.rng import derive_seed
 from tests.intralogistics.plant.policies import OldestPallet, ReleaseFirstFree, test_controller
 from tests.intralogistics.plant.support import (

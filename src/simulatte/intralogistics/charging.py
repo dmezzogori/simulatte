@@ -7,7 +7,6 @@ from simpy.events import ProcessGenerator
 
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.events import Deltas
-from simulatte.layout.binding import ComponentKind, OnNode, node_input, register_kind
 from simulatte.intralogistics.events import (
     ChargingEnded,
     ChargingLeft,
@@ -15,13 +14,14 @@ from simulatte.intralogistics.events import (
     ChargingReserved,
     ChargingStarted,
 )
+from simulatte.layout.binding import ComponentKind, OnNode, node_input, register_kind
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from simulatte.environment import Environment
-    from simulatte.layout.refs import NodeRef, PortRef
     from simulatte.intralogistics.agv import AGV
+    from simulatte.layout.refs import NodeRef, PortRef
     from simulatte.rng import SamplerDescription
 
 

@@ -10,7 +10,6 @@ import pytest
 
 import simulatte.intralogistics as intralogistics
 
-
 INTRALOGISTICS_DIR = Path("src/simulatte/intralogistics")
 FORBIDDEN_IMPORTS = {
     "simulatte.server",

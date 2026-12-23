@@ -390,7 +390,7 @@ class Scenario:
             inter_arrival_distribution=self.arrival_process(rate),
             sku_distributions={f.name: f.weight for f in self.families},
             sku_routings={f.name: f.routing_for(self.shop_type)(servers) for f in self.families},
-            sku_service_times={f.name: {server: f.service_time for server in servers} for f in self.families},
+            sku_service_times={f.name: dict.fromkeys(servers, f.service_time) for f in self.families},
             due_date_offset_distribution={f.name: (f.due_date_offset or self.due_date_offset) for f in self.families},
             due_date_rule=due_date_rule,
             priority_policies=priority_policies,

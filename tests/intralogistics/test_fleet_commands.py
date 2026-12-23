@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+import simulatte.intralogistics.control as control
 from simulatte.environment import Environment
 from simulatte.intralogistics.agv import AGV
 from simulatte.intralogistics.buffer import Buffer
@@ -31,8 +32,6 @@ from simulatte.intralogistics.parking import ParkingArea
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.sku import SKU
 from simulatte.layout import Explicit
-
-import simulatte.intralogistics.control as control
 from tests.intralogistics.pallet_support import SKU_A, FleetWorld, builder_type, line_world
 
 SKU_B = SKU("B", 2.0, 0.2)

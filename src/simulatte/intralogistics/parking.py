@@ -4,13 +4,13 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.events import Deltas
-from simulatte.layout.binding import ComponentKind, OnNode, node_input, register_kind
 from simulatte.intralogistics.events import ParkingEntered, ParkingLeft, ParkingReleased, ParkingReserved
+from simulatte.layout.binding import ComponentKind, OnNode, node_input, register_kind
 
 if TYPE_CHECKING:
     from simulatte.environment import Environment
-    from simulatte.layout.refs import NodeRef, PortRef
     from simulatte.intralogistics.agv import AGV
+    from simulatte.layout.refs import NodeRef, PortRef
 
 
 class ParkingArea(OnNode, Entity, kind="parking_area"):

@@ -21,16 +21,18 @@ Replications that do not publish are reported in `failures` and the exit status 
 reported separately.
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
-from pathlib import Path
 import platform
 import resource
 import statistics
 import sys
 import tempfile
 import time
+from pathlib import Path
 from typing import Any
 
 from simulatte.execution import coordinator as coordinator_module

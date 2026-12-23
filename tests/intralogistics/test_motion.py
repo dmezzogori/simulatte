@@ -12,16 +12,15 @@ import simpy
 from simulatte.environment import Environment
 from simulatte.events import DomainEvent
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
-from simulatte.intralogistics.events import AgvMoveEnded, AgvMoveInterrupted, AgvMoveStarted
 from simulatte.intralogistics.buffer import Buffer
 from simulatte.intralogistics.control import Controller
 from simulatte.intralogistics.coordinator import Coordinator
+from simulatte.intralogistics.events import AgvMoveEnded, AgvMoveInterrupted, AgvMoveStarted
 from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.policies import NearestIdle
-from simulatte.intralogistics.speed import LINEAR_MOTION, TrapezoidalProfile, describe_motion
 from simulatte.intralogistics.reservation import ReservationController
+from simulatte.intralogistics.speed import LINEAR_MOTION, TrapezoidalProfile, describe_motion
 from simulatte.intralogistics.traffic import FreeFlowController
-
 from tests.intralogistics.test_entities import SKU_A, _agv_type, _line_graph
 from tests.intralogistics.test_fleet_events import FleetReplay
 from tests.intralogistics.test_travel import steady

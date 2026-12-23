@@ -16,6 +16,7 @@ from .types import Point
 if TYPE_CHECKING:
     from simulatte.environment import Environment
     from simulatte.intralogistics.graph import LayoutGraph, Node
+
     from .auto import NetworkGeometry
     from .layout import Layout
 

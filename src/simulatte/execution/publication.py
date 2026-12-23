@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass, field
 import hashlib
 import os
-from pathlib import Path
 import time
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from simulatte._wire import canonical_pack, freeze
@@ -109,7 +109,7 @@ def publish(
     if "trace" not in streams:
         raise ValueError("Missing trace receipt")
     expected_artifacts = {"artifact/" + str(item["path"]): item for item in proposal.artifacts}
-    if set(stream for stream in streams if stream.startswith("artifact/")) - set(expected_artifacts):
+    if {stream for stream in streams if stream.startswith("artifact/")} - set(expected_artifacts):
         raise ValueError("Undeclared artifact stream")
     for stream, item in expected_artifacts.items():
         if stream not in streams and item["length"]:

@@ -15,8 +15,8 @@ from simulatte.failures import RunFailure
 from simulatte.intralogistics.agv import AGV, AGVState
 from simulatte.intralogistics.buffer import Buffer
 from simulatte.intralogistics.charging import ChargingStation
-from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.control import Controller, InvalidDecision, Stay, Trigger, Wait
+from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.events import AgvMoveInterrupted, AgvRouted, MissionConcluded, TrafficDeadlock
 from simulatte.intralogistics.fleet import Fleet, MissionRules
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node

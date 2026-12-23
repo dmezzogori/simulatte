@@ -1,5 +1,7 @@
 """Public headless command uses captured runs without importing web libraries."""
 
+from __future__ import annotations
+
 import json
 import sys
 from unittest.mock import patch
@@ -108,7 +110,8 @@ def test_headless_setup_failure_has_bounded_json(monkeypatch, capsys, error, exi
 )
 def test_cli_stopping_overrides_are_normalized(options, expected):
     import argparse
-    from simulatte.execution.command import add_arguments, _stopping
+
+    from simulatte.execution.command import _stopping, add_arguments
 
     parser = argparse.ArgumentParser()
     add_arguments(parser)
@@ -121,7 +124,8 @@ def test_cli_stopping_overrides_are_normalized(options, expected):
 )
 def test_incompatible_stopping_options_are_refused(options):
     import argparse
-    from simulatte.execution.command import add_arguments, _stopping
+
+    from simulatte.execution.command import _stopping, add_arguments
 
     parser = argparse.ArgumentParser()
     add_arguments(parser)
@@ -170,6 +174,7 @@ def test_terminal_failure_exit_codes(monkeypatch, capsys, status, code):
 
 def test_shutdown_failure_replaces_success_and_human_output_uses_stderr(monkeypatch, capsys):
     from types import SimpleNamespace
+
     from simulatte.execution import command
 
     def close():
@@ -186,6 +191,7 @@ def test_shutdown_failure_replaces_success_and_human_output_uses_stderr(monkeypa
 
 def test_keyboard_interrupt_cancels_assigned_attempt(monkeypatch, capsys):
     from types import SimpleNamespace
+
     from simulatte.execution import command
     from simulatte.execution.schema import AttemptKey
 
@@ -206,7 +212,7 @@ def test_keyboard_interrupt_cancels_assigned_attempt(monkeypatch, capsys):
     )
 
     def interrupt(*args):
-        raise KeyboardInterrupt()
+        raise KeyboardInterrupt
 
     state = SimpleNamespace(revision=None, request=object())
     owner = SimpleNamespace(

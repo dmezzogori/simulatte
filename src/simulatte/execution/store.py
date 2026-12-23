@@ -6,30 +6,30 @@ only indexed results are visible, never an arbitrary directory found on disk.
 
 from __future__ import annotations
 
-from contextlib import contextmanager
 import os
-from pathlib import Path
 import re
 import secrets
 import sqlite3
 import threading
 import time
+from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 from simulatte._wire import canonical_pack, freeze, unpack
-from simulatte.execution.hashing import canonical_hash
 from simulatte.execution.durability import remove_tree, sync_directory
+from simulatte.execution.hashing import canonical_hash
 from simulatte.execution.schema import (
     SLOT_NAME,
     AttemptKey,
     ExecutionRequest,
     InspectionRequest,
     Revision,
-    content_id,
-    request_id,
-    inspection_id,
     _hash,
     _plain,
+    content_id,
+    inspection_id,
+    request_id,
 )
 
 

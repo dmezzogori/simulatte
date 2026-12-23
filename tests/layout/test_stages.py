@@ -7,11 +7,11 @@ import pytest
 
 from simulatte.entities import Entity, StateSchema
 from simulatte.environment import Environment
-from simulatte.server import Server
 from simulatte.layout.errors import LayoutError
 from simulatte.layout.layers import FileLayer
 from simulatte.layout.lifecycle import PreparationState
 from simulatte.layout.stages import StageSpec, ordered_stages
+from simulatte.server import Server
 from tests.layout.support import coordinator, recorded
 
 
@@ -454,7 +454,7 @@ def test_registration_validation_is_early_and_duplicate_attachment_rejected():
 
 
 def test_target_provider_is_authoritative_and_unused_grants_are_physical():
-    engine = coordinator(target_provider=lambda: {})
+    engine = coordinator(target_provider=dict)
     engine.attach_target("hall", "area")
     engine.declare(hall())
     engine.stage("one", reads=[engine.ref("placements", "hall", "footprint", "width")])(lambda ctx: None)

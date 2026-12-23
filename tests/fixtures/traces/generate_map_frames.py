@@ -59,6 +59,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import generate
+
 from simulatte import Trace, TraceRecorder
 from simulatte.environment import Environment
 from simulatte.layout.auto import outline_box
@@ -560,7 +561,7 @@ def sprites_frame() -> Plain:
     ]
     hostile = "</script><img src=x onerror=alert(1)>"
     long_label = "0123456789" * 50
-    rtl = "‮evil‏ label שלום"
+    rtl = "‮evil‏ label שלום"  # noqa: PLE2502
 
     def vehicle(
         label: str,
@@ -1232,7 +1233,7 @@ def main(argv: list[str] | None = None) -> int:
 
         # the two other examples, at an instant with every vehicle loaded and moving
         simple_frame = frame_of(Recording(simple), 12.0)
-        check_moving(simple_frame, {v: ("LOADED_TRAVEL", "N1", "N2") for v in ("vehicle-0", "vehicle-1")})
+        check_moving(simple_frame, dict.fromkeys(("vehicle-0", "vehicle-1"), ("LOADED_TRAVEL", "N1", "N2")))
         frames["simple-moving"] = simple_frame
         intermediate_frame = frame_of(Recording(intermediate), 78.0)
         check_moving(

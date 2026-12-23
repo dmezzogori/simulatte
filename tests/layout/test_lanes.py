@@ -1,8 +1,11 @@
+from __future__ import annotations
+
 import pytest
 
 from simulatte.layout.network import generate_base_network
 from simulatte.layout.refs import Address
 from simulatte.layout.types import LayoutLimits
+
 from .test_lattice import traversals, values
 
 

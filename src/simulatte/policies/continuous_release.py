@@ -109,7 +109,7 @@ class ContinuousRelease:
         """
         del triggering_job  # Unused but required by trigger signature
         shopfloor = psp.shopfloor
-        for job in sorted(list(psp.jobs), key=lambda j: j.planned_release_date(self.allowance_factor)):
+        for job in sorted(psp.jobs, key=lambda j: j.planned_release_date(self.allowance_factor)):
             if fits_norms(job, wip=shopfloor.wip, norms=self.wl_norm):
                 emit_decision(psp.env, self, job, "release")
                 psp.release(job)

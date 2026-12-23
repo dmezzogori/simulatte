@@ -653,7 +653,7 @@ def test_repositioning_reserves_the_place_at_the_decision_and_releases_it_at_dep
     a = m.agvs["A"]
     assert a.current_node is m.nodes["FAR"]
     (reserved,) = m.events(ParkingReserved)
-    routed = [e for e in m.events(AgvRouted, agv="A")][-1]
+    routed = list(m.events(AgvRouted, agv="A"))[-1]
     assert (reserved.agv, reserved.area) == ("A", "P")
     assert reserved.t == routed.t  # decided together with the route
     assert [available for t, available in seen if t == reserved.t] == [1]  # reserved before the first event of the move

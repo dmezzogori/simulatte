@@ -6,12 +6,12 @@ when the experiment is expanded against a prepared model, not here.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
 import json
 import math
-from pathlib import Path
 import re
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal, TypeVar
 
 from simulatte._wire import MAX_SAFE_INT

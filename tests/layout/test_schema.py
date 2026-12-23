@@ -1,9 +1,13 @@
+from __future__ import annotations
+
 import json
 from pathlib import Path
+
 import pytest
 from jsonschema import Draft202012Validator
-from simulatte.layout.schema import parse_patch, schema, validate_definition
+
 from simulatte.layout import LayoutError
+from simulatte.layout.schema import parse_patch, schema, validate_definition
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "layout"
 

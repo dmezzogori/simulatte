@@ -32,7 +32,6 @@ from simulatte.intralogistics.policies import NearestIdle
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.routing import RouteRequest
 from simulatte.intralogistics.traffic import TrafficView
-
 from tests.intralogistics.test_fleet import SIMPLE, concluded, kind, line, model, reserving
 
 # --- a request and its mission -----------------------------------------------------------------------------

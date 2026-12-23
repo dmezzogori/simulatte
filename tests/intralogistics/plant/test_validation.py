@@ -18,8 +18,8 @@ from simulatte.intralogistics.plant.config import (
     CustomComposer,
     Dist,
     PlantConfig,
-    ProfileSpec,
     Profiles,
+    ProfileSpec,
     SkuRecord,
 )
 from simulatte.intralogistics.plant.validation import ConfigError, Problem, validate
@@ -759,7 +759,7 @@ def test_manual_profiles() -> None:
         profiles=(ProfileSpec("p1", ("S1",), (1,), "1"),),
         mono_sku_percentage=45,
     )
-    assert validate(config.replace("demand.composition", simplified.__class__(**{**vars(simplified)}))) == ()
+    assert validate(config.replace("demand.composition", simplified.__class__(**vars(simplified)))) == ()
 
     def faults(**changes: Any) -> list[str]:
         return paths(validate(config.replace("demand.composition", manual_profiles(**changes))))

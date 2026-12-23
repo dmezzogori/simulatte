@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from contextlib import contextmanager
 import hashlib
 import os
-from pathlib import Path
 import stat
 import tempfile
+from collections.abc import Mapping
+from contextlib import contextmanager
+from pathlib import Path
 
 from simulatte._wire import canonical_pack, freeze, unpack
 from simulatte.execution.durability import replace_durable, sync_directory

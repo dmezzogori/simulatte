@@ -13,11 +13,6 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.agv import AGV, BUSY_STATES, AGVState, AGVType, LiftSpeeds
     from simulatte.intralogistics.battery import Battery
     from simulatte.intralogistics.buffer import Buffer
-    from simulatte.intralogistics.stand import Stand
-    from simulatte.intralogistics.rack import Rack, RackSide, RackSlot
-    from simulatte.intralogistics.staging import StagingArea
-    from simulatte.intralogistics.lanes import Lane, Side
-    from simulatte.intralogistics.dock import Dock, Truck
     from simulatte.intralogistics.builders import SimpleSystem, build_simple_system
     from simulatte.intralogistics.charging import ChargingStation, StationUse
     from simulatte.intralogistics.control import (
@@ -38,9 +33,11 @@ if TYPE_CHECKING:
         register_rules,
     )
     from simulatte.intralogistics.coordinator import Coordinator, TransportRequest
+    from simulatte.intralogistics.dock import Dock, Truck
     from simulatte.intralogistics.fleet import Fleet, MissionRules, SendPurpose
     from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
     from simulatte.intralogistics.kinematics import Kinematics
+    from simulatte.intralogistics.lanes import Lane, Side
     from simulatte.intralogistics.metrics import FleetKPIs, FleetTimeSeries, TrafficKPIs
     from simulatte.intralogistics.mission import Mission, MissionState
     from simulatte.intralogistics.network import Claim, ClaimItem, Corridor, Segment, Zone
@@ -65,6 +62,7 @@ if TYPE_CHECKING:
         StayInPlace,
         ThresholdThenFull,
     )
+    from simulatte.intralogistics.rack import Rack, RackSide, RackSlot
     from simulatte.intralogistics.reservation import ReservationController
     from simulatte.intralogistics.routing import (
         CongestionAwareRouter,
@@ -76,6 +74,8 @@ if TYPE_CHECKING:
     )
     from simulatte.intralogistics.sku import SKU
     from simulatte.intralogistics.speed import SpeedProfile, TrapezoidalProfile
+    from simulatte.intralogistics.staging import StagingArea
+    from simulatte.intralogistics.stand import Stand
     from simulatte.intralogistics.traffic import (
         Blocker,
         ClaimRequest,

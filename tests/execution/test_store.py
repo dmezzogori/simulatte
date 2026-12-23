@@ -1,11 +1,13 @@
 """One owner, monotonic revisions and durable attempt fencing."""
 
-from contextlib import closing
+from __future__ import annotations
+
 import importlib
 import importlib.util
 import mmap
 import shutil
 import sqlite3
+from contextlib import closing
 
 import pytest
 

@@ -1,5 +1,7 @@
 """Remote preflight: data-only checks of pyproject.toml, uv.lock and .python-version."""
 
+from __future__ import annotations
+
 import hashlib
 from typing import Any
 

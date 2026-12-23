@@ -20,6 +20,7 @@ import pytest
 
 from simulatte.environment import Environment
 from simulatte.events import RunFailed
+from simulatte.intralogistics.events import MissionConcluded
 from simulatte.intralogistics.plant import (
     BatchAssigned,
     BuiltinDemand,
@@ -46,12 +47,10 @@ from simulatte.intralogistics.plant import (
     prepare_demand,
     size,
 )
-from simulatte.intralogistics.events import MissionConcluded
 from simulatte.intralogistics.plant import generator as generator_module
 from simulatte.intralogistics.plant.coordinator import Coordinator
 from simulatte.intralogistics.plant.profiles import exact_shares, fingerprint
 from tests.intralogistics.plant.policies import test_controller
-from tests.intralogistics.plant.test_sizing import SR01_SIZING
 from tests.intralogistics.plant.support import (
     FixedComposer,
     checked_run,
@@ -60,6 +59,7 @@ from tests.intralogistics.plant.support import (
     sr01_config,
     sr01_sizing_base,
 )
+from tests.intralogistics.plant.test_sizing import SR01_SIZING
 
 STEPS = 200_000
 """The cap of SimPy steps of one run of these tests."""

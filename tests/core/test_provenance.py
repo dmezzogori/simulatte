@@ -9,10 +9,10 @@ from typing import Any
 
 import pytest
 
+from simulatte import provenance as provenance_module
 from simulatte._wire import FrozenMap
 from simulatte.builders import build_immediate_release_system
 from simulatte.environment import Environment
-from simulatte import provenance as provenance_module
 from simulatte.provenance import UNAVAILABLE, Provenance, RunManifest, _installed_distributions
 from simulatte.scenario import Scenario
 

@@ -1,8 +1,10 @@
 """Experiment reports: per-configuration intervals, paired comparisons and missing replications from a store."""
 
-from dataclasses import replace
+from __future__ import annotations
+
 import json
 import math
+from dataclasses import replace
 from typing import Any
 
 import pytest

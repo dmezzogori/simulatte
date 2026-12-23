@@ -4,10 +4,10 @@ reports."""
 from __future__ import annotations
 
 import importlib.util
-from pathlib import Path
 import signal
 import time
 from collections.abc import Callable
+from pathlib import Path
 from types import ModuleType
 
 import pytest

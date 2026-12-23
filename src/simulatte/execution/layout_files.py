@@ -7,14 +7,14 @@ on any replacement/commit error, retaining the separately committed backup.
 
 from __future__ import annotations
 
-from contextlib import contextmanager
-from dataclasses import dataclass
 import base64
 import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
 import tempfile
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
 
 from simulatte.execution.durability import replace_durable, sync_directory
 from simulatte.execution.hashing import canonical_hash

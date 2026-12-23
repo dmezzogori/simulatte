@@ -1,8 +1,10 @@
 """Watcher orchestration coalesces changes without losing captured-byte fences."""
 
+from __future__ import annotations
+
 import asyncio
-from dataclasses import replace
 import threading
+from dataclasses import replace
 
 import pytest
 
@@ -10,7 +12,7 @@ pytest.importorskip("watchfiles")
 
 from simulatte.execution.coordinator import Coordinator
 from simulatte.execution.schema import AttemptKey
-from simulatte.studio.watcher import ProjectWatcher, InputChange
+from simulatte.studio.watcher import InputChange, ProjectWatcher
 from tests.execution.test_coordinator import project
 
 
@@ -134,6 +136,7 @@ def test_permission_failure_pauses_until_recovery_without_retry_loop(tmp_path, m
 
 def test_native_watcher_drives_a_fresh_run_and_suppresses_captured_baseline(tmp_path, monkeypatch):
     import watchfiles
+
     from simulatte.studio.lifecycle import ProjectSession
 
     spec = project(tmp_path)
@@ -212,6 +215,7 @@ def test_removed_input_declaration_recovers_from_old_watcher_manifest_error(tmp_
 
 def test_monitor_close_fences_a_refresh_that_finishes_late(tmp_path, monkeypatch):
     import pytest
+
     from simulatte.studio.lifecycle import ProjectSession
 
     spec = project(tmp_path)
@@ -313,6 +317,7 @@ def test_layout_permission_race_in_background_processing_pauses_inputs(tmp_path,
 @pytest.mark.parametrize("disk_full", [True, False])
 def test_monitor_index_failure_discards_queued_admission_and_reports_undurable_state(tmp_path, monkeypatch, disk_full):
     import errno
+
     from simulatte.studio.monitor import ProjectMonitor
 
     spec = project(tmp_path)
@@ -343,6 +348,7 @@ def test_monitor_index_failure_discards_queued_admission_and_reports_undurable_s
 
 def test_latest_layout_observation_survives_previous_view_revision_commit(tmp_path, monkeypatch):
     import json
+
     from simulatte.execution import inputs
     from simulatte.studio.monitor import ProjectMonitor
     from tests.execution.test_inputs import PRESENTATION_MODEL
@@ -407,6 +413,7 @@ def test_latest_layout_observation_survives_previous_view_revision_commit(tmp_pa
 
 def test_monitor_requires_metadata_and_closed_monitor_ignores_late_changes(tmp_path):
     import pytest
+
     from simulatte.studio.monitor import ProjectMonitor
 
     with Coordinator(project(tmp_path)) as coordinator:

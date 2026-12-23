@@ -152,8 +152,9 @@ def test_cli_help_and_errors(capsys):
 
 def test_assets_missing_stale_and_valid(tmp_path, monkeypatch):
     import hashlib
-    from simulatte.studio import server
     from importlib.metadata import version
+
+    from simulatte.studio import server
 
     root = tmp_path
     directory = root / "src/simulatte/studio/static"
@@ -209,6 +210,7 @@ def test_assets_missing_stale_and_valid(tmp_path, monkeypatch):
 @pytest.mark.parametrize("no_browser,opened,tty", [(True, False, False), (False, False, False), (False, True, True)])
 def test_serve_lifetime(viewer, monkeypatch, capsys, no_browser, opened, tty):
     import io
+
     from simulatte.studio import server
 
     existing, _ = viewer
@@ -338,6 +340,7 @@ def test_fifo_and_portable_read(viewer, tmp_path, monkeypatch):
 def test_portable_binary_ranges(viewer, tmp_path, monkeypatch, windows_ctime):
     import os
     from types import SimpleNamespace
+
     from simulatte.execution import references
 
     server, _ = viewer

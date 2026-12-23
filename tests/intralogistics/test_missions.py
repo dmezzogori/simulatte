@@ -50,7 +50,6 @@ from simulatte.intralogistics.traffic import (
 )
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy
 from simulatte.layout import Explicit
-
 from tests.intralogistics.pallet_support import SKU_A, PalletInvariants, builder_type, line_world
 from tests.intralogistics.traffic_support import FullReplay
 

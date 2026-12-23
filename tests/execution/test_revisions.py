@@ -1,11 +1,13 @@
 """Revision changes revoke physical work atomically and preserve presentation lineage."""
 
+from __future__ import annotations
+
 import pytest
 
 from simulatte import Environment, Layout
-from simulatte.server import Server
 from simulatte.execution import schema
-from simulatte.execution.store import RunStore, RevisionConflict, StaleAttempt
+from simulatte.execution.store import RevisionConflict, RunStore, StaleAttempt
+from simulatte.server import Server
 from tests.execution.test_schema import request
 
 

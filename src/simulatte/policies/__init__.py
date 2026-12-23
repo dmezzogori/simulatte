@@ -13,8 +13,8 @@ from .starvation_avoidance import starvation_avoidance
 from .triggers import on_arrival_trigger, on_completion_trigger, periodic_trigger
 
 __all__ = [
-    "ContinuousRelease",
     "ConWIP",
+    "ContinuousRelease",
     "Draco",
     "LumsCor",
     "PolicyDecision",

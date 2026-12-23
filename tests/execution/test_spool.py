@@ -1,5 +1,7 @@
 """Reservations include temporary bytes; only the ACK of its segment reclaims them."""
 
+from __future__ import annotations
+
 import importlib
 import importlib.util
 import threading

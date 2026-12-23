@@ -8,9 +8,9 @@ provisioning spec. Both run on the slot actor's thread before ``run``; heartbeat
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
-import time
 from typing import Any
 
 from simulatte.execution.protocol import MAX_FRAGMENT

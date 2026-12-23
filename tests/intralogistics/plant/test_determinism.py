@@ -31,6 +31,7 @@ from simulatte.intralogistics.plant import Plant, build_plant, plant_environment
 from simulatte.intralogistics.plant.config import PlantConfig
 from simulatte.intralogistics.plant.events import OrderIssued, OrderLoaded, OrderStaged, TruckYardArrived
 from simulatte.trace import Trace, TraceRecorder
+from tests.intralogistics.pallet_support import builder_type, line_world
 from tests.intralogistics.plant.policies import test_controller
 from tests.intralogistics.plant.support import (
     SR01_ROWS,
@@ -44,7 +45,6 @@ from tests.intralogistics.plant.support import (
     sr02_config,
     sr03a_config,
 )
-from tests.intralogistics.pallet_support import builder_type, line_world
 from tests.intralogistics.plant.test_sr01 import Recorded, run_sr01
 from tests.intralogistics.test_stock_slots import giving_up, reserving, source_pallets
 

@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import dataclasses
 import importlib.util
-from pathlib import Path
 import signal
 import time
+from pathlib import Path
 
 import pytest
 

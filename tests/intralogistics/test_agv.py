@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import math
-from types import SimpleNamespace
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -16,7 +16,6 @@ from simulatte.intralogistics.graph import LayoutGraph, Node
 from simulatte.intralogistics.sku import SKU
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.layout import Explicit, NodeRef
-
 from tests.intralogistics.pallet_support import line_world
 
 

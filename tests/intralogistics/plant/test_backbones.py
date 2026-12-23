@@ -41,8 +41,8 @@ from simulatte.intralogistics.events import (
 from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Node
 from simulatte.intralogistics.mission import Mission
-from simulatte.intralogistics.pallet import create_pallet
 from simulatte.intralogistics.network import TrafficNetwork
+from simulatte.intralogistics.pallet import create_pallet
 from simulatte.intralogistics.plant import PlantNetwork, plant_geometry, plant_network
 from simulatte.intralogistics.plant.holders import WarehouseRack
 from simulatte.intralogistics.reservation import ReservationController

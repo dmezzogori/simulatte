@@ -9,8 +9,8 @@ No model code is imported here.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import heapq
+from dataclasses import dataclass
 from typing import Any
 
 from simulatte.execution.schema import AttemptKey, ExecutionRequest, Revision, content_id, request_id

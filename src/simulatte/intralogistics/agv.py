@@ -9,25 +9,25 @@ from simulatte._wire import FrozenMap, freeze, wire_float
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.events import Deltas
 from simulatte.failures import Diagnosis, fail
-from simulatte.layout.binding import ComponentKind, node_input, pending, register_kind
-from simulatte.layout.errors import LayoutNotReady
 from simulatte.intralogistics.battery import Battery, Depleted
 from simulatte.intralogistics.events import AgvBatteryChanged, AgvPlaced, AgvStateChanged
+from simulatte.layout.binding import ComponentKind, node_input, pending, register_kind
+from simulatte.layout.errors import LayoutNotReady
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from simulatte.environment import Environment
-    from simulatte.intralogistics.fleet import Fleet
-    from simulatte.intralogistics.mission import Mission
     from simulatte.events import DeltaBuilder
+    from simulatte.intralogistics.fleet import Fleet
     from simulatte.intralogistics.graph import Node, NodeBinding
+    from simulatte.intralogistics.mission import Mission
     from simulatte.intralogistics.network import ClaimItem
     from simulatte.intralogistics.pallet import Pallet, Position
     from simulatte.intralogistics.speed import SpeedProfile
     from simulatte.intralogistics.traffic import Blocker
-    from simulatte.rng import SamplerDescription
     from simulatte.layout.refs import NodeRef, PortRef
+    from simulatte.rng import SamplerDescription
 
 
 class AGVState(Enum):
@@ -252,7 +252,7 @@ class AGV(Entity, kind="agv"):
         self._state_entered_at: float = env.now
         self._accrued_at: float = env.now
         """The time up to which idle power has been accounted (:meth:`accrue_idle_power`)."""
-        self.state_durations: dict[AGVState, float] = {s: 0.0 for s in AGVState}
+        self.state_durations: dict[AGVState, float] = dict.fromkeys(AGVState, 0.0)
 
         env.entities.attach(self, name=agv_id, label=label)
         self._load_time = env.bind(agv_type.load_time, kind="scalar", stream=f"{self.id}/load", owner=self.id)
@@ -762,7 +762,7 @@ class AGV(Entity, kind="agv"):
         durations = self._durations_now()
         total = math.fsum(durations.values())
         if total == 0:
-            return {s: 0.0 for s in AGVState}
+            return dict.fromkeys(AGVState, 0.0)
         return {s: durations[s] / total for s in AGVState}
 
     def __repr__(self) -> str:

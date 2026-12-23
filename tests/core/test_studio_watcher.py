@@ -1,5 +1,7 @@
 """Watching compares captured membership and bytes, not filename suffixes or mtimes."""
 
+from __future__ import annotations
+
 import importlib
 import importlib.util
 import os
@@ -365,7 +367,7 @@ def test_watcher_refuses_layout_symlink_escape(tmp_path):
 
 
 def test_captured_baseline_does_not_swallow_edits_during_inspection(tmp_path):
-    from simulatte.execution.snapshot import capture_source, capture_inputs
+    from simulatte.execution.snapshot import capture_inputs, capture_source
 
     m = api()
     spec = project(tmp_path)

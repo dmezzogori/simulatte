@@ -9,11 +9,11 @@ import os
 import random
 import time
 import types
-from types import MappingProxyType
-from datetime import UTC, datetime
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Concatenate, Literal, NoReturn, ParamSpec, Protocol, TypeVar, overload
 
 import simpy
@@ -399,8 +399,8 @@ class Environment(simpy.Environment):
         # Activation finalized the layout for good (prepare() succeeded before it, and a finalized layout stays
         # finalized), so an activated environment reads its own flags and nothing of the layout.
         if not self._activated and self._layout is not None:
-            from simulatte.layout.lifecycle import PreparationState
             from simulatte.layout.errors import LayoutError
+            from simulatte.layout.lifecycle import PreparationState
 
             coordinator = self._layout._coordinator
             if coordinator.state not in (PreparationState.DECLARING, PreparationState.FINALIZED):
@@ -775,7 +775,7 @@ class Environment(simpy.Environment):
                     raise self._failure
         except KeyboardInterrupt:
             self._interrupted = True
-            raise StopSimulation("KeyboardInterrupt")
+            raise StopSimulation("KeyboardInterrupt") from None
         except RunFailure as error:
             if self._failure is None:
                 self._report_failure(error)
@@ -868,7 +868,7 @@ class Environment(simpy.Environment):
             super().step()
         except KeyboardInterrupt:
             self._interrupted = True
-            raise StopSimulation("KeyboardInterrupt")
+            raise StopSimulation("KeyboardInterrupt") from None
         except RunFailure as error:
             # A failure raised without fail() is the run's from the step it reaches (manual stepping, managed runs).
             if self._failure is None:

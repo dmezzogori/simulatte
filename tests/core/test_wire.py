@@ -21,8 +21,8 @@ from simulatte._wire import (
     prepared_op,
     unescape_key,
     unpack,
-    wire_float,
     wire_equal,
+    wire_float,
     wire_float_or_none,
     wire_time,
 )

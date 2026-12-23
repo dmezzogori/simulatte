@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import queue
 import secrets
 import signal
@@ -20,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 
 class ContainedProcess:

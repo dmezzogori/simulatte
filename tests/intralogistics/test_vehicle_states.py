@@ -34,7 +34,7 @@ from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import LayoutGraph, Node
 from simulatte.intralogistics.lanes import Lane
 from simulatte.intralogistics.policies import StayInPlace
-from simulatte.intralogistics.routing import Route, RouteRequest, Router, ShortestDistanceRouter
+from simulatte.intralogistics.routing import Route, Router, RouteRequest, ShortestDistanceRouter
 from simulatte.intralogistics.traffic import FreeFlowController, Reaction, TrafficController, TrafficView, TrafficWait
 from simulatte.intralogistics.traffic_policy import WaitOnly
 from simulatte.intralogistics.travel import TravelExecutor, TravelOutcome

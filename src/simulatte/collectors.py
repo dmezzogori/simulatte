@@ -23,7 +23,6 @@ import math
 from typing import TYPE_CHECKING, ClassVar
 
 from simulatte._optional import import_optional
-
 from simulatte.kpi import KPI, Collector, TimeWeighted, _ExactSum
 from simulatte.server import JobGranted, JobQueued, JobQueueLeft, JobReleased
 from simulatte.shopfloor import JobFinished, OperationCompleted, ShopFloorEntered, ShopFloorWipUpdated

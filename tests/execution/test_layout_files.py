@@ -1,10 +1,12 @@
 """Layout saves preserve exact prior bytes and reject concurrent disk edits."""
 
+from __future__ import annotations
+
 import base64
 
 import pytest
 
-from simulatte.execution.store import RunStore, RevisionConflict, _read
+from simulatte.execution.store import RevisionConflict, RunStore, _read
 from simulatte.layout.layers import FileLayer
 
 
@@ -105,8 +107,8 @@ def test_missing_and_empty_layout_backups_are_distinct_and_corruption_rejected(t
 
 def test_staged_layout_is_bounded_and_can_only_be_replaced_once(tmp_path):
     m = api()
-    from simulatte.layout.types import LayoutLimits
     from simulatte.layout.errors import LayoutError
+    from simulatte.layout.types import LayoutLimits
 
     before = m.read_layout_file(tmp_path, "layout.json")
     with pytest.raises(LayoutError, match="max_file_bytes"):
@@ -122,8 +124,8 @@ def test_staged_layout_is_bounded_and_can_only_be_replaced_once(tmp_path):
 
 
 def test_layout_read_detects_mutation_during_read_and_closes_descriptor(tmp_path, monkeypatch):
-    from contextlib import contextmanager
     import os
+    from contextlib import contextmanager
 
     m = api()
     path = tmp_path / "layout.json"

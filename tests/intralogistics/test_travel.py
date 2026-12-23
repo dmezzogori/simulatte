@@ -9,8 +9,8 @@ cause of the interrupt that the travel raised again.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
 import re
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -64,12 +64,12 @@ from tests.intralogistics.traffic_support import (
     steady,
     t_layout,
     turn_back,
+    two_junction_corridor,
     vehicle,
     world,
 )
 from tests.intralogistics.traffic_support import TravelWorld as World
 from tests.intralogistics.traffic_support import World as Declared
-from tests.intralogistics.traffic_support import two_junction_corridor
 
 ARC = 8.541666666666668
 """Rest-to-rest time of a 10 m arc at ``v_max=1.5``, ``accel=decel=0.8``: ``TrapezoidalProfile.travel_time`` exactly

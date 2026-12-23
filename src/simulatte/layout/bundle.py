@@ -6,20 +6,21 @@ network for model inspection, which is never serialized into a trace.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import asdict, dataclass, field
-import re
 from threading import Lock
 from typing import TYPE_CHECKING, Any
 
 from simulatte._wire import freeze
+
 from .auto import AutoLayer, NetworkGeometry, TargetMetadata, auto_algorithm, auto_layout
 from .dependencies import DependencyClosure, DependencyQuery, evaluate_query
 from .errors import LayoutDiagnostic, LayoutError, sort_diagnostics
-from .schema import layout_version, traffic_fields, validate_definition
 from .identity import ALGORITHMS, AUTO_ALGORITHMS, hashes, normalize, normalized_query
 from .kinds import KINDS_1_2
 from .layers import FileLayer, ResolvedValues, _thaw, resolve_layers
+from .schema import layout_version, traffic_fields, validate_definition
 from .topology import StaticTopology
 
 if TYPE_CHECKING:

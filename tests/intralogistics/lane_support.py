@@ -55,7 +55,6 @@ from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.staging import StagingArea
 from simulatte.intralogistics.traffic import TrafficController, TrafficPolicy
 from simulatte.layout import Explicit, NodeRef
-
 from tests.intralogistics.pallet_support import SKU_A
 
 LaneZone = Literal["lane", "positions", "none"]

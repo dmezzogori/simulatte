@@ -1,18 +1,21 @@
 """SSH transport and remote bootstrap against a fake ``ssh`` on PATH; the real one is never run."""
 
-from dataclasses import replace
+from __future__ import annotations
+
 import functools
 import json
-from pathlib import Path
 import subprocess
 import sys
 import tarfile
 import time
+from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from simulatte.execution import coordinator as m, schema
+from simulatte.execution import coordinator as m
+from simulatte.execution import schema
 from simulatte.execution.bootstrap_remote import MAX_SCRIPT, bootstrap_script, probe_script, stage_script
 from simulatte.execution.snapshot import ProjectSpec, freeze_runtime
 from simulatte.execution.ssh import BootstrapError, SshTransport

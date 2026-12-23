@@ -1112,8 +1112,8 @@ __all__ = [
     "reference_of",
     "run_lane_world",
     "support_lanes",
+    "without_features",
     "world_graph",
     "world_lanes",
     "world_zones",
-    "without_features",
 ]

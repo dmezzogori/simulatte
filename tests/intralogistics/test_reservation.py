@@ -17,10 +17,10 @@ import pytest
 
 from simulatte._wire import freeze
 from simulatte.environment import Environment
+from simulatte.events import Deltas
 from simulatte.failures import RunFailure
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
 from simulatte.intralogistics.charging import ChargingStation
-from simulatte.events import Deltas
 from simulatte.intralogistics.events import AgvMoveStarted, TrafficReleased, TrafficReserved
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.network import Claim, ClaimItem, Corridor, Segment, Zone

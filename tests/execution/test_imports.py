@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import importlib.util
 import json
-from pathlib import Path
 import subprocess
 import sys
 import sysconfig
+from pathlib import Path
 
 import pytest
-
 
 RUNTIME = Path(__file__).resolve().parents[2] / "src"
 SITE = sysconfig.get_path("purelib")
@@ -139,8 +138,9 @@ def test_bootstrap_skips_executable_startup_hooks(tmp_path):
 
 
 def test_policy_rejects_unverifiable_and_wrong_local_origins(tmp_path):
-    from simulatte.execution.imports import ImportPolicy
     from importlib.machinery import ModuleSpec
+
+    from simulatte.execution.imports import ImportPolicy
 
     root = tmp_path / "project"
     root.mkdir()
@@ -268,9 +268,10 @@ def test_project_developing_simulatte_loads_its_snapshot_runtime(tmp_path):
 
 
 def test_relative_package_model_selection_and_policy_origins(tmp_path, monkeypatch):
+    from importlib.machinery import ModuleSpec
+
     from simulatte.execution.bootstrap import load_model
     from simulatte.execution.imports import ImportPolicy
-    from importlib.machinery import ModuleSpec
 
     pkg = tmp_path / "sp4_unique_package"
     pkg.mkdir()
@@ -383,6 +384,7 @@ def test_private_bootstrap_configuration_is_bounded(tmp_path, monkeypatch, capsy
     import socket
     import struct
     import threading
+
     from simulatte.execution import bootstrap, child
 
     listener = socket.socket()
@@ -457,6 +459,7 @@ def test_model_root_is_separate_from_configured_import_roots(tmp_path):
 
 def test_guarded_imports_preserve_standard_distribution_metadata(tmp_path, monkeypatch):
     from importlib import metadata
+
     from simulatte.execution.imports import install_import_policy
 
     snapshot = tmp_path / "snapshot"

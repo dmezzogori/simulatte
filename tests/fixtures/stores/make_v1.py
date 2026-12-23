@@ -16,12 +16,12 @@ INITIAL binds one presentation view) and copies the checkpointed
 
 from __future__ import annotations
 
-from contextlib import closing
-from pathlib import Path
 import shutil
 import sqlite3
 import sys
 import tempfile
+from contextlib import closing
+from pathlib import Path
 
 MODEL = """from dataclasses import dataclass
 from pathlib import Path

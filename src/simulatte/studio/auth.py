@@ -6,9 +6,9 @@ import asyncio
 import hmac
 import json
 import mimetypes
-from pathlib import Path
 import secrets
 import threading
+from pathlib import Path
 
 from starlette.responses import HTMLResponse, Response, StreamingResponse
 from starlette.routing import Route
@@ -52,7 +52,7 @@ class SessionAuth:
     def headers_valid(self, connection, *, require_origin=False):
         hosts = connection.headers.getlist("host")
         origins = connection.headers.getlist("origin")
-        return hosts == [self.host] and (origins == [self.origin] or not origins and not require_origin)
+        return hosts == [self.host] and (origins == [self.origin] or (not origins and not require_origin))
 
     def cookie_valid(self, connection):
         return hmac.compare_digest(connection.cookies.get(self.cookie_name, "").encode(), self.cookie.encode())

@@ -8,7 +8,7 @@ from pathlib import Path
 from generate import PROVENANCE, build_cell_ops, fixed_volatile_metadata, plain
 
 from simulatte import Environment, Trace, TraceRecorder
-from simulatte.kpi import Collector, KPI
+from simulatte.kpi import KPI, Collector
 from simulatte.trace import ChunkLimits
 
 

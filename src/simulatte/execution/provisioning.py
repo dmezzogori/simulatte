@@ -9,13 +9,11 @@ are removed when the attempt ends. No model code is imported here.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 import contextlib
 import fnmatch
 import hashlib
 import os
 import posixpath
-from pathlib import Path
 import secrets
 import shutil
 import signal
@@ -25,6 +23,8 @@ import tarfile
 import threading
 import time
 import tomllib
+from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from simulatte._wire import canonical_pack, freeze

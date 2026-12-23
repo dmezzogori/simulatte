@@ -25,7 +25,6 @@ from simulatte._wire import freeze
 from simulatte.events import Deltas
 from simulatte.failures import Diagnosis, fail
 from simulatte.intralogistics.control import coordinator_of
-from simulatte.layout.binding import graph_input, pending
 from simulatte.intralogistics.events import (
     TrafficDeadlock,
     TrafficWaitEnded,
@@ -33,8 +32,8 @@ from simulatte.intralogistics.events import (
     TrafficWaitStuck,
 )
 from simulatte.intralogistics.graph import Node
-from simulatte.intralogistics.network import Claim, ClaimItem, Corridor, Segment, TrafficNetwork, Zone
 from simulatte.intralogistics.lanes import live_lanes
+from simulatte.intralogistics.network import Claim, ClaimItem, Corridor, Segment, TrafficNetwork, Zone
 from simulatte.intralogistics.traffic import (
     Blocker,
     ClaimRequest,
@@ -56,6 +55,7 @@ from simulatte.intralogistics.traffic_entities import SegmentBinding, ZoneBindin
 from simulatte.intralogistics.traffic_holdings import HoldingsLedger, extent, no_length
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy
 from simulatte.intralogistics.traffic_view import ReservationView
+from simulatte.layout.binding import graph_input, pending
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
@@ -63,14 +63,14 @@ if TYPE_CHECKING:
     from simpy.events import Timeout
 
     from simulatte.environment import Environment
-    from simulatte.layout.network import ResolvedNetwork
-    from simulatte.layout.refs import GraphRef
     from simulatte.intralogistics.agv import AGV
     from simulatte.intralogistics.coordinator import Coordinator
     from simulatte.intralogistics.fleet import Fleet
     from simulatte.intralogistics.graph import LayoutGraph
     from simulatte.intralogistics.network import Resource
     from simulatte.intralogistics.traffic import Reaction, TrafficPolicy, WaitHooks
+    from simulatte.layout.network import ResolvedNetwork
+    from simulatte.layout.refs import GraphRef
 
 __all__ = ["ReservationController", "SegmentBinding", "ZoneBinding"]
 

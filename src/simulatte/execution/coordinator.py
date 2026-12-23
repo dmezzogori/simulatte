@@ -11,56 +11,58 @@ environment before the unchanged ``run`` and publication loop.
 
 from __future__ import annotations
 
-from collections import deque
-from collections.abc import Mapping
-from dataclasses import asdict, dataclass, replace
+import errno
 import functools
 import hashlib
-import errno
 import platform
 import sqlite3
 import subprocess
-from pathlib import Path
 import sysconfig
 import tempfile
 import threading
 import time
+from collections import deque
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, replace
+from pathlib import Path
 from typing import Any
 
 from simulatte._wire import canonical_pack, freeze, unpack
+from simulatte.execution.bootstrap_remote import RUNTIME_MISSING, UV_MISSING
 from simulatte.execution.durability import remove_tree
 from simulatte.execution.hashing import canonical_hash
 from simulatte.execution.layout_files import read_layout_file
 from simulatte.execution.publication import ResultProposal, assemble, publish
 from simulatte.execution.receipts import SegmentReceiver, validate_descriptor
+from simulatte.execution.references import read_document, write_document
 from simulatte.execution.replay import Verification, verify_replay
-from simulatte.execution.references import write_document, read_document
 from simulatte.execution.runtime import describe_runtime, provisioning_spec_hash
+from simulatte.execution.scheduler import VARYING, Scheduler
+from simulatte.execution.scheduler import report as _report
+from simulatte.execution.scheduler import run_status as _run_status
 from simulatte.execution.schema import (
     AttemptKey,
     ExecutionRequest,
     InspectionRequest,
     ResolvedManifest,
     Revision,
-    request_id,
-    _plain,
     _mapping,
+    _plain,
+    request_id,
 )
+from simulatte.execution.slots import SlotConfig, remote_slots
 from simulatte.execution.snapshot import (
     ProjectSpec,
     Snapshot,
-    capture_source,
     capture_inputs,
-    materialize,
-    load_source,
+    capture_source,
     freeze_runtime,
+    load_source,
+    materialize,
 )
-from simulatte.execution.bootstrap_remote import RUNTIME_MISSING, UV_MISSING
 from simulatte.execution.ssh import BootstrapError, SshTransport
-from simulatte.execution.scheduler import VARYING, Scheduler, report as _report, run_status as _run_status
-from simulatte.execution.slots import SlotConfig, remote_slots
 from simulatte.execution.staging import RemoteStepError, provision, stage_blob
-from simulatte.execution.store import INTERACTIVE, RunStore, StaleAttempt, RevisionConflict, _blob, _read
+from simulatte.execution.store import INTERACTIVE, RevisionConflict, RunStore, StaleAttempt, _blob, _read
 from simulatte.execution.transport import LocalTransport, receive_for
 from simulatte.layout.identity import layout_hash
 from simulatte.layout.io import load_layout

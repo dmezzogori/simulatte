@@ -1,5 +1,7 @@
 """Studio transport drives the real coordinator without importing user code."""
 
+from __future__ import annotations
+
 import json
 import time
 
@@ -436,7 +438,7 @@ def test_large_layout_validation_uses_bounded_authenticated_http_without_writing
 
 
 def test_initial_invalid_layout_can_be_repaired_with_exact_backup(tmp_path):
-    from simulatte.execution.layout_files import backup_layout, LayoutFile
+    from simulatte.execution.layout_files import LayoutFile, backup_layout
     from simulatte.execution.store import _read
 
     coordinator, server = setup(tmp_path)

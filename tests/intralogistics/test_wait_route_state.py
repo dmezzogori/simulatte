@@ -34,8 +34,8 @@ from simulatte.intralogistics.traffic import GiveUp, Reroute, StepAside, Traffic
 from simulatte.intralogistics.travel import TravelOutcome
 from simulatte.trace import ChunkLimits, Trace, TraceRecorder
 from tests.intralogistics.test_travel import Scripted, ThroughTheGoal, diamond, stalls_after_its_turn
-from tests.intralogistics.traffic_support import build, declare, line, t_layout, vehicle, world
 from tests.intralogistics.traffic_support import TravelWorld as World
+from tests.intralogistics.traffic_support import build, declare, line, t_layout, vehicle, world
 
 WAITED = {"blockers": ["L"], "node": "N1", "resources": ["N0~N1", "N1"], "since": 0.0}
 """F's wait on the line when L, 2 m long, rests on N1."""

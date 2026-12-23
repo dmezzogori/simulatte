@@ -39,8 +39,8 @@ import pytest
 from simulatte.builders import build_immediate_release_system, build_lumscor_system, build_slar_system
 from simulatte.collectors import CurrentWorkloadCollector, ServerTimeSeries, ShopFloorKPIs, ShopFloorTimeSeries
 from simulatte.environment import Environment
-from simulatte.scenario import Scenario
 from simulatte.events import DomainEvent
+from simulatte.scenario import Scenario
 from simulatte.trace import ChunkLimits, Trace, TraceRecorder
 from simulatte.typing import BuiltSystem
 

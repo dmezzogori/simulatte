@@ -1,5 +1,7 @@
 """Staging: coordinator ``stage_blob`` against a real supervisor with a remote cache."""
 
+from __future__ import annotations
+
 import hashlib
 import os
 import sys

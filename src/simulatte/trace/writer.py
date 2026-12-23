@@ -41,7 +41,6 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 import msgpack
 
 from simulatte._wire import FrozenMap, freeze, new_packer, pack, prepared, prepared_op, wire_time
-from simulatte.trace.sink import FileSink, TraceSink
 from simulatte.entities import KINDS
 from simulatte.events import CATALOG, Deltas, DomainEvent, Event, KpiSample, Op, Subscription, apply_deltas
 from simulatte.kpi import KPI, RECORDED_FIELDS
@@ -53,6 +52,7 @@ from simulatte.trace.format import (
     write_record,
     write_trailer,
 )
+from simulatte.trace.sink import FileSink, TraceSink
 
 if TYPE_CHECKING:  # pragma: no cover
     from simulatte.environment import Environment, InitialState

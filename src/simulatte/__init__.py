@@ -18,31 +18,31 @@ from simulatte.failures import RunFailure, fail
 from simulatte.kpi import KPI, Collector
 from simulatte.model import Description, Length, Range, get_model_spec, model
 from simulatte.provenance import Provenance
+from simulatte.stopping import FinitePopulation, Horizon, Population
 from simulatte.trace import Trace, TraceRecorder
-from simulatte.stopping import Horizon, FinitePopulation, Population
 
 __all__ = [
-    "Description",
-    "Length",
-    "Range",
-    "get_model_spec",
-    "model",
-    "Horizon",
-    "FinitePopulation",
-    "Population",
     "KPI",
     "Collector",
+    "Description",
     "DomainEvent",
     "Environment",
     "Event",
+    "FinitePopulation",
+    "Horizon",
     "Layout",
+    "Length",
     "ObserverEvent",
+    "Population",
     "Provenance",
+    "Range",
     "RunFailure",
     "Runner",
     "Trace",
     "TraceRecorder",
     "fail",
+    "get_model_spec",
+    "model",
 ]
 
 

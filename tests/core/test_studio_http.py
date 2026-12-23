@@ -1,5 +1,7 @@
 """HTTP references expose immutable data, never user-selected filesystem paths."""
 
+from __future__ import annotations
+
 import hashlib
 import json
 
@@ -100,6 +102,7 @@ def test_range_reads_reject_midstream_replacement_and_invalid_bounds(tmp_path):
 
 def test_descriptor_mutation_and_short_reads_fail_closed(tmp_path, monkeypatch):
     import os
+
     from simulatte.execution.references import _identity
 
     data = b"abc"
@@ -113,8 +116,8 @@ def test_descriptor_mutation_and_short_reads_fail_closed(tmp_path, monkeypatch):
             descriptor._unchanged(file, before)
         monkeypatch.setattr(os, "fstat", original)
     # A lower-level short read cannot silently shorten a range response.
-    from contextlib import contextmanager
     import io
+    from contextlib import contextmanager
 
     @contextmanager
     def short(self):
@@ -131,6 +134,7 @@ def test_descriptor_change_time_guards_reads_and_verified_cache(tmp_path, monkey
     import errno
     import os
     import time
+
     from simulatte.studio import http
 
     path = tmp_path / "data"
@@ -194,6 +198,7 @@ def test_windows_immutable_handle_sharing_and_ownership(monkeypatch, failure):
     import os
     import sys
     from types import SimpleNamespace
+
     from simulatte.studio.http import _open_windows_immutable
 
     opened, transferred, closed = [], [], []
@@ -229,6 +234,7 @@ def test_windows_immutable_handle_sharing_and_ownership(monkeypatch, failure):
 
 def test_verified_identity_cache_and_segment_iteration_are_bounded(tmp_path, monkeypatch):
     from collections import OrderedDict
+
     from simulatte.studio import http
 
     cache = OrderedDict((("old", i), True) for i in range(1024))

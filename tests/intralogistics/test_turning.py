@@ -33,8 +33,8 @@ from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.traffic import Disposition, Reroute
 from simulatte.intralogistics.travel import TravelOutcome
 from tests.intralogistics.test_travel import ARC, Plain, Scripted, World, vehicle, world
-from tests.intralogistics.traffic_support import build
 from tests.intralogistics.traffic_support import World as Declared
+from tests.intralogistics.traffic_support import build
 
 RIGHT = math.pi / 2
 

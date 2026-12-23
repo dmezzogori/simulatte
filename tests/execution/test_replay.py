@@ -1,8 +1,10 @@
 """Full-level replays linked `replay-of` and verified against the original."""
 
+from __future__ import annotations
+
+import threading
 from dataclasses import replace
 from pathlib import Path
-import threading
 from types import SimpleNamespace
 
 import pytest
@@ -181,9 +183,9 @@ def test_no_compatible_worker_and_uncommitted_requests_fail_before_scheduling(tm
         assert coordinator.replay(identity, worker="local", timeout=20).verification.verified
         with coordinator.store._transaction() as db:
             db.execute("UPDATE attempts SET worker=NULL WHERE id=?", (original.key.attempt_id,))
-        assert {name: slot["active"] for name, slot in coordinator.store.slots().items()} == {
-            name: None for name in {*before, "local-1"}
-        }
+        assert {name: slot["active"] for name, slot in coordinator.store.slots().items()} == dict.fromkeys(
+            {*before, "local-1"}
+        )
         prepared = coordinator.prepare(timeout=10)
         pending = make_request(coordinator, prepared, parameters={"n": 4}, level="kpi")
         coordinator.store.assign(pending, prepared.revision)

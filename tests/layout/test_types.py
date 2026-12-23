@@ -1,13 +1,15 @@
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
 from dataclasses import FrozenInstanceError
 from fractions import Fraction
-from collections.abc import Mapping
-import math
 
 import pytest
 
-from simulatte.layout import Connector, Explicit, Footprint, Grid, Lanes, Lattice, LayoutLimits, Point, Port
-from simulatte.layout.types import placement_defaults, normalize_rotation
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
+from simulatte.layout import Connector, Explicit, Footprint, Grid, Lanes, Lattice, LayoutLimits, Point, Port
+from simulatte.layout.types import normalize_rotation, placement_defaults
 
 
 def test_snap_exact_ties_and_adjacent_float():

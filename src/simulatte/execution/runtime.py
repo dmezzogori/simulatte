@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import hashlib
-from importlib import metadata
 import platform
 import re
 import sys
+from importlib import metadata
 
 from simulatte.execution.hashing import canonical_hash
 from simulatte.execution.references import read_document

@@ -23,8 +23,9 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Literal
 
-import simulatte
 from policies import test_controller
+
+import simulatte
 from simulatte.intralogistics.plant import build_plant
 from simulatte.intralogistics.plant.config import PlantConfig
 from simulatte.intralogistics.plant.demand import Order

@@ -6,10 +6,10 @@ samples inside a run are never treated as observations.
 
 from __future__ import annotations
 
+import math
 from bisect import bisect_right
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-import math
 from typing import Any, TypeGuard
 
 __all__ = ["Estimate", "Paired", "bonferroni", "paired", "summarize", "t_quantile", "welch"]

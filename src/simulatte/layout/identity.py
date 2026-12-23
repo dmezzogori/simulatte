@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 import hashlib
 import math
+from collections.abc import Mapping
 from typing import Any
 
 from simulatte._wire import canonical_pack, escape_key, freeze
+
 from .errors import LayoutError
 
 ALGORITHMS = {"auto": "layered-v1", "network": "network-v1", "hash": "layout-hash-v1"}

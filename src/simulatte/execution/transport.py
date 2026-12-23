@@ -7,11 +7,11 @@ transport loss; threads never claim to make a blocked OS write interruptible.
 
 from __future__ import annotations
 
-from collections import deque
 import threading
 import time
+from collections import deque
 
-from simulatte.execution.protocol import DATA_TYPES, FrameCodec, MAGIC, Message, encode_message
+from simulatte.execution.protocol import DATA_TYPES, MAGIC, FrameCodec, Message, encode_message
 from simulatte.execution.schema import AttemptKey
 
 

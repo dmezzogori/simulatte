@@ -12,10 +12,10 @@ from simulatte.events import DomainEvent, Event, ObserverEvent
 from simulatte.failures import RunFailure, fail
 from simulatte.kpi import KPI, Collector
 from simulatte.layout import Layout
+from simulatte.model import Description, Length, Range, get_model_spec, model
 from simulatte.provenance import Provenance
-from simulatte.model import model, get_model_spec, Range, Length, Description
-from simulatte.stopping import Horizon, FinitePopulation, Population
 from simulatte.runner import Runner
+from simulatte.stopping import FinitePopulation, Horizon, Population
 from simulatte.trace import Trace, TraceRecorder
 
 EXPECTED = {

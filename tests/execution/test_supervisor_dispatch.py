@@ -1,11 +1,13 @@
 """Attempt fences and private message classification, independent of OS timing."""
 
+from __future__ import annotations
+
 from collections import deque
 from types import SimpleNamespace
 
 import pytest
 
-from simulatte._wire import freeze, FrozenMap
+from simulatte._wire import FrozenMap, freeze
 from simulatte.execution import supervisor as m
 from simulatte.execution.protocol import Message
 from simulatte.execution.schema import AttemptKey
@@ -30,12 +32,12 @@ def actor(monkeypatch, messages=(), code=None):
         if not inbox:
             if code is not None:
                 raise OSError("child EOF")
-            raise TimeoutError()
+            raise TimeoutError
         return inbox.popleft()
 
     def wait(timeout):
         if code is None:
-            raise TimeoutError()
+            raise TimeoutError
         return code
 
     child = SimpleNamespace(

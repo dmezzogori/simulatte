@@ -24,8 +24,8 @@ from simulatte.intralogistics.control import Controller, Trigger
 from simulatte.intralogistics.coordinator import Coordinator, TransportRequest
 from simulatte.intralogistics.events import (
     AgvRouted,
-    DecisionApplied,
     ChargingStarted,
+    DecisionApplied,
     MissionConcluded,
 )
 from simulatte.intralogistics.fleet import Fleet
@@ -45,7 +45,6 @@ from simulatte.intralogistics.routing import FastestRouter, Route, Router, Route
 from simulatte.intralogistics.sku import SKU
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.traffic import TrafficController, TrafficView
-
 from tests.intralogistics.traffic_support import FullReplay, World, declare
 
 SKU_A = SKU(id="SKU-A", weight=5.0, volume=0.1)

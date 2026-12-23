@@ -6,10 +6,6 @@ bytes define identity; observed concurrent edits cause a bounded whole-copy retr
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from contextlib import nullcontext
-from typing import Any
-from dataclasses import dataclass
 import fnmatch
 import hashlib
 import importlib.machinery
@@ -17,7 +13,6 @@ import importlib.metadata
 import importlib.util
 import json
 import os
-from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
 import sys
@@ -25,14 +20,19 @@ import tarfile
 import tempfile
 import tomllib
 import unicodedata
+from collections.abc import Mapping
+from contextlib import nullcontext
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Any
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
-from simulatte.execution.hashing import canonical_hash, file_sha256
-from simulatte._wire import pack, unpack, freeze
-from simulatte.execution.schema import _hash
+from simulatte._wire import freeze, pack, unpack
 from simulatte.execution.durability import replace_durable, sync_directory
+from simulatte.execution.hashing import canonical_hash, file_sha256
 from simulatte.execution.references import open_unchanged
+from simulatte.execution.schema import _hash
 
 _RESERVED = {".git", ".simulatte", ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
 

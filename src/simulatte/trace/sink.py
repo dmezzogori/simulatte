@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from simulatte.execution.spool import Spool, Segment, Reservation
+    from simulatte.execution.spool import Reservation, Segment, Spool
 
 
 class TraceSink(Protocol):

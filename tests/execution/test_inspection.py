@@ -1,5 +1,7 @@
 """Inspection has a real fenced identity without a fabricated simulation request."""
 
+from __future__ import annotations
+
 import pytest
 
 from simulatte.execution import schema

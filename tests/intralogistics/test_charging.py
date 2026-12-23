@@ -21,7 +21,6 @@ from simulatte.intralogistics.policies import ThresholdThenFull
 from simulatte.intralogistics.routing import FastestRouter
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.layout import NodeRef
-
 from tests.intralogistics.pallet_support import line_world
 from tests.intralogistics.test_fleet import kind, model
 from tests.intralogistics.traffic_support import declare

@@ -7,14 +7,16 @@ short phases may be indistinguishable. RSS is OS high-water evidence, not a
 browser/cache estimate. This harness does not establish saturation/cancel gates.
 """
 
+from __future__ import annotations
+
 import argparse
 import json
-from pathlib import Path
 import platform
 import resource
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 from simulatte.execution.coordinator import Coordinator
 from simulatte.execution.snapshot import capture_source, discover_project

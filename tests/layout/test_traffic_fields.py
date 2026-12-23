@@ -508,7 +508,7 @@ def test_splitting_is_deterministic_and_independent_of_declaration_order():
     first = resolve(lane_patch(block_length=3))
     second = resolve(lane_patch(block_length=3))
     assert [n.id for n in first.graph.nodes] == [n.id for n in second.graph.nodes]
-    assert [a for a in first.definitions.nodes] == [a for a in second.definitions.nodes]
+    assert list(first.definitions.nodes) == list(second.definitions.nodes)
 
 
 def test_overrides_on_the_parent_apply_to_every_piece():
@@ -1394,7 +1394,7 @@ def test_block_length_splits_a_recorded_length_and_its_pieces_are_the_length_ove
     result = resolve(explicit_patch(arcs, [("A", 0, 0), ("B", 30, 0)], block_length=10))
     ids = [n.id for n in result.graph.nodes]
     assert ids == ["A", "B", "A~B#1", "A~B#2", "A~B#3", "A~B#4"]  # ceil(45 / 10) = 5 pieces, not the chord's 3
-    assert {arc_length for arc_length in arc_lengths(result.graph).values()} == {45.0 / 5}
+    assert set(arc_lengths(result.graph).values()) == {45.0 / 5}
     a, b = Node("A", 0, 0), Node("B", 30, 0)
     twin = LayoutGraph([a, b], [Arc(a, b, length=45.0)]).subdivide(10)
     assert arc_lengths(result.graph) == arc_lengths(twin)

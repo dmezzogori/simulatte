@@ -1,14 +1,17 @@
-from simulatte import Environment, Layout, Trace, TraceRecorder
-from simulatte.trace.format import PREAMBLE
+from __future__ import annotations
+
 import inspect
-from pathlib import Path
 import io
+from pathlib import Path
+
 import pytest
+
+from simulatte import Environment, Layout, Trace, TraceRecorder
 from simulatte._wire import freeze, pack
 from simulatte.layout import LayoutError, Point
 from simulatte.server import Server
 from simulatte.trace import ReaderLimits, TraceCorrupted
-from simulatte.trace.format import RecordType, write_preamble, write_record
+from simulatte.trace.format import PREAMBLE, RecordType, write_preamble, write_record
 from tests.core.test_trace_writer import _read
 from tests.layout.test_binding import line
 from tests.layout.test_hashes import prepared

@@ -1,5 +1,7 @@
 """A Windows coordinator says that SSH workers are untested; other platforms stay silent."""
 
+from __future__ import annotations
+
 import json
 
 import pytest

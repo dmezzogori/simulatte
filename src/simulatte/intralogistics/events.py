@@ -372,8 +372,8 @@ class ParkingReleased(DomainEvent):
 
 _HOLDERS = ("buffer", "stand", "rack", "staging_area", "truck")
 """The kinds of the holders of positions, whose state the pallet and position events touch."""
-_PALLETS = {kind: ("pallets", "skus") for kind in _HOLDERS}
-_RESERVATIONS = {kind: ("reserved", "exits") for kind in _HOLDERS}
+_PALLETS = dict.fromkeys(_HOLDERS, ("pallets", "skus"))
+_RESERVATIONS = dict.fromkeys(_HOLDERS, ("reserved", "exits"))
 
 
 @event_type("pallet.created", touches=_PALLETS)

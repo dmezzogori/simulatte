@@ -1,11 +1,13 @@
-from simulatte import Environment, Layout
-from simulatte.layout import reresolve_presentation
-from simulatte.server import Server
+from __future__ import annotations
+
 import pytest
+
+from simulatte import Environment, Layout
 from simulatte.intralogistics import Arc, LayoutGraph, Node
-from simulatte.layout import Connector, Explicit, Footprint, LayoutError, Point, Port
-from tests.layout.test_hashes import prepared
+from simulatte.layout import Connector, Explicit, Footprint, LayoutError, Point, Port, reresolve_presentation
+from simulatte.server import Server
 from tests.layout.test_binding import line, vehicle
+from tests.layout.test_hashes import prepared
 
 
 def test_saved_presentation_and_network_presence():

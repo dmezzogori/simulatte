@@ -1,5 +1,7 @@
 """User worker configuration: ``workers.toml`` parsing, strict validation and name resolution."""
 
+from __future__ import annotations
+
 import dataclasses
 from pathlib import Path
 
@@ -59,7 +61,7 @@ host = "otacon"
         cache="~/.cache/simulatte",
         provision_timeout=600.0,
     )
-    assert [field for field in WorkerSpec.__dataclass_fields__] == [
+    assert list(WorkerSpec.__dataclass_fields__) == [
         "name",
         "host",
         "slots",
