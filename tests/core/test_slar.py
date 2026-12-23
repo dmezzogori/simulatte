@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+from functools import partial
 from unittest.mock import Mock
+
+import pytest
 
 from simulatte.dispatching_rules import planned_slack_time
 from simulatte.environment import Environment
 from simulatte.job import ProductionJob
 from simulatte.policies.slar import Slar
+from simulatte.policies.slar_limit import SlarLimit
 from simulatte.psp import PreShopPool
 from simulatte.server import Server
 from simulatte.shopfloor import ShopFloor
@@ -281,6 +286,42 @@ def test_slar_postponed_release_delay() -> None:
     # After the timeout elapses, the shopfloor has received job3.
     env.run(until=2.1)
     assert job3 in sf.jobs
+
+
+@pytest.mark.parametrize("policy", [Slar, partial(SlarLimit, wl_norm=100.0)], ids=["slar", "slar_limit"])
+def test_slar_postponed_job_is_out_of_the_pool_for_the_next_rule(policy: Callable[..., Slar]) -> None:
+    """A rule called after SLAR at the same end of an operation finds the postponed job gone, and releases another."""
+    env = Environment()
+    sf = ShopFloor(env=env)
+    server = Server(env=env, capacity=1, shopfloor=sf)
+    psp = PreShopPool(env=env, shopfloor=sf)
+    policy(shopfloor=sf, psp=psp, router=Mock(), allowance_factor=2)
+
+    pools: list[list[ProductionJob]] = []
+
+    def release_oldest(_job: ProductionJob, _server: Server) -> None:
+        pools.append(list(psp.jobs))
+        psp.release(pools[-1][0])
+
+    sf.on_processing_end(release_oldest)
+
+    # One job processing and one queued: at t=2 one job is left in the queue.
+    sf.add(ProductionJob(env=env, sku="A", servers=[server], processing_times=[2.0], due_date=1000.0))
+    sf.add(ProductionJob(env=env, sku="A", servers=[server], processing_times=[2.0], due_date=1000.0))
+    env.run(until=0.01)
+
+    postponed = ProductionJob(env=env, sku="A", servers=[server], processing_times=[1.0], due_date=100.0)
+    other = ProductionJob(env=env, sku="A", servers=[server], processing_times=[1.0], due_date=200.0)
+    psp.add(postponed)
+    psp.add(other)
+
+    env.run(until=2.0005)
+    assert pools == [[other]]
+    assert other in sf.jobs
+    assert postponed not in sf.jobs
+
+    env.run(until=2.1)
+    assert postponed in sf.jobs
 
 
 def test_slar_pst_priority_orders_queue_correctly() -> None:
