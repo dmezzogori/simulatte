@@ -35,7 +35,8 @@ class ConWIP:
       finishes processing, releases PSP jobs (by EDD) until the WIP cap is reached.
 
     - ``on_arrival_release``: Wired via ``psp.on_arrival()``. When a job enters the
-      PSP, immediately releases it if shop WIP is under the cap.
+      PSP, releases PSP jobs (by EDD) until the WIP cap is reached. The arriving job
+      stays in the PSP when jobs with an earlier due date take the free places.
 
     Constructing it wires both triggers in.
 
@@ -93,18 +94,13 @@ class ConWIP:
             psp.release(candidate)
 
     def on_arrival_release(self, job: ProductionJob, psp: PreShopPool) -> None:
-        """On PSP arrival, release if shop WIP is under cap.
+        """On PSP arrival, release PSP jobs (by EDD) until WIP cap is reached.
 
-        Pure count-cap: no first-server-idle requirement. Guards against
-        idempotency issues where an earlier callback may have already
-        released the job.
+        The arriving job is a candidate like the others: it stays in the PSP when
+        jobs with an earlier due date take the free places.
 
         Args:
-            job: The job that just arrived in the PSP.
-            psp: The Pre-Shop Pool containing the job.
+            job: The job that just arrived in the PSP. It has no precedence.
+            psp: The Pre-Shop Pool containing candidate jobs.
         """
-        if job not in psp:
-            return
-        if len(psp.shopfloor.jobs) < self.wip_cap:
-            emit_decision(psp.env, self, job, "release")
-            psp.release(job)
+        self.on_completion_release(job, psp)
