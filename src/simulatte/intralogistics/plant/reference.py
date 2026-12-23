@@ -202,43 +202,14 @@ class AssignAtRetrievalStart:
     """Area assignment that gives an order its staging area when its retrieval must start. It draws nothing.
 
     It decides as :class:`AssignAtRelease`, with each order's release replaced by the instant at which its retrieval
-    must start, with a margin, so that its pallets wait in the rack until then.
-
-    For an eligible order ``o`` (``view.eligible()``) of ``q = o.quantity`` pallets::
-
-        start(o)  = max(o.release, o.appointment - (T_B(q) + margin_factor * T_B(q) + margin))
-        T_B(q)    = rounds(q) * t_B
-        rounds(q) = sum over the columns j = 1 .. ceil(q / 3) of ceil(min(3, q - 3 * (j - 1)) / N_B)
-        t_B       = d_empty / v_unloaded_B + d_load / v_loaded_B + t_pickup_base_B
-                    + h_max / v_lift_unloaded_B + h_max / v_descent_loaded_B + t_dropoff_base_B
-
-    ``d_load`` is the largest ``view.distance(s, p, loaded=True)`` over every rack slot ``s`` (the ``positions`` of
-    ``view.racks()``) and every staging position ``p`` (those of ``view.areas()``), ``d_empty`` the largest
-    ``view.distance(p, s, loaded=False)`` over the same pairs, a pair without a route left out, and ``h_max`` the
-    largest ``view.level_height(s)``; ``N_B`` and fleet B's parameters are read from ``view.config.fleets`` with
-    ``float(exact(...))``. ``rounds(q)`` is the number of B missions made one after another when ``N_B`` vehicles
-    fill each column of three rows together, and ``t_B`` the nominal time of a B mission with each term at its
-    largest. Each line is evaluated as written, in binary floats; every comparison is exact.
-
-    At a question: with no free area, None; otherwise the first eligible order by (appointment, sequence) whose start
-    is not later than now gets a free area of the dock with the least committed work: of ``view.free_areas()``,
-    by (dock, area), the first whose dock (``view.dock_of(area)``) has the fewest orders of ``view.orders()`` (issued,
-    not departed) assigned to it, the orders whose truck waits in the yard for it among them; otherwise, with eligible
-    orders, ``Wait`` until the least start, which is later than now; with none, None. The start is never before
-    the release, so no order is assigned before ``AssignAtRelease`` could assign it. The estimate aims at having the
-    order staged by its appointment and does not guarantee it, nor punctuality.
-
-    ``N_B``, ``t_B`` and the distances behind it are computed at the first question a plant asks and kept for that
-    plant's view, so one instance may serve several plants. Each maximum leaves out the pairs without a route; a
-    maximum that leaves out every pair has no value and raises ``ValueError`` at the question (not in a plant built
-    by ``build_plant``, whose networks join every slot to every staging position). It is asked again when an order
-    is issued, an area is freed, a pallet is stored, and at its timer
-    (:data:`~simulatte.intralogistics.plant.control.AREA_ASSIGNMENT_TRIGGERS`); its answers are legal by
-    construction, as :class:`AssignAtRelease`'s are.
+    must start, with a margin (:meth:`start`), so that its pallets wait in the rack until then. The order gets a free
+    area of the dock with the least committed work (:meth:`area`). The
+    [reference policies](https://simulatte.dev/plant/reference/policies/#assignatretrievalstart) page gives the formula
+    and says what to expect of it.
 
     Args:
-        margin_factor: The order's margin as a multiple of its own nominal retrieval time ``T_B(q)``. Dimensionless,
-            at least 0; 1.0 by default, the value the reference set uses.
+        margin_factor: The order's margin as a multiple of its own nominal retrieval time ``T_B(q)``. Dimensionless, at
+            least 0; 1.0 by default, the value the reference set uses.
         margin: An absolute margin in seconds added to it, at least 0; 0 by default.
 
     Raises:
@@ -307,6 +278,7 @@ class AssignAtRetrievalStart:
         for column in range(-(-order.quantity // 3)):
             rows = min(3, order.quantity - 3 * column)
             rounds += -(-rows // n_b)
+        # in binary floats, in this order: another form of the sum can differ in the last digit
         t_b_q = rounds * t_b
         return max(order.release, order.appointment - (t_b_q + self.margin_factor * t_b_q + self.margin))
 
@@ -339,7 +311,7 @@ class AssignAtRetrievalStart:
         empty = [view.distance(place, slot, loaded=False) for slot in slots for place in places]
         d_load = max((d for d in loaded if math.isfinite(d)), default=None)
         d_empty = max((d for d in empty if math.isfinite(d)), default=None)
-        if d_load is None or d_empty is None:
+        if d_load is None or d_empty is None:  # not in a plant of build_plant, which joins every slot to every position
             raise ValueError(
                 "AssignAtRetrievalStart: no route between a rack slot and a staging position, so the B mission's "
                 "longest routes have no value"

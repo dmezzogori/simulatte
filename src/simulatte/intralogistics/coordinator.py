@@ -114,31 +114,15 @@ def _kind(item: object) -> str:
 class Coordinator(Entity, kind="coordinator"):
     """The coordinator of an environment: fleets, transport requests and the decision round.
 
-    Build it before activation, at most one per environment. Each fleet of `fleets` joins it (:meth:`add`). Its recorded
-    state is ``requests``, the ids of the open transport requests in opening order. A request closed by an ``Assign``
-    stays closed if the mission is later revoked.
+    Build it before activation, at most one per environment; each fleet of `fleets` joins it (:meth:`add`). At an
+    instant at which a trigger was raised (:meth:`raise_trigger`), once its events are processed, the coordinator runs a
+    round: it asks the slots of its controller, and validates and applies each decision before the next question. Its
+    recorded state is ``requests``, the ids of the open transport requests in opening order.
 
-    **Triggers.** :meth:`raise_trigger` records a pair ``(trigger, subject)`` once per round and makes a round follow at
-    the current instant. At activation no vehicle trigger is raised; the requests opened and the pallets created before
-    activation are raised at time 0.
-
-    **The round** runs once the events of an instant are processed, at an instant at which a trigger was raised, and
-    never after a failure of the run:
-
-    1. :meth:`before_round` is called once. 2. ``controller.decide(view)`` is called and each item it yields is applied
-    in turn, through :meth:`apply`, with ``decision.applied`` emitted. A ``Wait`` later than now schedules a ``TIMER``
-    trigger at its time for the asking slot, one pending per slot, the earliest. ``decide`` is called again while a call
-    applied a decision. A vehicle a ``Stay`` was applied for is left out of ``view.idle_vehicles`` until the decisions
-    end. 3. In vehicle id order, every ready vehicle starts its next mission. 4. With a controller that decides rest, a
-    vehicle raised ``VEHICLE_IDLE`` that is still idle on a service node from which the standard search finds a node
-    fails the run (slot ``rest``, rule ``stay_on_service_node``). A vehicle whose last rest move ended at this instant
-    without leaving its node is excepted: it is waiting to move. 5. Every vehicle raised ``VEHICLE_IDLE`` or
-    ``MISSION_RETURNED`` that has nothing in progress is passed to its traffic controller's ``idle``.
-
-    **Failures.** An :class:`~simulatte.intralogistics.control.InvalidDecision` fails the run with
-    ``RunFailure("invalid_decision")``; its diagnosis names the slot, the decision, the rule and :meth:`inputs`. A
-    ``Wait`` not later than now is invalid, rule ``wait_not_later``. More than `max_round_decisions` items in one round
-    fail the run as ``stalled``, whether or not they changed anything.
+    The reference page states the
+    [triggers](https://simulatte.dev/intralogistics/reference/decisions-and-rules/#triggers), the
+    [steps of the round](https://simulatte.dev/intralogistics/reference/decisions-and-rules/#the-round) with its bounds
+    and the [failures of a run](https://simulatte.dev/intralogistics/reference/decisions-and-rules/#run-failures).
 
     A layer above extends the round through :meth:`before_round`, :meth:`apply` and :meth:`inputs`. A traffic controller
     that controls occupancy calls :meth:`released`.
@@ -766,27 +750,9 @@ class Coordinator(Entity, kind="coordinator"):
     def make_way(self, agv: AGV, target: Node | None = None, *, concerned: Sequence[AGV] = ()) -> bool:
         """Move the idle `agv` out of the way of the waiting vehicles `concerned`.
 
-        Without a target, the vehicle goes to the node of the standard search for an idle vehicle; when the search finds
-        no node, a service node or a root of capacity above 1 is taken under the same rules. The move is ``Fleet.send``
-        with purpose ``make_way``. A target that is the node of a parking area of the fleet reserves a place of the
-        first area there with one available.
-
-        No move is started:
-
-        - for a vehicle that is not idle, has something in progress or a queued mission. Two exceptions may be moved: a
-          vehicle standing still in ``CHARGING_WAIT`` with a charge, and one standing out the retry delay of a mission's
-          give-up;
-        - without a target, or for a target that is the vehicle's node, that the fleet's router cannot reach, or that is
-            a
-          parking node whose areas are all full;
-        - when the vehicle's previous make-way move ended at the current time on the node it started from;
-        - for a target from which no route leads to where a vehicle with decided work must go next (its queued charge,
-            or
-          a mission in its retry delay);
-        - for a node the vehicle made way from in its current chain of moves, which bounds a chain by the number of
-            nodes.
-
-        The chain ends when the vehicle starts a mission or becomes idle where it blocks no wait and may stay.
+        The move is a ``Fleet.send`` with purpose ``make_way``. The page of the traffic rules says
+        [when no move is started](https://simulatte.dev/intralogistics/reference/traffic/#make-way-moves), where a
+        vehicle goes without a target, and how a chain of such moves ends.
 
         Args:
             agv: The idle vehicle that blocks.

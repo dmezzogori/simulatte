@@ -669,7 +669,7 @@ class Fleet:
 
     def make_way(self, agv, target=None, *, concerned=()) -> bool: ...  # asks the coordinator; False without one
 
-    executor: MissionExecutor  # carries out the missions, moves and charges; its `lanes` maps lane nodes to lanes
+    executor: MissionExecutor  # internal, of `simulatte.intralogistics.mission`; read only its `lanes`: node to `Lane`
 
 
 SendPurpose = Literal["rest", "make_way", "charging"]

@@ -93,13 +93,18 @@ Both policies take the eligible orders by (appointment, sequence), answer one `A
 The policy gives an order its area at
 
 ```text
-start = max(release, appointment − ((1 + margin_factor) × T_B(q) + margin))
+start     = max(release, appointment − ((1 + margin_factor) × T_B(q) + margin))
+T_B(q)    = rounds(q) × t_B
+rounds(q) = Σ ceil(min(3, q − 3 × (j − 1)) / N_B)     j = 1 … ceil(q / 3)
+t_B       = d_empty / v_unloaded + d_load / v_loaded + t_pickup_base
+            + h_max / v_lift_unloaded + h_max / v_descent_loaded + t_dropoff_base
 ```
 
-`T_B(q)` is a nominal estimate of fleet B's work for the order's `q` pallets: the number of B missions made one
-after another when fleet B fills the order column by column, at most `N_B` at once, times the time of one B
-mission. That mission takes each term at its largest: the longest unloaded route from a staging position to a
-rack slot, the longest loaded route back, the top level lifted and descended, and fleet B's base times.
+`T_B(q)` is a nominal estimate of fleet B's work for the order's `q` pallets. `rounds(q)` is the number of B
+missions made one after another when `N_B` vehicles fill each column `j` of three rows together. `t_B` is the time
+of one B mission, with the speeds and base times of fleet B and each term at its largest: `d_empty` is the longest
+unloaded route from a staging position to a rack slot, `d_load` the longest loaded route back, and `h_max` the
+height of the top level.
 
 `margin_factor` adds that many more `T_B(q)`, and `margin` adds seconds. Both are finite numbers of at least 0.
 In the small reference plant `T_B(6)` is 394.8 s: an order with its appointment at 1800 s gets its area at

@@ -42,6 +42,10 @@ Fleet(
 - Without a coordinator, a mission given to an idle vehicle starts at once. With one, the vehicle is ready and
   the mission starts at the end of the instant's round.
 - `fleet.service_nodes` is the set of nodes where no vehicle may rest, known after activation.
+- `fleet.executor.lanes` maps each node of the environment's [staging rows](holders.md#stagingarea), access nodes
+  included, to the row's `Lane`. It is fixed at activation; before, it holds the rows of the areas built so far. Code
+  of your own that looks for a route into or out of a row passes it as `lane_nodes` to
+  [`lane_route`](../../api/intralogistics/holders.md#simulatte.intralogistics.lanes.lane_route).
 
 ## Commands
 

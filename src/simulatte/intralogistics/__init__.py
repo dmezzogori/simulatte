@@ -42,7 +42,7 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
     from simulatte.intralogistics.kinematics import Kinematics
     from simulatte.intralogistics.metrics import FleetKPIs, FleetTimeSeries, TrafficKPIs
-    from simulatte.intralogistics.mission import Mission, MissionExecutor, MissionState
+    from simulatte.intralogistics.mission import Mission, MissionState
     from simulatte.intralogistics.network import Claim, ClaimItem, Corridor, Segment, Zone
     from simulatte.intralogistics.pallet import (
         Holder,
@@ -149,7 +149,6 @@ _MODULES = {
     "FleetTimeSeries": "metrics",
     "TrafficKPIs": "metrics",
     "Mission": "mission",
-    "MissionExecutor": "mission",
     "MissionState": "mission",
     "Claim": "network",
     "ClaimItem": "network",
@@ -297,7 +296,6 @@ __all__ = [
     "SendPurpose",
     "Mission",
     "MissionState",
-    "MissionExecutor",
     # control
     "Trigger",
     "InvalidDecision",

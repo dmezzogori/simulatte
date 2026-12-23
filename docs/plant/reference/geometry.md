@@ -202,7 +202,7 @@ The parts of an id are separated by `:`.
 | `<f>:charge`, `S<f>` | the path node of the charging station of interface `f`, and the station |
 | `W<k>:<v>` | vertical `v`, from 0, of rack aisle `k`, from 0 |
 | `W<k>:in`, `W<k>:out` | longitudinal only: the accesses of aisle `k` on the left and right edge |
-| `X<m>:<k>` | the crossing of internal cross aisle `m` with rack aisle `k`, both from 0 |
+| `X<m>:<k>` | the crossing of internal cross aisle `m` with rack aisle `k`, both from 0; `m` counts from the left in a longitudinal warehouse and from the bottom in a transverse one |
 | `H<h>:<k>` | transverse only: the crossing of an end aisle with rack aisle `k` |
 | `H<h>:in`, `H<h>:out` | transverse only: the left and right ends of horizontal aisle `h` |
 | `SA<g>.<a>:<r>.<c>` | the position of row `r`, column `c` (both from 1) of area `a` of dock group `g` (both from 0) |
@@ -218,7 +218,7 @@ Two zones are declared over these nodes:
 | Zone id | Members |
 |---|---|
 | `lane:SA<g>.<a>:<r>` | a staging row: its two access nodes, its 11 positions and the connections between them |
-| `aisle:W<k>` | a rack aisle: its slot nodes and, in a longitudinal warehouse, its two accesses |
+| `aisle:W<k>` | a rack aisle: its slot nodes, in a longitudinal warehouse its two accesses, and the connections between them inside a block; no crossing with a cross or end aisle, and no connection to one |
 
 **Rows and columns in code.** The node ids, and an order's `open_column`, `pick_column` and `column(position)`,
 count from 1. `StagingArea.address(position)` and `area.position(row, column)` count from 0: address `(0, 0)` is
@@ -243,8 +243,8 @@ the node `SA0.0:1.1` and `(2, 10)` the node `SA0.0:3.11`.
 | Node | Vehicles it holds |
 |---|---|
 | backbone node, `<f>:<j>` | 2, whatever `node_capacity` says |
-| node of an internal cross aisle | `cross_aisle_capacity` (2 by default) |
-| node of an end aisle of a transverse warehouse | `cross_aisle_capacity` |
+| node of an internal cross aisle, in a transverse warehouse its two ends included | `cross_aisle_capacity` (2 by default) |
+| node of an end aisle of a transverse warehouse, its two ends included | `cross_aisle_capacity` |
 | parking area, charging station | its places: `parking_capacity`, and the fleet's count for a station |
 | every other node | `node_capacity` (1 by default) |
 

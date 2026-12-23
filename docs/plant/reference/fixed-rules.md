@@ -323,8 +323,8 @@ With `energy.battery` inactive nothing drains and no vehicle charges. With an ac
   when the vehicle has left the node. The rest slot must move it.
 - **A full station.** A charge that names a station with no free place records a request, served first in first
   out. The vehicle waits in `charging_wait` and may not stay on a service node meanwhile.
-- **Fleet C.** A C vehicle sent to charge has its unstarted C missions revoked, their pallets staying committed
-  to their orders, and loses its dedication. An A or B vehicle keeps its queued missions.
+- **Fleet C.** A C vehicle sent to charge has its unstarted C missions revoked, under either management, their
+  pallets staying committed to their orders, and loses its dedication. An A or B vehicle keeps its queued missions.
 
 No policy interrupts a started mission to charge, and the plant does no energy planning of its own.
 [Reference policies](policies.md#charging) says what each charging policy guarantees.

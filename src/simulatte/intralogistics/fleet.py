@@ -234,7 +234,9 @@ class Fleet(Entity, kind="fleet"):
             raise LayoutError("AGV already belongs to a fleet or occurs twice")
         self.traffic_controller.register_fleet(self)
         self.executor = MissionExecutor(self)
-        """Carries out the fleet's missions, moves and charges."""
+        """Carries out the fleet's missions, moves and charges; the fleet, the coordinator and the view use it. Its
+        ``lanes`` maps each node of a staging row to the row's :class:`~simulatte.intralogistics.lanes.Lane`: the
+        `lane_nodes` of :func:`~simulatte.intralogistics.lanes.lane_route`."""
         self._traffic_counts: dict[TrafficCounter, int] = {"waits": 0, "stuck_waits": 0, "deadlocks": 0}
         self._service_nodes: frozenset[Node] | None = None
         env.entities.attach(self, name=name, label=label)

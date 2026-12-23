@@ -331,32 +331,8 @@ def _racks(w: WarehouseDimensions, blocks: tuple[int, ...], start: Fraction, end
 def plant_geometry(config: PlantConfig) -> PlantGeometry:
     """Compute the geometry of a complete configuration, every value exact.
 
-    Defaults are read where a value is absent. The rules, in the order they are applied:
-
-    - Pallets on the staging grid: the longer horizontal pallet side is longitudinal in a staging area, the shorter
-      transverse;
-      ``margin_x = (L_staging - 11 x pallet_longitudinal_side) / 2`` and
-      ``margin_y = (staging_width - 3 x pallet_transverse_side) / 2``.
-    - Warehouse: ``l_x``, ``l_y`` and the footprint, through ``WarehouseDimensions``; the capacity
-      ``N_x x N_y x 2 x R x n_levels``; the level heights.
-    - Placement: ``Y_docks``, ``Y_layout = max(Y_warehouse, Y_docks)``,
-      ``y_offset_warehouse = (Y_layout - Y_warehouse) / 2`` and ``y_offset_docks = (Y_layout - Y_docks) / 2``; the
-      warehouse spans x from ``d_1`` to ``d_1 + X_warehouse`` (the origin is the bottom-left corner of what
-      the lines, the warehouse, the areas and the docks enclose).
-    - Racks: the blocks, the spans and their verticals, the cross and end aisles (``_racks``); the
-      aisle of module ``j`` across the span direction has its axis at
-      ``offset + j x module_depth + pallet_depth + rear_clearance + aisle_clear_width / 2``, ``offset`` being
-      ``y_offset_warehouse`` (longitudinal) or ``d_1`` (transverse).
-    - Lines: line ``i`` at ``(0, y_offset_warehouse + i x Y_warehouse / (N_lines + 1))``.
-    - Docks and staging areas: dock group ``g`` starts at ``y_offset_docks + g x (p x staging_width + (p - 1) x g_s +
-      g_d)``; its
-      area ``a`` has its base ``a x (staging_width + g_s)`` above; every area spans x from
-      ``area_start = d_1 + X_warehouse + d_2`` to ``area_start + L_staging``, with row ``r`` at
-      ``base + margin_y + (r - 1/2) x pallet_transverse_side`` and column ``c`` at
-      ``area_start + margin_x + (c - 1/2) x pallet_longitudinal_side``; the dock of group ``g`` is at
-      ``(area_start + L_staging + d_3, the centre of its group)``.
-    - Backbones: ``x_A = d_1 / 2``, ``x_B = d_1 + X_warehouse + d_2 / 2``,
-      ``x_C = d_1 + X_warehouse + d_2 + L_staging + d_3 / 2``.
+    Defaults are read where a value is absent. The
+    [reference page](https://simulatte.dev/plant/reference/geometry/#coordinates) gives the formula of every coordinate.
 
     Args:
         config: A configuration with every count given.
