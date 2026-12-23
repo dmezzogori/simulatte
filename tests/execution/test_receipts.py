@@ -3,22 +3,16 @@
 from __future__ import annotations
 
 import hashlib
-import importlib
-import importlib.util
 from pathlib import Path
 
 import pytest
 
+from simulatte.execution import receipts as m
 from simulatte.execution import schema
 from simulatte.execution.protocol import MAX_FRAGMENT
 from simulatte.execution.publication import assemble
+from simulatte.execution.store import RunStore, StaleAttempt
 from tests.execution.test_schema import request
-from tests.execution.test_store import api as store_api
-
-
-def api():
-    assert importlib.util.find_spec("simulatte.execution.receipts"), "segment receiver missing"
-    return importlib.import_module("simulatte.execution.receipts")
 
 
 def descriptor(data, **changes):
@@ -33,7 +27,7 @@ def descriptor(data, **changes):
 
 
 def setup(tmp_path):
-    store = store_api().RunStore.open(tmp_path / ".simulatte")
+    store = RunStore.open(tmp_path / ".simulatte")
     key = store.assign(request(schema), store.create_revision({"source": "a"}))
     return store, key
 
@@ -53,7 +47,6 @@ def on_write(monkeypatch, result):
 
 
 def test_large_segment_has_fragment_credit_but_no_partial_visibility(tmp_path):
-    m = api()
     store, key = setup(tmp_path)
     with store:
         receiver = m.SegmentReceiver(store, key)
@@ -77,7 +70,6 @@ def test_large_segment_has_fragment_credit_but_no_partial_visibility(tmp_path):
 
 
 def test_gaps_short_fragments_and_wrong_final_hash_never_publish(tmp_path):
-    m = api()
     store, key = setup(tmp_path)
     with store:
         receiver = m.SegmentReceiver(store, key)
@@ -94,7 +86,6 @@ def test_gaps_short_fragments_and_wrong_final_hash_never_publish(tmp_path):
 
 
 def test_cancel_during_disk_write_cannot_ack_or_publish(tmp_path, monkeypatch):
-    m = api()
     store, key = setup(tmp_path)
     with store:
         receiver = m.SegmentReceiver(store, key)
@@ -104,7 +95,7 @@ def test_cancel_during_disk_write_cannot_ack_or_publish(tmp_path, monkeypatch):
             return count
 
         on_write(monkeypatch, cancel)
-        with pytest.raises(store_api().StaleAttempt):
+        with pytest.raises(StaleAttempt):
             receiver.receive(descriptor(b"abc"), 0, b"abc")
         with store._transaction() as db:
             assert db.execute("SELECT count(*) FROM receipts").fetchone()[0] == 0
@@ -112,7 +103,6 @@ def test_cancel_during_disk_write_cannot_ack_or_publish(tmp_path, monkeypatch):
 
 
 def test_failed_disk_write_cannot_ack(tmp_path, monkeypatch):
-    m = api()
     store, key = setup(tmp_path)
     with store:
         receiver = m.SegmentReceiver(store, key)
@@ -123,7 +113,6 @@ def test_failed_disk_write_cannot_ack(tmp_path, monkeypatch):
 
 
 def test_multiple_streams_keep_trace_prefix_offsets_and_digest(tmp_path):
-    m = api()
     store, key = setup(tmp_path)
     with store:
         receiver = m.SegmentReceiver(store, key)
@@ -140,9 +129,9 @@ def test_multiple_streams_keep_trace_prefix_offsets_and_digest(tmp_path):
         with pytest.raises(KeyError):
             receiver.segment_path("missing")
         store.revoke(key, "cancelled")
-        with pytest.raises(store_api().StaleAttempt):
+        with pytest.raises(StaleAttempt):
             receiver.prefix()
-        with pytest.raises(store_api().StaleAttempt):
+        with pytest.raises(StaleAttempt):
             receiver.receive(descriptor(b"ghi", id="segment-4", sequence=4, offset=6), 0, b"ghi")
 
 
@@ -166,7 +155,6 @@ def test_multiple_streams_keep_trace_prefix_offsets_and_digest(tmp_path):
     ],
 )
 def test_invalid_descriptor_is_rejected_before_any_upload(tmp_path, changes):
-    m = api()
     store, key = setup(tmp_path)
     with store:
         receiver = m.SegmentReceiver(store, key)
@@ -176,7 +164,6 @@ def test_invalid_descriptor_is_rejected_before_any_upload(tmp_path, changes):
 
 
 def test_replacement_attempt_fences_receiver_during_disk_write(tmp_path, monkeypatch):
-    m = api()
     store, key = setup(tmp_path)
     with store:
         receiver = m.SegmentReceiver(store, key)
@@ -187,7 +174,7 @@ def test_replacement_attempt_fences_receiver_during_disk_write(tmp_path, monkeyp
             return count
 
         on_write(monkeypatch, replace)
-        with pytest.raises(store_api().StaleAttempt):
+        with pytest.raises(StaleAttempt):
             receiver.receive(descriptor(b"abc"), 0, b"abc")
         assert replaced
         with store._transaction() as db:
@@ -198,7 +185,6 @@ def test_replacement_attempt_fences_receiver_during_disk_write(tmp_path, monkeyp
 
 @pytest.mark.parametrize("existing", ["file", "symlink"])
 def test_existing_segment_file_is_not_overwritten_or_followed(tmp_path, existing):
-    m = api()
     store, key = setup(tmp_path)
     with store:
         receiver = m.SegmentReceiver(store, key)
@@ -214,7 +200,6 @@ def test_existing_segment_file_is_not_overwritten_or_followed(tmp_path, existing
 
 
 def test_active_upload_rejects_other_descriptor_and_noncontiguous_fragment(tmp_path):
-    m = api()
     store, key = setup(tmp_path)
     with store:
         receiver = m.SegmentReceiver(store, key)
@@ -229,7 +214,6 @@ def test_active_upload_rejects_other_descriptor_and_noncontiguous_fragment(tmp_p
 
 
 def test_short_disk_write_cannot_ack(tmp_path, monkeypatch):
-    m = api()
     store, key = setup(tmp_path)
     with store:
         receiver = m.SegmentReceiver(store, key)
@@ -241,7 +225,6 @@ def test_short_disk_write_cannot_ack(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("changes", [{"sequence": 1}, {"sequence": 3}, {"offset": 0}, {"offset": 4}])
 def test_segment_out_of_its_turn_is_refused(tmp_path, changes):
-    m = api()
     store, key = setup(tmp_path)
     with store:
         receiver = m.SegmentReceiver(store, key)
@@ -255,7 +238,6 @@ def test_segment_out_of_its_turn_is_refused(tmp_path, changes):
 
 
 def test_finalizing_attempt_no_longer_accepts_segments(tmp_path):
-    m = api()
     store, key = setup(tmp_path)
     with store:
         receiver = m.SegmentReceiver(store, key)

@@ -2,20 +2,14 @@
 
 from __future__ import annotations
 
-import importlib
-import importlib.util
 import socket
 
 import pytest
 
-
-def api():
-    assert importlib.util.find_spec("simulatte.execution.transport"), "transport missing"
-    return importlib.import_module("simulatte.execution.transport")
+from simulatte.execution import transport as m
 
 
 def test_bidirectional_channel_frames_and_shutdown():
-    m = api()
     left, right = socket.socketpair()
     a_io, b_io = left.makefile("rwb", buffering=0), right.makefile("rwb", buffering=0)
     a, b = m.FramedChannel(a_io, a_io), m.FramedChannel(b_io, b_io)
@@ -41,7 +35,6 @@ def test_bidirectional_channel_frames_and_shutdown():
 
 
 def test_outbound_queue_is_bounded_without_a_reader():
-    m = api()
     left, right = socket.socketpair()
     stream = left.makefile("rwb", buffering=0)
     channel = m.FramedChannel(stream, stream)
@@ -67,7 +60,6 @@ def test_inbound_flood_fails_with_bounded_storage():
     from simulatte.execution.protocol import MAGIC, encode_message
     from simulatte.execution.transport import envelope
 
-    m = api()
     left, right = socket.socketpair()
     stream = left.makefile("rwb", buffering=0)
     channel = m.FramedChannel(stream, stream)
@@ -94,7 +86,6 @@ def test_inbound_flood_fails_with_bounded_storage():
 
 
 def test_control_queue_and_drain_deadline_stay_bounded():
-    m = api()
     left, right = socket.socketpair()
     stream = left.makefile("rwb", buffering=0)
     channel = m.FramedChannel(stream, stream)
@@ -127,7 +118,6 @@ def test_control_queue_and_drain_deadline_stay_bounded():
 def test_writer_refuses_zero_progress():
     from types import SimpleNamespace
 
-    m = api()
     channel = object.__new__(m.FramedChannel)
     channel.writer = SimpleNamespace(write=lambda _: 0)
     with pytest.raises(OSError, match="progress"):
@@ -137,7 +127,6 @@ def test_writer_refuses_zero_progress():
 def test_local_heartbeat_deadline_caps_receive_wait(monkeypatch):
     from types import SimpleNamespace
 
-    m = api()
     clock = [4.0]
     monkeypatch.setattr(m.time, "monotonic", lambda: clock[0])
     transport = object.__new__(m.LocalTransport)
@@ -149,7 +138,6 @@ def test_local_heartbeat_deadline_caps_receive_wait(monkeypatch):
 
 
 def test_failed_worker_start_preserves_bounded_stderr(tmp_path):
-    m = api()
     transport = m.LocalTransport.start(tmp_path)
     try:
         with pytest.raises(OSError):
@@ -164,7 +152,6 @@ def test_close_tolerates_worker_surviving_kill():
     import subprocess
     from types import SimpleNamespace
 
-    m = api()
     transport = object.__new__(m.LocalTransport)
     calls = []
 

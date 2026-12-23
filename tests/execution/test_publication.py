@@ -3,31 +3,24 @@
 from __future__ import annotations
 
 import hashlib
-import importlib
-import importlib.util
 import os
 from dataclasses import asdict, replace
 
 import pytest
 
 from simulatte import Environment, Trace, TraceRecorder
+from simulatte.execution import publication as m
 from simulatte.execution import schema
 from simulatte.execution.protocol import MAX_FRAGMENT
 from simulatte.execution.receipts import SegmentReceiver
+from simulatte.execution.store import RunStore
 from simulatte.stopping import Horizon, execute_until
 from tests.execution.test_receipts import descriptor
 from tests.execution.test_schema import request
-from tests.execution.test_store import api as store_api
-
-
-def api():
-    assert importlib.util.find_spec("simulatte.execution.publication"), "result publication missing"
-    return importlib.import_module("simulatte.execution.publication")
 
 
 def prepared(tmp_path, *, level="full", transform=None, build=None, finalize=True, managed=True, wrong_identity=False):
-    m = api()
-    store = store_api().RunStore.open(tmp_path / ".simulatte")
+    store = RunStore.open(tmp_path / ".simulatte")
     requested = request(schema, seed=42, level=level, parameters={}, kpis=(), stopping=Horizon(1).to_dict())
     key = store.assign(requested, store.create_revision({"source": "a"}))
     env = Environment(seed=42)
@@ -75,7 +68,6 @@ def prepared(tmp_path, *, level="full", transform=None, build=None, finalize=Tru
 
 @pytest.mark.parametrize("level", ["full", "kpi"])
 def test_verified_result_becomes_visible_only_after_index_commit(tmp_path, level):
-    m = api()
     store, key, proposal, receiver = prepared(tmp_path, level=level)
     with store:
         stages = []
@@ -100,7 +92,6 @@ def test_verified_result_becomes_visible_only_after_index_commit(tmp_path, level
 
 @pytest.mark.parametrize("changed", ["trace", "fingerprint", "manifest"])
 def test_proposal_mismatch_never_publishes(tmp_path, changed):
-    m = api()
     store, key, proposal, _ = prepared(tmp_path)
     if changed == "trace":
         proposal = replace(proposal, trace_sha256="0" * 64)
@@ -117,7 +108,6 @@ def test_proposal_mismatch_never_publishes(tmp_path, changed):
 
 @pytest.mark.parametrize("stage", ["verified", "staged", "renamed", "before_commit"])
 def test_revoke_during_finalization_cannot_publish(tmp_path, stage):
-    m = api()
     store, key, proposal, _ = prepared(tmp_path)
     with store:
 
@@ -144,7 +134,6 @@ def test_crc_valid_but_semantically_wrong_trace_is_rejected(tmp_path):
 
         return _rewrite_footer(data, replace_digest)
 
-    m = api()
     store, key, proposal, _ = prepared(tmp_path, transform=corrupt)
     with store:
         with pytest.raises(ValueError, match="semantic"):
@@ -154,7 +143,6 @@ def test_crc_valid_but_semantically_wrong_trace_is_rejected(tmp_path):
 
 
 def test_artifacts_are_assembled_and_indexed_including_empty_files(tmp_path):
-    m = api()
     store, key, proposal, receiver = prepared(tmp_path, finalize=False)
     with store:
         data = b"output bytes"
@@ -187,14 +175,14 @@ def test_process_crash_never_adopts_an_unindexed_result(tmp_path, stage, crash):
 from pathlib import Path
 from dataclasses import asdict
 import json,os,signal,sys
-from tests.execution.test_publication import prepared,api
+from simulatte.execution import publication as m
+from tests.execution.test_publication import prepared
 root=Path(sys.argv[1]); stage=sys.argv[2]
 def crash():
     if sys.argv[3] == "sigkill": os.kill(os.getpid(), signal.SIGKILL)
     os._exit(83)
 store,key,proposal,_=prepared(root)
 (root/'key.json').write_text(json.dumps(asdict(key)))
-m=api()
 def checkpoint(at):
     if at==stage: crash()
     if at=='before_commit' and stage=='in_transaction':
@@ -215,7 +203,7 @@ m.publish(store,key,proposal,checkpoint=checkpoint)
     )
     assert result.returncode == (-9 if crash == "sigkill" else 83), result.stderr
     key = schema.AttemptKey(**json.loads((tmp_path / "key.json").read_text()))
-    with store_api().RunStore.open(tmp_path / ".simulatte") as store:
+    with RunStore.open(tmp_path / ".simulatte") as store:
         if stage == "committed":
             published = store.result(key.attempt_id)
             assert Trace.open(published.path / "run.simtrace").verify() is True
@@ -261,7 +249,6 @@ def test_disk_failures_never_index_a_result_and_recover(tmp_path, monkeypatch, f
     import errno
     import sqlite3
 
-    m = api()
     store, key, proposal, _ = prepared(tmp_path)
     with store:
 
@@ -303,7 +290,6 @@ def test_disk_failures_never_index_a_result_and_recover(tmp_path, monkeypatch, f
 def test_invalid_staged_result_fails_verification(tmp_path, failure):
     from tests.core.test_trace_reader import _rewrite_footer
 
-    m = api()
     transform = (
         (lambda data: _rewrite_footer(data, lambda body: body.update(outcome="cancelled")))
         if failure == "outcome"
@@ -349,7 +335,6 @@ def test_kpi_scalars_are_indexed_with_the_verified_result(tmp_path):
     from simulatte.execution.store import _read
     from tests.core.test_kpi import _desk_system
 
-    m = api()
     store, key, proposal, _ = prepared(tmp_path, build=lambda env: _desk_system(env, jobs=[(0.0, 0.5)]))
     with store:
         m.publish(store, key, proposal)
@@ -361,7 +346,6 @@ def test_kpi_scalars_are_indexed_with_the_verified_result(tmp_path):
 
 @pytest.mark.parametrize("failure", ["phase", "no_trace", "staging_exists", "result_exists"])
 def test_incomplete_or_preexisting_publication_is_refused(tmp_path, failure):
-    m = api()
     store, key, proposal, receiver = prepared(tmp_path)
     with store:
         if failure == "phase":
@@ -392,7 +376,6 @@ def test_trace_policy_cannot_disagree_with_execution_request(tmp_path):
 
         return _rewrite_footer(data, update)
 
-    m = api()
     store, key, proposal, _ = prepared(tmp_path, transform=change_policy)
     with store:
         with pytest.raises(ValueError, match="requested stopping_policy"):
@@ -400,7 +383,6 @@ def test_trace_policy_cannot_disagree_with_execution_request(tmp_path):
 
 
 def test_publication_joins_many_segments_of_one_stream(tmp_path):
-    m = api()
     store, key, proposal, receiver = prepared(tmp_path, finalize=False)
     with store:
         for offset in range(130):
@@ -440,6 +422,6 @@ def test_execution_provenance_is_bound_to_published_result(tmp_path, failure):
                 proposal, resolved_manifest=replace(proposal.resolved_manifest, runtime={"different": True})
             )
         with pytest.raises(ValueError, match="execution"):
-            api().publish(store, key, proposal)
+            m.publish(store, key, proposal)
         with pytest.raises(KeyError):
             store.result(key.attempt_id)

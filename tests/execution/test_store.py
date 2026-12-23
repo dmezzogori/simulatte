@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
-import importlib.util
 import mmap
 import shutil
 import sqlite3
@@ -12,16 +10,11 @@ from contextlib import closing
 import pytest
 
 from simulatte.execution import schema
+from simulatte.execution import store as m
 from tests.execution.test_schema import request
 
 
-def api():
-    assert importlib.util.find_spec("simulatte.execution.store"), "run store missing"
-    return importlib.import_module("simulatte.execution.store")
-
-
 def test_store_initialization_ownership_and_reopen(tmp_path):
-    m = api()
     root = tmp_path / ".simulatte"
     with m.RunStore.open(root) as store:
         assert store.schema_version == 2
@@ -36,7 +29,6 @@ def test_store_initialization_ownership_and_reopen(tmp_path):
 
 
 def test_revisions_are_monotonic_even_for_identical_inputs(tmp_path):
-    m = api()
     with m.RunStore.open(tmp_path / ".simulatte") as store:
         first = store.create_revision({"source": "a"})
         second = store.create_revision({"source": "b"}, expected=first)
@@ -51,7 +43,6 @@ def test_revisions_are_monotonic_even_for_identical_inputs(tmp_path):
 
 
 def test_new_assignment_atomically_supersedes_old_and_preserves_requests(tmp_path):
-    m = api()
     with m.RunStore.open(tmp_path / ".simulatte") as store:
         revision = store.create_revision({"source": "a"})
         requested = request(schema)
@@ -74,7 +65,6 @@ def test_new_assignment_atomically_supersedes_old_and_preserves_requests(tmp_pat
 
 
 def test_recovery_marks_orphaned_attempt_lost_and_removes_unindexed_data(tmp_path):
-    m = api()
     root = tmp_path / ".simulatte"
     with m.RunStore.open(root) as store:
         key = store.assign(request(schema), store.create_revision({"source": "a"}))
@@ -92,7 +82,6 @@ def test_recovery_marks_orphaned_attempt_lost_and_removes_unindexed_data(tmp_pat
 
 
 def test_unknown_schema_is_refused_without_recovery_or_modification(tmp_path):
-    m = api()
     root = tmp_path / ".simulatte"
     with m.RunStore.open(root):
         pass
@@ -111,7 +100,6 @@ def test_actual_owner_death_releases_lock(tmp_path):
     import subprocess
     import sys
 
-    m = api()
     root = tmp_path / ".simulatte"
     process = subprocess.Popen(
         [
@@ -150,7 +138,6 @@ def test_actual_owner_death_releases_lock(tmp_path):
 
 
 def test_windows_recovery_ignores_stale_mapped_shm_and_preserves_wal(tmp_path, monkeypatch):
-    m = api()
     source = tmp_path / "source"
     root = tmp_path / ".simulatte"
     root.mkdir()
@@ -176,7 +163,6 @@ def test_windows_recovery_ignores_stale_mapped_shm_and_preserves_wal(tmp_path, m
 
 
 def test_failed_schema_creation_rolls_back_atomically(tmp_path, monkeypatch):
-    m = api()
     root = tmp_path / ".simulatte"
     with monkeypatch.context() as patch:
         patch.setattr(m, "_DDL", (*m._DDL, "this is invalid SQL"))
@@ -190,7 +176,6 @@ def test_failed_schema_creation_rolls_back_atomically(tmp_path, monkeypatch):
 
 
 def test_invalid_transitions_and_keys_do_not_mutate_current_attempt(tmp_path):
-    m = api()
     with m.RunStore.open(tmp_path / ".simulatte") as store:
         assert store.current_revision() is None
         old = store.create_revision({"value": 1})
@@ -221,7 +206,6 @@ def test_invalid_transitions_and_keys_do_not_mutate_current_attempt(tmp_path):
 
 @pytest.mark.parametrize("name", ["coordinator.lock", "index.sqlite", "staging", "results", "snapshots"])
 def test_store_does_not_follow_reserved_symlinks(tmp_path, name):
-    m = api()
     root = tmp_path / ".simulatte"
     root.mkdir()
     outside = tmp_path / "outside"
@@ -236,7 +220,6 @@ def test_windows_lock_api_locks_and_unlocks_same_byte(tmp_path, monkeypatch):
     import sys
     from types import SimpleNamespace
 
-    m = api()
     calls = []
     with (tmp_path / "lock").open("w+b") as file:
         file.write(b"abc")
@@ -259,7 +242,6 @@ def test_windows_lock_api_locks_and_unlocks_same_byte(tmp_path, monkeypatch):
 def test_lock_fdopen_failure_does_not_leak_descriptor(tmp_path, monkeypatch):
     import os
 
-    m = api()
     descriptors = []
 
     def fail(fd, *args, **kwargs):
@@ -274,7 +256,6 @@ def test_lock_fdopen_failure_does_not_leak_descriptor(tmp_path, monkeypatch):
 
 
 def test_recovery_unlinks_orphan_symlink_without_following_it(tmp_path):
-    m = api()
     root = tmp_path / "nested" / ".simulatte"
     with m.RunStore.open(root):
         pass
@@ -292,7 +273,6 @@ def test_recovery_unlinks_orphan_symlink_without_following_it(tmp_path):
 
 
 def test_failed_assignment_transaction_does_not_supersede_previous(tmp_path):
-    m = api()
     with m.RunStore.open(tmp_path / ".simulatte") as store:
         revision = store.create_revision({})
         first = store.assign(request(schema), revision)
@@ -308,7 +288,6 @@ def test_failed_assignment_transaction_does_not_supersede_previous(tmp_path):
 
 
 def test_recovery_removes_read_only_detached_snapshot_directories(tmp_path):
-    m = api()
     root = tmp_path / ".simulatte"
     with m.RunStore.open(root):
         snapshot = root / "staging" / "orphan" / "snapshot"

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib
-import importlib.util
 import json
 import subprocess
 from pathlib import Path
@@ -11,6 +10,7 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
+from simulatte import experiments as m
 from simulatte.execution.schema import ExecutionRequest, Revision, content_id, request_id
 from simulatte.execution.snapshot import ProjectSpec, Snapshot, SourceSnapshot, capture_source, discover_project
 from simulatte.layout.identity import layout_hash
@@ -45,13 +45,8 @@ UV = {
 LOCAL = {"facts": {"implementation": "CPython"}, "dependencies_hash": "d" * 64, "trusted_runtime_hash": "e" * 64}
 
 
-def api():
-    assert importlib.util.find_spec("simulatte.experiments"), "experiments package missing"
-    return importlib.import_module("simulatte.experiments")
-
-
 def schema_document():
-    path = Path(api().__file__).parent / "schema" / "experiment-v1.schema.json"
+    path = Path(m.__file__).parent / "schema" / "experiment-v1.schema.json"
     return json.loads(path.read_text())
 
 
@@ -115,7 +110,6 @@ def expand(m, experiment, base, layouts=None, kinds=None):
 
 
 def test_grid_order_and_labels_follow_sorted_parameter_names(tmp_path):
-    m = api()
     experiment = m.Experiment.from_dict(definition())
     run = expand(m, experiment, prepared(tmp_path))
     assert [c.label for c in run.configurations] == [
@@ -146,7 +140,6 @@ def test_grid_order_and_labels_follow_sorted_parameter_names(tmp_path):
 
 
 def test_label_formats_booleans_floats_and_enum_member_names(tmp_path):
-    m = api()
     grid = {"fast": [True, False], "rate": [0.1, 2], "rule": ["EDD"]}
     run = expand(m, m.Experiment.from_dict(definition(configurations={"grid": grid})), prepared(tmp_path))
     assert [c.label for c in run.configurations] == [
@@ -160,7 +153,6 @@ def test_label_formats_booleans_floats_and_enum_member_names(tmp_path):
 
 
 def test_explicit_labels_and_layout_variants(tmp_path):
-    m = api()
     experiment = m.Experiment.from_dict(
         definition(
             configurations={
@@ -213,13 +205,11 @@ def test_explicit_labels_and_layout_variants(tmp_path):
     ],
 )
 def test_parameters_are_validated_against_the_model_schema(tmp_path, configurations):
-    m = api()
     with pytest.raises(ValueError):
         expand(m, m.Experiment.from_dict(definition(configurations=configurations)), prepared(tmp_path))
 
 
 def test_model_and_runtime_kinds_must_match_the_preparation(tmp_path):
-    m = api()
     base = prepared(tmp_path)
     with pytest.raises(ValueError, match="model"):
         expand(m, m.Experiment.from_dict(definition(model="other.py:build")), base)
@@ -253,13 +243,11 @@ def test_model_and_runtime_kinds_must_match_the_preparation(tmp_path):
     ],
 )
 def test_product_limits_are_validation_errors(changes, message):
-    m = api()
     with pytest.raises(ValueError, match=message):
         m.Experiment.from_dict(definition(**changes))
 
 
 def test_largest_seed_and_limits_inside_bounds_are_accepted():
-    m = api()
     last = m.Experiment.from_dict(definition(replications={"count": 1, "base_seed": str(2**63 - 1)}))
     assert last.replications.base_seed == 2**63 - 1
     assert last.to_dict()["replications"] == {"count": 1, "base_seed": str(2**63 - 1)}
@@ -313,13 +301,11 @@ def test_largest_seed_and_limits_inside_bounds_are_accepted():
     ],
 )
 def test_invalid_definitions_are_rejected(changes):
-    m = api()
     with pytest.raises(ValueError):
         m.Experiment.from_dict(definition(**changes))
 
 
 def test_python_api_rejects_invalid_parts():
-    m = api()
     replications, grid = m.Replications(1), m.Grid({"servers": [1]})
     for kwargs in (
         {"replications": 3},
@@ -340,7 +326,6 @@ def test_python_api_rejects_invalid_parts():
 
 
 def test_definition_roundtrip_identity_and_python_api(tmp_path, monkeypatch):
-    m = api()
     experiment = m.Experiment.from_dict(DESIGN_EXAMPLE)
     assert experiment.to_dict() == DESIGN_EXAMPLE
     assert m.Experiment.from_dict(experiment.to_dict()) == experiment
@@ -395,7 +380,6 @@ def test_definition_roundtrip_identity_and_python_api(tmp_path, monkeypatch):
 
 
 def test_json_schema_validates_the_design_example_and_rejects_unknown_keys():
-    m = api()
     schema = schema_document()
     Draft202012Validator.check_schema(schema)
     validator = Draft202012Validator(schema)
@@ -412,7 +396,6 @@ def test_json_schema_validates_the_design_example_and_rejects_unknown_keys():
 
 
 def test_seeds_are_base_plus_index_shared_by_every_configuration(tmp_path):
-    m = api()
     base = prepared(tmp_path)
     run = expand(m, m.Experiment.from_dict(definition()), base, kinds={"local": base.runtime, "uv": UV})
     assert len(run.requests) == 4 * 3 * 2
@@ -441,7 +424,6 @@ def test_seeds_are_base_plus_index_shared_by_every_configuration(tmp_path):
 def test_local_requests_keep_coordinator_identity_and_uv_differs(tmp_path):
     from simulatte.execution.coordinator import Coordinator
 
-    m = api()
     base = prepared(tmp_path)
     stopping = Horizon(60, 0).to_dict()
     experiment = m.Experiment.from_dict(definition(stopping=stopping, kpis=["shop/wip"]))
@@ -468,7 +450,6 @@ def test_local_requests_keep_coordinator_identity_and_uv_differs(tmp_path):
 
 
 def test_experiment_type_is_derived_from_the_stopping_policy():
-    m = api()
     assert m.experiment_type(Horizon(100, 10)) == "steady_state"
     assert m.experiment_type(Horizon(100, 0)) == "terminating_horizon"
     assert m.experiment_type(FinitePopulation(arrivals=50, safety_limit=1000)) == "terminating_finite"
@@ -509,7 +490,6 @@ def test_run_id_is_stable_across_separate_preparations(tmp_path):
     from simulatte.execution.coordinator import Coordinator
     from tests.execution.test_coordinator import project
 
-    m = api()
     spec = project(tmp_path)
     experiment = m.Experiment.from_dict(
         definition(configurations={"grid": {"n": [1, 2]}}, replications={"count": 2, "base_seed": 7})
