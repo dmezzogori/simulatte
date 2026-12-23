@@ -106,10 +106,10 @@ for name, with_rule in {"immediate": False, "your rule": True}.items():
 ```text
 release      makespan   tardy  tardiness  jobs on floor
 immediate       19.87   11.3%       1.77          30.52
-your rule       19.88   13.6%       1.61          19.48
+your rule       19.87   13.1%       1.49          15.94
 ```
 
-The rule takes a third of the jobs off the floor and leaves the makespan where it was: the waiting has moved to
+The rule takes about half of the jobs off the floor and leaves the makespan where it was: the waiting has moved to
 the pool. A rule earns more than that when it also chooses which job to release, as the library's policies do.
 
 ## See also

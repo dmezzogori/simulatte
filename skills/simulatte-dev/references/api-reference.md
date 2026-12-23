@@ -712,9 +712,11 @@ build_starvation_avoidance_system(
 ) -> BuiltSystem[None]  # (psp, servers, shopfloor, router, None)
 ```
 
-Minimal pull system: jobs wait in the PSP and are released only by
-`starvation_avoidance` (wired on `psp.on_arrival`) — a job is released the moment
-its first server is idle. Useful as a liveness-only baseline.
+Minimal pull system: a job leaves the PSP only to feed an idle first server. An
+arriving job whose first server is idle is released at once
+(`starvation_avoidance`, wired on `psp.on_arrival`), and a server that finishes an
+operation with an empty queue gets the oldest PSP job that starts on it. Useful as
+a liveness-only baseline.
 
 ### Benchmark shop environments (PJS / GFS / PFS)
 

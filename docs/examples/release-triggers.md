@@ -133,7 +133,7 @@ python gallery_release_triggers.py
 ```text
 rule         makespan   tardy  tardiness  jobs on floor  throughput
 immediate       17.79    6.3%       0.38          26.10       1.503
-starvation      17.07    7.0%       0.62          16.01       1.492
+starvation      17.60   10.1%       0.95          11.09       1.495
 periodic        23.51   13.9%       0.98          27.50       1.501
 ```
 
@@ -145,8 +145,8 @@ time from a job's arrival to its completion, `tardy` the share of jobs completed
 the number of jobs completed per time unit. The three runs have the same arrivals, processing times and due dates,
 so the differences come from the moment of release.
 
-- **The starvation rule empties the floor and not the makespan.** The floor holds 16.01 jobs against 26.10, and
-  a job still takes 17.07 time units against 17.79: the wait has moved from the floor to the pool.
+- **The starvation rule empties the floor and not the makespan.** The floor holds 11.09 jobs against 26.10, and
+  a job still takes 17.60 time units against 17.79: the wait has moved from the floor to the pool.
 - **The periodic rule is the worst of the three**: a makespan of 23.51 and 13.9 % of jobs tardy. Jobs that
   arrive between two checks wait, and then enter the floor together, so the floor is no emptier.
 
