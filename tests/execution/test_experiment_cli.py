@@ -146,8 +146,9 @@ def test_interrupt_and_invalid_invocations(tmp_path, capsys):
     assert envelope(capsys)["status"] == "validation_failed"
     assert main(["experiment", "run", str(path), "--project", root, "--local-slots", "0", "--json"]) == 2
     assert envelope(capsys)["status"] == "validation_failed"
-    assert main(["experiment", "delete", "0" * 64, "--project", root]) == 2
-    assert "0" * 64 in capsys.readouterr().err
+    for action in ("status", "results", "resume", "cancel", "delete"):
+        assert main(["experiment", action, "0" * 64, "--project", root]) == 2
+        assert f"No experiment run {'0' * 64} in the run store of" in capsys.readouterr().err
     with RunStore.open(spec.root / ".simulatte"):
         assert main(["experiment", "status", "--project", root, "--json"]) == 1
         assert envelope(capsys)["status"] == "failed"

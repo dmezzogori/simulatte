@@ -526,6 +526,11 @@ def experiment(args):
             envelope = {"status": "paused", "run_id": run_id, "message": message}
         elif isinstance(error, ExecutionFailure):
             envelope["run_id"] = run_id
+        elif isinstance(error, KeyError) and args.action != "run" and error.args == (args.run_id,):
+            envelope["message"] = (
+                f"No experiment run {args.run_id} in the run store of {_store_root(args)}; "
+                "simulatte experiment status lists the runs"
+            )
         elif code == 2 and type(getattr(error, "code", None)) is str:
             envelope["code"] = getattr(error, "code")  # PreflightError: missing_lock, incompatible_simulatte...
     finally:
