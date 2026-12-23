@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import sqlite3
 import threading
 import time
 from types import SimpleNamespace
@@ -563,6 +564,53 @@ def test_experiment_notifications_coalesce_per_run_and_workers_state():
         ("workers_state", {"slots": [2]}),
         ("experiment_state", {"run_id": "a", "status": "running"}),
         ("experiment_state", {"run_id": "a", "status": "completed"}),
+    ]
+
+
+def test_an_event_that_cannot_be_passed_on_is_reported_and_the_next_ones_arrive(monkeypatch):
+    def event(kind, **body):
+        return {"type": kind, "key": None, "body": body}
+
+    async def run():
+        batches = [
+            [event("experiment_state", run_id="a"), event("experiments_changed", paths=["one.experiment.json"])],
+            [event("experiment_state", run_id="b")],
+            [event("experiments_changed", paths=["two.experiment.json"])],
+        ]
+        server = object.__new__(StudioServer)
+        server.coordinator = SimpleNamespace(
+            events=lambda: batches.pop(0) if batches else [], store=SimpleNamespace(current_revision=lambda: None)
+        )
+
+        def locked(*_):
+            raise sqlite3.OperationalError("database is locked")
+
+        async def state():
+            return {"runs": []}
+
+        monkeypatch.setattr(server, "_run_state", locked)
+        monkeypatch.setattr(server, "state", state)
+        server.hub = ConnectionHub(None, None, None)
+        peer = Peer(None)
+        server.hub.connections.add(peer)
+        pumping = asyncio.create_task(server._pump())
+        try:
+            messages = []
+            while not messages or messages[-1]["body"] != {"paths": ["two.experiment.json"]}:
+                messages.append(json.loads(await asyncio.wait_for(peer.outbox.get(), 10)))
+        finally:
+            pumping.cancel()
+            await asyncio.gather(pumping, return_exceptions=True)
+        return [(item["type"], item["body"]) for item in messages]
+
+    failure = ("error", {"kind": "studio", "message": "OperationalError: database is locked"})
+    assert asyncio.run(run()) == [
+        failure,
+        ("experiments_changed", {"paths": ["one.experiment.json"]}),
+        ("state", {"runs": []}),
+        failure,
+        ("state", {"runs": []}),
+        ("experiments_changed", {"paths": ["two.experiment.json"]}),
     ]
 
 

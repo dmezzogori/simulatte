@@ -402,6 +402,25 @@ def test_experiment_files_and_layout_variants_form_their_own_change_class(tmp_pa
     assert watcher.check() is None
 
 
+def test_an_experiment_change_names_its_files_whatever_paths_were_notified(tmp_path):
+    m = api()
+    project(tmp_path)
+    (tmp_path / "pyproject.toml").write_text('[tool.simulatte.bundle]\ninclude=["plant.py", "*.experiment.json"]\n')
+    for name in ("edited", "removed", "same"):
+        (tmp_path / f"{name}.experiment.json").write_text("{}")
+    watcher = m.ProjectWatcher(discover_project(tmp_path / "plant.py", tmp_path))
+    watcher.check()
+    (tmp_path / "edited.experiment.json").write_text('{"edited": true}')
+    (tmp_path / "added.experiment.json").write_text("{}")
+    (tmp_path / "removed.experiment.json").unlink()
+    # A scan can run after an edit and before its notification: the path then arrives with nothing left to report.
+    change = watcher.check([tmp_path / "same.experiment.json"], rescan=True)
+    assert change.experiments == ("added.experiment.json", "edited.experiment.json", "removed.experiment.json")
+    assert watcher.check([tmp_path / "edited.experiment.json"]) is None
+    (tmp_path / "plant.py").write_text("changed")
+    assert watcher.check().experiments == ()
+
+
 def test_captured_baseline_keeps_the_observed_experiment_state(tmp_path):
     from dataclasses import replace
 

@@ -49,11 +49,15 @@ class ProjectSession:
             self._cancel_work()
             if coordinator._fatal is not None:
                 return None
+            observed = None
+            if change.state is not None:
+                observed = asdict(change.state)
+                del observed["experiments"]  # Their hash is recorded.
             try:
                 return coordinator.store.create_revision(
                     {
                         "preparing": True,
-                        "observed": None if change.state is None else asdict(change.state),
+                        "observed": observed,
                         "error": change.error,
                     },
                     revoke_active=True,

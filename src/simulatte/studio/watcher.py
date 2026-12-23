@@ -18,6 +18,7 @@ from itertools import chain
 from simulatte.execution.hashing import canonical_hash
 from simulatte.execution.schema import _hash
 from simulatte.execution.snapshot import (
+    Entry,
     ProjectSpec,
     _RESERVED,
     _copy,
@@ -39,6 +40,8 @@ class ProjectState:
     # Experiment files and layout variants: not execution state, so not compared;
     # None when only captured bytes are known.
     experiments_hash: str | None = field(default=None, compare=False)
+    # The entries behind that hash, to tell which files changed.
+    experiments: frozenset[Entry] = field(default=frozenset(), compare=False, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +52,9 @@ class InputChange:
     rescan: bool = False
     error: str | None = None
     permission_denied: bool = False
+    # Experiment files and layout variants added, edited or removed, by their content and not by ``paths``: a scan
+    # can run after an edit and before its notification.
+    experiments: tuple[str, ...] = ()
 
 
 def captured_state(snapshot, *, layout_hash):
@@ -133,7 +139,9 @@ class ProjectWatcher:
             self.inputs = values
             if baseline is not None:
                 if baseline.experiments_hash is None and self._last is not None:
-                    baseline = replace(baseline, experiments_hash=self._last.experiments_hash)
+                    baseline = replace(
+                        baseline, experiments_hash=self._last.experiments_hash, experiments=self._last.experiments
+                    )
                 self._last, self._error = baseline, None
             self._generation += 1
             self._watch_stop.set()
@@ -168,9 +176,7 @@ class ProjectWatcher:
             entry = _copy(project.root, name, None, remaining)
             remaining -= entry.size
             target.append(entry.to_dict())
-        experiments = [
-            _copy(project.root, name, None, project.max_bytes).to_dict() for name in non_source_members(project)
-        ]
+        experiments = [_copy(project.root, name, None, project.max_bytes) for name in non_source_members(project)]
         layout = project.root / project.layout
         if not layout.resolve().is_relative_to(project.root):
             raise ValueError("Layout escapes project root")
@@ -182,7 +188,8 @@ class ProjectWatcher:
             canonical_hash("inputs-manifest-v1", data),
             _file_hash(layout, optional=True),
             canonical_hash("watch-config-v1", configuration),
-            canonical_hash("watch-experiments-v1", experiments),
+            canonical_hash("watch-experiments-v1", [entry.to_dict() for entry in experiments]),
+            frozenset(experiments),
         )
 
     def check(self, paths=(), *, rescan=False):
@@ -233,7 +240,11 @@ class ProjectWatcher:
             self._last, self._error = state, None
         if not changed and not recovered:
             return None
-        return InputChange(state, changed, tuple(bounded), rescan)
+        edited = set()
+        if "experiments" in changed:
+            before = frozenset() if previous is None else previous.experiments
+            edited = {entry.path for entry in before ^ state.experiments}
+        return InputChange(state, changed, tuple(bounded), rescan, experiments=tuple(sorted(edited)))
 
     async def events(self):
         if self._stop.is_set():
