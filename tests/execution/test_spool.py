@@ -2,19 +2,13 @@
 
 from __future__ import annotations
 
-import importlib
-import importlib.util
 import threading
 import time
 
 import pytest
 
+from simulatte.execution import spool as m
 from simulatte.execution.control import Cancelled, Control
-
-
-def api():
-    assert importlib.util.find_spec("simulatte.execution.spool"), "bounded spool missing"
-    return importlib.import_module("simulatte.execution.spool")
 
 
 def sink_for(spool):
@@ -31,7 +25,6 @@ def blocked(spool):
 
 
 def test_commits_are_immutable_and_a_segment_is_acknowledged_once(tmp_path):
-    m = api()
     spool = m.Spool(tmp_path / "spool")
     sink = sink_for(spool)
     sink.write(b"abc")
@@ -55,7 +48,6 @@ def test_commits_are_immutable_and_a_segment_is_acknowledged_once(tmp_path):
 
 
 def test_pending_reservation_counts_and_ack_unblocks_writer(tmp_path):
-    m = api()
     spool = m.Spool(tmp_path / "spool", max_bytes=12, max_files=2, max_segment_bytes=8)
     sink = sink_for(spool)
     sink.write(b"a" * 8)
@@ -78,7 +70,6 @@ def test_pending_reservation_counts_and_ack_unblocks_writer(tmp_path):
 
 @pytest.mark.parametrize("cause", ["cancel", "no_ack"])
 def test_blocked_spool_can_cancel_or_expire_without_more_credit(tmp_path, cause):
-    m = api()
     clock = [0.0]
     control = Control()
     spool = m.Spool(
@@ -111,7 +102,6 @@ def test_blocked_spool_can_cancel_or_expire_without_more_credit(tmp_path, cause)
 
 
 def test_oversize_and_out_of_order_ack_fail_without_reclaim(tmp_path):
-    m = api()
     spool = m.Spool(tmp_path / "spool", max_bytes=16, max_segment_bytes=8)
     sink = sink_for(spool)
     with pytest.raises(ValueError, match="segment"):
@@ -132,7 +122,6 @@ def test_oversize_and_out_of_order_ack_fail_without_reclaim(tmp_path):
 
 
 def test_preallocated_reservation_cannot_grow_past_segment_limit(tmp_path):
-    m = api()
     spool = m.Spool(tmp_path / "spool", max_segment_bytes=3)
     reservation = spool.reserve(3)
     reservation.write(b"a")
@@ -146,7 +135,6 @@ def test_preallocated_reservation_cannot_grow_past_segment_limit(tmp_path):
 def test_failed_publication_leaves_no_visible_or_unaccounted_segment(tmp_path, monkeypatch, failure):
     import errno
 
-    m = api()
     spool = m.Spool(tmp_path / "spool")
     sink = sink_for(spool)
 
@@ -172,7 +160,6 @@ def test_failed_publication_leaves_no_visible_or_unaccounted_segment(tmp_path, m
 
 
 def test_commit_validation_releases_sink_reservation(tmp_path):
-    m = api()
     from simulatte.trace.sink import SegmentSink
 
     spool = m.Spool(tmp_path / "spool")
@@ -187,7 +174,6 @@ def test_commit_validation_releases_sink_reservation(tmp_path):
 def test_failed_fdopen_closes_descriptor_and_removes_temporary_file(tmp_path, monkeypatch):
     import os
 
-    m = api()
     spool = m.Spool(tmp_path / "spool")
     descriptors = []
 
@@ -207,7 +193,7 @@ def test_failed_fdopen_closes_descriptor_and_removes_temporary_file(tmp_path, mo
 def test_failed_cleanup_retains_quota_until_retry(tmp_path, monkeypatch):
     from pathlib import Path
 
-    spool = api().Spool(tmp_path / "spool")
+    spool = m.Spool(tmp_path / "spool")
     sink = sink_for(spool)
     sink.write(b"abc")
     unlink = Path.unlink
@@ -229,7 +215,7 @@ def test_failed_cleanup_retains_quota_until_retry(tmp_path, monkeypatch):
 def test_ack_delete_failure_does_not_reclaim_or_advance(tmp_path, monkeypatch):
     from pathlib import Path
 
-    spool = api().Spool(tmp_path / "spool")
+    spool = m.Spool(tmp_path / "spool")
     sink = sink_for(spool)
     sink.write(b"abc")
     segment = sink.commit()
@@ -260,12 +246,12 @@ def test_ack_delete_failure_does_not_reclaim_or_advance(tmp_path, monkeypatch):
 def test_invalid_limits_rejected_before_creating_directory(tmp_path, limits):
     root = tmp_path / "spool"
     with pytest.raises(ValueError, match="limit"):
-        api().Spool(root, **limits)
+        m.Spool(root, **limits)
     assert not root.exists()
 
 
 def test_reservation_validation_and_close(tmp_path, monkeypatch):
-    spool = api().Spool(tmp_path / "spool", max_segment_bytes=3)
+    spool = m.Spool(tmp_path / "spool", max_segment_bytes=3)
     for size in (-1, True, 4):
         with pytest.raises(ValueError):
             spool.reserve(size)
@@ -314,7 +300,7 @@ def test_reservation_validation_and_close(tmp_path, monkeypatch):
 
 
 def test_short_write_and_close_error_still_release_storage(tmp_path, monkeypatch):
-    spool = api().Spool(tmp_path / "spool")
+    spool = m.Spool(tmp_path / "spool")
     reservation = spool.reserve()
     monkeypatch.setattr(reservation.file, "write", lambda data: 0)
     with pytest.raises(OSError, match="Incomplete"):
@@ -333,15 +319,15 @@ def test_short_write_and_close_error_still_release_storage(tmp_path, monkeypatch
 
 
 def test_reservation_creation_failure_returns_credit(tmp_path, monkeypatch):
-    spool = api().Spool(tmp_path / "spool")
-    monkeypatch.setattr(api().tempfile, "mkstemp", lambda **k: (_ for _ in ()).throw(OSError("full")))
+    spool = m.Spool(tmp_path / "spool")
+    monkeypatch.setattr(m.tempfile, "mkstemp", lambda **k: (_ for _ in ()).throw(OSError("full")))
     with pytest.raises(OSError):
         spool.reserve(3)
     assert spool.stats()["bytes"] == spool.stats()["files"] == 0
 
 
 def test_sequence_exhaustion_is_fatal_and_cleans_temp(tmp_path):
-    spool = api().Spool(tmp_path / "spool")
+    spool = m.Spool(tmp_path / "spool")
     sink = sink_for(spool)
     sink.write(b"abc")
     spool._sequence = 2**53 - 1
@@ -352,7 +338,7 @@ def test_sequence_exhaustion_is_fatal_and_cleans_temp(tmp_path):
 
 def test_slow_continuing_acks_allow_waits_longer_than_timeout(tmp_path):
     clock = [0.0]
-    spool = api().Spool(tmp_path / "spool", max_files=2, clock=lambda: clock[0])
+    spool = m.Spool(tmp_path / "spool", max_files=2, clock=lambda: clock[0])
     sink = sink_for(spool)
     sink.write(b"one")
     first = sink.commit()
@@ -378,7 +364,7 @@ def test_slow_continuing_acks_allow_waits_longer_than_timeout(tmp_path):
 
 def test_latched_failure_prevents_even_unblocked_reservation(tmp_path):
     control = Control()
-    spool = api().Spool(tmp_path / "spool", control=control)
+    spool = m.Spool(tmp_path / "spool", control=control)
     control.fail(OSError("lost coordinator"))
     with pytest.raises(OSError, match="lost coordinator"):
         spool.reserve()
@@ -388,7 +374,7 @@ def test_latched_failure_prevents_even_unblocked_reservation(tmp_path):
 def test_commit_cleanup_failure_keeps_reservation_for_retry(tmp_path, monkeypatch):
     from pathlib import Path
 
-    spool = api().Spool(tmp_path / "spool")
+    spool = m.Spool(tmp_path / "spool")
     from simulatte.trace.sink import SegmentSink
 
     sink = SegmentSink(spool, stream="")

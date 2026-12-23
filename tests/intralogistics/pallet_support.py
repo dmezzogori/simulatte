@@ -22,7 +22,7 @@ from simulatte.intralogistics.parking import ParkingArea
 from simulatte.intralogistics.sku import SKU
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.layout import Explicit
-from tests.intralogistics.traffic_support import FullReplay
+from tests.intralogistics.traffic_support import FullReplay, Observed
 
 OVER = {"concluded", "revoked"}
 """The states of a mission that ended: a reservation it owns would be orphaned."""
@@ -111,7 +111,7 @@ def builder_type(**changes: Any) -> AGVType:
 
 
 @dataclass
-class FleetWorld:
+class FleetWorld(Observed):
     """A fleet on the five-node line: the environment, the fleet, its vehicles by id, the source ``WH-A`` and the sink
     ``WH-B``, the other holders, areas and stations by name, the canonical nodes, a full replay and the pallet
     invariants."""
@@ -128,30 +128,6 @@ class FleetWorld:
     replay: Any  # a FullReplay, or None for a run without subscribers
     invariants: Any  # PalletInvariants, or None
     log: list[tuple[Any, ...]] = field(default_factory=list)
-
-    def of(self, *types: type[DomainEvent], **match: Any) -> list[Any]:
-        """The events of `types` whose fields equal `match`."""
-        return [
-            event
-            for event in self.replay.events
-            if isinstance(event, types) and all(getattr(event, name, None) == value for name, value in match.items())
-        ]
-
-    def at(self, time: float, action: Callable[[], object]) -> None:
-        """Call `action` at the absolute time `time`, from a process."""
-        env = self.env
-
-        def later() -> Any:
-            yield env.timeout(time - env.now)
-            action()
-
-        env.process(later())
-
-    def states(self, agv: str) -> list[tuple[float, str, str]]:
-        """The state changes of `agv`: ``(time, previous, state)``."""
-        from simulatte.intralogistics.events import AgvStateChanged
-
-        return [(float(e.t), e.previous, e.state) for e in self.of(AgvStateChanged, agv=agv)]
 
 
 def line_world(

@@ -2,16 +2,12 @@
 
 from __future__ import annotations
 
-import importlib
 import importlib.util
 import subprocess
 
 import pytest
 
-
-def api():
-    assert importlib.util.find_spec("simulatte.execution.snapshot"), "snapshot capture is missing"
-    return importlib.import_module("simulatte.execution.snapshot")
+from simulatte.execution import snapshot as m
 
 
 def project(tmp_path):
@@ -25,7 +21,6 @@ def project(tmp_path):
 
 
 def test_capture_inputs_dirty_source_and_detached_materialization(tmp_path):
-    m = api()
     model = project(tmp_path)
     spec = m.discover_project(model)
     source = m.capture_source(spec)
@@ -43,7 +38,6 @@ def test_capture_inputs_dirty_source_and_detached_materialization(tmp_path):
 
 
 def test_archive_and_identity_ignore_mtime_and_listing_order(tmp_path):
-    m = api()
     model = project(tmp_path)
     first = m.capture_source(m.discover_project(model))
     (tmp_path / "helper.py").touch()
@@ -57,7 +51,6 @@ def test_archive_and_identity_ignore_mtime_and_listing_order(tmp_path):
 def test_archive_durability_uses_a_writable_descriptor(tmp_path, monkeypatch):
     from contextlib import contextmanager
 
-    m = api()
     original_open = open
     synced = []
 
@@ -76,7 +69,6 @@ def test_archive_durability_uses_a_writable_descriptor(tmp_path, monkeypatch):
 
 
 def test_git_reads_working_bytes_and_only_explicit_membership(tmp_path):
-    m = api()
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     (tmp_path / "plant.py").write_text("a=1")
     (tmp_path / "ignored.py").write_text("secret")
@@ -94,7 +86,6 @@ def test_git_reads_working_bytes_and_only_explicit_membership(tmp_path):
 
 
 def test_non_git_requires_explicit_include(tmp_path):
-    m = api()
     model = tmp_path / "plant.py"
     model.write_text("pass")
     with pytest.raises(ValueError, match="include"):
@@ -102,7 +93,6 @@ def test_non_git_requires_explicit_include(tmp_path):
 
 
 def test_symlink_escape_fifo_and_case_collision_rejected(tmp_path):
-    m = api()
     model = project(tmp_path)
     spec = m.discover_project(model)
     outside = tmp_path.parent / "outside-sp4.py"
@@ -122,7 +112,6 @@ def test_symlink_escape_fifo_and_case_collision_rejected(tmp_path):
 
 
 def test_internal_symlink_is_materialized_and_tamper_detected(tmp_path):
-    m = api()
     model = project(tmp_path)
     (tmp_path / "alias.py").symlink_to("helper.py")
     source = m.capture_source(m.discover_project(model))
@@ -136,7 +125,6 @@ def test_internal_symlink_is_materialized_and_tamper_detected(tmp_path):
 
 
 def test_limits_and_layout_input_conflict(tmp_path):
-    m = api()
     model = project(tmp_path)
     spec = m.discover_project(model)
     source = m.capture_source(spec)
@@ -153,7 +141,6 @@ def test_limits_and_layout_input_conflict(tmp_path):
 
 
 def test_snapshot_reloads_from_verified_manifest(tmp_path):
-    m = api()
     assert hasattr(m, "load_source"), "durable snapshot loading is missing"
     model = project(tmp_path)
     spec = m.discover_project(model)
@@ -168,7 +155,6 @@ def test_snapshot_reloads_from_verified_manifest(tmp_path):
 
 
 def test_capture_retries_observed_concurrent_edits(tmp_path, monkeypatch):
-    m = api()
     model = project(tmp_path)
     spec = m.discover_project(model)
     copy = m._copy
@@ -190,7 +176,6 @@ def test_capture_retries_observed_concurrent_edits(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("name", ["../escape.py", "/absolute.py", "CON.py", "bad:stream.py", "x\\y.py", "x./file.py"])
 def test_invalid_manifest_paths_fail_without_escape(tmp_path, name):
-    m = api()
     model = project(tmp_path)
     source = m.capture_source(m.discover_project(model))
     with pytest.raises(ValueError):
@@ -198,7 +183,6 @@ def test_invalid_manifest_paths_fail_without_escape(tmp_path, name):
 
 
 def test_editable_runtime_is_frozen_separately(tmp_path):
-    m = api()
     assert hasattr(m, "freeze_runtime"), "trusted runtime freezing is missing"
     package = tmp_path / "editable" / "simulatte"
     package.mkdir(parents=True)
@@ -217,7 +201,6 @@ def test_runtime_identity_covers_the_package_alone_and_the_archive_adds_supervis
 
     from simulatte.execution.hashing import canonical_hash
 
-    m = api()
     package = tmp_path / "editable" / "simulatte"
     package.mkdir(parents=True)
     (package / "__init__.py").write_text("VERSION=1")
@@ -249,7 +232,6 @@ def test_runtime_identity_covers_the_package_alone_and_the_archive_adds_supervis
 def test_supervisor_deps_cache_and_self_check_failures(tmp_path, monkeypatch):
     import subprocess
 
-    m = api()
     package = tmp_path / "editable" / "simulatte"
     (package / "execution").mkdir(parents=True)
     (package / "__init__.py").write_text("VERSION=1")
@@ -278,7 +260,6 @@ def test_supervisor_deps_cache_and_self_check_failures(tmp_path, monkeypatch):
 
 
 def test_supervisor_deps_must_be_installed_packages(tmp_path, monkeypatch):
-    m = api()
     real = importlib.util.find_spec
     monkeypatch.setattr(m.importlib.util, "find_spec", lambda name, *a: None if name == "simpy" else real(name, *a))
     package = tmp_path / "editable" / "simulatte"
@@ -290,7 +271,6 @@ def test_supervisor_deps_must_be_installed_packages(tmp_path, monkeypatch):
 
 
 def test_supervisor_deps_refuse_compiled_modules(tmp_path, monkeypatch):
-    m = api()
     fake = tmp_path / "site" / "simpy"
     fake.mkdir(parents=True)
     (fake / "__init__.py").write_text("")
@@ -324,7 +304,6 @@ def test_supervisor_deps_refuse_compiled_modules(tmp_path, monkeypatch):
     ],
 )
 def test_invalid_project_configuration_fails_preflight(tmp_path, config):
-    m = api()
     model = project(tmp_path)
     (tmp_path / "pyproject.toml").write_text(config)
     with pytest.raises(ValueError):
@@ -332,7 +311,6 @@ def test_invalid_project_configuration_fails_preflight(tmp_path, config):
 
 
 def test_explicit_root_and_src_import_roots(tmp_path):
-    m = api()
     model = project(tmp_path)
     (tmp_path / "src").mkdir()
     assert m.discover_project(model, tmp_path).python_path == (".", "src")
@@ -348,7 +326,6 @@ def test_explicit_root_and_src_import_roots(tmp_path):
 def test_missing_source_and_changed_inputs_do_not_publish(tmp_path):
     from dataclasses import replace
 
-    m = api()
     model = project(tmp_path)
     spec = m.discover_project(model)
     source = m.capture_source(spec)
@@ -374,7 +351,6 @@ def test_missing_source_and_changed_inputs_do_not_publish(tmp_path):
 
 
 def test_deleted_tracked_helper_is_removed_from_membership(tmp_path):
-    m = api()
     model = project(tmp_path)
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True)
@@ -387,7 +363,6 @@ def test_deleted_tracked_helper_is_removed_from_membership(tmp_path):
 def test_loader_rejects_wrong_manifest_schema_and_hash(tmp_path):
     from simulatte._wire import freeze, pack, unpack
 
-    m = api()
     model = project(tmp_path)
     spec = m.discover_project(model)
     source = m.capture_source(spec)
@@ -410,7 +385,6 @@ def test_loader_rejects_wrong_manifest_schema_and_hash(tmp_path):
 
 
 def test_runtime_cache_verification_and_executable_mode(tmp_path):
-    m = api()
     package = tmp_path / "editable" / "simulatte"
     package.mkdir(parents=True)
     (package / "__init__.py").write_text("VERSION=1")
@@ -433,7 +407,6 @@ def test_local_package_roots_use_metadata_without_importing(tmp_path):
     import json
     from types import SimpleNamespace
 
-    m = api()
     root = tmp_path / "project"
     root.mkdir()
     pkg = root / "packages" / "local"
@@ -460,7 +433,6 @@ def test_local_package_roots_use_metadata_without_importing(tmp_path):
 def test_input_capture_rechecks_source_after_copy_and_combined_file_bound(tmp_path, monkeypatch):
     from dataclasses import replace
 
-    m = api()
     source = m.capture_source(m.discover_project(project(tmp_path)))
     (tmp_path / "extra.csv").write_text("2")
     limited = replace(source, project=replace(source.project, max_files=len(source.entries)))
@@ -486,7 +458,6 @@ def test_untrusted_archive_members_are_checked_before_materialization(tmp_path, 
     import tarfile
     from dataclasses import replace
 
-    m = api()
     source = m.capture_source(m.discover_project(project(tmp_path)))
     archive = tmp_path / "bad.tar"
     with tarfile.open(archive, "w") as target:
@@ -515,7 +486,6 @@ def test_untrusted_archive_members_are_checked_before_materialization(tmp_path, 
 
 
 def test_membership_change_retries_and_entry_collision_rejected(tmp_path, monkeypatch):
-    m = api()
     source_spec = m.discover_project(project(tmp_path))
     original = m._copy
     changed = False
@@ -543,8 +513,6 @@ def test_local_dependency_missing_or_nonlocal_metadata(tmp_path):
     import json
     from types import SimpleNamespace
 
-    m = api()
-
     def dist(data):
         return SimpleNamespace(metadata={"Name": "dependency"}, read_text=lambda _: json.dumps(data))
 
@@ -558,7 +526,6 @@ def test_local_dependency_missing_or_nonlocal_metadata(tmp_path):
 
 
 def test_atomic_replace_between_stat_and_open_is_rejected(tmp_path, monkeypatch):
-    m = api()
     path = tmp_path / "plant.py"
     path.write_text("OLD")
     real_open = m.os.open
@@ -576,7 +543,6 @@ def test_atomic_replace_between_stat_and_open_is_rejected(tmp_path, monkeypatch)
 
 @pytest.mark.parametrize("remaining", [10, 100])
 def test_source_growth_during_read_is_not_silently_captured(tmp_path, monkeypatch, remaining):
-    m = api()
     path = tmp_path / "plant.py"
     path.write_bytes(b"123456")
     real_hash = m.hashlib.sha256
@@ -605,7 +571,6 @@ def test_source_growth_during_read_is_not_silently_captured(tmp_path, monkeypatc
 def test_inputs_share_byte_quota_and_edits_after_copy_fail(tmp_path, monkeypatch):
     from dataclasses import replace
 
-    m = api()
     source = m.capture_source(m.discover_project(project(tmp_path)))
     extra = tmp_path / "extra.csv"
     extra.write_text("more data")
@@ -628,7 +593,6 @@ def test_inputs_share_byte_quota_and_edits_after_copy_fail(tmp_path, monkeypatch
 def test_manifest_reopen_obeys_size_caps(tmp_path):
     from dataclasses import replace
 
-    m = api()
     source = m.capture_source(m.discover_project(project(tmp_path)))
     with pytest.raises(ValueError, match="byte limit"):
         m.load_source(replace(source.project, max_bytes=1), source.content_hash)
@@ -644,7 +608,6 @@ def test_manifest_reopen_obeys_size_caps(tmp_path):
 def test_git_membership_inconsistency_refuses_capture(tmp_path, mode):
     import shutil
 
-    m = api()
     model = project(tmp_path)
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True)
@@ -685,7 +648,6 @@ def test_project_discovery_normalizes_symlinked_parent_without_losing_model_name
 
 
 def test_capture_rejects_configuration_changed_after_project_discovery(tmp_path):
-    m = api()
     model = project(tmp_path)
     spec = m.discover_project(model)
     (tmp_path / "pyproject.toml").write_text('[tool.simulatte.bundle]\ninclude=["plant.py"]\n')
@@ -696,7 +658,6 @@ def test_capture_rejects_configuration_changed_after_project_discovery(tmp_path)
 
 
 def test_configuration_creation_and_removal_are_fenced_against_discovery(tmp_path):
-    m = api()
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     model = tmp_path / "plant.py"
     model.write_text("pass\n")
@@ -728,7 +689,6 @@ def test_configuration_creation_and_removal_are_fenced_against_discovery(tmp_pat
     ],
 )
 def test_layout_variant_settings_are_validated(tmp_path, layouts):
-    m = api()
     model = project(tmp_path)
     (tmp_path / "layouts").mkdir()
     (tmp_path / "link.json").symlink_to(tmp_path.parent / "outside.json")
@@ -739,7 +699,6 @@ def test_layout_variant_settings_are_validated(tmp_path, layouts):
 
 
 def test_layout_variants_are_recorded_and_may_be_missing(tmp_path):
-    m = api()
     model = project(tmp_path)
     (tmp_path / "pyproject.toml").write_text(
         '[tool.simulatte.bundle]\ninclude = ["*.py", "*.json"]\nlayouts = ["wide.json", "layout.json"]\n'

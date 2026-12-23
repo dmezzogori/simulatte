@@ -23,27 +23,14 @@ from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.layout import NodeRef
 from tests.intralogistics.pallet_support import line_world
 from tests.intralogistics.test_fleet import kind, model
+from tests.intralogistics.test_travel import Plain
 from tests.intralogistics.traffic_support import declare
-
-
-@pytest.fixture
-def env() -> Environment:
-    return Environment()
 
 
 @pytest.fixture
 def charging_node(env: Environment) -> NodeRef:
     """The node ``CHARGE`` at (5, 5), declared as the network of `env`'s layout."""
     return declare(env, LayoutGraph([Node(id="CHARGE", x=5.0, y=5.0)], [])).ref("CHARGE")
-
-
-@pytest.fixture
-def agv_type() -> AGVType:
-    return AGVType(
-        name="test-agv",
-        speed_profile=TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0),
-        battery_capacity=100.0,
-    )
 
 
 def _make_agv(env: Environment, agv_type: AGVType, battery_level: float) -> AGV:
@@ -255,15 +242,6 @@ def test_an_interrupted_charge_changes_no_level_and_frees_the_place_on_leaving(
 
 
 # ── Charges through the fleet and the choice of a station by route cost ──────────────────────────────────────────────
-
-
-class Plain:
-    """A profile without limits: 2 m/s."""
-
-    def travel_time(
-        self, distance: float, load_weight: float = 0.0, battery_level: float = 1.0, speed_limit: float | None = None
-    ) -> float:
-        return distance / 2.0
 
 
 def test_a_charge_through_the_fleet_holds_its_place_until_the_vehicle_leaves_and_the_queue_follows() -> None:

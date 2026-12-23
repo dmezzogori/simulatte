@@ -45,7 +45,7 @@ from simulatte.intralogistics.routing import FastestRouter, Route, Router, Route
 from simulatte.intralogistics.sku import SKU
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.traffic import TrafficController, TrafficView
-from tests.intralogistics.traffic_support import FullReplay, World, declare
+from tests.intralogistics.traffic_support import FullReplay, Observed, World, declare
 
 SKU_A = SKU(id="SKU-A", weight=5.0, volume=0.1)
 
@@ -84,7 +84,7 @@ SIMPLE = ("WH_A_OUT", "CORRIDOR", "WH_B_IN")
 
 
 @dataclass
-class Model:
+class Model(Observed):
     """A whole model: the environment, the layout's world, one fleet, its vehicles by id, the buffers, stations and
     areas by name, the coordinator (None for a fleet driven by its commands) and a full replay of every event."""
 
@@ -114,23 +114,6 @@ class Model:
         assert pallet is not None
         position = next(p for p in self.buffers[destination].positions if p.pallet is None and p.reserved_by is None)
         return self.fleet.assign(pallet, position, self.agvs[agv])
-
-    def of(self, *types: type, **match: Any) -> list[Any]:
-        return [
-            event
-            for event in self.replay.events
-            if isinstance(event, types) and all(getattr(event, name, None) == value for name, value in match.items())
-        ]
-
-    def at(self, time: float, action: Any) -> None:
-        """Call `action` at the absolute time `time`, from a process."""
-        env = self.env
-
-        def later() -> Any:
-            yield env.timeout(time - env.now)
-            action()
-
-        env.process(later())
 
 
 def model(

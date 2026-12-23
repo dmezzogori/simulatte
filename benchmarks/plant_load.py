@@ -78,7 +78,6 @@ import os
 import platform
 import pstats
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -87,6 +86,7 @@ import time
 import traceback
 from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -95,16 +95,14 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from benchmarks.limits import Cut, positive, up_to, wall_clock  # noqa: E402
 from benchmarks.plant_deadlock_survey import (  # noqa: E402
     DEFECTS,
     MAX_JOBS,
     DeadlockCount,
-    _alarm,
-    _commit,
-    _Cut,
-    _failure,
-    _jobs,
-    _positive,
+    all_kpis,
+    failure_record,
+    head_commit,
     line_waits,
     standstill,
 )
@@ -488,16 +486,11 @@ def _plant_run(spec: LoadSpec, directory: Path, row: dict[str, Any]) -> None:
             plant.run()
             row["outcome"] = "completed"
         except RunFailure as failure:
-            nodes = {
-                agv.id: (None if agv.current_node is None else agv.current_node.id)
-                for fleet in plant.fleets.values()
-                for agv in fleet.vehicles
-            }
             row["outcome"] = failure.kind
-            row["failure"] = _failure(failure, nodes)
+            row["failure"] = failure_record(failure, plant)
         except StepLimit:
             row["outcome"] = "step_cap"
-        except _Cut:  # the wall-clock limit ran out during the run: what the run did up to there is recorded
+        except Cut:  # the wall-clock limit ran out during the run: what the run did up to there is recorded
             row["outcome"] = "cut"
     finally:
         env.close()  # the trace flushed, the demand trace's file closed
@@ -520,11 +513,7 @@ def _plant_run(spec: LoadSpec, directory: Path, row: dict[str, Any]) -> None:
     row["deadlocks_resolved"] = deadlocks.resolved
     row["deadlocks_unresolved"] = deadlocks.unresolved
     row["demand_trace"] = plant.demand_trace.sha256
-    kpis: dict[str, float] = dict(collectors.plant.scalars())
-    for group in (collectors.fleets, collectors.traffic):
-        for collector in group.values():
-            kpis |= collector.scalars()
-    row["kpis"] = kpis
+    kpis = row["kpis"] = all_kpis(collectors)
     if row["outcome"] == "completed":
         row["standstill"] = standstill(kpis)
         if any(row["standstill"].values()):
@@ -553,25 +542,15 @@ def run_one(spec: LoadSpec) -> dict[str, Any]:
     row["max_rss_before_build_bytes"] = _max_rss()
     directory = Path(tempfile.mkdtemp(prefix="plant-load-"))
     profiler = cProfile.Profile() if spec.profile else None
-    previous = signal.signal(signal.SIGALRM, _alarm)
-    signal.setitimer(signal.ITIMER_REAL, spec.limit)
     started = time.perf_counter()
     try:
-        if profiler is not None:
-            profiler.enable()
-        try:
+        with wall_clock(spec.limit), nullcontext() if profiler is None else profiler:
             _plant_run(spec, directory, row)
-        finally:
-            if profiler is not None:
-                profiler.disable()
-    except _Cut:
+    except Cut:
         row["outcome"] = "cut"
     except Exception as exc:
         row["outcome"] = "raised"
         row["raised"] = "".join(traceback.format_exception(exc)).strip()[-4000:]
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, previous)
     row.setdefault("wall", time.perf_counter() - started)
     row["max_rss_bytes"] = _max_rss()
     row["load_after"] = list(os.getloadavg())
@@ -772,7 +751,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--seeds", nargs="+", type=int, help=f"the seeds, one run each (for example {' '.join(map(str, SEEDS))})"
     )
-    parser.add_argument("--horizon", type=_positive, help="run to H with warm-up 0 and observation H (default t_1)")
+    parser.add_argument("--horizon", type=positive, help="run to H with warm-up 0 and observation H (default t_1)")
     parser.add_argument(
         "--traffic",
         choices=("wait-only", "standard"),
@@ -798,8 +777,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--trace", action="store_true", help="record a full events trace")
     parser.add_argument("--profile", action="store_true", help="run under cProfile")
     parser.add_argument("--keep", type=Path, help="keep the events trace and the profile of each run here")
-    parser.add_argument("--jobs", type=_jobs, default=1, help=f"1 to {MAX_JOBS} processes (default 1)")
-    parser.add_argument("--limit", type=_positive, default=LIMIT, help=f"wall-clock seconds per run ({LIMIT:g})")
+    parser.add_argument("--jobs", type=up_to(MAX_JOBS), default=1, help=f"1 to {MAX_JOBS} processes (default 1)")
+    parser.add_argument("--limit", type=positive, default=LIMIT, help=f"wall-clock seconds per run ({LIMIT:g})")
     parser.add_argument("--steps", type=int, default=STEPS, help=f"SimPy steps per run ({STEPS:,})")
     parser.add_argument("--log-level", default="ERROR", help="the environments' log level (default ERROR)")
     parser.add_argument("--out", type=Path, help="APPEND one JSON line per run to this file (it is never truncated)")
@@ -810,7 +789,7 @@ def main(argv: list[str] | None = None) -> int:
         return summarize(rows)
     if not args.seeds:
         parser.error("nothing to run: give --seeds")
-    commit = _commit()
+    commit = head_commit()
     specs = [
         LoadSpec(
             seed,

@@ -32,33 +32,21 @@ from simulatte.intralogistics.plant import (
     PlantTrigger,
     PlantView,
     ProductionStarted,
-    build_plant,
-    plant_environment,
 )
-from simulatte.intralogistics.plant.config import PlantConfig
-from tests.intralogistics.plant.policies import test_controller
 from tests.intralogistics.plant.support import (
     SR01_ROWS,
     IdleSlot,
     PlantInvariants,
+    approx,
     checked_run,
-    fixed_demand,
     orders_of,
+    plant_with,
     sr01_config,
 )
 
 STEPS = 100_000
 SEED = 9950040
 """The first seed of this module's runs (test_production holds 9950000 to 9950014, test_round 9950015 to 9950039)."""
-
-
-def approx(value: float) -> Any:
-    return pytest.approx(value, abs=1e-9)
-
-
-def plant_of(config: PlantConfig, orders: Any = (), **slots: Any) -> Plant:
-    env = plant_environment(config)
-    return build_plant(env, config, controller=test_controller(config, **slots), demand=fixed_demand(list(orders)))
 
 
 class Stored:
@@ -116,7 +104,7 @@ def test_order_1_of_the_small_plant_is_stored() -> None:
     times derived by hand in ``test_chronology.py``: confirmed 605, on board 620.3, placed and concluded 631.9."""
     config = sr01_config().replace("run.seed", SEED)
     spy = Stored()
-    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), area_assignment=spy)
+    plant = plant_with(config, orders_of(config, SR01_ROWS[0]), area_assignment=spy)
     invariants = PlantInvariants(plant)
     missions = Missions(plant)
     started: list[ProductionStarted] = []
@@ -176,7 +164,7 @@ def test_a_pallet_waits_on_its_line_for_a_free_slot(aisle_rule: bool) -> None:
             "run.seed": SEED + 1,
         }
     )
-    plant = plant_of(
+    plant = plant_with(
         config, orders_of(config, (600.0, (("S1", 3),))), aisle_rule=aisle_rule, area_assignment=IdleSlot()
     )  # no B mission
     (rack,) = plant.racks
@@ -247,7 +235,7 @@ def ready_plant(seed: int) -> tuple[Plant, Pallet]:
     """The small reference plant with order 1 and a missions slot that decides nothing, run to 610: the first pallet
     waits on the stand."""
     config = sr01_config().replace("run.seed", seed)
-    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), missions_ab=IdleSlot())
+    plant = plant_with(config, orders_of(config, SR01_ROWS[0]), missions_ab=IdleSlot())
     checked_run(plant, steps=STEPS, until=610.0)()
     (pallet,) = plant.coordinator.view.ready_pallets()
     return plant, pallet
@@ -324,7 +312,7 @@ def test_a_storage_answer_reserved_in_the_same_round_fails_as_the_storage_slots(
     rule's id and the helper's answers in the inputs), not with the mission's rule, and the first mission stays
     applied."""
     config = sr01_config().replace("run.seed", SEED + 4)
-    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), storage=FirstSlot(), missions_ab=EveryAsk())
+    plant = plant_with(config, orders_of(config, SR01_ROWS[0]), storage=FirstSlot(), missions_ab=EveryAsk())
     confirmed: list[MissionConfirmed] = []
     plant.env.bus.subscribe(confirmed.append, (MissionConfirmed,))
     with pytest.raises(RunFailure) as failed:
@@ -365,11 +353,11 @@ def test_storage_answers_are_checked() -> None:
             return (plant.areas[0].position(0, 0),)
 
     for storage, words in ((Repeating(), "twice"), (Staging(), "not a rack slot")):
-        plant = plant_of(config, storage=storage, missions_ab=IdleSlot())
+        plant = plant_with(config, storage=storage, missions_ab=IdleSlot())
         pallet = create_pallet(plant.stands[0].position, plant.coordinator.skus["S1"])
         with pytest.raises(InvalidDecision, match=words) as caught:
             plant.coordinator.view.storage(pallet)
         assert (caught.value.rule, caught.value.slot) == ("not_a_free_slot", "storage")
-    plant = plant_of(config, storage=None, retrieval=None, uses_helpers=False, missions_ab=IdleSlot())
+    plant = plant_with(config, storage=None, retrieval=None, uses_helpers=False, missions_ab=IdleSlot())
     pallet = create_pallet(plant.stands[0].position, plant.coordinator.skus["S1"])
     assert plant.coordinator.view.storage(pallet) == ()

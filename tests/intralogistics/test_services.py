@@ -33,7 +33,7 @@ from simulatte.intralogistics.pallet import Operation, Pallet, Phase, Position, 
 from simulatte.layout import Explicit
 from simulatte.layout.binding import ComponentKind, register_kind
 from tests.intralogistics.pallet_support import SKU_A, PalletInvariants, builder_type, line_world
-from tests.intralogistics.traffic_support import FullReplay
+from tests.intralogistics.traffic_support import FullReplay, Observed
 
 
 class PhasedBuffer(Buffer):
@@ -87,7 +87,7 @@ class ServingBuffer(PhasedBuffer, kind="serving_buffer"):
 register_kind(ComponentKind("serving_buffer", nodes=("node",)))
 
 
-class Services:
+class Services(Observed):
     """A world of one node ``S`` (``T`` beside it with `beyond`), a source buffer and a phased buffer on ``S`` (of the
     class `holder`), and vehicles on ``S`` with a load time of 1.0 and an unload time of 2.0, under free flow."""
 
@@ -130,17 +130,8 @@ class Services:
         assert pallet is not None
         return self.fleet.assign(pallet, self.phased.positions[index], self.agvs[index])
 
-    def of(self, *types: type[Any], **match: Any) -> list[Any]:
-        return [
-            e
-            for e in self.replay.events
-            if isinstance(e, types) and all(getattr(e, name) == value for name, value in match.items())
-        ]
-
     def states(self, agv: AGV) -> list[tuple[float, str, str]]:
-        from simulatte.intralogistics.events import AgvStateChanged
-
-        return [(float(e.t), e.previous, e.state) for e in self.of(AgvStateChanged, agv=agv.id)]
+        return super().states(agv.id)
 
 
 def test_phases_around_the_base_time() -> None:

@@ -8,9 +8,6 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
-
-import pytest
 
 from simulatte.events import DomainEvent, RunFailed
 from simulatte.intralogistics.events import (
@@ -36,6 +33,7 @@ from tests.intralogistics.plant.policies import test_controller
 from tests.intralogistics.plant.support import (
     SR01_ROWS,
     PlantInvariants,
+    approx,
     checked_run,
     fixed_demand,
     orders_of,
@@ -44,10 +42,6 @@ from tests.intralogistics.plant.support import (
 
 STEPS = 100_000
 """The cap of SimPy steps of a run of the small reference plant with the test policies: it takes about 5,700."""
-
-
-def approx(value: float) -> Any:
-    return pytest.approx(value, abs=1e-9)
 
 
 @dataclass

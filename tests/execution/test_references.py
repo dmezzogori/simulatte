@@ -3,21 +3,16 @@
 from __future__ import annotations
 
 import importlib
-import importlib.util
 from pathlib import Path
 
 import pytest
 
-
-def api():
-    assert importlib.util.find_spec("simulatte.execution.references"), "verified documents missing"
-    return importlib.import_module("simulatte.execution.references")
+from simulatte.execution import references as m
 
 
 def test_windows_path_and_descriptor_identity_use_creation_time(monkeypatch):
     from types import SimpleNamespace
 
-    m = api()
     monkeypatch.setattr(m, "_WINDOWS", True, raising=False)
     identity = m._identity
     fields = {"st_dev": 1, "st_ino": 2, "st_size": 3, "st_mtime_ns": 4, "st_birthtime_ns": 5}
@@ -36,7 +31,6 @@ def test_windows_path_and_descriptor_identity_use_creation_time(monkeypatch):
 def test_windows_legacy_identity_without_birthtime(monkeypatch):
     from types import SimpleNamespace
 
-    m = api()
     monkeypatch.setattr(m, "_WINDOWS", True, raising=False)
     info = SimpleNamespace(st_dev=1, st_ino=2, st_size=3, st_mtime_ns=4, st_ctime_ns=5)
     assert m._identity(info) == (1, 2, 3, 4, 5)
@@ -46,7 +40,6 @@ def test_windows_legacy_identity_without_birthtime(monkeypatch):
 def test_windows_descriptor_change_time_still_detects_mutation(tmp_path, monkeypatch, reader):
     from types import SimpleNamespace
 
-    m = api()
     reference = m.write_document(tmp_path, "request", {})
     path = Path(reference["path"])
     original = m.os.fstat
@@ -73,7 +66,6 @@ def test_windows_descriptor_change_time_still_detects_mutation(tmp_path, monkeyp
 
 
 def test_canonical_document_reference_reuse_and_kind_binding(tmp_path):
-    m = api()
     value = {"b": [1, "x" * (300 << 10)], "a": True}
     reference = m.write_document(tmp_path, "model-info", value)
     assert m.read_document(reference, "model-info") == value
@@ -101,14 +93,12 @@ def test_canonical_document_reference_reuse_and_kind_binding(tmp_path):
     ],
 )
 def test_invalid_reference_is_rejected_before_use(tmp_path, change):
-    m = api()
     reference = m.write_document(tmp_path, "request", {"schema": 1})
     with pytest.raises(ValueError):
         m.read_document(reference | change, "request")
 
 
 def test_symlink_reference_is_refused(tmp_path):
-    m = api()
     reference = m.write_document(tmp_path, "layout", {})
     link = tmp_path / "link"
     link.symlink_to(reference["path"])
@@ -117,7 +107,6 @@ def test_symlink_reference_is_refused(tmp_path):
 
 
 def test_same_length_tampering_and_symlinked_destination_fail(tmp_path):
-    m = api()
     reference = m.write_document(tmp_path / "documents", "layout", {"schema": 1})
     path = Path(reference["path"])
     path.chmod(0o600)
@@ -133,11 +122,10 @@ def test_same_length_tampering_and_symlinked_destination_fail(tmp_path):
 @pytest.mark.parametrize("kind,value", [("unknown", {}), ("request", []), ("layout", "text")])
 def test_only_known_data_documents_can_be_written(tmp_path, kind, value):
     with pytest.raises(ValueError, match="kind/value"):
-        api().write_document(tmp_path, kind, value)
+        m.write_document(tmp_path, kind, value)
 
 
 def test_oversize_document_rejected_before_file_creation(tmp_path, monkeypatch):
-    m = api()
     monkeypatch.setattr(m, "MAX_DOCUMENT", 10)
     with pytest.raises(ValueError, match="limit"):
         m.write_document(tmp_path, "request", {"data": "large"})
@@ -146,7 +134,6 @@ def test_oversize_document_rejected_before_file_creation(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("phase", ["before", "while", "after"])
 def test_document_replacement_during_read_is_detected(tmp_path, monkeypatch, phase):
-    m = api()
     reference = m.write_document(tmp_path, "request", {})
     original = m._identity
     calls = []
@@ -167,7 +154,6 @@ def test_document_replacement_during_read_is_detected(tmp_path, monkeypatch, pha
 def test_short_document_write_never_leaves_a_reference_or_temporary(tmp_path, monkeypatch):
     from contextlib import contextmanager
 
-    m = api()
     original = m.tempfile.NamedTemporaryFile
 
     @contextmanager
@@ -183,8 +169,6 @@ def test_short_document_write_never_leaves_a_reference_or_temporary(tmp_path, mo
 
 
 def test_failed_temporary_creation_leaves_no_document(tmp_path, monkeypatch):
-    m = api()
-
     def fail(**kwargs):
         raise OSError("disk full")
 

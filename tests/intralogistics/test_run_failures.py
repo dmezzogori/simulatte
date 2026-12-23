@@ -42,10 +42,9 @@ from simulatte.intralogistics.traffic import (
     TrafficWait,
 )
 from simulatte.intralogistics.travel import TravelOutcome
-from tests.intralogistics.test_idle_traffic import SKU_A, lane
+from tests.intralogistics.test_idle_traffic import SKU_A, fails, lane
 from tests.intralogistics.test_travel_motion import arrivals
 from tests.intralogistics.traffic_support import FullReplay, build, line, steady, vehicle, world
-from tests.intralogistics.traffic_support import TravelWorld as World
 
 ARRIVAL = 8.541666666666668
 """The time of a 10 m arc from rest to rest under ``TrapezoidalProfile(1.5, 0.8, 0.8)`` as the travel executor plans
@@ -55,13 +54,6 @@ it: one unit in the last place above the profile's ``travel_time`` of 8.54166666
 def cart(battery: float, **changes: Any) -> AGVType:
     """:func:`vehicle` of length 0 with `battery` and ``TrapezoidalProfile(1.5, 0.8, 0.8)``, with `changes`."""
     return dataclasses.replace(vehicle(battery=battery, profile=TrapezoidalProfile(1.5, 0.8, 0.8)), **changes)
-
-
-def fails(w: World) -> RunFailure:
-    """Run `w` and return the ``RunFailure`` that ends the run."""
-    with pytest.raises(RunFailure) as caught:
-        w.env.run()
-    return caught.value
 
 
 # --- battery ----------------------------------------------------------------------------------------------------
@@ -446,7 +438,7 @@ def test_a_failed_mission_leaves_everything_as_it_was_and_run_failed_is_the_last
     pallet = buffers["source"].available(SKU_A)
     assert pallet is not None
     mission = m.fleet.assign(pallet, buffers["sink"].positions[0], agv)
-    failure = fails_mission(m)
+    failure = fails(m)
     assert m.env.failure is failure and failure.kind == "battery_depleted"
     assert failure.diagnosis.time == 50.479166666666664 and dict(failure.diagnosis.detail or {})["arc"] == "D->M"
     assert isinstance(m.replay.events[-1], RunFailed) and len(m.replay.of(RunFailed)) == 1
@@ -456,12 +448,6 @@ def test_a_failed_mission_leaves_everything_as_it_was_and_run_failed_is_the_last
     with pytest.raises(RunFailure) as again:
         m.env.run()
     assert again.value is failure and m.env.now == now and len(m.replay.events) == events
-
-
-def fails_mission(m: Any) -> RunFailure:
-    with pytest.raises(RunFailure) as caught:
-        m.env.run()
-    return caught.value
 
 
 def test_an_unrelated_arrival_at_the_failure_instant_is_not_processed() -> None:

@@ -5,14 +5,13 @@ the round, the rest rule, the hooks of a layer above, the wake-ups and the settl
 vehicle).
 
 The worlds of the round are the builder's five-node line of ``pallet_support`` with a full replay and the pallet
-invariants after every event; the make-way worlds are built like those of ``test_idle_traffic``.
+invariants after every event; the make-way worlds are those of ``test_idle_traffic``.
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
@@ -22,7 +21,7 @@ import simulatte.intralogistics.control as control
 from simulatte.environment import Environment
 from simulatte.events import RunFailed
 from simulatte.failures import RunFailure
-from simulatte.intralogistics.agv import AGV, AGVState, AGVType
+from simulatte.intralogistics.agv import AGV, AGVState
 from simulatte.intralogistics.buffer import Buffer
 from simulatte.intralogistics.control import (
     Assign,
@@ -56,20 +55,18 @@ from simulatte.intralogistics.fleet import Fleet, MissionRules
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.mission import Mission, MissionState
 from simulatte.intralogistics.pallet import Pallet, Position, remove_pallet
-from simulatte.intralogistics.parking import ParkingArea
 from simulatte.intralogistics.policies import StayInPlace
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.routing import CongestionAwareRouter, FastestRouter, ShortestDistanceRouter
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly
 from simulatte.layout import Explicit
 from simulatte.layout.types import placement_defaults
-from tests.intralogistics.pallet_support import SKU_A, FleetWorld, PalletInvariants, builder_type, line_world
+from tests.intralogistics.pallet_support import SKU_A, FleetWorld, builder_type, line_world
+from tests.intralogistics.test_idle_traffic import MissionWorld, _travel, fails, mission_world
 from tests.intralogistics.traffic_support import (
     FullReplay,
-    TrafficInvariants,
     build,
     t_layout,
-    vehicle,
 )
 from tests.intralogistics.traffic_support import World as Declared
 
@@ -155,12 +152,6 @@ def pallets(w: FleetWorld) -> list[Pallet]:
     found = [position.pallet for position in w.source.positions]
     assert all(pallet is not None for pallet in found)
     return found  # type: ignore[return-value]
-
-
-def failure(w: FleetWorld, until: Any = None) -> RunFailure:
-    with pytest.raises(RunFailure) as caught:
-        w.env.run(until)
-    return caught.value
 
 
 def settle_log(env: Environment) -> list[float]:
@@ -333,7 +324,7 @@ def test_a_wait_that_is_not_later_than_now_is_an_invalid_decision(until: float) 
     dispatch = Scripted(Trigger.REQUEST_OPENED, answers=[Wait(until)])
     w, c = coordinated(Controller(dispatch=dispatch))
     w.at(1.0, lambda: c.request(pallets(w)[0], w.sink))
-    caught = failure(w)
+    caught = fails(w)
     assert (caught.kind, caught.diagnosis.slot, caught.diagnosis.rule) == (
         "invalid_decision",
         "dispatch",
@@ -348,7 +339,7 @@ def test_a_slot_that_returns_an_applied_decision_again_fails_the_run_naming_the_
     w, _ = coordinated(Controller(dispatch=dispatch))
     decision = Assign(pallets(w)[0], w.sink.positions[0], w.agvs["vehicle-0"])
     dispatch.answers.extend([decision, decision])
-    caught = failure(w)
+    caught = fails(w)
     diagnosis = caught.diagnosis
     assert (caught.kind, diagnosis.slot, diagnosis.rule) == ("invalid_decision", "dispatch", "pallet_taken")
     assert (
@@ -420,7 +411,7 @@ def test_an_assign_that_does_not_match_its_request_fails(change: str, rule: str)
     w, c = coordinated(Controller(dispatch=dispatch))
     destination: Position | Buffer = w.sink.positions[1] if change == "position" else w.sink
     w.at(1.0, lambda: opened.append(c.request(pallets(w)[1], destination)))
-    caught = failure(w)
+    caught = fails(w)
     assert (caught.kind, caught.diagnosis.slot, caught.diagnosis.rule) == ("invalid_decision", "dispatch", rule)
     assert w.of(MissionConfirmed) == [] and w.of(DecisionApplied) == []
     reasons = [e.reason for e in w.of(RequestClosed)]
@@ -436,7 +427,7 @@ def test_an_assign_of_a_pallet_with_an_open_request_must_name_it(named: str) -> 
 
     w, c = coordinated(Controller(dispatch=Scripted(Trigger.REQUEST_OPENED, answers=[assign])))
     w.at(1.0, lambda: c.request(pallets(w)[0], w.sink))
-    caught = failure(w)
+    caught = fails(w)
     assert (caught.kind, caught.diagnosis.slot, caught.diagnosis.rule) == (
         "invalid_decision",
         "dispatch",
@@ -529,7 +520,7 @@ def test_a_stay_on_a_service_node_fails_under_a_controller_of_occupancy() -> Non
     w, c = stay_world(reserving, {"vehicle-0": "WH_B_IN"}, lambda view: Stay(w.agvs["vehicle-0"]))
     agv = w.agvs["vehicle-0"]
     assert c.view.on_service_node(agv) and c.view.standard_target(agv) is not None
-    caught = failure(w)
+    caught = fails(w)
     assert (caught.kind, caught.diagnosis.slot, caught.diagnosis.rule) == (
         "invalid_decision",
         "rest",
@@ -558,7 +549,7 @@ def test_a_stay_is_applied_under_free_flow_off_a_service_node_or_when_the_search
 def test_a_stay_of_a_vehicle_that_is_not_idle_fails() -> None:
     w, _ = stay_world(None, {"vehicle-0": "N1"}, lambda view: Stay(w.agvs["vehicle-0"]))
     w.fleet.send(w.agvs["vehicle-0"], w.nodes["N2"], "rest")
-    caught = failure(w)
+    caught = fails(w)
     assert (caught.diagnosis.slot, caught.diagnosis.rule) == ("rest", "not_idle")
 
 
@@ -628,7 +619,7 @@ def test_a_vehicle_left_idle_on_a_service_node_fails_the_round_when_the_controll
         Controller(rest=Scripted(Trigger.VEHICLE_IDLE)), agv_type=builder_type(length=0.0), controller=reserving
     )
     w.fleet.assign(pallets(w)[0], w.sink.positions[0], w.agvs["vehicle-0"])
-    caught = failure(w)
+    caught = fails(w)
     (concluded,) = w.of(MissionConcluded)
     failed = (caught.kind, caught.diagnosis.slot, caught.diagnosis.rule)
     assert failed == ("invalid_decision", "rest", "stay_on_service_node")
@@ -654,7 +645,7 @@ def test_a_vehicle_left_idle_at_a_buffer_fails_the_round_whenever_the_buffer_was
     buffer = Buffer(env=w.env, name="C", node=w.env.layout.node("N3"), capacity=1)
     w.env.activate()
     w.fleet.assign(pallets(w)[0], buffer.positions[0], w.agvs["vehicle-0"])
-    caught = failure(w)
+    caught = fails(w)
     assert (caught.diagnosis.slot, caught.diagnosis.rule) == ("rest", "stay_on_service_node")
     assert w.agvs["vehicle-0"].current_node == buffer.node and c.view.on_service_node(w.agvs["vehicle-0"])
 
@@ -719,7 +710,7 @@ def test_more_decisions_in_a_round_than_its_bound_stall_the_run() -> None:
     agv = w.agvs["vehicle-0"]
     Coordinator(env=w.env, fleets=[w.fleet], controller=Controller(rest=Endless(Stay(agv))), max_round_decisions=5)
     w.env.activate()
-    caught = failure(w)
+    caught = fails(w)
     assert caught.kind == "stalled"
     assert dict(caught.diagnosis.detail or {})["decisions"] == 6
     assert len(w.of(DecisionApplied)) == 5
@@ -794,7 +785,7 @@ def test_apply_and_inputs_may_be_extended() -> None:
     w, _ = coordinated(Controller(dispatch=dispatch), coordinator=Checked)
     decision = Assign(pallets(w)[0], w.sink.positions[0], w.agvs["vehicle-0"])
     dispatch.answers.extend([decision, decision])
-    caught = failure(w)
+    caught = fails(w)
     (applied,) = w.of(DecisionApplied)
     assert applied.subjects == ("mission-0", "vehicle-0", "pallet-0", "WH-B/0", "checked")
     assert dict(caught.diagnosis.inputs or {})["rule_id"] == "custom_check"
@@ -832,7 +823,7 @@ def test_an_invalid_decision_with_a_slot_names_that_slot() -> None:
         Trigger.PALLET_CREATED, answers=[lambda view: Assign(pallets(w)[0], w.sink.positions[0], w.agvs["vehicle-0"])]
     )
     w, _ = coordinated(Controller(dispatch=dispatch), rules=Helper())
-    caught = failure(w)
+    caught = fails(w)
     assert (caught.diagnosis.slot, caught.diagnosis.rule) == ("helper", "round_test_refused")
 
 
@@ -924,7 +915,7 @@ def test_a_settle_callback_that_raises_at_every_pass_stalls_at_the_settle_limit(
     c = Coordinator(env=w.env, fleets=[w.fleet], controller=Counting())
     w.env.at_settle(lambda: c.raise_trigger(Plant.ORDER_RELEASED))
     w.env.activate()
-    caught = failure(w)
+    caught = fails(w)
     detail = dict(caught.diagnosis.detail or {})
     assert (caught.kind, detail["passes"], detail["coordinator"]) == ("stalled", 6, c.id)
 
@@ -993,7 +984,7 @@ def test_a_round_whose_second_answer_is_invalid_applies_the_first_only_and_no_pa
     )
     w, _ = coordinated(Controller(dispatch=dispatch))
     passes = settle_log(w.env)
-    caught = failure(w)
+    caught = fails(w)
     assert caught.diagnosis.rule == "pallet_taken"
     assert len(w.of(DecisionApplied)) == 1 and len(w.of(RunFailed)) == 1
     assert passes == []  # the later callback of the failing pass did not run
@@ -1139,7 +1130,7 @@ def test_a_replace_pallet_naming_a_pallet_with_an_open_request_fails() -> None:
 
     w, c = coordinated(Script())
     request = c.request(pallets(w)[1], w.sink)
-    caught = failure(w)
+    caught = fails(w)
     assert (caught.kind, caught.diagnosis.slot, caught.diagnosis.rule) == (
         "invalid_decision",
         "script",
@@ -1177,7 +1168,7 @@ def test_a_revoke_of_a_started_mission_names_the_mission_in_the_diagnosis() -> N
     )
     w, c = coordinated(Controller(dispatch=dispatch, rest=Scripted(Plant.ORDER_RELEASED, answers=[revoke])))
     w.at(1.0, lambda: c.raise_trigger(Plant.ORDER_RELEASED))
-    caught = failure(w)
+    caught = fails(w)
     diagnosis = caught.diagnosis
     assert (diagnosis.slot, diagnosis.rule, diagnosis.time) == ("rest", "mission_started", 1.0)
     assert (diagnosis.missions, diagnosis.vehicles, diagnosis.positions) == (("mission-0",), ("vehicle-0",), ())
@@ -1211,7 +1202,7 @@ def test_the_inputs_of_a_refused_decision(
         sides=[("C", 10.0, 5.0, "N2")],
         stations={"CS": ("C", 1)},
     )
-    caught = failure(w)
+    caught = fails(w)
     assert (caught.diagnosis.rule, dict(caught.diagnosis.inputs or {})[key]) == (rule, value)
 
 
@@ -1230,7 +1221,7 @@ def test_an_invalid_decision_raised_while_a_slot_is_asked_fails_the_run() -> Non
             yield  # a generator
 
     w, _ = coordinated(Asking())
-    caught = failure(w)
+    caught = fails(w)
     diagnosis = caught.diagnosis
     assert (diagnosis.slot, diagnosis.rule, diagnosis.decision) == ("storage", "round_test_refused", None)
     assert set(dict(diagnosis.inputs or {})) == {"triggers"}
@@ -1244,27 +1235,6 @@ def test_make_way_refuses_a_vehicle_of_no_fleet_of_the_coordinator() -> None:
 # --- make way: the rules of Coordinator.make_way for a vehicle with decided work ------------------------------------
 
 
-@dataclass
-class Ways:
-    """A world of make-way moves: one fleet of all the vehicles and its coordinator."""
-
-    env: Environment
-    fleet: Fleet
-    coordinator: Coordinator
-    nodes: dict[str, Node]
-    agvs: dict[str, AGV]
-    buffers: dict[str, Buffer]
-    areas: dict[str, ParkingArea]
-    replay: FullReplay
-
-    @property
-    def controller(self) -> Any:
-        return self.fleet.traffic_controller
-
-    def routed(self, agv: str) -> list[tuple[str, str, str]]:
-        return [(e.reason, e.origin, e.destination) for e in self.replay.of(AgvRouted) if e.agv == agv]
-
-
 def ways(
     shape: Callable[[Environment], Declared],
     agvs: dict[str, str],
@@ -1272,66 +1242,25 @@ def ways(
     sources: dict[str, str] | None = None,
     sinks: dict[str, str] | None = None,
     parking: dict[str, tuple[str, int]] | None = None,
-    traffic: Callable[[Environment, Any], Any] | None = None,
     coordinator: type[Coordinator] = Coordinator,
-    agv_type: AGVType | None = None,
     **options: Any,
-) -> Ways:
-    """An activated world: `shape` declares the graph, `agvs` maps each vehicle to its start node, `sources` and
-    `sinks` put a buffer of one position on a node (a source holds a pallet), `parking` maps parking areas to ``(node,
-    capacity)``, `traffic` builds the traffic controller (default a ``ReservationController`` with `options`)."""
-    env = Environment(debug=True)
-    declared = shape(env)
-    controller = (
-        ReservationController(env=env, graph=declared.graph, **options)
-        if traffic is None
-        else traffic(env, declared.graph)
+) -> MissionWorld:
+    """The ``mission_world`` of the make-way moves: buffers of one position, a `coordinator` without slots and a
+    ``ReservationController`` with `options`."""
+    return mission_world(
+        shape,
+        agvs,
+        sources=sources,
+        sinks=sinks,
+        parking=parking,
+        controller_options=options,
+        slots=Controller(),
+        coordinator_type=coordinator,
+        capacity=1,
     )
-    kind = agv_type or vehicle()
-    vehicles = {
-        name: AGV(env=env, agv_type=kind, agv_id=name, initial_node=declared.ref(start)) for name, start in agvs.items()
-    }
-    replay = FullReplay(env, from_snapshot=True)
-    PalletInvariants(env)
-    buffers = {
-        name: Buffer(env=env, name=name, node=declared.ref(node), capacity=1, source=[SKU_A], pick_time=1.0)
-        for name, node in (sources or {}).items()
-    }
-    buffers.update(
-        {
-            name: Buffer(env=env, name=name, node=declared.ref(node), capacity=1, sink=True, put_time=1.0)
-            for name, node in (sinks or {}).items()
-        }
-    )
-    areas = {
-        name: ParkingArea(env=env, name=name, node=declared.ref(node), capacity=size)
-        for name, (node, size) in (parking or {}).items()
-    }
-    fleet = Fleet(
-        env=env,
-        graph=declared.graph,
-        vehicles=list(vehicles.values()),
-        parking_areas=list(areas.values()),
-        traffic_controller=controller,
-    )
-    made = coordinator(env=env, fleets=[fleet])
-    if isinstance(controller, ReservationController):
-        TrafficInvariants(env, controller)
-    env.activate()
-    nodes = {node.id: node for node in declared.canonical_graph().nodes}
-    return Ways(env, fleet, made, nodes, vehicles, buffers, areas, replay)
 
 
-def travel(w: Ways, name: str, goal: str) -> Any:
-    """A travel of `name` to `goal` by the fleet's travel executor, outside any mission (as ``_travel`` of
-    ``test_idle_traffic``)."""
-    agv = w.agvs[name]
-    agv.transition_to(AGVState.UNLOADED_TRAVEL)
-    yield from w.fleet.executor.travels.travel(agv, w.nodes[goal], loaded=False)
-    agv.transition_to(AGVState.IDLE)
-
-
-def chain() -> Ways:
+def chain() -> MissionWorld:
     """The world of the chain test of ``test_idle_traffic``, run until X made way from A to B."""
     zones = {"Z1": {"members": ["A1", "A"], "capacity": 2}, "Z2": {"members": ["B", "B1"], "capacity": 2}}
     w = ways(
@@ -1349,8 +1278,8 @@ def chain() -> Ways:
     )
     for name in ("S1", "S2"):
         w.agvs[name].transition_to(AGVState.SERVICE)
-    w.env.process(travel(w, "W1", "A1"))
-    w.env.process(travel(w, "W2", "B1"))
+    w.env.process(_travel(w, "W1", "A1"))
+    w.env.process(_travel(w, "W2", "B1"))
     w.env.run()
     return w
 
@@ -1398,7 +1327,7 @@ def test_stay_idle_skips_the_make_way_call(policy: type, asked: list[str]) -> No
         coordinator=Asked,
         policy=policy(),
     )
-    w.env.process(travel(w, "B", "D"))
+    w.env.process(_travel(w, "B", "D"))
     w.env.run()
     assert calls == asked
     stuck = [e.agv for e in w.replay.of(TrafficWaitStuck)]

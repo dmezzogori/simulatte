@@ -44,6 +44,7 @@ from tests.intralogistics.plant.support import (
     SR01_ROWS,
     IdleSlot,
     PlantInvariants,
+    approx,
     checked_run,
     fixed_demand,
     idle_controller,
@@ -57,10 +58,6 @@ SEED = 9950000
 """The first of the seeds of the plant tests (each fresh test takes the next)."""
 
 TRACED = (OrderIssued, OrderReleased, BatchAssigned, ProductionStarted, ProductionFinished, BatchCompleted)
-
-
-def approx(value: float) -> Any:
-    return pytest.approx(value, abs=1e-9)
 
 
 def two_lines(seed: int = SEED, **overrides: Any) -> PlantConfig:

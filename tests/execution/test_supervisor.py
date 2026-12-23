@@ -2,20 +2,14 @@
 
 from __future__ import annotations
 
-import importlib
-import importlib.util
 import threading
 
 import pytest
 
-
-def api():
-    assert importlib.util.find_spec("simulatte.execution.supervisor"), "supervisor missing"
-    return importlib.import_module("simulatte.execution.supervisor")
+from simulatte.execution import supervisor as m
 
 
 def test_ready_barrier_cancel_and_deadline_do_not_advance_work():
-    m = api()
     control = m.Control()
     completed = threading.Event()
 
@@ -41,7 +35,6 @@ def test_ready_barrier_cancel_and_deadline_do_not_advance_work():
 
 
 def test_diagnostic_tails_and_rate_limit_are_bounded():
-    m = api()
     clock = [0.0]
     diagnostics = m.Diagnostics(clock=lambda: clock[0])
     diagnostics.append("stdout", b"x" * (2 << 20))
@@ -59,7 +52,6 @@ def test_diagnostic_tails_and_rate_limit_are_bounded():
 
 
 def test_progress_stall_is_separate_from_transport_liveness():
-    m = api()
     clock = [0.0]
     state = m.Progress(clock=lambda: clock[0])
     state.update(phase="running", simulation_time=1, event_count=2)
@@ -189,7 +181,6 @@ def forwarding_actor(messages):
 
     from simulatte.execution.schema import AttemptKey
 
-    m = api()
     key = AttemptKey("a" * 64, "b" * 32, 1)
     queue = deque(messages)
     outgoing = []
@@ -274,7 +265,6 @@ def test_cancel_discards_pending_provisional_fragments_but_still_finishes_cleanu
 
 
 def test_backpressure_is_not_reported_as_stalled():
-    m = api()
     clock = [0.0]
     progress = m.Progress(clock=lambda: clock[0])
     progress.update(backpressure=True)
@@ -298,7 +288,7 @@ def test_backpressure_is_not_reported_as_stalled():
     ],
 )
 def test_invalid_progress_cannot_grow_or_corrupt_heartbeat_state(values):
-    progress = api().Progress()
+    progress = m.Progress()
     original = dict(progress.state)
     with pytest.raises(ValueError, match="progress"):
         progress.update(**values)

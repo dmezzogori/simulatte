@@ -23,7 +23,8 @@ import heapq
 import math
 import struct
 import weakref
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -664,38 +665,48 @@ def checked_worlds(
                 yield _checked_run(spec, controller, router, variants)
 
 
-def _checked_run(spec: WorldSpec, controller: str, router: str, variants: tuple[str, ...]) -> CheckedRun:
-    from simulatte.intralogistics import CongestionAwareRouter, FastestRouter, ShortestDistanceRouter
+@contextmanager
+def imposed_routers(router: str, variants: Collection[str], *, wrap: bool = True) -> Iterator[list[CheckingRouter]]:
+    """For the length of the block every fleet of a random world gets the router called `router` with the router
+    `variants` imposed, wrapped in a :class:`CheckingRouter` unless `wrap` is false, and the ``plain`` profile is the
+    one that depends on load and level; yields the wrappers, filled as the routers are made. ``make_router`` and
+    ``Plain`` of ``random_worlds`` are replaced, and put back at the end."""
+    from simulatte.intralogistics import CongestionAwareRouter, ShortestDistanceRouter
 
+    original_router, original_plain = random_worlds.make_router, random_worlds.Plain
     wrappers: list[CheckingRouter] = []
     shared: list[Any] = []
 
     def builtin() -> Any:
         if "weighted" in variants and router == "congestion":
             return CongestionAwareRouter(base=ShortestDistanceRouter(), wait_weight=WEIGHTED_WAIT_WEIGHT)
-        return {"shortest": ShortestDistanceRouter, "fastest": FastestRouter, "congestion": CongestionAwareRouter}[
-            router
-        ]()
+        return original_router(router)
 
-    def make_router(name: str) -> CheckingRouter:
+    def make_router(name: str) -> Any:
         if "shared" in variants:
             if not shared:
                 shared.append(builtin())
             inner = shared[0]
         else:
             inner = builtin()
+        if not wrap:
+            return inner
         wrapper = CheckingRouter(inner, wrap_view="wrapped_view" in variants, equal_origin="equal_origin" in variants)
         wrappers.append(wrapper)
         return wrapper
 
-    original_router, original_plain = random_worlds.make_router, random_worlds.Plain
     random_worlds.make_router = make_router
     if "plain" in variants:
         random_worlds.Plain = _LoadSensitivePlain  # type: ignore[misc]
     try:
-        record = run_world(spec, router=router, controller=controller)  # type: ignore[arg-type]
+        yield wrappers
     finally:
         random_worlds.make_router, random_worlds.Plain = original_router, original_plain
+
+
+def _checked_run(spec: WorldSpec, controller: str, router: str, variants: tuple[str, ...]) -> CheckedRun:
+    with imposed_routers(router, variants) as wrappers:
+        record = run_world(spec, router=router, controller=controller)  # type: ignore[arg-type]
     differences = [message for wrapper in wrappers for message in wrapper.differences]
     if differences:
         raise AssertionError(f"seed {spec.seed}, {controller}, {router}: {differences[0]}")

@@ -179,11 +179,6 @@ class TestImportSurface:
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture
-def env() -> Environment:
-    return Environment()
-
-
 class TestBuildSimpleSystem:
     """build_simple_system() creates a functional intralogistics system on two buffers."""
 

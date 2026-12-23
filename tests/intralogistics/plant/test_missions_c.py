@@ -48,33 +48,20 @@ from tests.intralogistics.plant.support import (
     Assigning,
     IdleSlot,
     PlantInvariants,
+    approx,
     checked_run,
     order_by_id,
     plant_with,
     recorded,
     sr01_config,
+    stock,
     timed_order,
+    until_done,
 )
 
 STEPS = 200_000
 SEED = 9950220
 """The first seed of this module's runs (test_trucks holds 9950200 to 9950219)."""
-
-
-def approx(value: float) -> Any:
-    return pytest.approx(value, abs=1e-9)
-
-
-def stock(plant: Plant, count: int, sku: str = "S1") -> list[Pallet]:
-    """`count` pallets of `sku` in the slots of rack 0 at level 0, by span, then place, then side."""
-    rack = plant.racks[0]
-    slots = [rack.slot(span, place, side, 0) for span in range(2) for place in range(3) for side in ("left", "right")]
-    return [create_pallet(slot, plant.coordinator.skus[sku]) for slot in slots[:count]]
-
-
-def until_done(env: simpy.Environment, mission: Mission, field: str = "concluded_at") -> Iterator[simpy.Event]:
-    while getattr(mission, field) is None:
-        yield env.timeout(0.5)
 
 
 def moves(plant: Plant) -> list[AgvMoveStarted]:

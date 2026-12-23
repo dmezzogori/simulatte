@@ -45,7 +45,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import signal
 import sys
 import time
 import traceback
@@ -59,54 +58,28 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from benchmarks.limits import Cut, positive, up_to, wall_clock  # noqa: E402
 from tests.intralogistics.plant.test_policy_legality import run_world  # noqa: E402
 
 MAX_JOBS = 4
 """At most four worker processes, so that the worlds leave the machine usable."""
 
 
-class _Cut(BaseException):
-    """The wall-clock limit of a world ran out; a ``BaseException``, so that no ``except Exception`` of the code it
-    interrupts catches it."""
-
-
-def _alarm(signum: int, frame: Any) -> None:
-    raise _Cut
-
-
 def world(seed: int, limit: float, invariants: bool, area_assignment: str | None = None) -> dict[str, Any]:
     """Run the world of `seed` in this process within `limit` wall-clock seconds, with `area_assignment` in place of
     the drawn name when given: its outcome as a dictionary, or ``{"seed", "cut"}`` or ``{"seed", "raised"}``."""
-    previous = signal.signal(signal.SIGALRM, _alarm)
-    signal.setitimer(signal.ITIMER_REAL, limit)
     started = time.perf_counter()
     try:
-        outcome = run_world(seed, invariants=invariants, area_assignment=area_assignment)
-    except _Cut:
+        with wall_clock(limit):
+            outcome = run_world(seed, invariants=invariants, area_assignment=area_assignment)
+    except Cut:
         return {"seed": seed, "cut": True, "wall": time.perf_counter() - started}
     except Exception as exc:
         return {"seed": seed, "raised": "".join(traceback.format_exception_only(exc)).strip()}
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, previous)
     found = asdict(outcome)
     found["illegal"] = outcome.illegal
     found["wall"] = time.perf_counter() - started
     return found
-
-
-def _positive(text: str) -> float:
-    value = float(text)
-    if not value > 0:
-        raise argparse.ArgumentTypeError(f"a positive number of seconds, got {text}")
-    return value
-
-
-def _jobs(text: str) -> int:
-    value = int(text)
-    if not 1 <= value <= MAX_JOBS:
-        raise argparse.ArgumentTypeError(f"1 to {MAX_JOBS} worker processes, got {text}")
-    return value
 
 
 def _seeds(rows: list[dict[str, Any]]) -> str:
@@ -201,9 +174,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--worlds", type=int, default=100, help="the number of worlds, one seed each")
     parser.add_argument("--first", type=int, default=9_961_000, help="the first seed")
     parser.add_argument(
-        "--jobs", type=_jobs, default=min(MAX_JOBS, os.cpu_count() or 1), help="worker processes, 1 to 4"
+        "--jobs", type=up_to(MAX_JOBS), default=min(MAX_JOBS, os.cpu_count() or 1), help="worker processes, 1 to 4"
     )
-    parser.add_argument("--limit", type=_positive, default=600.0, help="wall-clock seconds allowed to each world")
+    parser.add_argument("--limit", type=positive, default=600.0, help="wall-clock seconds allowed to each world")
     parser.add_argument("--no-invariants", action="store_true", help="run without PlantInvariants")
     parser.add_argument(
         "--area-assignment",

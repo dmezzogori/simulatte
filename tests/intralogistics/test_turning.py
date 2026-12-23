@@ -32,23 +32,12 @@ from simulatte.intralogistics.events import (
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.traffic import Disposition, Reroute
 from simulatte.intralogistics.travel import TravelOutcome
+from tests.intralogistics.test_routing import Turns
 from tests.intralogistics.test_travel import ARC, Plain, Scripted, World, vehicle, world
 from tests.intralogistics.traffic_support import World as Declared
 from tests.intralogistics.traffic_support import build
 
 RIGHT = math.pi / 2
-
-
-class Spy:
-    """A callable of the heading change that records its arguments and returns ``fn(angle)``."""
-
-    def __init__(self, fn: Any) -> None:
-        self.fn = fn
-        self.angles: list[float] = []
-
-    def __call__(self, angle: float) -> float:
-        self.angles.append(angle)
-        return self.fn(angle)
 
 
 def proportional(angle: float) -> float:
@@ -82,7 +71,7 @@ def run_l(agv_type: AGVType, *, reserve: bool) -> World:
 
 @pytest.mark.parametrize("reserve", [False, True])
 def test_a_corner_speed_caps_the_speed_through_the_corner(reserve: bool) -> None:
-    spy = Spy(lambda angle: 0.5)
+    spy = Turns(lambda angle: 0.5)
     w = run_l(turning(corner_speed=spy), reserve=reserve)
     first, second = w.of(AgvMoveStarted)
     # 8.020833333333334 by hand; the computed value is one unit in the last place below
@@ -116,7 +105,7 @@ def test_a_corner_speed_has_no_effect_without_limits() -> None:
 
 @pytest.mark.parametrize("reserve", [False, True])
 def test_a_turn_time_stops_at_the_corner_waits_and_leaves_from_rest(reserve: bool) -> None:
-    spy = Spy(proportional)
+    spy = Turns(proportional)
     w = run_l(turning(turn_time=spy), reserve=reserve)
     first, second = w.of(AgvMoveStarted)
     ended = w.of(AgvMoveEnded)
@@ -164,8 +153,8 @@ def test_a_turn_wait_holds_the_claims_ahead_and_a_stop_request_takes_effect_at_o
 
 def test_a_straight_continuation_costs_nothing() -> None:
     points, links = [("P0", 0, 0), ("P1", 10, 0), ("P2", 20, 0)], [("P0", "P1"), ("P1", "P2")]
-    spy = Spy(proportional)
-    cap = Spy(lambda angle: math.inf if angle == 0 else 0.5)
+    spy = Turns(proportional)
+    cap = Turns(lambda angle: math.inf if angle == 0 else 0.5)
     w = world(lambda env: build(env, points, links), {"A": "P0"}, agv_type=turning(turn_time=spy, corner_speed=cap))
     w.go("A", "P2")
     w.env.run()
@@ -177,7 +166,7 @@ def test_a_straight_continuation_costs_nothing() -> None:
 
 
 def test_the_first_arc_after_placement_turns_for_free_and_reversing_is_a_turn_of_pi() -> None:
-    spy = Spy(proportional)
+    spy = Turns(proportional)
     w = world(
         lambda env: build(env, [("N0", 0, 0), ("N1", 10, 0)], [("N0", "N1")]),
         {"A": "N0"},
@@ -197,7 +186,7 @@ def test_the_first_arc_after_placement_turns_for_free_and_reversing_is_a_turn_of
 
 
 def test_a_turn_at_the_start_of_a_travel_from_rest_waits_before_departure() -> None:
-    spy = Spy(proportional)
+    spy = Turns(proportional)
     w = world(l_shape, {"A": "N0"}, agv_type=turning(turn_time=spy))
     w.go("A", "N1")
     w.env.run()
@@ -221,7 +210,7 @@ def test_a_turn_at_the_start_of_a_travel_from_rest_waits_before_departure() -> N
 def test_the_heading_change_is_the_wrapped_absolute_difference(first: float, second: float, expected: float) -> None:
     x, y = 10 * math.cos(first), 10 * math.sin(first)
     points = [("P", 0, 0), ("Q", x, y), ("R", x + 10 * math.cos(second), y + 10 * math.sin(second))]
-    spy = Spy(lambda angle: 0.0)
+    spy = Turns(lambda angle: 0.0)
     w = world(lambda env: build(env, points, [("P", "Q"), ("Q", "R")]), {"A": "P"}, agv_type=turning(turn_time=spy))
     w.go("A", "R")
     w.env.run()
@@ -389,7 +378,7 @@ def noisy_line(env: Environment) -> Declared:
     "option", ["turn_time", "corner_speed", "positive_turn_time"], ids=["proportional", "corner", "any_angle"]
 )
 def test_rounding_in_the_coordinates_does_not_turn_a_straight_continuation(reserve: bool, option: str) -> None:
-    spy = Spy(
+    spy = Turns(
         {
             "turn_time": proportional,
             "corner_speed": lambda angle: 0.5 if angle > 0 else math.inf,

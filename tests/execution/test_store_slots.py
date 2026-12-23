@@ -8,7 +8,6 @@ request with a committed result and a bound view). Regenerate it with
 
 from __future__ import annotations
 
-import importlib
 import shutil
 import sqlite3
 from contextlib import closing
@@ -18,16 +17,13 @@ from pathlib import Path
 import pytest
 
 from simulatte.execution import schema
+from simulatte.execution import store as m
 from simulatte.execution.hashing import canonical_hash
 from tests.execution.test_revisions import layout_bundle
 from tests.execution.test_schema import request
 
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "stores" / "v1"
 FIXTURE_ATTEMPT = next((FIXTURE / "results").iterdir()).name
-
-
-def api():
-    return importlib.import_module("simulatte.execution.store")
 
 
 def fixture_copy(tmp_path):
@@ -38,7 +34,7 @@ def fixture_copy(tmp_path):
 
 def rows(root, sql):
     """Query a closed store's index, or an open store through its own connection (Windows holds it EXCLUSIVE)."""
-    if isinstance(root, api().RunStore):
+    if isinstance(root, m.RunStore):
         with root._mutex:
             return [tuple(row) for row in root._db.execute(sql).fetchall()]
     with closing(sqlite3.connect(root / "index.sqlite")) as db:
@@ -75,7 +71,7 @@ def commit(store, key, created):
     path.mkdir()
     (path / "run.simtrace").write_bytes(b"trace")
     with store._transaction() as db:
-        db.execute("INSERT INTO results VALUES (?,?,?,?)", (key.attempt_id, api()._blob({}), api()._blob({}), created))
+        db.execute("INSERT INTO results VALUES (?,?,?,?)", (key.attempt_id, m._blob({}), m._blob({}), created))
         db.execute("UPDATE attempts SET status='succeeded' WHERE id=?", (key.attempt_id,))
         db.execute("UPDATE slots SET active=NULL WHERE active=?", (key.attempt_id,))
 
@@ -84,7 +80,6 @@ def commit(store, key, created):
 
 
 def test_migration_of_v1_fixture_keeps_requests_attempts_result_and_view(tmp_path):
-    m = api()
     root = fixture_copy(tmp_path)
     assert rows(root, "PRAGMA user_version") == [(1,)]
     requests = rows(root, "SELECT id,body FROM requests ORDER BY id")
@@ -118,7 +113,6 @@ def test_migration_of_v1_fixture_keeps_requests_attempts_result_and_view(tmp_pat
 
 
 def test_migration_moves_active_attempt_into_interactive_slot(tmp_path, monkeypatch):
-    m = api()
     root = fixture_copy(tmp_path)
     with closing(sqlite3.connect(root / "index.sqlite")) as db:
         attempt, generation = db.execute("SELECT id,generation FROM attempts ORDER BY generation DESC").fetchone()
@@ -140,7 +134,6 @@ def test_migration_moves_active_attempt_into_interactive_slot(tmp_path, monkeypa
 
 
 def test_failed_migration_rolls_back_to_version_1(tmp_path, monkeypatch):
-    m = api()
     root = fixture_copy(tmp_path)
     before = layout(root)
 
@@ -155,7 +148,6 @@ def test_failed_migration_rolls_back_to_version_1(tmp_path, monkeypatch):
 
 
 def test_migration_refuses_newer_schema(tmp_path):
-    m = api()
     root = tmp_path / ".simulatte"
     with m.RunStore.open(root):
         pass
@@ -167,7 +159,6 @@ def test_migration_refuses_newer_schema(tmp_path):
 
 
 def test_migration_backfills_content_ids_for_result_reuse(tmp_path):
-    m = api()
     root = fixture_copy(tmp_path)
     with m.RunStore.open(root) as store:
         backfilled = dict(rows(store, "SELECT id,content_id FROM requests"))
@@ -202,7 +193,6 @@ def test_content_id_excludes_only_layout_revision():
 
 
 def test_concurrent_slots_are_fenced_by_their_own_slot(tmp_path):
-    m = api()
     with m.RunStore.open(tmp_path / ".simulatte") as store:
         revision = store.create_revision({"source": "a"})
         interactive = store.assign(request(schema), revision)
@@ -241,7 +231,6 @@ def test_concurrent_slots_are_fenced_by_their_own_slot(tmp_path):
 
 
 def test_revision_revokes_interactive_slot_only(tmp_path):
-    m = api()
     with m.RunStore.open(tmp_path / ".simulatte") as store:
         old = store.create_revision({"source": "a"})
         interactive = store.assign(request(schema), old)
@@ -270,7 +259,6 @@ def test_revision_revokes_interactive_slot_only(tmp_path):
 
 
 def test_slot_names_and_workers_are_validated(tmp_path):
-    m = api()
     with m.RunStore.open(tmp_path / ".simulatte") as store:
         revision = store.create_revision({})
         remote = store.assign(request(schema), revision, slot="strangelove-1", worker="strangelove")
@@ -294,7 +282,6 @@ def test_slot_names_and_workers_are_validated(tmp_path):
 
 
 def test_views_bind_only_interactive_attempts(tmp_path):
-    m = api()
     with m.RunStore.open(tmp_path / ".simulatte") as store:
         revision = store.create_revision({})
         key = store.assign(request(schema), revision, slot="local-1")
@@ -341,7 +328,6 @@ def experiment_run(store):
 
 
 def test_experiment_rows_round_trip(tmp_path):
-    m = api()
     root = tmp_path / ".simulatte"
     with m.RunStore.open(root) as store:
         experiment, run = experiment_run(store)
@@ -391,7 +377,6 @@ def test_experiment_rows_round_trip(tmp_path):
 
 
 def test_replication_status_transitions_are_checked(tmp_path):
-    m = api()
     with m.RunStore.open(fixture_copy(tmp_path)) as store:
         _, run = experiment_run(store)
         revision = store.current_revision()
@@ -466,7 +451,6 @@ def test_replication_status_transitions_are_checked(tmp_path):
 
 
 def test_run_status_transitions_and_completion(tmp_path):
-    m = api()
     with m.RunStore.open(fixture_copy(tmp_path)) as store:
         _, run = experiment_run(store)
         with pytest.raises(ValueError, match="status"):
@@ -499,7 +483,6 @@ def test_run_status_transitions_and_completion(tmp_path):
 
 
 def test_recovery_pauses_running_runs_and_requeues_lost_replications(tmp_path):
-    m = api()
     root = tmp_path / ".simulatte"
     with m.RunStore.open(root) as store:
         revision = store.create_revision({})
@@ -540,7 +523,6 @@ def test_recovery_pauses_running_runs_and_requeues_lost_replications(tmp_path):
 
 
 def test_replay_links_round_trip(tmp_path):
-    m = api()
     with m.RunStore.open(fixture_copy(tmp_path)) as store:
         original = store.result(FIXTURE_ATTEMPT).key.request_id
         replayed = "d" * 64
@@ -589,7 +571,6 @@ def test_replay_links_round_trip(tmp_path):
 
 
 def test_recovery_marks_running_replays_of_lost_attempts_lost(tmp_path):
-    m = api()
     root = fixture_copy(tmp_path)
     with m.RunStore.open(root) as store:
         original = store.result(FIXTURE_ATTEMPT).key.request_id
@@ -611,7 +592,6 @@ def test_recovery_marks_running_replays_of_lost_attempts_lost(tmp_path):
 
 
 def test_prune_keeps_referenced_results_and_survives_interruption(tmp_path, monkeypatch):
-    m = api()
     root = fixture_copy(tmp_path)
     with m.RunStore.open(root) as store:
         revision = store.create_revision({})
@@ -663,7 +643,6 @@ def test_prune_keeps_referenced_results_and_survives_interruption(tmp_path, monk
 
 
 def test_lost_replications_can_be_cancelled_and_runs_without_success_fail(tmp_path):
-    m = api()
     with m.RunStore.open(tmp_path / ".simulatte") as store:
         revision = store.create_revision({})
         _, run = experiment_run(store)
@@ -695,7 +674,6 @@ def commit_result(store, revision):
 
 
 def test_prune_removes_snapshots_referenced_by_no_request(tmp_path):
-    m = api()
     root = tmp_path / ".simulatte"
     with m.RunStore.open(root) as store:
         revision = store.create_revision({})
@@ -721,7 +699,6 @@ def test_prune_removes_snapshots_referenced_by_no_request(tmp_path):
 
 
 def test_delete_experiment_run_removes_rows_and_only_its_unreferenced_results(tmp_path):
-    m = api()
     root = fixture_copy(tmp_path)
     with m.RunStore.open(root) as store:
         revision = store.create_revision({})

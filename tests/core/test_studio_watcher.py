@@ -2,18 +2,12 @@
 
 from __future__ import annotations
 
-import importlib
-import importlib.util
 import os
 
 import pytest
 
 from simulatte.execution.snapshot import discover_project
-
-
-def api():
-    assert importlib.util.find_spec("simulatte.studio.watcher"), "manifest-aware watcher missing"
-    return importlib.import_module("simulatte.studio.watcher")
+from simulatte.studio import watcher as m
 
 
 def project(tmp_path):
@@ -24,7 +18,6 @@ def project(tmp_path):
 
 
 def test_manifest_scan_tracks_declared_data_and_same_mtime_source(tmp_path):
-    m = api()
     watcher = m.ProjectWatcher(project(tmp_path), inputs=("data.csv",))
     baseline = watcher.scan()
     assert watcher.scan() == baseline
@@ -40,7 +33,6 @@ def test_manifest_scan_tracks_declared_data_and_same_mtime_source(tmp_path):
 
 
 def test_nonmembers_and_owned_store_do_not_change_manifest(tmp_path):
-    m = api()
     watcher = m.ProjectWatcher(project(tmp_path))
     baseline = watcher.scan()
     (tmp_path / "untracked.py").write_text("ignored")
@@ -52,7 +44,6 @@ def test_nonmembers_and_owned_store_do_not_change_manifest(tmp_path):
 
 
 def test_include_configuration_is_rediscovered(tmp_path):
-    m = api()
     watcher = m.ProjectWatcher(project(tmp_path))
     before = watcher.scan()
     (tmp_path / "extra.txt").write_text("input")
@@ -63,7 +54,6 @@ def test_include_configuration_is_rediscovered(tmp_path):
 
 
 def test_missing_input_and_permission_failure_are_visible(tmp_path, monkeypatch):
-    m = api()
     watcher = m.ProjectWatcher(project(tmp_path), inputs=("data.csv",))
     (tmp_path / "data.csv").unlink()
     with pytest.raises(ValueError, match="missing source/input"):
@@ -82,7 +72,6 @@ def test_missing_input_and_permission_failure_are_visible(tmp_path, monkeypatch)
 def test_self_save_suppression_preserves_simultaneous_source_change(tmp_path):
     import hashlib
 
-    m = api()
     watcher = m.ProjectWatcher(project(tmp_path))
     assert watcher.check() is not None
     raw = b'{"schema_version":"1.0"}\n'
@@ -95,7 +84,6 @@ def test_self_save_suppression_preserves_simultaneous_source_change(tmp_path):
 
 
 def test_scan_started_before_own_save_cannot_restore_old_baseline(tmp_path, monkeypatch):
-    m = api()
     watcher = m.ProjectWatcher(project(tmp_path))
     original = watcher.scan()
     watcher.check()
@@ -110,7 +98,6 @@ def test_scan_started_before_own_save_cannot_restore_old_baseline(tmp_path, monk
 
 
 def test_errors_are_bounded_and_recovery_is_not_suppressed(tmp_path, monkeypatch):
-    m = api()
     watcher = m.ProjectWatcher(project(tmp_path))
     watcher.check()
     scan = watcher.scan
@@ -135,7 +122,6 @@ def test_periodic_rescan_recovers_missed_native_notification(tmp_path, monkeypat
 
     watchfiles = pytest.importorskip("watchfiles")
 
-    m = api()
     watcher = m.ProjectWatcher(project(tmp_path))
     clock = [0.0]
     monkeypatch.setattr(m, "time", SimpleNamespace(monotonic=lambda: clock[0]))
@@ -163,7 +149,6 @@ def test_periodic_rescan_recovers_missed_native_notification(tmp_path, monkeypat
 def test_git_index_changes_membership_and_metadata_filter(tmp_path):
     import subprocess
 
-    m = api()
     project(tmp_path)
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     watcher = m.ProjectWatcher(discover_project(tmp_path / "plant.py", tmp_path))
@@ -184,7 +169,6 @@ def test_native_atomic_save_and_shutdown(tmp_path, monkeypatch, polling):
 
     watchfiles = pytest.importorskip("watchfiles")
 
-    m = api()
     watcher = m.ProjectWatcher(project(tmp_path), force_polling=polling)
 
     real_watch = watchfiles.awatch
@@ -219,7 +203,6 @@ def test_native_watch_error_reports_recovery_without_a_content_change(tmp_path, 
 
     watchfiles = pytest.importorskip("watchfiles")
 
-    m = api()
     watcher = m.ProjectWatcher(project(tmp_path), interval=0.01)
     calls = []
 
@@ -250,7 +233,6 @@ def test_close_during_initial_scan_drops_late_notification(tmp_path, monkeypatch
     import asyncio
     import threading
 
-    m = api()
     watcher = m.ProjectWatcher(project(tmp_path))
     entered, release = threading.Event(), threading.Event()
     scan = watcher.scan
@@ -278,7 +260,6 @@ def test_close_during_initial_scan_drops_late_notification(tmp_path, monkeypatch
 def test_watcher_reconfiguration_and_bounds(tmp_path):
     from dataclasses import replace
 
-    m = api()
     spec = project(tmp_path)
     for interval in (0, 6, True, float("nan")):
         with pytest.raises(ValueError, match="interval"):
@@ -300,7 +281,6 @@ def test_watcher_reconfiguration_and_bounds(tmp_path):
 
 @pytest.mark.parametrize("declared", [("layout.json",), (".simulatte/run.dat",), ("data.csv",)])
 def test_watcher_rejects_conflicting_inputs(tmp_path, declared):
-    m = api()
     spec = project(tmp_path)
     (tmp_path / "pyproject.toml").write_text('[tool.simulatte.bundle]\ninclude=["plant.py"]\nexclude=["*.csv"]\n')
     with pytest.raises(ValueError, match="conflict"):
@@ -308,7 +288,6 @@ def test_watcher_rejects_conflicting_inputs(tmp_path, declared):
 
 
 def test_watcher_rejects_file_count_and_metadata_size_limits(tmp_path):
-    m = api()
     spec = project(tmp_path)
     (tmp_path / "pyproject.toml").write_text('[tool.simulatte.bundle]\ninclude=["plant.py"]\nmax_files=1\n')
     with pytest.raises(ValueError, match="file limit"):
@@ -327,7 +306,6 @@ def test_watcher_stream_shutdown_and_stale_native_errors(tmp_path, monkeypatch, 
 
     watchfiles = pytest.importorskip("watchfiles")
 
-    m = api()
     spec = project(tmp_path)
     baseline = m.ProjectWatcher(spec).scan()
     watcher = m.ProjectWatcher(spec, baseline=baseline)
@@ -359,7 +337,6 @@ def test_watcher_stream_shutdown_and_stale_native_errors(tmp_path, monkeypatch, 
 
 
 def test_watcher_refuses_layout_symlink_escape(tmp_path):
-    m = api()
     spec = project(tmp_path)
     (tmp_path / "layout.json").symlink_to(tmp_path.parent / "outside-layout.json")
     with pytest.raises(ValueError, match="escapes"):
@@ -369,7 +346,6 @@ def test_watcher_refuses_layout_symlink_escape(tmp_path):
 def test_captured_baseline_does_not_swallow_edits_during_inspection(tmp_path):
     from simulatte.execution.snapshot import capture_inputs, capture_source
 
-    m = api()
     spec = project(tmp_path)
     snapshot = capture_inputs(capture_source(spec), ("data.csv",))
     baseline = m.captured_state(snapshot, layout_hash=None)
@@ -383,7 +359,6 @@ def test_captured_baseline_does_not_swallow_edits_during_inspection(tmp_path):
 
 
 def test_experiment_files_and_layout_variants_form_their_own_change_class(tmp_path):
-    m = api()
     (tmp_path / "pyproject.toml").write_text(
         '[tool.simulatte.bundle]\ninclude=["plant.py", "*.experiment.json"]\nlayouts=["layouts/wide.json"]\n'
     )
@@ -405,7 +380,6 @@ def test_experiment_files_and_layout_variants_form_their_own_change_class(tmp_pa
 
 
 def test_an_experiment_change_names_its_files_whatever_paths_were_notified(tmp_path):
-    m = api()
     project(tmp_path)
     (tmp_path / "pyproject.toml").write_text('[tool.simulatte.bundle]\ninclude=["plant.py", "*.experiment.json"]\n')
     for name in ("edited", "removed", "same"):
@@ -426,7 +400,6 @@ def test_an_experiment_change_names_its_files_whatever_paths_were_notified(tmp_p
 def test_captured_baseline_keeps_the_observed_experiment_state(tmp_path):
     from dataclasses import replace
 
-    m = api()
     spec = project(tmp_path)
     watcher = m.ProjectWatcher(spec)
     observed = watcher.check().state

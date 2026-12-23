@@ -29,6 +29,7 @@ from simulatte.events import (
     apply_deltas,
     event_type,
 )
+from tests.core.support import record
 
 
 @event_type("test.ping", touches={"server": ("queue", "users")})
@@ -59,17 +60,11 @@ def env_debug() -> Environment:
     return Environment(debug=True)
 
 
-def _record(env: Environment, types: Any = "**") -> list[Event]:
-    seen: list[Event] = []
-    env.bus.subscribe(seen.append, types)
-    return seen
-
-
 # --- emission ------------------------------------------------------------------------------------------
 
 
 def test_emit_stamps_time_and_seq(env: Environment) -> None:
-    seen = _record(env)
+    seen = record(env)
     first, second = Ping(n=1), Pong(note="x")
     assert math.isnan(first.t) and first.seq == -1 and first.ordinal is None
 
@@ -88,7 +83,7 @@ def test_emit_stamps_time_and_seq(env: Environment) -> None:
 
 
 def test_ordinal_stamped_only_while_projection_active(env: Environment) -> None:
-    seen = _record(env)
+    seen = record(env)
     env.emit(Ping())
     env._projection_active = True
     env.emit(Ping())
@@ -140,7 +135,7 @@ def test_subscribe_rejects_bad_arguments(env: Environment) -> None:
 
 
 def test_star_covers_types_registered_later(env: Environment) -> None:
-    seen = _record(env, "*")
+    seen = record(env, "*")
 
     @event_type("test.registered_later")
     class Later(DomainEvent):
@@ -165,7 +160,7 @@ def test_nested_observer_emits_fifo(env: Environment) -> None:
         env.emit(Pong(note="from ping"))
 
     env.bus.subscribe(on_ping, (Ping,))
-    seen = _record(env)
+    seen = record(env)
     env.emit(Ping())
     assert [type(e).__name__ for e in seen] == ["Ping", "Pong"]
     assert seen[1].seq > seen[0].seq
@@ -182,7 +177,7 @@ def test_subscriber_exception_propagates_and_bus_recovers(env: Environment) -> N
             raise RuntimeError("boom")
 
     env.bus.subscribe(explode, (Ping,))
-    seen = _record(env)
+    seen = record(env)
     with pytest.raises(RuntimeError, match="boom"):
         env.emit(Ping())
     assert seen == []  # nested queue cleared, later subscribers not reached
@@ -203,7 +198,7 @@ def test_domain_event_from_subscriber_rejected(env: Environment) -> None:
 
 
 def test_observer_event_with_deltas_rejected(env: Environment) -> None:
-    seen = _record(env)
+    seen = record(env)
     event = Pong(deltas=Deltas.build().set("s", "queue", ()).done())
     with pytest.raises(ValueError, match="deltas"):
         env.emit(event)
@@ -211,7 +206,7 @@ def test_observer_event_with_deltas_rejected(env: Environment) -> None:
 
 
 def test_reemitted_instance_rejected_and_first_unchanged(env: Environment) -> None:
-    seen = _record(env)
+    seen = record(env)
     event = Ping(n=1)
     env.emit(event)
     env.run(until=3)
@@ -453,7 +448,7 @@ def test_catalog_wire_roundtrip_includes_touches() -> None:
 def test_debug_rejects_deltas_outside_touches(env_debug: Environment, monkeypatch: pytest.MonkeyPatch) -> None:
     kinds = {"s1": "server", "j1": "job"}
     monkeypatch.setattr(EntityRegistry, "kind_of", lambda self, entity_id: kinds.get(entity_id))
-    seen = _record(env_debug)
+    seen = record(env_debug)
 
     env_debug.emit(Ping(deltas=Deltas.build().insert("s1", "queue", 0, "j1").remove("s1", "users", "j0").done()))
     unknown = Deltas.build().set("unknown-entity", "anything", 1).insert("unknown-entity", "anything", 0, 1).done()
@@ -519,7 +514,7 @@ def test_debug_accepts_the_touches_of_a_base_kind_for_a_kind_of_its_own() -> Non
     assert base_kinds("not_a_kind") == ()
     env = Environment(debug=True)
     own, plain = _OwnLamp(env, "own"), _PlainLamp(env, "plain")
-    seen = _record(env, (_LampSwitched,))
+    seen = record(env, (_LampSwitched,))
     env.emit(_LampSwitched(deltas=Deltas.build().set(own.id, "lit", True).set(plain.id, "lit", True).done()))
     assert len(seen) == 1 and (own.kind, plain.kind) == ("test_own_lamp", "test_own_lamp")
     with pytest.raises(ValueError, match=r"set on test_own_lamp\.hue is outside the declared touches"):
@@ -599,7 +594,7 @@ def test_debug_lifecycle_ops_only_on_lifecycle_events(env_debug: Environment, mo
     class _Retired(DomainEvent):
         entity: str
 
-    seen = _record(env_debug)
+    seen = record(env_debug)
     env_debug.emit(_Created(entity="j1", deltas=Deltas.build().create("j1", "job", {}).done()))
     env_debug.emit(_Retired(entity="j1", deltas=Deltas.build().retire("j1").done()))
     assert len(seen) == 2
@@ -646,7 +641,7 @@ def test_debug_rejects_mutable_payloads_and_delta_values(
     containers anywhere in a payload or a delta operation, not only values that cannot be encoded."""
     kinds = {"s1": "server", "j1": "job"}
     monkeypatch.setattr(EntityRegistry, "kind_of", lambda self, entity_id: kinds.get(entity_id))
-    seen = _record(env_debug)
+    seen = record(env_debug)
     env_debug.emit(
         Rich(job="j", route=("a",), info=FrozenMap({"k": (1, FrozenMap({"n": 2}))}), anything=(1, FrozenMap({})))
     )
@@ -820,7 +815,7 @@ def test_emit_rejects_undecorated_subclass_of_registered_event(env: Environment)
     class LoudPing(Ping):
         volume: int = 11
 
-    seen = _record(env, "*")
+    seen = record(env, "*")
     with pytest.raises(TypeError, match="LoudPing.*test.ping.*@event_type"):
         env.emit(LoudPing(n=1))
     assert seen == []

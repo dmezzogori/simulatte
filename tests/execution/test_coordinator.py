@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import importlib
-import importlib.util
-
 import pytest
 
 from simulatte import Trace
+from simulatte.execution import coordinator as m
 from simulatte.execution.snapshot import discover_project
 
 MODEL = """from dataclasses import dataclass
@@ -41,11 +39,6 @@ def build(env, layout, params):
 """
 
 
-def api():
-    assert importlib.util.find_spec("simulatte.execution.coordinator"), "coordinator missing"
-    return importlib.import_module("simulatte.execution.coordinator")
-
-
 def project(tmp_path, model=MODEL):
     root = tmp_path / "project"
     root.mkdir()
@@ -68,7 +61,6 @@ def make_request(coordinator, prepared, **options):
 
 
 def test_prepare_rejects_stale_revision_before_capture_or_child(tmp_path, monkeypatch):
-    m = api()
     with m.Coordinator(project(tmp_path)) as coordinator:
         old = coordinator.store.create_revision({"source": "old"})
         current = coordinator.store.create_revision({"source": "current"})
@@ -83,7 +75,6 @@ def test_prepare_rejects_stale_revision_before_capture_or_child(tmp_path, monkey
 
 
 def test_prepare_cannot_replace_revision_changed_during_capture(tmp_path, monkeypatch):
-    m = api()
     with m.Coordinator(project(tmp_path)) as coordinator:
         base = coordinator.store.create_revision({"source": "base"})
         original = m.capture_source
@@ -102,7 +93,6 @@ def test_prepare_cannot_replace_revision_changed_during_capture(tmp_path, monkey
 
 
 def test_capture_inspect_run_publish_and_reproduce_survive_working_tree_edits(tmp_path, monkeypatch):
-    m = api()
     spec = project(tmp_path)
     with m.Coordinator(spec) as coordinator:
         prepared = coordinator.prepare(timeout=10)
@@ -158,7 +148,6 @@ def test_capture_inspect_run_publish_and_reproduce_survive_working_tree_edits(tm
 
 
 def test_bad_build_is_terminal_and_cannot_become_a_result(tmp_path):
-    m = api()
     spec = project(tmp_path, MODEL[: MODEL.index("    cell = Cell(env)")] + "    env.run(until=1)\n")
     with m.Coordinator(spec) as coordinator:
         prepared = coordinator.prepare(timeout=10)
@@ -183,7 +172,6 @@ def until_running(coordinator, key):
 def test_cancellation_and_supersession_cannot_publish_old_attempt(tmp_path, replacement):
     import time
 
-    m = api()
     model = MODEL.replace(
         "        yield env.timeout(1)",
         "        yield env.timeout(0)\n        if params.n == 1:\n"
@@ -219,7 +207,6 @@ def test_cancellation_and_supersession_cannot_publish_old_attempt(tmp_path, repl
 def test_external_runtime_change_fails_before_build(tmp_path):
     from dataclasses import replace
 
-    m = api()
     spec = project(tmp_path)
     with m.Coordinator(spec) as coordinator:
         prepared = coordinator.prepare(timeout=10)
@@ -236,7 +223,6 @@ def test_publication_storage_failure_never_hangs_or_reports_success(tmp_path, mo
     import errno
     import sqlite3
 
-    m = api()
     spec = project(tmp_path)
     with m.Coordinator(spec) as coordinator:
         prepared = coordinator.prepare(timeout=10)
@@ -263,7 +249,6 @@ def test_publication_storage_failure_never_hangs_or_reports_success(tmp_path, mo
 def test_timeout_includes_materialization_before_child_launch(tmp_path, monkeypatch):
     import time
 
-    m = api()
     spec = project(tmp_path)
     with m.Coordinator(spec) as coordinator:
         prepared = coordinator.prepare(timeout=10)
@@ -294,7 +279,6 @@ def test_timeout_includes_materialization_before_child_launch(tmp_path, monkeypa
 def test_preparation_deadline_includes_source_capture(tmp_path, monkeypatch):
     import time
 
-    m = api()
     spec = project(tmp_path)
     with m.Coordinator(spec) as coordinator:
         capture = m.capture_source
@@ -310,7 +294,6 @@ def test_preparation_deadline_includes_source_capture(tmp_path, monkeypatch):
 
 
 def test_prepared_metadata_and_layout_cannot_be_mutated(tmp_path):
-    m = api()
     with m.Coordinator(project(tmp_path)) as coordinator:
         prepared = coordinator.prepare(timeout=10)
         with pytest.raises(TypeError):
@@ -323,7 +306,6 @@ def test_prepared_metadata_and_layout_cannot_be_mutated(tmp_path):
 
 @pytest.mark.parametrize("corrupt", ["initial", "proposal", "resolved", "delayed"])
 def test_ready_and_result_metadata_must_match_committed_trace(tmp_path, monkeypatch, corrupt):
-    m = api()
     with m.Coordinator(project(tmp_path)) as coordinator:
         prepared = coordinator.prepare(timeout=10)
         original = coordinator._metadata

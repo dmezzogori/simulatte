@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import random
 from collections.abc import Callable, Iterator
-from enum import StrEnum
 from typing import Any, cast
 
 import pytest
@@ -37,7 +36,6 @@ from simulatte.intralogistics.plant import (
     build_plant,
     plant_environment,
 )
-from simulatte.intralogistics.plant.config import PlantConfig
 from simulatte.intralogistics.plant.demand import Order
 from simulatte.intralogistics.policies import NearestParking, ThresholdThenFull
 from simulatte.rng import derive_seed
@@ -46,49 +44,26 @@ from tests.intralogistics.plant.support import (
     SR01_ROWS,
     IdleSlot,
     PlantInvariants,
+    Scripted,
+    approx,
     checked_run,
     fixed_demand,
     orders_of,
+    plant_with,
     sr01_config,
     sr02_config,
     sr03a_config,
     timed_order,
 )
-from tests.intralogistics.traffic_support import FullReplay
 
 STEPS = 100_000
 SEED = 9950015
 """The first seed of this module's runs, to 9950039 (test_production holds 9950000 to 9950014)."""
 
 
-def approx(value: float) -> Any:
-    return pytest.approx(value, abs=1e-9)
-
-
-def plant_of(config: PlantConfig, orders: Any = (), *, replay: bool = False, **slots: Any) -> Plant:
-    env = plant_environment(config)
-    if replay:
-        FullReplay(env)
-    return build_plant(env, config, controller=test_controller(config, **slots), demand=fixed_demand(list(orders)))
-
-
 def nodes(plant: Plant) -> dict[str, Node]:
     """The resolved nodes of the plant's network by id (after activation)."""
     return {node.id: node for node in plant.fleets["A"].graph.nodes}
-
-
-class Scripted:
-    """A barrier slot that listens to `listens`, records each ask (time and raised pairs) and answers the next of
-    `answers` (each a function of the view), then None."""
-
-    def __init__(self, listens: frozenset[StrEnum], *answers: Callable[[PlantView], Any]) -> None:
-        self.listens = listens
-        self.answers = list(answers)
-        self.asked: list[tuple[float, tuple[tuple[StrEnum, object | None], ...]]] = []
-
-    def decide(self, view: PlantView) -> Any:
-        self.asked.append((view.now, view.raised()))
-        return self.answers.pop(0)(view) if self.answers else None
 
 
 # --- the preflight, and an answer that names an incompatible destination -------------------------------------------
@@ -115,7 +90,7 @@ def test_the_preflight_names_an_empty_slot_and_an_incompatible_destination_fails
         return Assign(pallet, plant.areas[0].position(2, 10), view.fleet_of("A").vehicles[0])
 
     missions = Scripted(frozenset({PlantTrigger.PALLET_READY}), to_staging)
-    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), replay=True, missions_ab=missions)
+    plant = plant_with(config, orders_of(config, SR01_ROWS[0]), replay=True, missions_ab=missions)
     confirmed: list[MissionConfirmed] = []
     plant.env.bus.subscribe(confirmed.append, (MissionConfirmed,))
     with pytest.raises(RunFailure) as failed:
@@ -198,7 +173,7 @@ def test_the_round_asks_the_five_slots_in_their_fixed_order() -> None:
         "rest": Phased("rest", lambda view: Stay(view.fleet_of("A").vehicles[0]), NearestParking()),
     }
     rows = [timed_order(1, 600.0, (("S1", 1),), arrival=640.0), timed_order(2, at, (("S1", 1),))]
-    plant = plant_of(config, rows, **slots)
+    plant = plant_with(config, rows, **slots)
     stored = create_pallet(plant.racks[0].slot(0, 0, "left", 0), plant.coordinator.skus["S1"])
     create_pallet(plant.racks[0].slot(0, 0, "right", 0), plant.coordinator.skus["S1"])
     invariants = PlantInvariants(plant)
@@ -239,7 +214,7 @@ def test_a_slot_is_asked_only_for_the_triggers_it_listens_to() -> None:
         "missions_c": Scripted(MISSIONS_C_TRIGGERS),
         "rest": Scripted(REST_TRIGGERS),
     }
-    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), **slots)
+    plant = plant_with(config, orders_of(config, SR01_ROWS[0]), **slots)
     checked_run(plant, steps=STEPS, until=800.0)()
     assert plant.env.failure is None
     for name, slot in slots.items():
@@ -276,7 +251,7 @@ def test_an_answer_outside_its_slot_is_not_permitted(slot: str, answer: Callable
     so that no B mission of the stored pallet is confirmed before."""
     config = sr01_config().replace("run.seed", SEED + 3)
     scripted = Scripted(frozenset({PlantTrigger.ORDER_ISSUED}), lambda view: answer(plant, stored))
-    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), **{"missions_ab": IdleSlot(), slot: scripted})
+    plant = plant_with(config, orders_of(config, SR01_ROWS[0]), **{"missions_ab": IdleSlot(), slot: scripted})
     stored = create_pallet(plant.racks[0].slot(0, 0, "left", 0), plant.coordinator.skus["S1"])
     confirmed: list[MissionConfirmed] = []
     plant.env.bus.subscribe(confirmed.append, (MissionConfirmed,))
@@ -302,7 +277,7 @@ def test_revoking_a_started_mission_names_its_type() -> None:
             ready = any(trigger is PlantTrigger.PALLET_READY for trigger, _ in view.raised())
             return Revoke(mission) if ready and mission is not None else super().decide(view)
 
-    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), missions_ab=Late())
+    plant = plant_with(config, orders_of(config, SR01_ROWS[0]), missions_ab=Late())
     with pytest.raises(RunFailure) as failed:
         checked_run(plant, steps=STEPS, until=700.0)()
     diagnosis = failed.value.diagnosis
@@ -370,7 +345,7 @@ def test_a_wait_not_later_than_now_is_an_invalid_decision() -> None:
     """A ``Wait`` at the current time is an invalid decision whose diagnosis names the rule ``wait_not_later``."""
     config = sr01_config().replace("run.seed", SEED + 4)
     area = Scripted(AREA_ASSIGNMENT_TRIGGERS, lambda view: Wait(until=view.now))
-    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), area_assignment=area)
+    plant = plant_with(config, orders_of(config, SR01_ROWS[0]), area_assignment=area)
     with pytest.raises(RunFailure) as failed:
         checked_run(plant, steps=STEPS, until=700.0)()
     diagnosis = failed.value.diagnosis
@@ -401,7 +376,7 @@ def test_attach_receives_the_slots_own_stream() -> None:
 
     config = sr01_config().replace("run.seed", SEED + 5)
     storage, missions = DrawingStorage(), Drawing()
-    plant = plant_of(config, storage=storage, missions_c=missions)
+    plant = plant_with(config, storage=storage, missions_c=missions)
     env = plant.env
     (stream,) = storage.streams
     assert stream is env.rng("policy.storage")
@@ -417,7 +392,7 @@ def test_the_view_is_the_plants() -> None:
     """The plant's coordinator holds a PlantView, and its queries of the configuration, the fleets by role and the
     racks; under shared management fleets A and B are one."""
     config = sr01_config().replace("run.seed", SEED + 6)
-    plant = plant_of(config)
+    plant = plant_with(config)
     view = plant.coordinator.view
     assert isinstance(view, PlantView) and plant.coordinator._view is view
     assert view.k == 1200.0 and view.config == config.with_defaults()
@@ -433,7 +408,7 @@ def test_the_view_is_the_plants() -> None:
         view.level_height(plant.areas[0].position(0, 0))
     with pytest.raises(ValueError, match="role"):
         view.fleet_of("D")  # type: ignore[arg-type]
-    shared = plant_of(sr03a_config().replace("run.seed", SEED + 6))
+    shared = plant_with(sr03a_config().replace("run.seed", SEED + 6))
     assert shared.coordinator.fleet_of("A") is shared.coordinator.fleet_of("B") is shared.fleets["AB"]
 
 
@@ -441,7 +416,7 @@ def test_an_order_shows_its_release() -> None:
     """The release of an order is ``appointment - k``: with ``k`` 600 s, order 1 (issued 600, due 1800) is releasable
     from 1200 and order 2 (issued 1200) from 1800."""
     config = sr01_config().with_overrides({"production.k": 600, "run.seed": SEED + 14})
-    plant = plant_of(config, orders_of(config, *SR01_ROWS[:2]), missions_ab=IdleSlot())
+    plant = plant_with(config, orders_of(config, *SR01_ROWS[:2]), missions_ab=IdleSlot())
     env = plant.env
     seen: list[tuple[float, list[str], list[str]]] = []
 
@@ -469,7 +444,7 @@ def test_distance_is_the_composed_legs_length_and_is_kept() -> None:
     dock, leaving to the right, 6.6 m (C1 loaded); the line's stand to that rack slot, 5.6 m (A loaded). A second
     call asks no router; a node of a row given as a node has no route."""
     config = sr01_config().replace("run.seed", SEED + 7)
-    plant = plant_of(config)
+    plant = plant_with(config)
     plant.env.activate()
     view = plant.coordinator.view
     slot, position = plant.racks[0].slot(0, 0, "left", 0), plant.areas[0].position(2, 10)
@@ -500,7 +475,7 @@ def test_route_length_of_a_vehicle_in_a_row_includes_its_head() -> None:
     by): B-1, at the end of a drop-off at (3, 11), has 21.3 m to its parking node, the length of ``distance`` from
     that position left after a drop-off."""
     config = sr01_config().replace("run.seed", SEED + 8)
-    plant = plant_of(config, missions_ab=IdleSlot())
+    plant = plant_with(config, missions_ab=IdleSlot())
     env = plant.env
     plant.fleets["B"].rules = MissionRules()  # a scripted mission: this test reads the view, not the plant's rules
     pallet = create_pallet(plant.racks[0].slot(0, 0, "left", 0), plant.coordinator.skus["S1"])
@@ -530,7 +505,7 @@ def test_the_node_on_a_rest_move_and_past_a_rows_junction() -> None:
     from ``PC`` to ``C:4`` would stop on ``C:3``, the junction of row 3, and for a mission picking up at (3, 11) it
     stops on ``C:4``."""
     config = sr01_config().replace("run.seed", SEED + 9)
-    plant = plant_of(config)
+    plant = plant_with(config)
     env = plant.env
     invariants = PlantInvariants(plant)
     run = checked_run(plant, steps=STEPS, until=30.0)
@@ -564,7 +539,7 @@ def test_free_vehicles() -> None:
     move, in fleet order. The small plant with batteries: A-1 idle, then with a queued mission, then with it in
     progress; B-1 with a charge decided; C-1 on a rest move."""
     config = sr02_config().replace("run.seed", SEED + 15)
-    plant = plant_of(config, missions_ab=IdleSlot(), charging=IdleSlot())
+    plant = plant_with(config, missions_ab=IdleSlot(), charging=IdleSlot())
     env = plant.env
     pallet = create_pallet(plant.stands[0].position, plant.coordinator.skus["S1"])
     invariants = PlantInvariants(plant)
@@ -611,7 +586,7 @@ def test_ready_pallets_by_appointment_ready_instant_and_line() -> None:
     def ready(seed: int, s2: float, orders: list[Order]) -> list[tuple[str, str, Any, int]]:
         skus = (SkuRecord("S1"), SkuRecord("S2", pallet_production_time=s2))
         config = sr01_config().with_overrides({"production.N_lines": 2, "run.seed": seed, "demand.skus": skus})
-        plant = plant_of(config, orders, missions_ab=IdleSlot())
+        plant = plant_with(config, orders, missions_ab=IdleSlot())
         checked_run(plant, steps=STEPS, until=650.0)()
         view = plant.coordinator.view
         line_of = {line.pallet.id: line.index for line in plant.lines if line.pallet is not None}
@@ -631,7 +606,7 @@ def test_ready_pallets_by_appointment_ready_instant_and_line() -> None:
 
 def test_ordinal_is_creation_order_across_removals() -> None:
     config = sr01_config().replace("run.seed", SEED + 10)
-    plant = plant_of(config)
+    plant = plant_with(config)
     rack, s1 = plant.racks[0], plant.coordinator.skus["S1"]
     first = create_pallet(rack.positions[0], s1)
     second = create_pallet(rack.positions[1], s1)
@@ -686,7 +661,7 @@ def test_a_revocation_raises_mission_revoked() -> None:
     """``PlantRules.revoked`` raises ``MISSION_REVOKED`` with the revoked mission as subject."""
     config = sr01_config().replace("run.seed", SEED + 11)
     spy = Scripted(frozenset({PlantTrigger.MISSION_REVOKED}))
-    plant = plant_of(config, missions_c=spy, missions_ab=IdleSlot())
+    plant = plant_with(config, missions_c=spy, missions_ab=IdleSlot())
     env = plant.env
     pallet = create_pallet(plant.racks[0].slot(0, 0, "left", 0), plant.coordinator.skus["S1"])
     invariants = PlantInvariants(plant)
@@ -712,7 +687,7 @@ def test_the_fleets_share_the_rules_of_the_coordinator() -> None:
     from simulatte.intralogistics.plant.holders import WarehouseRack
 
     config = sr01_config().replace("run.seed", SEED + 13)
-    plant = plant_of(config)
+    plant = plant_with(config)
     rules = plant.fleets["A"].rules
     assert isinstance(rules, PlantRules) and rules._coordinator is plant.coordinator
     assert all(fleet.rules is rules for fleet in plant.fleets.values())
@@ -788,7 +763,7 @@ def test_a_missions_slot_may_not_decide_the_other_slots_missions(slot: str) -> N
 
     scripted = Scripted(frozenset({PlantTrigger.ORDER_ISSUED}), answer)
     slots = {"missions_ab": IdleSlot(), "missions_c": IdleSlot(), slot: scripted}
-    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), **slots)
+    plant = plant_with(config, orders_of(config, SR01_ROWS[0]), **slots)
     stored = create_pallet(plant.racks[0].slot(0, 0, "left", 0), plant.coordinator.skus["S1"])
     staged = create_pallet(plant.areas[0].position(2, 10), plant.coordinator.skus["S1"])
     confirmed: list[MissionConfirmed] = []
@@ -810,7 +785,7 @@ def test_apply_outside_the_round_checks_no_slot() -> None:
     ``test_an_answer_outside_its_slot_is_not_permitted``), has it applied; a second call is refused by the assignment's
     own rule, ``order_assigned_once``, raised to the caller with nothing changed."""
     config = sr01_config().replace("run.seed", SEED + 21)
-    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), area_assignment=IdleSlot())
+    plant = plant_with(config, orders_of(config, SR01_ROWS[0]), area_assignment=IdleSlot())
     env, coordinator = plant.env, plant.coordinator
     found: dict[str, Any] = {}
 
@@ -850,7 +825,7 @@ def test_the_view_shows_every_batch_by_order_sequence() -> None:
         ),
         Order(sequence=2, issue=601.0, composition=(("S2", 1),), appointment=1801.0, deviation=0.0, deadline=2401.0),
     ]
-    plant = plant_of(config, orders, area_assignment=IdleSlot(), missions_ab=IdleSlot(), missions_c=IdleSlot())
+    plant = plant_with(config, orders, area_assignment=IdleSlot(), missions_ab=IdleSlot(), missions_c=IdleSlot())
     view = plant.coordinator.view
     found: dict[float, Any] = {}
 
