@@ -45,29 +45,16 @@ from simulatte.intralogistics.plant import (
     CustomComposer,
     DedicationEnded,
     DedicationStarted,
-    DemandConfig,
-    Dist,
-    DockConfig,
     EnergyConfig,
-    FleetsConfig,
-    NetworkConfig,
     Plant,
     PlantCollectors,
     PlantConfig,
     PlantView,
-    ProductionConfig,
-    Profiles,
-    RunConfig,
-    VehicleConfig,
-    WarehouseConfig,
     build_plant,
     builtin_demand,
-    demand_shares,
     mission_type,
     plant_controller,
     plant_environment,
-    prepare_demand,
-    size,
 )
 from simulatte.intralogistics.plant.builder import _travel_bound
 from simulatte.intralogistics.routing import RouteRequest
@@ -91,7 +78,9 @@ from tests.intralogistics.plant.support import (
     sr03a_config,
     sr03b_config,
     sr04_config,
+    stock,
     timed_order,
+    truckload_config,
     until,
     until_done,
 )
@@ -220,13 +209,6 @@ def test_sr02_runs_to_its_horizon_with_test_policies() -> None:
 
 
 # --- helpers of the scripted cases ------------------------------------------------------------------------------------
-
-
-def stock(plant: Plant, count: int, sku: str = "S1") -> list[Pallet]:
-    """`count` pallets of `sku` in the slots of rack 0 at level 0, by span, then place, then side."""
-    rack = plant.racks[0]
-    slots = [rack.slot(span, place, side, 0) for span in range(2) for place in range(3) for side in ("left", "right")]
-    return [create_pallet(slot, plant.coordinator.skus[sku]) for slot in slots[:count]]
 
 
 class ChargeWhenReady:
@@ -663,59 +645,12 @@ def test_an_a_vehicle_sent_to_charge_keeps_its_queued_mission() -> None:
 
 
 def truckload_battery_config(hours: int) -> PlantConfig:
-    """The truckload plant: orders of a truckload (33 pallets over 12 SKUs, automatic profiles) about
-    every 15 minutes, every count left to the sizer, and a battery of 0.1 kWh at 0.0001 kWh a metre (1,000 m of
-    range), charged at 0.001 kWh a second; `hours` of observation, no warm-up."""
-    vehicle = {
-        "v_loaded": 1,
-        "v_unloaded": 1,
-        "acceleration": 0.5,
-        "deceleration": 0.5,
-        "t_pickup_base": 4,
-        "t_dropoff_base": 4,
-        "vehicle_length": 0,
-        "min_gap": 0,
-    }
-    lift = dict.fromkeys(("v_lift_loaded", "v_lift_unloaded", "v_descent_loaded", "v_descent_unloaded"), 0.5)
-    config = PlantConfig(
-        demand=DemandConfig(
-            sku_count=12,
-            Q=33,
-            composition=Profiles(
-                profile_count=4,
-                profile_mode="automatic",
-                code_shares={"A": 0.2, "B": 0.3, "C": 0.5},
-                pallet_shares={"A": 0.5, "B": 0.3, "C": 0.2},
-                profiles_per_sku_min=1,
-                profiles_per_sku_max=2,
-                profile_seed=1,
-                concentration_mode="simplified",
-            ),
-            order_interarrival_time=Dist.exponential(900),
-            order_lead_time=Dist.constant(2400),
-            arrival_deviation=Dist.constant(0),
-            loading_time_allowance=1800,
-        ),
-        production=ProductionConfig(pallet_production_time=20),
-        docks=DockConfig(staging_areas_by_dock=2),
-        warehouse=WarehouseConfig(warehouse_layout="longitudinal", rack_span_positions=3, n_levels=4, search_radius=1),
-        network=NetworkConfig(d_1=5, d_2=5, d_3=5),
-        fleets=FleetsConfig(
-            A=VehicleConfig(**vehicle, **lift),
-            B=VehicleConfig(**vehicle, **lift),
-            C=VehicleConfig(**vehicle),
-            management_AB="separate",
-            management_C="shared",
-        ),
-        energy=EnergyConfig(
-            battery="active", E_max=0.1, consumption_by_meter=0.0001, charging_rate=0.001, initial_charge=1
-        ),
-        run=RunConfig(warm_up=0, observation_duration=hours * 3600, seed=42),
+    """The truckload plant with a battery of 0.1 kWh at 0.0001 kWh a metre (1,000 m of range), charged at 0.001 kWh a
+    second, for `hours` of observation."""
+    energy = EnergyConfig(
+        battery="active", E_max=0.1, consumption_by_meter=0.0001, charging_rate=0.001, initial_charge=1
     )
-    config = prepare_demand(config).config
-    report = size(config, pallet_shares=demand_shares(config))
-    assert report.ok, report.errors
-    return report.config
+    return truckload_config(hours, energy)
 
 
 def run_truckload(hours: int, charging: object, traffic: str) -> tuple[Plant, PlantCollectors]:

@@ -23,6 +23,7 @@ import pytest
 import simulatte.intralogistics.plant as plant_package
 from simulatte.intralogistics.plant import Dist, forbidden_reads
 from simulatte.intralogistics.plant.draws import index, sampler
+from tests.intralogistics.plant.support import CountingStream, ScriptedStream
 
 PLANT_DIR = Path(plant_package.__file__).parent
 
@@ -288,41 +289,18 @@ def test_the_check_allows_what_it_permits() -> None:
 # --- the draws -------------------------------------------------------------------------------------------------------
 
 
-class Scripted(random.Random):
-    """A stream whose ``random()`` returns the scripted values in turn."""
-
-    def __init__(self, *values: float) -> None:
-        super().__init__(0)
-        self.values = list(values)
-
-    def random(self) -> float:
-        return self.values.pop(0)
-
-
-class Counting(random.Random):
-    """A stream that counts its calls of ``random()``."""
-
-    def __init__(self, seed: int) -> None:
-        super().__init__(seed)
-        self.count = 0
-
-    def random(self) -> float:
-        self.count += 1
-        return super().random()
-
-
 def test_sampler_forms() -> None:
     """Each form draws through one method of ``random.Random``: ``expovariate``, ``uniform``, ``triangular``,
     ``gammavariate``; a constant draws nothing."""
-    assert sampler(Dist.uniform(2, 4), Scripted(0.25))() == 2.5
-    value = sampler(Dist.exponential(3600), Scripted(0.5))()
+    assert sampler(Dist.uniform(2, 4), ScriptedStream(0.25))() == 2.5
+    value = sampler(Dist.exponential(3600), ScriptedStream(0.5))()
     assert value == pytest.approx(-math.log(0.5) * 3600, rel=1e-12, abs=0)
     triangular = Dist.triangular(0, 1, 4)
-    low = sampler(triangular, Scripted(0.1))()
-    high = sampler(triangular, Scripted(0.9))()
+    low = sampler(triangular, ScriptedStream(0.1))()
+    high = sampler(triangular, ScriptedStream(0.9))()
     assert low == pytest.approx(4 * math.sqrt(0.025), rel=1e-12, abs=0)
     assert high == pytest.approx(4 - 4 * math.sqrt(0.075), rel=1e-12, abs=0)
-    constant = Scripted()  # an empty script raises if the sampler draws
+    constant = ScriptedStream()  # an empty script raises if the sampler draws
     assert sampler(Dist.constant(5), constant)() == 5.0
     assert isinstance(sampler(Dist.constant(Decimal("5")), constant)(), float)
     assert sampler(Dist.gamma(2, 3), random.Random(11))() == random.Random(11).gammavariate(2.0, 3.0)
@@ -332,7 +310,7 @@ def test_sampler_converts_decimal_parameters_once() -> None:
     """The parameters are converted from ``Decimal`` with ``float()`` when the sampler is made, not at each draw:
     replacing the parameters of the (frozen) ``Dist`` afterwards does not change the draws."""
     dist = Dist.exponential(Decimal("2.5"))
-    draw = sampler(dist, Scripted(0.5, 0.5))
+    draw = sampler(dist, ScriptedStream(0.5, 0.5))
     object.__setattr__(dist, "params", {"mean": Decimal("100")})
     assert draw() == pytest.approx(-math.log(0.5) * 2.5, rel=1e-12)
     assert draw() == pytest.approx(-math.log(0.5) * 2.5, rel=1e-12)
@@ -365,7 +343,7 @@ def test_same_seed_same_draws(dist: Dist) -> None:
 def test_draw_counts() -> None:
     """``index`` draws one ``random()``, also for ``n`` of 1; a ``constant`` draws none; ``exponential``, ``uniform``
     and ``triangular`` one per value; ``gamma`` what ``gammavariate`` draws."""
-    rng = Counting(1)
+    rng = CountingStream(1)
     assert index(rng, 1) == 0
     assert rng.count == 1
     for dist, per_value in (
@@ -374,12 +352,12 @@ def test_draw_counts() -> None:
         (Dist.uniform(1, 2), 1),
         (Dist.triangular(0, 1, 2), 1),
     ):
-        rng = Counting(2)
+        rng = CountingStream(2)
         draw: Callable[[], float] = sampler(dist, rng)
         for _ in range(7):
             draw()
         assert rng.count == 7 * per_value, dist.form
-    rng, reference = Counting(3), Counting(3)
+    rng, reference = CountingStream(3), CountingStream(3)
     draw = sampler(Dist.gamma(2, 3), rng)
     for _ in range(7):
         draw()
@@ -388,17 +366,17 @@ def test_draw_counts() -> None:
 
 
 def test_index_is_floor_of_a_uniform_times_n() -> None:
-    assert index(Scripted(0.0), 5) == 0
-    assert index(Scripted(0.39999), 5) == 1
-    assert index(Scripted(0.4), 5) == 2
-    assert index(Scripted(math.nextafter(1.0, 0.0)), 5) == 4
+    assert index(ScriptedStream(0.0), 5) == 0
+    assert index(ScriptedStream(0.39999), 5) == 1
+    assert index(ScriptedStream(0.4), 5) == 2
+    assert index(ScriptedStream(math.nextafter(1.0, 0.0)), 5) == 4
     rng = random.Random(9960601)
     assert {index(rng, 3) for _ in range(200)} == {0, 1, 2}
 
 
 @pytest.mark.parametrize("n", [0, -1])
 def test_index_refuses_an_empty_choice(n: int) -> None:
-    rng = Counting(4)
+    rng = CountingStream(4)
     with pytest.raises(ValueError, match="n >= 1"):
         index(rng, n)
     assert rng.count == 0

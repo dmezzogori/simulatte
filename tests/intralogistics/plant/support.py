@@ -1,12 +1,13 @@
 """Test support of the plant package: the helpers the tests of the reference configurations share (a fixed demand, a
-controller whose slots decide nothing, the plant's invariants) and the small reference plant's sizing bases.
+controller whose slots decide nothing, the plant's invariants), the small reference plant's sizing bases and the
+truckload plant, whose counts the sizer computes.
 
 The reference plants (``sr01_config`` to ``sr04_config``) and :class:`FixedComposer`, the composer of their ``fixed``
 records, are the package's (``simulatte.intralogistics.plant``), re-exported here. ``SR01_POLICIES``,
 ``named_controller`` and ``AsFirstWorded`` live in ``named.py``, which an experiment's project can bundle, and are
 re-exported here.
 
-Every configuration holds all its counts by hand, and none names a policy.
+The reference configurations hold all their counts by hand, and none names a policy.
 """
 
 from __future__ import annotations
@@ -39,11 +40,21 @@ from simulatte.intralogistics.events import (
     TrafficReserved,
     TrafficWaitStarted,
 )
-from simulatte.intralogistics.pallet import Position, live_pallets
+from simulatte.intralogistics.pallet import Position, create_pallet, live_pallets
 from simulatte.intralogistics.plant.builder import Plant, build_plant, plant_environment
 from simulatte.intralogistics.plant.config import (
+    DemandConfig,
     Dist,
+    DockConfig,
+    EnergyConfig,
+    FleetsConfig,
+    NetworkConfig,
     PlantConfig,
+    ProductionConfig,
+    Profiles,
+    RunConfig,
+    VehicleConfig,
+    WarehouseConfig,
 )
 from simulatte.intralogistics.plant.control import AREA_ASSIGNMENT_TRIGGERS, AssignArea, PlantController
 from simulatte.intralogistics.plant.demand import DemandContext, Order
@@ -55,12 +66,14 @@ from simulatte.intralogistics.plant.events import (
     TruckAdmitted,
 )
 from simulatte.intralogistics.plant.exact import exact
+from simulatte.intralogistics.plant.generator import demand_shares, prepare_demand
 from simulatte.intralogistics.plant.scenarios import FixedComposer as FixedComposer
 from simulatte.intralogistics.plant.scenarios import sr01_config as sr01_config
 from simulatte.intralogistics.plant.scenarios import sr02_config as sr02_config
 from simulatte.intralogistics.plant.scenarios import sr03a_config as sr03a_config
 from simulatte.intralogistics.plant.scenarios import sr03b_config as sr03b_config
 from simulatte.intralogistics.plant.scenarios import sr04_config as sr04_config
+from simulatte.intralogistics.plant.sizing import size
 from simulatte.intralogistics.routing import ShortestDistanceRouter
 from simulatte.intralogistics.traffic_policy import WaitOnly
 from tests.intralogistics.pallet_support import PalletInvariants
@@ -68,6 +81,7 @@ from tests.intralogistics.plant.named import SR01_POLICIES as SR01_POLICIES
 from tests.intralogistics.plant.named import AsFirstWorded as AsFirstWorded
 from tests.intralogistics.plant.named import named_controller as named_controller
 from tests.intralogistics.plant.policies import test_controller
+from tests.intralogistics.traffic_support import FullReplay
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -328,9 +342,12 @@ def timed_order(
     )
 
 
-def plant_with(config: PlantConfig, orders: Sequence[Order] = (), **slots: Any) -> Plant:
-    """The plant of `config` with ``test_controller`` (`slots` replacing its slots) and the fixed demand `orders`."""
+def plant_with(config: PlantConfig, orders: Sequence[Order] = (), *, replay: bool = False, **slots: Any) -> Plant:
+    """The plant of `config` with ``test_controller`` (`slots` replacing its slots) and the fixed demand `orders`; with
+    `replay`, a ``FullReplay`` checks every event from the first on."""
     env = plant_environment(config)
+    if replay:
+        FullReplay(env)
     return build_plant(env, config, controller=test_controller(config, **slots), demand=fixed_demand(list(orders)))
 
 
@@ -343,6 +360,27 @@ def recorded(plant: Plant, *kinds: type[DomainEvent]) -> list[Any]:
 
 def order_by_id(plant: Plant, order_id: str) -> ShippingOrder:
     return next(order for order in plant.orders() if order.id == order_id)
+
+
+def stock(plant: Plant, count: int, sku: str = "S1") -> list[Pallet]:
+    """`count` pallets of `sku` in the slots of rack 0 at level 0, by span, then place, then side."""
+    rack = plant.racks[0]
+    slots = [rack.slot(span, place, side, 0) for span in range(2) for place in range(3) for side in ("left", "right")]
+    return [create_pallet(slot, plant.coordinator.skus[sku]) for slot in slots[:count]]
+
+
+class Scripted:
+    """A barrier slot that listens to `listens`, records each ask (time and raised pairs) and answers the next of
+    `answers` (each a function of the view), then None."""
+
+    def __init__(self, listens: frozenset[StrEnum], *answers: Callable[[PlantView], Any]) -> None:
+        self.listens = listens
+        self.answers = list(answers)
+        self.asked: list[tuple[float, tuple[tuple[StrEnum, object | None], ...]]] = []
+
+    def decide(self, view: PlantView) -> Any:
+        self.asked.append((view.now, view.raised()))
+        return self.answers.pop(0)(view) if self.answers else None
 
 
 class Assigning:
@@ -364,6 +402,64 @@ class Assigning:
         order_id, area = self.pairs.pop(0)
         plant = self.plant()
         return AssignArea(order_by_id(plant, order_id), plant.areas[area])
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The truckload plant
+
+
+def truckload_config(hours: int = 2, energy: EnergyConfig = EnergyConfig(battery="inactive")) -> PlantConfig:
+    """The truckload plant: orders of a truckload (33 pallets over 12 SKUs, automatic profiles) about every 15 minutes,
+    due 40 minutes after their issue, with `energy`; the sizer computes the counts and ``k`` (1660 s; 96 rack slots, two
+    docks of two areas, ``N_B`` 3). `hours` of observation, no warm-up, seed 42."""
+    vehicle = {
+        "v_loaded": 1,
+        "v_unloaded": 1,
+        "acceleration": 0.5,
+        "deceleration": 0.5,
+        "t_pickup_base": 4,
+        "t_dropoff_base": 4,
+        "vehicle_length": 0,
+        "min_gap": 0,
+    }
+    lift = dict.fromkeys(("v_lift_loaded", "v_lift_unloaded", "v_descent_loaded", "v_descent_unloaded"), 0.5)
+    config = PlantConfig(
+        demand=DemandConfig(
+            sku_count=12,
+            Q=33,
+            composition=Profiles(
+                profile_count=4,
+                profile_mode="automatic",
+                code_shares={"A": 0.2, "B": 0.3, "C": 0.5},
+                pallet_shares={"A": 0.5, "B": 0.3, "C": 0.2},
+                profiles_per_sku_min=1,
+                profiles_per_sku_max=2,
+                profile_seed=1,
+                concentration_mode="simplified",
+            ),
+            order_interarrival_time=Dist.exponential(900),
+            order_lead_time=Dist.constant(2400),
+            arrival_deviation=Dist.constant(0),
+            loading_time_allowance=1800,
+        ),
+        production=ProductionConfig(pallet_production_time=20),
+        docks=DockConfig(staging_areas_by_dock=2),
+        warehouse=WarehouseConfig(warehouse_layout="longitudinal", rack_span_positions=3, n_levels=4, search_radius=1),
+        network=NetworkConfig(d_1=5, d_2=5, d_3=5),
+        fleets=FleetsConfig(
+            A=VehicleConfig(**vehicle, **lift),
+            B=VehicleConfig(**vehicle, **lift),
+            C=VehicleConfig(**vehicle),
+            management_AB="separate",
+            management_C="shared",
+        ),
+        energy=energy,
+        run=RunConfig(warm_up=0, observation_duration=hours * 3600, seed=42),
+    )
+    config = prepare_demand(config).config
+    report = size(config, pallet_shares=demand_shares(config))
+    assert report.ok and report.config is not None, report.errors
+    return report.config
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -887,3 +983,26 @@ class Watching:
 
     def decide(self, view: PlantView) -> None:
         self.raised += [(view.now, str(trigger), getattr(subject, "id", None)) for trigger, subject in view.raised()]
+
+
+class CountingStream(random.Random):
+    """A stream that counts its calls of ``random()`` (the gamma and binomial draws call it too)."""
+
+    def __init__(self, seed: int) -> None:
+        super().__init__(seed)
+        self.count = 0
+
+    def random(self) -> float:
+        self.count += 1
+        return super().random()
+
+
+class ScriptedStream(random.Random):
+    """A stream whose ``random()`` returns the scripted values in turn."""
+
+    def __init__(self, *values: float) -> None:
+        super().__init__(0)
+        self.values = list(values)
+
+    def random(self) -> float:
+        return self.values.pop(0)

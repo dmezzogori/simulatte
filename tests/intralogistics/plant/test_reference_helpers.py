@@ -37,13 +37,11 @@ from simulatte.intralogistics.plant import (
     RandomFreeSlot,
     RandomNearestSlot,
     RandomPallet,
-    build_plant,
     index,
     plant_environment,
 )
 from simulatte.intralogistics.plant.config import PlantConfig
 from simulatte.intralogistics.plant.demand import Order
-from tests.intralogistics.plant.policies import test_controller
 from tests.intralogistics.plant.support import (
     SR01_ROWS,
     SR03A_ROWS,
@@ -52,19 +50,14 @@ from tests.intralogistics.plant.support import (
     PlantInvariants,
     approx,
     checked_run,
-    fixed_demand,
     order_by_id,
     orders_of,
+    plant_with,
     sr01_config,
     sr03a_config,
 )
 
 STEPS = 200_000
-
-
-def plant_of(config: PlantConfig, orders: Any = (), **slots: Any) -> Plant:
-    env = plant_environment(config)
-    return build_plant(env, config, controller=test_controller(config, **slots), demand=fixed_demand(list(orders)))
 
 
 def stream_copy(stream: random.Random) -> random.Random:
@@ -139,7 +132,7 @@ def test_assign_at_release_on_sr01() -> None:
     no eligible order and a free area it answers None."""
     config = sr01_config()
     policy = Recorded()
-    plant = plant_of(config, orders_of(config, *SR01_ROWS[:3]), area_assignment=policy)
+    plant = plant_with(config, orders_of(config, *SR01_ROWS[:3]), area_assignment=policy)
     env = plant.env
     invariants = PlantInvariants(plant)
     applied: list[DecisionApplied] = []
@@ -172,7 +165,7 @@ def test_assign_at_release_waits_for_the_release() -> None:
     answers ``Wait(until=1200)`` and at 1200 it assigns the order to ``area-0.0``."""
     config = sr01_config().replace("production.k", 600)
     policy = Recorded()
-    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), area_assignment=policy, missions_ab=IdleSlot())
+    plant = plant_with(config, orders_of(config, SR01_ROWS[0]), area_assignment=policy, missions_ab=IdleSlot())
     invariants = PlantInvariants(plant)
     applied: list[DecisionApplied] = []
     plant.env.bus.subscribe(applied.append, (DecisionApplied,))
@@ -204,7 +197,7 @@ def test_a_release_one_ulp_after_the_issue_is_waited_for() -> None:
         deadline=appointment + 600.0,
     )
     policy = Recorded()
-    plant = plant_of(config, [order], area_assignment=policy, missions_ab=IdleSlot())
+    plant = plant_with(config, [order], area_assignment=policy, missions_ab=IdleSlot())
     invariants = PlantInvariants(plant)
     applied: list[DecisionApplied] = []
     plant.env.bus.subscribe(applied.append, (DecisionApplied,))
@@ -239,7 +232,7 @@ def test_assign_at_release_takes_the_earliest_appointment() -> None:
     orders = [order_at(1, 600.0, 1800.0), order_at(2, 1200.0, 2400.0)]
     orders += [order_at(3, 1700.0, 3000.0), order_at(4, 1750.0, 2950.0)]
     policy = Recorded()
-    plant = plant_of(config, orders, area_assignment=policy)
+    plant = plant_with(config, orders, area_assignment=policy)
     invariants = PlantInvariants(plant)
     applied: list[DecisionApplied] = []
     freed: list[AreaFreed] = []
@@ -265,7 +258,7 @@ def test_assign_at_release_waits_for_the_earliest_release() -> None:
     config = sr01_config()
     policy = Recorded()
     orders = [order_at(1, 600.0, 2000.0), order_at(2, 650.0, 1900.0)]
-    plant = plant_of(config, orders, area_assignment=policy, missions_ab=IdleSlot())
+    plant = plant_with(config, orders, area_assignment=policy, missions_ab=IdleSlot())
     invariants = PlantInvariants(plant)
     applied: list[DecisionApplied] = []
     plant.env.bus.subscribe(applied.append, (DecisionApplied,))
@@ -291,7 +284,7 @@ then level 1 of ``W0:0`` at 9.0 s, and so on (route distance from the stand at 1
 def first_pallet(config: PlantConfig, **slots: Any) -> tuple[Plant, PlantInvariants, Pallet]:
     """The small reference plant with its first order and missions idle, run until the first pallet is ready on its line
     (605 s)."""
-    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), missions_ab=IdleSlot(), **slots)
+    plant = plant_with(config, orders_of(config, SR01_ROWS[0]), missions_ab=IdleSlot(), **slots)
     invariants = PlantInvariants(plant)
     checked_run(plant, steps=STEPS, until=610.0)()
     (pallet,) = plant.coordinator.view.ready_pallets()
@@ -490,7 +483,9 @@ def sr03a_stock(**slots: Any) -> tuple[Plant, PlantInvariants, list[Pallet]]:
     """The transverse plant with its first three orders, missions idle and the pallets of :data:`SR03A_SLOTS` created in
     its two racks, run to 950 s: orders 1 and 2 hold the two areas, order 3 none."""
     config = sr03a_config()
-    plant = plant_of(config, orders_of(config, *SR03A_ROWS[:3]), missions_ab=IdleSlot(), missions_c=IdleSlot(), **slots)
+    plant = plant_with(
+        config, orders_of(config, *SR03A_ROWS[:3]), missions_ab=IdleSlot(), missions_c=IdleSlot(), **slots
+    )
     invariants = PlantInvariants(plant)
     skus = plant.coordinator.skus
     pallets = [
@@ -627,9 +622,9 @@ def test_a_drawing_policy_attached_twice_raises(make: Callable[[], Any]) -> None
     shared = make()
     slot = "retrieval" if make is RandomPallet else "storage"
     config = sr01_config()
-    plant_of(config, **{slot: shared})
+    plant_with(config, **{slot: shared})
     with pytest.raises(RuntimeError, match="attached"):
-        plant_of(config, **{slot: shared})
+        plant_with(config, **{slot: shared})
 
 
 def test_the_policies_that_draw_nothing_have_no_attach() -> None:
@@ -642,7 +637,7 @@ def test_no_eligible_order_gives_none() -> None:
     """With free areas and no eligible order, ``AssignAtRelease`` answers None (with no free area it answers None
     too: ``test_assign_at_release_on_sr01`` at 1800)."""
     config = sr01_config()
-    plant = plant_of(config)
+    plant = plant_with(config)
     plant.env.activate()
     view = plant.coordinator.view
     assert view.eligible() == () and len(view.free_areas()) == 2

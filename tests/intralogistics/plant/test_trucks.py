@@ -43,6 +43,7 @@ from tests.intralogistics.plant.support import (
     Assigning,
     IdleSlot,
     PlantInvariants,
+    approx,
     checked_run,
     fixed_composer,
     fixed_demand,
@@ -57,10 +58,6 @@ from tests.intralogistics.plant.support import (
 STEPS = 200_000
 SEED = 9950200
 """The first seed of this module's runs (test_missions_c holds 9950220 on)."""
-
-
-def approx(value: float) -> Any:
-    return pytest.approx(value, abs=1e-9)
 
 
 # --- trucks enter a dock in the order of its queue -------------------------------------------------------------------
