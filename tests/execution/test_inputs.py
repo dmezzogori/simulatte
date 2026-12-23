@@ -313,13 +313,17 @@ def test_layout_can_be_repaired_after_source_refresh_hits_invalid_json(tmp_path,
 def test_running_presentation_view_follows_original_attempt_to_publication(tmp_path):
     from tests.execution.test_coordinator import until_running
 
+    # The model runs until the test lets it end, so a slow machine changes nothing.
+    release = tmp_path / "release"
     model = PRESENTATION_MODEL.replace(
-        "        yield env.timeout(1)", "        import time\n        time.sleep(3)\n        yield env.timeout(1)"
+        "        yield env.timeout(1)",
+        f"        while not Path({str(release)!r}).exists():\n            __import__('time').sleep(0.01)\n"
+        "        yield env.timeout(1)",
     )
     with Coordinator(project(tmp_path, model)) as coordinator:
         owner = coordinator.inputs
         state = owner.bind(coordinator.prepare(timeout=10))
-        key = coordinator.submit(state.request, state.revision, timeout=10)
+        key = coordinator.submit(state.request, state.revision, timeout=60)
         until_running(coordinator, key)
         changed = owner.write_layout(
             state.revision,
@@ -329,7 +333,8 @@ def test_running_presentation_view_follows_original_attempt_to_publication(tmp_p
         provisional = coordinator.store.presentation_view(revision=changed.revision)
         assert provisional.key == key and not provisional.committed
         assert coordinator.store.request(key.request_id) == state.request
-        coordinator.wait(key, timeout=15)
+        release.touch()
+        coordinator.wait(key, timeout=60)
         assert coordinator.store.presentation_view(revision=changed.revision).committed
 
 

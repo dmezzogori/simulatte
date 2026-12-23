@@ -74,11 +74,13 @@ def test_auth_then_commands_are_cached_and_conflicting_id_reuse_closes(connected
 
 def test_auth_deadline_and_frame_limits(connected, monkeypatch):
     auth, hub, calls, client = connected
-    monkeypatch.setattr(hub, "auth_timeout", 0.03)
-    with login(auth, client) as socket:
-        with pytest.raises(WebSocketDisconnect) as error:
-            socket.receive_json()
-        assert error.value.code == 1008
+    with monkeypatch.context() as patch:
+        patch.setattr(hub, "auth_timeout", 0.03)
+        with login(auth, client) as socket:
+            with pytest.raises(WebSocketDisconnect) as error:
+                socket.receive_json()
+            assert error.value.code == 1008
+    # With the short deadline a slow machine would send these too late and see 1008 instead.
     for payload, expected in [(b"binary", 1002), ("x" * ((256 << 10) + 1), 1009), ("{}", 1002)]:
         with login(auth, client) as socket:
             if isinstance(payload, bytes):
