@@ -28,23 +28,9 @@ from tests.intralogistics.traffic_support import declare
 
 
 @pytest.fixture
-def env() -> Environment:
-    return Environment()
-
-
-@pytest.fixture
 def charging_node(env: Environment) -> NodeRef:
     """The node ``CHARGE`` at (5, 5), declared as the network of `env`'s layout."""
     return declare(env, LayoutGraph([Node(id="CHARGE", x=5.0, y=5.0)], [])).ref("CHARGE")
-
-
-@pytest.fixture
-def agv_type() -> AGVType:
-    return AGVType(
-        name="test-agv",
-        speed_profile=TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0),
-        battery_capacity=100.0,
-    )
 
 
 def _make_agv(env: Environment, agv_type: AGVType, battery_level: float) -> AGV:

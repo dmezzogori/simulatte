@@ -8,14 +8,7 @@ from typing import Any
 import pytest
 
 from simulatte._wire import canonical_pack
-from simulatte.environment import Environment
 from simulatte.trace import Trace
-
-
-@pytest.fixture
-def env() -> Environment:
-    """Provide a fresh Environment for each test."""
-    return Environment()
 
 
 def trace_content_digest(path: Path) -> str:

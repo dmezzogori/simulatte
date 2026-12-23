@@ -2,19 +2,19 @@ from __future__ import annotations
 
 import pytest
 
-from simulatte.environment import Environment
+from simulatte.intralogistics.agv import AGVType
 from simulatte.intralogistics.graph import Node
 from simulatte.intralogistics.speed import TrapezoidalProfile
 
 
 @pytest.fixture
-def env() -> Environment:
-    return Environment()
+def simple_speed_profile() -> TrapezoidalProfile:
+    return TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0)
 
 
 @pytest.fixture
-def simple_speed_profile() -> TrapezoidalProfile:
-    return TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0)
+def agv_type(simple_speed_profile: TrapezoidalProfile) -> AGVType:
+    return AGVType(name="test-agv", speed_profile=simple_speed_profile, battery_capacity=100.0)
 
 
 @pytest.fixture
