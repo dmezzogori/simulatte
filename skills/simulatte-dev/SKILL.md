@@ -561,6 +561,11 @@ creation requires you to add `env.now` yourself.
 `ValueError` from `zip(..., strict=True)`. Every server in the routing needs a
 corresponding processing time.
 
+**A routing visits each server at most once.**
+`ProductionJob` raises `ValueError` for a routing that repeats a server; a `Router`
+given such a routing stops the run with it at the first arrival. Re-entrant flow is
+not supported. Write two consecutive operations on one server as one operation.
+
 **Arrival rate is a rate (lambda), not a mean.**
 `Scenario(arrival_rate=1.5)` means 1.5 arrivals per time unit (mean
 inter-arrival = 0.667). The `Scenario` passes it to

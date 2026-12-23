@@ -20,6 +20,7 @@ with vehicles, see [Diagnose a RunFailure](../intralogistics/how-to/diagnose-a-r
 | Error | Cause | Fix |
 |---|---|---|
 | `ValueError: zip() argument 2 is shorter than argument 1` from `ProductionJob` | `processing_times` and `servers` differ in length | give one processing time for each server of the routing |
+| `ValueError: ProductionJob: a routing visits each server at most once` | a routing names a machine twice: one given to `ProductionJob`, or one that a `Router` takes from your list or function | write two operations in a row on one machine as one, with the sum of their times; a job that returns to a machine later is not supported |
 | `TypeError: OperationHook must return None or a generator` | a hook returned a value, often `env.timeout(...)` | write `yield env.timeout(...)`, which makes the hook a generator |
 | `ValueError: Job is not done or missing ...` | `time_in_system`, `lateness` or `time_in_psp` read on a job that has not got that far | read them on the jobs of `shop_floor.jobs_done` |
 | `RuntimeError: configure_kpis() must be called before activation` | the warm-up was set after the run started | call `env.configure_kpis(warmup=...)` before the first `env.run()` |
