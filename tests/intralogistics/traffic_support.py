@@ -19,6 +19,7 @@ from simulatte.events import DomainEvent, apply_deltas
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
 from simulatte.intralogistics.control import Controller
 from simulatte.intralogistics.coordinator import Coordinator
+from simulatte.intralogistics.events import AgvStateChanged, ServicePhase
 from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node, NodeBinding
 from simulatte.intralogistics.reservation import ReservationController, SegmentBinding, ZoneBinding
@@ -147,6 +148,53 @@ class FullReplay:
 
     def of(self, *types: type[DomainEvent]) -> list[Any]:
         return [event for event in self.events if isinstance(event, types)]
+
+
+class Observed:
+    """A world with a full replay of its events: what it answers about its run, and the calls it makes at a given
+    time."""
+
+    env: Environment
+    replay: Any  # a FullReplay; None or absent in a run without subscribers
+
+    def of(self, *types: type[Any], **match: Any) -> list[Any]:
+        """The events of `types` whose fields equal `match`."""
+        return [
+            event
+            for event in self.replay.of(*types)
+            if all(getattr(event, name) == value for name, value in match.items())
+        ]
+
+    def states(self, agv: str) -> list[tuple[float, str, str]]:
+        """The state changes of `agv`: ``(time, previous, state)``."""
+        return [(float(e.t), e.previous, e.state) for e in self.of(AgvStateChanged, agv=agv)]
+
+    def phases(self, agv: str) -> list[tuple[float, str, float]]:
+        """The phases of the services of `agv`: ``(time, phase, duration)``."""
+        return [(float(e.t), e.phase, e.duration) for e in self.of(ServicePhase, agv=agv)]
+
+    def at(self, time: float, action: Callable[[], object]) -> None:
+        """Call `action` at the absolute time `time`, from a process."""
+        env = self.env
+
+        def later() -> Any:
+            yield env.timeout(time - env.now)
+            action()
+
+        env.process(later())
+
+    def sample(self, times: Sequence[float], read: Callable[[], Any]) -> list[tuple[float, Any]]:
+        """`read()` at each of `times`, from a process; filled as the run goes."""
+        env = self.env
+        samples: list[tuple[float, Any]] = []
+
+        def look() -> Any:
+            for time in times:
+                yield env.timeout(time - env.now)
+                samples.append((time, read()))
+
+        env.process(look())
+        return samples
 
 
 class TrafficInvariants:
