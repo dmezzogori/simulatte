@@ -8,7 +8,7 @@ import pytest
 import simpy
 
 from simulatte.environment import Environment
-from simulatte.events import DomainEvent, Event, apply_deltas
+from simulatte.events import DomainEvent, Event
 from simulatte.job import ProductionJob
 from simulatte.server import (
     JobGranted,
@@ -19,6 +19,7 @@ from simulatte.server import (
     ServerQueueReordered,
 )
 from simulatte.shopfloor import ShopFloor
+from tests.core.support import ReplayChecker, record
 
 if TYPE_CHECKING:
     from simulatte.typing import ProcessGenerator
@@ -30,38 +31,17 @@ def _job(env: Environment, server: Server, **kwargs: Any) -> ProductionJob:
     return ProductionJob(env=env, sku="A", servers=[server], processing_times=[1.0], due_date=10.0, **kwargs)
 
 
-def _record(env: Environment, types: Any = SERVER_EVENTS) -> list[Event]:
-    seen: list[Event] = []
-    env.bus.subscribe(seen.append, types)
-    return seen
-
-
 def _hold(env: Environment, server: Server, job: ProductionJob, duration: float) -> ProcessGenerator:
     with server.request(job=job) as request:
         yield request
         yield env.timeout(duration)
 
 
-class ReplayChecker:
-    """Applies the deltas of every domain event and compares the result with the live registry."""
-
-    def __init__(self, env: Environment) -> None:
-        self.env = env
-        self.state: dict[str, dict[str, Any]] = {}
-        self.checked: list[str] = []
-        env.bus.subscribe(self, "*")
-
-    def __call__(self, event: DomainEvent) -> None:
-        apply_deltas(self.state, event.deltas)
-        assert self.state == self.env.entities.snapshot(), event
-        self.checked.append(event.type_name)
-
-
 @pytest.mark.parametrize("capacity", [1, 2])
 def test_queue_length_includes_newcomer(capacity: int) -> None:
     env = Environment(debug=True)
     server = Server(env=env, capacity=capacity)
-    seen = _record(env, (JobQueued,))
+    seen = record(env, (JobQueued,))
     for _ in range(capacity + 2):
         env.process(_hold(env, server, _job(env, server), 5.0))
     env.run()
@@ -73,7 +53,7 @@ def test_immediate_grant_inside_constructor_ordering() -> None:
     env = Environment(debug=True)
     server = Server(env=env, capacity=1)
     job = _job(env, server)
-    seen = _record(env)
+    seen = record(env, SERVER_EVENTS)
 
     request = server.request(job=job)
 
@@ -99,7 +79,7 @@ def test_direct_server_use_without_shopfloor() -> None:
     env = Environment(debug=True)
     server = Server(env=env, capacity=1, name="lathe")
     job = _job(env, server)
-    seen = _record(env)
+    seen = record(env, SERVER_EVENTS)
     replay = ReplayChecker(env)
     replay.state = env.entities.snapshot()
 
@@ -159,7 +139,7 @@ def test_replay_equals_live_at_every_event() -> None:
     """Capacity 2, dynamic priorities, simultaneous releases, an interrupt and a duplicate release."""
     env = Environment(debug=True)
     replay = ReplayChecker(env)  # subscribed before any entity exists: replay starts from {}
-    seen = _record(env)
+    seen = record(env, SERVER_EVENTS)
     server = Server(env=env, capacity=2)
     ranks: dict[str, float] = {}
 
@@ -230,7 +210,7 @@ def test_reorder_emits_minimal_moves() -> None:
     env.run(until=1)
     replay = ReplayChecker(env)
     replay.state = env.entities.snapshot()
-    seen = _record(env, (ServerQueueReordered,))
+    seen = record(env, (ServerQueueReordered,))
 
     server.sort_queue()  # nothing changed
     assert seen == []
@@ -260,7 +240,7 @@ def test_interrupted_waiting_request_leaves_queue() -> None:
     blocker, waiter = _job(env, server), _job(env, server)
     replay = ReplayChecker(env)
     replay.state = env.entities.snapshot()
-    seen = _record(env)
+    seen = record(env, SERVER_EVENTS)
 
     def wait() -> ProcessGenerator:
         try:
@@ -293,7 +273,7 @@ def test_duplicate_release_emits_nothing() -> None:
     server = Server(env=env, capacity=1)
     job = _job(env, server)
     request = server.request(job=job)
-    seen = _record(env)
+    seen = record(env, SERVER_EVENTS)
 
     server.release(request)
     server.release(request)
@@ -420,7 +400,7 @@ class _Opaque:
 
 def test_numeric_priorities_stay_float() -> None:
     env = Environment(seed=1)
-    seen = _record(env, (JobQueued,))
+    seen = record(env, (JobQueued,))
     server = Server(env=env, capacity=1, name="s")
     for value in (3, 2.5, True, 10**400):
         policy = (lambda v: lambda job, server: v)(value)
@@ -533,7 +513,7 @@ def test_mapping_proxy_priority_is_recorded_as_none_without_reading_it() -> None
 def test_numpy_scalar_priorities_are_numbers() -> None:
     np = pytest.importorskip("numpy")
     env = Environment(seed=1)
-    seen = _record(env, (JobQueued,))
+    seen = record(env, (JobQueued,))
     server = Server(env=env, capacity=1, name="s")
     for value in (np.int64(3), np.float32(0.5), np.array(2.0)):
         policy = (lambda v: lambda job, server: v)(value)

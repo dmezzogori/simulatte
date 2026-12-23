@@ -20,7 +20,7 @@ from simulatte.builders import (
 )
 from simulatte.entities import EntityRetired
 from simulatte.environment import Environment
-from simulatte.events import DomainEvent, Event, apply_deltas
+from simulatte.events import Event
 from simulatte.job import ProductionJob
 from simulatte.kpi import Collector
 from simulatte.psp import PreShopPool, PspEntered, PspExited
@@ -34,6 +34,7 @@ from simulatte.shopfloor import (
     ShopFloorEntered,
     ShopFloorWipUpdated,
 )
+from tests.core.support import ReplayChecker, record
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -52,33 +53,12 @@ FLOW_TYPES = {
 }
 
 
-class ReplayChecker:
-    """Applies the deltas of every domain event and compares the result with the live registry."""
-
-    def __init__(self, env: Environment) -> None:
-        self.env = env
-        self.state: dict[str, dict[str, Any]] = {}
-        self.checked: list[str] = []
-        env.bus.subscribe(self, "*")
-
-    def __call__(self, event: DomainEvent) -> None:
-        apply_deltas(self.state, event.deltas)
-        assert self.state == self.env.entities.snapshot(), event
-        self.checked.append(event.type_name)
-
-
-def _record(env: Environment, types: Any = "*") -> list[Event]:
-    seen: list[Event] = []
-    env.bus.subscribe(seen.append, types)
-    return seen
-
-
 def test_one_operation_phase_sequence() -> None:
     env = Environment(debug=True)
     sf = ShopFloor(env=env)
     server = Server(env=env, capacity=1, shopfloor=sf)
     env.activate()
-    seen = _record(env)
+    seen = record(env, "*")
 
     job = ProductionJob(env=env, sku="A", servers=[server], processing_times=[5], due_date=3)
     sf.add(job)
@@ -243,7 +223,7 @@ def test_stdlib_number_times_are_recorded() -> None:
     env = Environment(seed=1, debug=True)
     sf = ShopFloor(env=env, default_metrics=False)
     server = Server(env=env, capacity=1, shopfloor=sf)
-    seen = _record(env)
+    seen = record(env, "*")
     half: Any = Fraction(1, 2)
     job = ProductionJob(env=env, sku="x", servers=[server], processing_times=[half], due_date=Fraction(2))  # ty: ignore[invalid-argument-type]
     sf.add(job)
@@ -261,7 +241,7 @@ def test_two_operations_update_op_index_and_location() -> None:
     s2 = Server(env=env, capacity=1, shopfloor=sf, name="drill")
     replay = ReplayChecker(env)
     replay.state = env.entities.snapshot()
-    seen = _record(env, (OperationStarted, OperationCompleted, ShopFloorWipUpdated))
+    seen = record(env, (OperationStarted, OperationCompleted, ShopFloorWipUpdated))
 
     job = ProductionJob(env=env, sku="A", servers=[s1, s2], processing_times=[3.0, 2.0], due_date=100.0)
     sf.add(job)
@@ -318,7 +298,7 @@ def test_psp_release_same_instant_sequence() -> None:
     psp.on_arrival(lambda job, pool: pool.release(job))
     replay = ReplayChecker(env)
     replay.state = env.entities.snapshot()
-    seen = _record(env)
+    seen = record(env, "*")
 
     def arrive() -> Any:
         yield env.timeout(1.0)
@@ -354,7 +334,7 @@ def test_psp_release_same_instant_sequence() -> None:
 def test_job_retired_after_completion_callbacks() -> None:
     env = Environment(debug=True)
     observed: list[tuple[str, Any, bool, bool]] = []
-    seen = _record(env, (JobFinished, EntityRetired))
+    seen = record(env, (JobFinished, EntityRetired))
 
     class Metrics(Collector):
         subscribes: ClassVar = (JobFinished,)
@@ -470,7 +450,7 @@ BUILDERS: dict[str, Callable[..., BuiltSystem[Any]]] = {
 
 def test_two_builders_share_env_with_prefixes() -> None:
     env = Environment(seed=5, debug=True)
-    entered = _record(env, (ShopFloorEntered, PspEntered))
+    entered = record(env, (ShopFloorEntered, PspEntered))
     a = build_immediate_release_system(env=env, prefix="a.", scenario=Scenario(n_servers=2))
     b = build_lumscor_system(
         env=env, prefix="b.", scenario=Scenario(n_servers=3), check_timeout=5.0, wl_norm_level=6.0, allowance_factor=2
@@ -575,7 +555,7 @@ def test_wip_strategy_removing_an_entry_emits_delete() -> None:
     server = Server(env=env, capacity=1, shopfloor=sf)
     replay = ReplayChecker(env)
     replay.state = env.entities.snapshot()
-    seen = _record(env, (ShopFloorWipUpdated,))
+    seen = record(env, (ShopFloorWipUpdated,))
     sf.add(ProductionJob(env=env, sku="A", servers=[server], processing_times=[1.0], due_date=5.0))
     env.run()
 

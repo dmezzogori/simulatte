@@ -10,8 +10,9 @@ import simpy
 
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.environment import Environment, deferrable
-from simulatte.events import DomainEvent, Event, event_type
+from simulatte.events import DomainEvent, event_type
 from simulatte.layout import LayoutError
+from tests.core.support import record
 
 
 @event_type("test.activation_tick")
@@ -49,12 +50,6 @@ class Console:
         if item == "bad":
             raise ValueError("cannot cancel bad")
         self.log.append(("cancel", self.env.now, item))
-
-
-def _record(env: Environment) -> list[Event]:
-    seen: list[Event] = []
-    env.bus.subscribe(seen.append, "**")
-    return seen
 
 
 # --- activation ------------------------------------------------------------------------------------------
@@ -169,7 +164,7 @@ def test_activate_from_initializer_raises(env: Environment) -> None:
 
 
 def test_prelude_events_have_no_ordinal_and_first_is_zero(env: Environment) -> None:
-    seen = _record(env)
+    seen = record(env)
     states: list[tuple[Any, bool]] = []
     env.request_projection(lambda state: states.append((state, env._projection_active)))
     env.emit(Tick(n=1))  # prelude
@@ -187,7 +182,7 @@ def test_prelude_events_have_no_ordinal_and_first_is_zero(env: Environment) -> N
 
 
 def test_projection_inactive_without_request(env: Environment) -> None:
-    seen = _record(env)
+    seen = record(env)
     env.activate()
     env.emit(Tick())
     assert isinstance(seen[0], Tick) and seen[0].ordinal is None
