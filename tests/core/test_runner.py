@@ -35,6 +35,10 @@ def extract_time(system: SimpleSystem) -> float:
     return system.env.now
 
 
+def extract_nothing(system: SimpleSystem) -> None:
+    return None
+
+
 def random_value_builder(env: Environment) -> tuple[Environment, float]:
     return (env, env.rng("test").random())
 
@@ -90,6 +94,13 @@ def test_runner_extract_fn_called() -> None:
 
     assert results == [1, 2, 3]
     assert call_count == 3
+
+
+@pytest.mark.parametrize("parallel", [False, True])
+def test_runner_accepts_an_extract_fn_that_returns_none(parallel: bool) -> None:
+    runner = Runner(builder=simple_builder, seeds=[1, 2], parallel=parallel, extract_fn=extract_nothing, n_jobs=1)
+
+    assert runner.run(until=10.0) == [None, None]
 
 
 def test_runner_seed_affects_random_state() -> None:

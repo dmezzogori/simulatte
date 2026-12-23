@@ -12,7 +12,7 @@ from tqdm import tqdm
 from simulatte.environment import Environment
 
 if TYPE_CHECKING:  # pragma: no cover
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
 
     from simulatte.typing import Builder
 
@@ -108,43 +108,15 @@ class Runner(Generic[S, T]):
             List of extracted results, one per seed
         """
         args = [(i, seed, until) for i, seed in enumerate(self.seeds)]
-        progress_enabled = self.progress if self.progress is not None else sys.stderr.isatty()
-
         if not self.parallel:
-            results: list[T | None] = [None] * len(args)
-            for run_id, result in tqdm(
-                map(self._run_single, args),
-                total=len(args),
-                disable=not progress_enabled,
-                desc="Simulations",
-                unit="run",
-            ):
-                results[run_id] = result
-
-            ordered_results: list[T] = []
-            for result in results:
-                if result is None:  # pragma: no cover
-                    raise RuntimeError("Missing simulation result. This should not happen.")
-                ordered_results.append(result)
-            return ordered_results
-
-        with multiprocessing.get_context("spawn").Pool(
-            processes=self.n_jobs,
-        ) as pool:
-            results: list[T | None] = [None] * len(args)
+            return self._collect(map(self._run_single, args))
+        with multiprocessing.get_context("spawn").Pool(processes=self.n_jobs) as pool:
             chunksize = max(1, len(args) // ((self.n_jobs or multiprocessing.cpu_count()) * 4))
-            for run_id, result in tqdm(
-                pool.imap_unordered(self._run_single, args, chunksize=chunksize),
-                total=len(args),
-                disable=not progress_enabled,
-                desc="Simulations",
-                unit="run",
-            ):
-                results[run_id] = result
+            return self._collect(pool.imap_unordered(self._run_single, args, chunksize=chunksize))
 
-            ordered_results: list[T] = []
-            for result in results:
-                if result is None:  # pragma: no cover
-                    raise RuntimeError("Missing simulation result. This should not happen.")
-                ordered_results.append(result)
-            return ordered_results
+    def _collect(self, runs: Iterable[tuple[int, T]]) -> list[T]:
+        """The results in the order of the seeds, whatever the order in which the runs end."""
+        progress_enabled = self.progress if self.progress is not None else sys.stderr.isatty()
+        total = len(self.seeds)
+        results = dict(tqdm(runs, total=total, disable=not progress_enabled, desc="Simulations", unit="run"))
+        return [results[run_id] for run_id in range(total)]
