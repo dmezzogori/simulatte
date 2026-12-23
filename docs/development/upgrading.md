@@ -46,6 +46,46 @@ even when its code runs unchanged. Run your models again and record them again a
   built-in routers read nothing else for them.
 - `max_states` of a router bounds the searches it keeps on each network, not on all networks together. Lower it if one
   router serves many environments at the same time and memory matters.
+- The plant's sizer takes the configuration alone:
+
+| Before | Now |
+|---|---|
+| `size(DemandSummary.from_config(base), Targets.from_config(base), base)` | `size(base)` |
+| `size(DemandSummary.from_config(base, pallet_shares=shares), Targets.from_config(base), base)` | `size(base, pallet_shares=shares)` |
+| a `Targets` or a `DemandSummary` of your own | the values in the configuration: `size(base.with_overrides({"warehouse.target_occupancy": 0.7}))` |
+
+- These names of `simulatte.intralogistics.plant` are gone:
+
+| Gone | Use |
+|---|---|
+| `construct_profiles(config).ranking`, `.notices` | `prepare_demand(config).report.ranking`, `.notices` |
+| `class_counts`, `target_shares` | `construct_profiles(config).record`: its `classes` and `targets` |
+| `exact_shares(profiles)` | `demand_shares(config)`, with the profiles saved in `config` |
+| `bases`, `fingerprint` | `calibrate(profiles, Q, settings)`: its `bases` and `fingerprint` |
+| `calibrated_specs` | the profiles of `prepare_demand(config).config` |
+| `mono_probability(profiles, Q)` | `expected_summary(profiles, Q, skus).mono_share` |
+| `view.start_node(agv, pick_up=position)` | `view.node(agv, pick_up=position)` |
+| `view.releasable()` | `sorted((o for o in view.orders() if o.release <= view.now), key=lambda o: (o.appointment, o.sequence))` |
+| `view.commitment_states(order)`, `COMMITMENT_STATES`, `CommitmentState` | `view.commitment(pallet)` and `pallet.holder`, over `view.pallets()` |
+| `order.used(position)` | `order.dropped(position) and position.pallet is None` |
+
+- `PlantRules()` followed by `bind(coordinator)` is `PlantRules(coordinator)`.
+- `Controller.listens()` is gone. A controller of your own that overrides it can drop the method: the round asks each
+  slot by the slot's own `listens`.
+- `simulatte.intralogistics` no longer exports `MissionExecutor`. Call the commands and queries of the fleet, not those of
+  `fleet.executor`. For a type annotation, import the class from `simulatte.intralogistics.mission`.
+- A program of your own that talks to the Studio server: the WebSocket no longer takes `view.select`, `workers.get`,
+  `layout.validate` and `layout.write`, and `GET /api/experiments/<run>/results` is gone. Use:
+
+| Gone | Use |
+|---|---|
+| `workers.get` | the field `workers` of the state that `state.get` returns |
+| `layout.validate`, `layout.write` | `PUT /api/layout/validate`, `PUT /api/layout` |
+| `GET /api/experiments/<run>/results` | the message `comparison.get`, or `simulatte experiment results <run> --json` |
+| `view.select` | nothing: the state has the current view in `view` |
+
+- The command `simulatte worker --stdio` is gone, and nothing replaces it: the commands that need a worker start it
+  themselves.
 
 Some names of production control had no effect, or nothing in the library used them. They are gone:
 

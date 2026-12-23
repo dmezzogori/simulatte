@@ -20,6 +20,14 @@ All notable changes to Simulatte are documented here.
   warning of the older one. The `studio` extra needs `uvicorn>=0.52.1`.
 - A full disk while Studio saves a layout, or while it stores the state of a session, is reported like every other storage
   failure of the coordinator: with the status `disk_full`, and at once.
+- Studio announces the segments of a recording (`trace_available`) for the interactive run only. The browser ignored
+  those of an experiment's replications and of replays.
+- A project keeps one archive of the Simulatte that runs its replications, not two: about 6 MB less in `.simulatte` for each
+  version.
+- A file that changes while a managed run reads it (a source, the layout, an artifact) is refused with one wording:
+  "changed before reading", "changed while reading" or "changed after reading".
+- While a managed run goes on, its trace is stored once in `.simulatte/staging`, not twice. What a finished run leaves there
+  until the project is next opened is about half as large.
 
 ### Changed (breaking)
 
@@ -29,6 +37,15 @@ All notable changes to Simulatte are documented here.
 - `simulatte.intralogistics.lanes.lane_route` takes in `lane_nodes` a mapping from each node of a lane to its `Lane`,
   where it took a set of nodes: pass `fleet.executor.lanes`, which is new, instead of `fleet.executor.lane_nodes`. For
   staging areas without a fleet it is `{node: lane for lane in area.lanes() for node in lane.nodes}`.
+- `simulatte.intralogistics.plant.size` takes the configuration alone, `size(base)`, and reads the demand and the
+  targets from it. The pallet shares, needed when SKUs differ in production time, are an argument:
+  `size(base, pallet_shares=demand_shares(config))`. The reports are the same. An error in the demand fields it reads
+  or in a target raises `ConfigError`, as `DemandSummary.from_config` and `Targets.from_config` did.
+- `PlantRules` is built with the plant's coordinator, `PlantRules(coordinator)`, and `PlantRules.bind` is gone.
+- `PlantCoordinator` needs `racks`, `areas`, `aisles` and `name`, and no longer takes `max_round_decisions` and
+  `label`. `ProductionLine` no longer takes `label`. `build_plant`, which builds both, gives them the same values as
+  before. A rack, a staging area or a stand of another class than the plant's is no longer refused with a `TypeError`:
+  the annotations name the classes.
 
 ### Removed (breaking)
 
@@ -58,6 +75,31 @@ All notable changes to Simulatte are documented here.
   graph that has them.
 - `LayoutGraph.distance` and `LayoutGraph.path_distance`, the straight-line distances. Use `math.hypot` on the
   coordinates of the nodes; `length` and `path_length` give the travelled length.
+- `DemandSummary` and `Targets` of `simulatte.intralogistics.plant`: `size` reads both from the configuration. To size
+  for another demand or another target, change the configuration.
+- `Construction.ranking` and `Construction.notices`: the `report` of `prepare_demand` has a `ranking` and `notices`,
+  from the expected shares.
+- `bases`, `calibrated_specs`, `class_counts`, `exact_shares`, `fingerprint`, `mono_probability` and `target_shares` of
+  `simulatte.intralogistics.plant`, helpers of the preparation of the demand. `demand_shares`, `prepare_demand` and the
+  records of `construct_profiles` and `calibrate` hold what they computed.
+- `Controller.listens()` and `PlantController.listens()`, which had no effect: the round reads the `listens` of each
+  slot. An override in a controller of your own did nothing and can go.
+- `PlantView.start_node`: `PlantView.node` takes the same arguments and gives the same node.
+- `PlantView.releasable`: compare `order.release` with `view.now`.
+- `PlantView.commitment_states`, `COMMITMENT_STATES` and `CommitmentState`: `view.commitment(pallet)` gives the order of
+  a pallet, and `pallet.holder` says where the pallet is.
+- `ShippingOrder.used`: a position whose pallet has left it again is `order.dropped(position)` with
+  `position.pallet is None`.
+- `MissionExecutor` is no longer exported by `simulatte.intralogistics`. Each fleet makes its own, as `fleet.executor`,
+  which stays; the class is in `simulatte.intralogistics.mission`. Use the commands and queries of `Fleet`. The one part
+  that other code reads, `fleet.executor.lanes`, is described on the page of the fleet's commands.
+- Messages of Studio's WebSocket that the browser never sent: `view.select` and with it the field `selected_view` of the
+  state, `workers.get`, `layout.validate` and `layout.write`. The state has the workers in `workers`, and a layout is
+  checked and saved with `PUT /api/layout/validate` and `PUT /api/layout`.
+- The request `GET /api/experiments/<run>/results` of Studio. The message `comparison.get` returns the same report, and
+  `simulatte experiment results <run> --json` prints its intervals and comparisons.
+- The command `simulatte worker --stdio`. `simulatte run`, `experiment`, `replay` and `studio` start their workers
+  themselves, on your machine and on remote ones.
 
 Names of production control that had no effect, or that nothing in the library used. The digests, the KPIs, the events
 and the traces do not change. The upgrading note has a table of the replacements.
