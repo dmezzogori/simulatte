@@ -7,13 +7,13 @@ and plain text handling. No uv command runs here and uv is not required on the c
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-import hashlib
 import os
 from pathlib import Path
 import re
 import tomllib
 from typing import Any
 
+from simulatte.execution.hashing import file_sha256
 from simulatte.execution.snapshot import ProjectSpec, _members, non_source_members
 
 DEFAULT_CAP = 64 << 20
@@ -42,11 +42,6 @@ class Preflight:
 
 def normalize(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
-
-
-def _sha256(path: Path) -> str:
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def _numbers(text: str) -> tuple[int, ...]:
@@ -184,8 +179,8 @@ def preflight(
     spec = {
         "kind": "uv",
         "python": python,
-        "lock_hash": _sha256(lock_path),
-        "pyproject_hash": _sha256(pyproject),
+        "lock_hash": file_sha256(lock_path),
+        "pyproject_hash": file_sha256(pyproject),
         "extras": [],
         "groups": [],
         "local_packages": sorted(set(local_packages)),

@@ -14,7 +14,7 @@ from tests.execution.test_coordinator import project
 
 
 def test_pending_source_changes_coalesce_to_one_latest_execution(tmp_path, monkeypatch):
-    from simulatte.studio.monitor import ProjectMonitor
+    from simulatte.studio.lifecycle import ProjectSession
 
     spec = project(tmp_path)
     with Coordinator(spec) as coordinator:
@@ -49,8 +49,8 @@ def test_pending_source_changes_coalesce_to_one_latest_execution(tmp_path, monke
                 queue.put_nowait(None)
 
             monkeypatch.setattr(watcher, "close", stop)
-            monitor = ProjectMonitor(coordinator, watcher=watcher, timeout=10)
-            task = asyncio.create_task(monitor.run())
+            session = ProjectSession(coordinator, watcher=watcher, timeout=10)
+            task = asyncio.create_task(session.run())
             try:
                 (spec.root / "input.txt").write_text("6")
                 await queue.put(InputChange(watcher.scan(), frozenset({"inputs"})))
@@ -64,7 +64,7 @@ def test_pending_source_changes_coalesce_to_one_latest_execution(tmp_path, monke
                             await asyncio.sleep(0.01)
                 release.set()
                 async with asyncio.timeout(15):
-                    while monitor.busy or owner.state.request is None:
+                    while session.monitor.busy or owner.state.request is None:
                         await asyncio.sleep(0.01)
                 queued = [event for event in coordinator.events() if event["type"] == "queued"]
                 result = await asyncio.to_thread(coordinator.wait, AttemptKey(**queued[-1]["key"]), timeout=15)
@@ -73,14 +73,14 @@ def test_pending_source_changes_coalesce_to_one_latest_execution(tmp_path, monke
                 assert watcher.check() is None
             finally:
                 release.set()
-                monitor.close()
+                session.close()
                 await asyncio.wait_for(task, 5)
 
         asyncio.run(run())
 
 
 def test_permission_failure_pauses_until_recovery_without_retry_loop(tmp_path, monkeypatch):
-    from simulatte.studio.monitor import ProjectMonitor
+    from simulatte.studio.lifecycle import ProjectSession
 
     spec = project(tmp_path)
     with Coordinator(spec) as coordinator:
@@ -103,8 +103,8 @@ def test_permission_failure_pauses_until_recovery_without_retry_loop(tmp_path, m
                 queue.put_nowait(None)
 
             monkeypatch.setattr(watcher, "close", stop)
-            monitor = ProjectMonitor(coordinator, watcher=watcher, timeout=10)
-            task = asyncio.create_task(monitor.run())
+            session = ProjectSession(coordinator, watcher=watcher, timeout=10)
+            task = asyncio.create_task(session.run())
             coordinator.events()
             try:
                 old = owner.state.revision
@@ -114,18 +114,18 @@ def test_permission_failure_pauses_until_recovery_without_retry_loop(tmp_path, m
                 async with asyncio.timeout(5):
                     while owner.state.revision == old:
                         await asyncio.sleep(0.01)
-                assert "source" in owner.state.issues and not monitor.busy
+                assert "source" in owner.state.issues and not session.monitor.busy
                 assert not any(event["type"] == "queued" for event in coordinator.events())
                 invalid = owner.state.revision
                 await queue.put(InputChange(watcher.scan(), frozenset()))
                 async with asyncio.timeout(15):
-                    while owner.state.revision == invalid or monitor.busy or owner.state.request is None:
+                    while owner.state.revision == invalid or session.monitor.busy or owner.state.request is None:
                         await asyncio.sleep(0.01)
                 queued = [event for event in coordinator.events() if event["type"] == "queued"]
                 result = await asyncio.to_thread(coordinator.wait, AttemptKey(**queued[-1]["key"]), timeout=15)
                 assert (result.path / "artifacts/answer.txt").read_text() == "7"
             finally:
-                monitor.close()
+                session.close()
                 await asyncio.wait_for(task, 5)
 
         asyncio.run(run())
@@ -133,7 +133,7 @@ def test_permission_failure_pauses_until_recovery_without_retry_loop(tmp_path, m
 
 def test_native_watcher_drives_a_fresh_run_and_suppresses_captured_baseline(tmp_path, monkeypatch):
     import watchfiles
-    from simulatte.studio.monitor import ProjectMonitor
+    from simulatte.studio.lifecycle import ProjectSession
 
     spec = project(tmp_path)
     with Coordinator(spec) as coordinator:
@@ -150,56 +150,60 @@ def test_native_watcher_drives_a_fresh_run_and_suppresses_captured_baseline(tmp_
                     yield batch
 
             monkeypatch.setattr(watchfiles, "awatch", ready)
-            monitor = ProjectMonitor(coordinator, timeout=10)
-            task = asyncio.create_task(monitor.run())
+            session = ProjectSession(coordinator, timeout=10)
+            task = asyncio.create_task(session.run())
             try:
                 await asyncio.wait_for(started.wait(), 5)
                 assert owner.state == initial
-                monitor._ingest(InputChange(monitor.watcher.scan(), frozenset({"layout"})))
-                assert owner.state == initial and not monitor.busy
+                session.monitor._ingest(InputChange(session.watcher.scan(), frozenset({"layout"})))
+                assert owner.state == initial and not session.monitor.busy
                 coordinator.events()
                 (spec.root / "input.txt").write_text("21")
                 async with asyncio.timeout(20):
-                    while owner.state.revision == initial.revision or monitor.busy or owner.state.request is None:
+                    while (
+                        owner.state.revision == initial.revision or session.monitor.busy or owner.state.request is None
+                    ):
                         await asyncio.sleep(0.01)
                 queued = [event for event in coordinator.events() if event["type"] == "queued"]
                 result = await asyncio.to_thread(coordinator.wait, AttemptKey(**queued[-1]["key"]), timeout=15)
                 assert (result.path / "artifacts/answer.txt").read_text() == "23"
-                assert monitor.watcher.check() is None
+                assert session.watcher.check() is None
             finally:
-                monitor.close()
+                session.close()
                 await asyncio.wait_for(task, 5)
 
         asyncio.run(run())
 
 
 def test_removed_input_declaration_recovers_from_old_watcher_manifest_error(tmp_path):
-    from simulatte.studio.monitor import ProjectMonitor
+    from simulatte.studio.lifecycle import ProjectSession
     from tests.execution.test_coordinator import MODEL
 
     spec = project(tmp_path)
     with Coordinator(spec) as coordinator:
         owner = coordinator.inputs
         initial = owner.bind(coordinator.prepare(timeout=10))
-        monitor = ProjectMonitor(coordinator, timeout=10)
+        session = ProjectSession(coordinator, timeout=10)
         (spec.root / "input.txt").unlink()
         (spec.root / "plant.py").write_text(
             MODEL.replace('inputs=["input.txt"]', "inputs=[]").replace('int(Path("input.txt").read_text())', "0")
         )
 
         async def run():
-            task = asyncio.create_task(monitor.run())
+            task = asyncio.create_task(session.run())
             try:
                 async with asyncio.timeout(20):
-                    while owner.state.revision == initial.revision or monitor.busy or owner.state.request is None:
+                    while (
+                        owner.state.revision == initial.revision or session.monitor.busy or owner.state.request is None
+                    ):
                         await asyncio.sleep(0.01)
                 queued = [event for event in coordinator.events() if event["type"] == "queued"]
                 result = await asyncio.to_thread(coordinator.wait, AttemptKey(**queued[-1]["key"]), timeout=15)
                 assert (result.path / "artifacts/answer.txt").read_text() == "2"
-                assert monitor.watcher.inputs == ()
-                assert monitor.watcher.check() is None
+                assert session.watcher.inputs == ()
+                assert session.watcher.check() is None
             finally:
-                monitor.close()
+                session.close()
                 await asyncio.wait_for(task, 5)
 
         asyncio.run(run())
@@ -207,7 +211,7 @@ def test_removed_input_declaration_recovers_from_old_watcher_manifest_error(tmp_
 
 def test_monitor_close_fences_a_refresh_that_finishes_late(tmp_path, monkeypatch):
     import pytest
-    from simulatte.studio.monitor import ProjectMonitor
+    from simulatte.studio.lifecycle import ProjectSession
 
     spec = project(tmp_path)
     with Coordinator(spec) as coordinator:
@@ -243,24 +247,24 @@ def test_monitor_close_fences_a_refresh_that_finishes_late(tmp_path, monkeypatch
                 queue.put_nowait(None)
 
             monkeypatch.setattr(watcher, "close", close)
-            monitor = ProjectMonitor(coordinator, watcher=watcher, timeout=10)
-            task = asyncio.create_task(monitor.run())
+            session = ProjectSession(coordinator, watcher=watcher, timeout=10)
+            task = asyncio.create_task(session.run())
             try:
                 (spec.root / "input.txt").write_text("8")
                 await queue.put(InputChange(watcher.scan(), frozenset({"inputs"})))
                 assert await asyncio.to_thread(entered.wait, 5)
                 with pytest.raises(RuntimeError, match="already running"):
-                    await monitor.run()
-                monitor.close()
+                    await session.run()
+                session.close()
                 await asyncio.wait_for(task, 5)
                 release.set()
                 assert await asyncio.to_thread(finished.wait, 5)
                 assert owner.state.request is None
                 assert not any(event["type"] == "queued" for event in coordinator.events())
-                await monitor.run()
+                await session.run()
             finally:
                 release.set()
-                monitor.close()
+                session.close()
                 await asyncio.wait_for(task, 5)
 
         asyncio.run(run())
@@ -413,7 +417,7 @@ def test_monitor_requires_metadata_and_closed_monitor_ignores_late_changes(tmp_p
         monitor = ProjectMonitor(coordinator)
         monitor.close()
         monitor._ingest(InputChange(None, frozenset({"unknown"}), error="late"))
-        asyncio.run(monitor.run())
+        monitor.close()
         assert owner.state == paused and not monitor.busy
 
 

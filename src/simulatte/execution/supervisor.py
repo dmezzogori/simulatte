@@ -5,7 +5,6 @@ from __future__ import annotations
 import errno
 import json
 import math
-import platform
 from pathlib import Path
 import secrets
 import socket
@@ -17,58 +16,17 @@ import time
 
 from simulatte.execution.control import Control, Cancelled, AttemptTimeout
 from simulatte.execution.diagnostics import Diagnostics, Progress
+from simulatte.execution.durability import remove_tree
 from simulatte.execution.process import ContainedProcess
-from simulatte.execution.protocol import MAX_FRAME, MAX_ENVELOPE, MAX_FRAGMENT
-from simulatte.provenance import _simulatte_version
-from simulatte.execution.schema import AttemptKey, _plain
+from simulatte.execution.schema import _plain
 from simulatte.execution.transport import FramedChannel
 
 __all__ = ["Control", "Cancelled", "AttemptTimeout", "Diagnostics", "Progress", "Supervisor"]
 
 
-_CAPABILITIES = frozenset(
-    {
-        "fresh-process",
-        "attempt-fencing",
-        "bounded-framing",
-        "bounded-diagnostics",
-        "ordinary-descendant-cleanup",
-        "ready-barrier",
-        "metadata-artifacts",
-    }
-)
-# Advertised only by supervisors with a remote cache (``_worker <hash> <cache> <uv>``).
-_REMOTE_CAPABILITIES = frozenset({"staging-v1", "uv-provisioning-v1"})
-
-
-def worker_hello(trusted_runtime_hash=None, *, remote=False):
-    hello = {
-        "protocol": [1, 1],
-        "platform": sys.platform,
-        "runtime": {
-            "python": platform.python_version(),
-            "implementation": platform.python_implementation(),
-            "simulatte_version": _simulatte_version(),
-        },
-        "capabilities": sorted(_CAPABILITIES | (_REMOTE_CAPABILITIES if remote else frozenset())),
-        "limits": {"frame_bytes": MAX_FRAME, "envelope_bytes": MAX_ENVELOPE, "fragment_bytes": MAX_FRAGMENT},
-        "cleanup": "job" if sys.platform == "win32" else "guardian-process-group",
-        "warm_spares": 0,
-        "slots": 1,
-    }
-    if trusted_runtime_hash is not None:
-        hello["trusted_runtime_hash"] = trusted_runtime_hash
-    return hello
-
-
-def _key(message):
-    value = message.envelope
-    return AttemptKey(value["request_id"], value["attempt_id"], value["generation"])
-
-
 class ChildProcess:
     def __init__(self, command, *, cache=None):
-        self.key = _key(command)
+        self.key = command.key
         self.started = time.monotonic()
         self.cancel_at = None
         self.terminated = False
@@ -118,7 +76,6 @@ class ChildProcess:
                     "-I",
                     "-S",
                     str(Path(__file__).with_name("bootstrap.py")),
-                    "--child",
                     str(listener.getsockname()[1]),
                 ],
                 env={"SIMULATTE_CHILD_TOKEN": token},
@@ -141,7 +98,7 @@ class ChildProcess:
             self.connection.settimeout(None)
             self.stream = self.connection.makefile("rwb", buffering=0)
             self.channel = FramedChannel(self.stream, self.stream)
-            self.channel.send("hello", {"protocol": [1, 0]})
+            self.channel.send("hello", {})
             self.channel.send(command.type, dict(body), key=self.key)
         except BaseException:
             self.close()
@@ -200,8 +157,6 @@ class ChildProcess:
         if self.attempt_dir is not None:
             self.attempt_dir.cleanup()
         if self.remote_dir is not None:
-            from simulatte.execution.provisioning import remove_tree
-
             try:
                 remove_tree(self.remote_dir)
             except OSError as error:
@@ -214,7 +169,6 @@ class ChildProcess:
 class Supervisor:
     def __init__(self, channel=None, *, trusted_runtime_hash=None, cache=None, uv=None):
         self.channel = channel
-        self.trusted_runtime_hash = trusted_runtime_hash
         self.child = None
         self._last_diagnostic = 0.0
         self.cache = None
@@ -224,7 +178,6 @@ class Supervisor:
             # The staged runtime this supervisor runs from; children get it without supervisor-deps.
             runtime_root = Path(__file__).resolve().parents[2]
             self.cache = RemoteCache(cache, runtime_root=runtime_root, trusted_runtime_hash=trusted_runtime_hash, uv=uv)
-        self.capabilities = _CAPABILITIES | (_REMOTE_CAPABILITIES if self.cache is not None else frozenset())
         self.upload = None  # ``(key, BlobUpload)`` while a blob is being staged.
         self.provisioning = None  # The thread running ``uv sync`` for one attempt.
         self.step = None  # ``(key, phase)`` of a staging/provisioning step, reported by heartbeats.
@@ -239,7 +192,7 @@ class Supervisor:
     def _stage(self, message):
         from simulatte.execution.provisioning import RemoteError
 
-        key = _key(message)
+        key = message.key
         try:
             if self.cache is None:
                 raise RemoteError("staging_unavailable", "This worker has no staging cache")
@@ -261,7 +214,7 @@ class Supervisor:
     def _fragment(self, message):
         from simulatte.execution.provisioning import RemoteError
 
-        key = _key(message)
+        key = message.key
         if self.upload is None or self.upload[0] != key or message.body.get("sha256") != self.upload[1].sha256:
             return  # Fragments still in flight after a failed upload; the attempt already failed.
         upload = self.upload[1]
@@ -285,7 +238,7 @@ class Supervisor:
     def _provision(self, message):
         from simulatte.execution.provisioning import RemoteError
 
-        key = _key(message)
+        key = message.key
         if self.cache is None:
             self._reply("error", {"code": "staging_unavailable", "message": "This worker has no cache"}, key)
             return
@@ -313,14 +266,9 @@ class Supervisor:
     def _command(self, message):
         assert self.channel is not None
         if message.type == "hello":
-            required = message.body.get("required_capabilities", ())
-            if not isinstance(required, (list, tuple)) or any(not isinstance(item, str) for item in required):
-                raise ValueError("Invalid required capabilities")
-            if set(required) - self.capabilities:
-                raise ValueError("Unsupported required worker capabilities")
             return
         if message.type in ("inspect", "run"):
-            key = _key(message)
+            key = message.key
             if self.child is not None:
                 self.channel.send(
                     "error", {"code": "worker_busy", "message": "One local execution slot is active"}, key=key
@@ -337,7 +285,7 @@ class Supervisor:
         elif message.type == "provision":
             self._provision(message)
         elif message.type in ("cancel", "ready_ack", "ack"):
-            if self.child is None or _key(message) != self.child.key:
+            if self.child is None or message.key != self.child.key:
                 return
             if message.type == "cancel":
                 self.child.cancel()
@@ -376,7 +324,7 @@ class Supervisor:
             if message.type == "hello" and not child.hello:
                 child.hello = True
                 continue
-            if _key(message) != child.key:
+            if message.key != child.key:
                 raise ValueError("Child attempt fence mismatch")
             if message.type in ("model_info", "result", "error", "cancelled"):
                 if child.proposal is not None:
@@ -431,7 +379,7 @@ class Supervisor:
                 getattr(sys.stdin.buffer, "raw", sys.stdin.buffer),
                 getattr(sys.stdout.buffer, "raw", sys.stdout.buffer),
             )
-        self.channel.send("hello", worker_hello(self.trusted_runtime_hash, remote=self.cache is not None))
+        self.channel.send("hello", {})
         # Heartbeats live outside the event loop as child creation can involve OS
         # work. No child Python execution can hold this interpreter's GIL.
         stopped = threading.Event()

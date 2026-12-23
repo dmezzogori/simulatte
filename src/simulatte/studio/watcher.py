@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import asdict, dataclass, field, replace
-import fnmatch
 import hashlib
 from pathlib import Path
 import os
@@ -22,6 +21,7 @@ from simulatte.execution.snapshot import (
     ProjectSpec,
     _RESERVED,
     _copy,
+    _excluded,
     _git,
     _members,
     _validate_names,
@@ -153,10 +153,7 @@ class ProjectWatcher:
         with self._lock:
             captured, inputs = self.project, self.inputs
         project = discover_project(captured.root / captured.model, captured.root, layout=captured.layout)
-        if project.layout in inputs or any(
-            set(Path(name).parts) & _RESERVED or any(fnmatch.fnmatchcase(name, pattern) for pattern in project.exclude)
-            for name in inputs
-        ):
+        if project.layout in inputs or any(_excluded(project, name) for name in inputs):
             raise ValueError("Declared inputs conflict with bundle exclusions or layout")
         names = _members(project)
         if len(names) > project.max_files or len(inputs) > project.max_files:

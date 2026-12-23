@@ -28,6 +28,7 @@ import time
 from typing import Any
 
 from simulatte._wire import canonical_pack, freeze, unpack
+from simulatte.execution.durability import remove_tree
 from simulatte.execution.hashing import canonical_hash
 from simulatte.execution.layout_files import read_layout_file
 from simulatte.execution.publication import ResultProposal, publish
@@ -59,7 +60,7 @@ from simulatte.execution.ssh import BootstrapError, SshTransport
 from simulatte.execution.scheduler import VARYING, Scheduler, report as _report, run_status as _run_status
 from simulatte.execution.slots import SlotConfig, remote_slots
 from simulatte.execution.staging import RemoteStepError, provision, stage_blob
-from simulatte.execution.store import INTERACTIVE, RunStore, StaleAttempt, RevisionConflict, _blob, _read, _remove
+from simulatte.execution.store import INTERACTIVE, RunStore, StaleAttempt, RevisionConflict, _blob, _read
 from simulatte.execution.transport import LocalTransport, receive_for
 from simulatte.layout.identity import layout_hash
 from simulatte.layout.io import load_layout
@@ -122,7 +123,7 @@ def _failure(error):
     """The terminal status and the details of an attempt that ended with ``error`` on this side."""
     details = {"message": str(error)[:4096]}
     if isinstance(error, RemoteStepError):
-        # uv_missing, stage_mismatch, provisioning_failed, worker_capabilities, runtime_mismatch...
+        # uv_missing, stage_mismatch, provisioning_failed...
         return "disk_full" if error.code == "disk_full" else "failed", {**error.details, **details}
     if isinstance(error, BootstrapError):
         details["code"] = error.code  # uv_missing, runtime_missing, bootstrap_failed...
@@ -168,6 +169,18 @@ class PreparedModel:
     def __post_init__(self):
         for name in ("metadata", "layout", "runtime", "documents"):
             object.__setattr__(self, name, _mapping(getattr(self, name)))
+
+    def request(self, *, layout: str | None = None, runtime=None, **values: Any) -> ExecutionRequest:
+        """A request on this preparation; ``layout`` (a hash) and ``runtime`` replace its own."""
+        return ExecutionRequest(
+            model=self.model,
+            source_hash=self.snapshot.source.content_hash,
+            input_hash=self.snapshot.inputs.content_hash,
+            layout_hash=layout_hash("file", self.layout) if layout is None else layout,
+            layout_revision=self.revision.number,
+            runtime=self.runtime if runtime is None else runtime,
+            **values,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -420,19 +433,8 @@ class Coordinator:
     def _build_request(prepared, *, parameters=None, seed=0, stopping=None, level="full", kpis=()):
         selected = selected_model(prepared.metadata)
         parameters = validate_parameters(ParameterSchema.from_dict(selected["parameters"]), parameters or {})
-        return ExecutionRequest(
-            model=prepared.model,
-            source_hash=prepared.snapshot.source.content_hash,
-            input_hash=prepared.snapshot.inputs.content_hash,
-            layout_hash=layout_hash("file", prepared.layout),
-            layout_revision=prepared.revision.number,
-            parameters=parameters,
-            seed=seed,
-            stopping=selected["stopping"] if stopping is None else stopping,
-            level=level,
-            kpis=kpis,
-            runtime=prepared.runtime,
-        )
+        stopping = selected["stopping"] if stopping is None else stopping
+        return prepared.request(parameters=parameters, seed=seed, stopping=stopping, level=level, kpis=kpis)
 
     def _preparation_manifest(self, prepared, request):
         return {
@@ -946,7 +948,7 @@ class SlotActor:
                 raise
             self.python = python
             try:
-                hello = self.worker.receive(10)
+                self.worker.receive(10)  # Its hello.
             except BootstrapError:
                 raise
             except OSError as error:  # Includes the 10 s pre-handshake budget (TimeoutError).
@@ -958,21 +960,6 @@ class SlotActor:
                     )
                     raise BootstrapError(reason, f"Remote bootstrap exited with status {code}: {error}") from error
                 raise WorkerUnreachable("Worker handshake failed") from error
-            # A supervisor that speaks protocol 1.0 has no remote staging; it serves local slots only.
-            accepted = ((1, 0), (1, 1)) if self.kind == "local" else ((1, 1),)
-            if (
-                hello.type != "hello"
-                or tuple(hello.body["protocol"]) not in accepted
-                or "metadata-artifacts" not in hello.body["capabilities"]
-            ):
-                raise ValueError("Worker protocol/capabilities are incompatible")
-            if self.kind == "uv":
-                missing = {"staging-v1", "uv-provisioning-v1"} - set(hello.body["capabilities"])
-                if missing:
-                    message = "Worker lacks capabilities: " + ", ".join(sorted(missing))
-                    raise RemoteStepError("worker_capabilities", {"message": message})
-                if hello.body.get("trusted_runtime_hash") != self.coordinator.runtime.content_hash:
-                    raise RemoteStepError("runtime_mismatch", {"message": "Worker runs another trusted runtime"})
             self.backoff = self.backoff_until = 0.0  # The worker answered: no more backoff.
         return self.worker
 
@@ -1016,7 +1003,6 @@ class SlotActor:
             raise ValueError("Worker provisioned another environment")
         config = {
             "reference": request.model,
-            "metadata_artifacts": True,
             "staged_snapshot": {
                 "source_sha256": source.archive_hash,
                 "inputs_sha256": inputs.archive_hash,
@@ -1055,7 +1041,6 @@ class SlotActor:
                     "external_roots": [str(c.runtime.root), *c.distribution_roots],
                     "distribution_roots": c.distribution_roots,
                     "reference": job.request.model,
-                    "metadata_artifacts": True,
                     **job.documents,
                 }
                 body = {
@@ -1084,11 +1069,10 @@ class SlotActor:
             # accepting another assignment. No automatic retry of this request.
             self._close_worker()
         finally:
-            if snapshot_path.exists():
-                try:
-                    _remove(snapshot_path)
-                except OSError as error:
-                    c._emit("cleanup_error", key, {"message": str(error)[:4096]})
+            try:
+                remove_tree(snapshot_path)
+            except OSError as error:
+                c._emit("cleanup_error", key, {"message": str(error)[:4096]})
             with c._condition:
                 c._condition.notify_all()
 

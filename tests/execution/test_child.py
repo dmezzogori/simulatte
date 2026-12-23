@@ -5,10 +5,12 @@ import threading
 
 import pytest
 
-from simulatte.execution import bootstrap, child
+from simulatte.execution import bootstrap, child, driver, runtime
 from simulatte.execution.control import Control
-from simulatte.execution.schema import AttemptKey, _plain
+from simulatte.execution.references import read_document, write_document
+from simulatte.execution.schema import AttemptKey, InspectionRequest, _plain
 from simulatte.execution.transport import FramedChannel
+from tests.execution._worker_harness import inspection, terminal
 
 
 @pytest.mark.parametrize(
@@ -30,7 +32,7 @@ from simulatte.execution.transport import FramedChannel
         "idle",
     ],
 )
-def test_private_child_terminal_and_control_fences(monkeypatch, mode):
+def test_private_child_terminal_and_control_fences(tmp_path, monkeypatch, mode):
     left, right = socket.socketpair()
     stream = left.makefile("rwb", buffering=0)
     channel = FramedChannel(stream, stream)
@@ -49,16 +51,18 @@ def test_private_child_terminal_and_control_fences(monkeypatch, mode):
         return {"selected": "build", "models": []}
 
     monkeypatch.setattr(bootstrap, "inspect_configuration", inspect)
+    monkeypatch.setattr(runtime, "verify_runtime", lambda config, value: None)
+    key, reference = inspection(tmp_path / "documents")
+    config = {"reference": "plant.py", "attempt_dir": str(tmp_path)}
     result = []
-    thread = threading.Thread(target=lambda: result.append(child.serve({}, right)))
+    thread = threading.Thread(target=lambda: result.append(child.serve(config, right)))
     thread.start()
-    key = AttemptKey("a" * 64, "b" * 32, 1)
     try:
         channel.send("hello", {})
         assert channel.receive(2).type == "hello"
         kind = "run" if mode == "unsupported" else "cancel" if mode == "bad_initial" else "inspect"
         body = {"timeout": 1e-100} if mode == "deadline" else {"timeout": "bad"} if mode == "bad_timeout" else {}
-        channel.send(kind, body, key=key)
+        channel.send(kind, {"inspection_ref": reference, **body}, key=key)
         if mode in ("cancel", "stale_cancel", "ready", "bad_control", "ack", "disconnect", "malformed_control", "idle"):
             assert entered.wait(1)
             control_key = key if mode != "stale_cancel" else AttemptKey("c" * 64, "d" * 32, 2)
@@ -91,7 +95,7 @@ def test_private_child_terminal_and_control_fences(monkeypatch, mode):
                 assert control.ready.wait(1)
                 assert not control.cancelled.is_set()
             release.set()
-        message = channel.receive(2)
+        message, _ = terminal(channel, key)
         assert message.type == {
             "cancel": "cancelled",
             "error": "error",
@@ -122,7 +126,6 @@ def test_private_child_terminal_and_control_fences(monkeypatch, mode):
 def test_private_run_transfers_metadata_with_ack_and_terminal_cleanup(tmp_path, monkeypatch, failure):
     from dataclasses import asdict
     import errno
-    from simulatte.execution import driver
     from simulatte.execution.receipts import FragmentReceipt
 
     def execute(config, request, key, control, spool, send):
@@ -142,13 +145,7 @@ def test_private_run_transfers_metadata_with_ack_and_terminal_cleanup(tmp_path, 
     try:
         channel.send("hello", {})
         assert channel.receive(2).type == "hello"
-        if failure is None:
-            from simulatte.execution.references import write_document
-
-            body = {"request_ref": write_document(tmp_path / "documents", "request", {})}
-        else:
-            body = {"request": {}}
-        channel.send("run", body, key=key)
+        channel.send("run", {"request_ref": write_document(tmp_path / "documents", "request", {})}, key=key)
         transferred = 0
         while True:
             message = channel.receive(3)
@@ -192,31 +189,30 @@ def test_private_run_transfers_metadata_with_ack_and_terminal_cleanup(tmp_path, 
 
 def test_inspection_metadata_larger_than_control_frame_uses_durable_fragments(tmp_path, monkeypatch):
     from dataclasses import asdict
-    from simulatte.execution import schema
     from simulatte.execution.receipts import SegmentReceiver
     from simulatte.execution.store import RunStore
     from simulatte._wire import unpack
 
     metadata = {"selected": "build", "models": [{"description": "x" * (2 << 20)}]}
     monkeypatch.setattr(bootstrap, "inspect_configuration", lambda config: metadata)
+    monkeypatch.setattr(runtime, "verify_runtime", lambda config, value: None)
+    _, reference = inspection(tmp_path / "documents")
+    config = {"reference": "plant.py", "attempt_dir": str(tmp_path)}
     left, right = socket.socketpair()
     stream = left.makefile("rwb", buffering=0)
     channel = FramedChannel(stream, stream)
     results = []
-    thread = threading.Thread(
-        target=lambda: results.append(child.serve({"attempt_dir": str(tmp_path), "metadata_artifacts": True}, right))
-    )
+    thread = threading.Thread(target=lambda: results.append(child.serve(config, right)))
     thread.start()
     with RunStore.open(tmp_path / "store") as store:
-        key = store.assign_inspection(
-            schema.InspectionRequest(model="plant.py", source_hash="a" * 64, runtime={}), store.create_revision({})
-        )
+        requested = InspectionRequest.from_dict(read_document(reference, "request"))
+        key = store.assign_inspection(requested, store.create_revision({}))
         store.transition(key, "preparing")
         receiver = SegmentReceiver(store, key)
         try:
             channel.send("hello", {})
             assert channel.receive(2).type == "hello"
-            channel.send("inspect", {}, key=key)
+            channel.send("inspect", {"inspection_ref": reference}, key=key)
             while True:
                 message = channel.receive(3)
                 if message.type != "artifact_fragment":
@@ -244,28 +240,24 @@ def test_inspection_metadata_larger_than_control_frame_uses_durable_fragments(tm
 
 @pytest.mark.parametrize("mismatch", [None, "identity", "reference"])
 def test_inspection_reference_is_bound_to_assignment_and_runtime(tmp_path, monkeypatch, mismatch):
-    from simulatte.execution import runtime
-    from simulatte.execution.schema import InspectionRequest, inspection_id
-    from simulatte.execution.references import write_document
-
-    request = InspectionRequest(model="plant.py:build", source_hash="a" * 64, runtime={})
-    reference = write_document(tmp_path, "request", request.to_dict())
+    key, reference = inspection(tmp_path / "documents", "plant.py:build")
+    if mismatch == "identity":
+        key = AttemptKey("b" * 64, key.attempt_id, 1)
     checked = []
     monkeypatch.setattr(runtime, "verify_runtime", lambda config, value: checked.append(value))
     monkeypatch.setattr(bootstrap, "inspect_configuration", lambda config: {"selected": "build", "models": []})
-    config = {"reference": "other.py" if mismatch == "reference" else request.model}
+    config = {"reference": "other.py" if mismatch == "reference" else "plant.py:build", "attempt_dir": str(tmp_path)}
     left, right = socket.socketpair()
     stream = left.makefile("rwb", buffering=0)
     channel = FramedChannel(stream, stream)
     results = []
     thread = threading.Thread(target=lambda: results.append(child.serve(config, right)))
     thread.start()
-    key = AttemptKey("b" * 64 if mismatch == "identity" else inspection_id(request), "c" * 32, 1)
     try:
         channel.send("hello", {})
         assert channel.receive(2).type == "hello"
         channel.send("inspect", {"inspection_ref": reference}, key=key)
-        message = channel.receive(2)
+        message, _ = terminal(channel, key)
         assert message.type == ("model_info" if mismatch is None else "error")
         assert len(checked) == (2 if mismatch is None else 0)
         thread.join(2)
@@ -281,7 +273,7 @@ def test_inspection_reference_is_bound_to_assignment_and_runtime(tmp_path, monke
         thread.join(2)
 
 
-def test_child_returns_only_after_its_control_reader_has_ended(monkeypatch):
+def test_child_returns_only_after_its_control_reader_has_ended(tmp_path, monkeypatch):
     # The reader acknowledges fragments with HMAC (OpenSSL). On PyPy a thread that has used OpenSSL and ends while
     # the process exits races OpenSSL's atexit cleanup and the child dies of SIGABRT or SIGSEGV (issue #73), so the
     # child must not return while the reader it stopped is still ending. The delay widens the reader's own exit.
@@ -302,6 +294,9 @@ def test_child_returns_only_after_its_control_reader_has_ended(monkeypatch):
 
     monkeypatch.setattr(child, "threading", SimpleNamespace(Thread=thread, Event=threading.Event))
     monkeypatch.setattr(bootstrap, "inspect_configuration", lambda config: {"selected": "build", "models": []})
+    monkeypatch.setattr(runtime, "verify_runtime", lambda config, value: None)
+    key, reference = inspection(tmp_path / "documents")
+    config = {"reference": "plant.py", "attempt_dir": str(tmp_path)}
     left, right = socket.socketpair()
     stream = left.makefile("rwb", buffering=0)
     channel = FramedChannel(stream, stream)
@@ -309,7 +304,7 @@ def test_child_returns_only_after_its_control_reader_has_ended(monkeypatch):
     alive = []
 
     def serve():
-        results.append(child.serve({}, right))
+        results.append(child.serve(config, right))
         alive.extend(reader.is_alive() for reader in started)
 
     server = threading.Thread(target=serve)
@@ -317,8 +312,8 @@ def test_child_returns_only_after_its_control_reader_has_ended(monkeypatch):
     try:
         channel.send("hello", {})
         assert channel.receive(2).type == "hello"
-        channel.send("inspect", {}, key=AttemptKey("a" * 64, "b" * 32, 1))
-        assert channel.receive(2).type == "model_info"
+        channel.send("inspect", {"inspection_ref": reference}, key=key)
+        assert terminal(channel, key)[0].type == "model_info"
         server.join(5)
         assert results == [0]
         assert alive == [False]
@@ -335,7 +330,6 @@ def test_child_returns_only_after_its_control_reader_has_ended(monkeypatch):
 
 @pytest.mark.parametrize("reported", [True, False])
 def test_child_error_envelope_of_a_run_failure_carries_kind_instant_and_kpis(tmp_path, monkeypatch, reported):
-    from simulatte.execution import driver
     from simulatte.failures import Diagnosis, RunFailure
 
     failure = RunFailure("deadlock", "stuck", Diagnosis(time=30.0, vehicles=("a", "b")))
@@ -357,7 +351,7 @@ def test_child_error_envelope_of_a_run_failure_carries_kind_instant_and_kpis(tmp
     try:
         channel.send("hello", {})
         assert channel.receive(2).type == "hello"
-        channel.send("run", {"request": {}}, key=key)
+        channel.send("run", {"request_ref": write_document(tmp_path / "documents", "request", {})}, key=key)
         message = channel.receive(3)
         assert message.type == "error"
         body = _plain(message.body)
@@ -378,8 +372,6 @@ def test_child_error_envelope_of_a_run_failure_carries_kind_instant_and_kpis(tmp
 
 
 def test_child_error_envelope_of_another_exception_has_no_failure(tmp_path, monkeypatch):
-    from simulatte.execution import driver
-
     def execute(config, request, key, control, spool, send):
         raise ValueError("model error")
 
@@ -393,7 +385,7 @@ def test_child_error_envelope_of_another_exception_has_no_failure(tmp_path, monk
     try:
         channel.send("hello", {})
         assert channel.receive(2).type == "hello"
-        channel.send("run", {"request": {}}, key=key)
+        channel.send("run", {"request_ref": write_document(tmp_path / "documents", "request", {})}, key=key)
         body = _plain(channel.receive(3).body)
         assert body["code"] == "child_error" and "failure" not in body
     finally:

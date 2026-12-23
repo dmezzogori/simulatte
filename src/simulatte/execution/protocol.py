@@ -1,7 +1,6 @@
-"""Worker protocol 1.x: bounded MessagePack control plus opaque fragments.
+"""Worker protocol: bounded MessagePack control plus opaque fragments.
 
-1.1 adds remote staging (``stage``, ``stage_fragment``, ``staged``) and uv provisioning
-(``provision``, ``provisioned``) for the ``staging-v1`` and ``uv-provisioning-v1`` capabilities.
+Both ends are the same frozen package, so nothing is negotiated: each side's first message is an empty ``hello``.
 """
 
 from __future__ import annotations
@@ -13,6 +12,7 @@ import time
 from typing import Any
 
 from simulatte._wire import FrozenMap, MAX_SAFE_INT, canonical_pack, freeze, unpack
+from simulatte.execution.schema import AttemptKey
 
 MAGIC = b"SIMWORK\0"
 MAX_FRAME = 2 << 20
@@ -66,6 +66,12 @@ class Message:
         assert isinstance(body, FrozenMap)
         return body
 
+    @property
+    def key(self) -> AttemptKey:
+        """The attempt that the message names; ``ValueError`` when it names none."""
+        value: Any = self.envelope
+        return AttemptKey(value["request_id"], value["attempt_id"], value["generation"])
+
 
 def _validate(envelope: Mapping[str, Any], payload: bytes) -> FrozenMap:
     if set(envelope) != _FIELDS:
@@ -86,8 +92,6 @@ def _validate(envelope: Mapping[str, Any], payload: bytes) -> FrozenMap:
         raise ValueError("Invalid worker sequence")
     identifiers = (envelope["request_id"], envelope["attempt_id"], envelope["generation"])
     if any(value is not None for value in identifiers):
-        from simulatte.execution.schema import AttemptKey
-
         try:
             AttemptKey(*identifiers)
         except (TypeError, ValueError) as error:

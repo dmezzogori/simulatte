@@ -158,12 +158,8 @@ def expand(
         for index in range(replications.count):
             ids = identities[(configuration.index, index)] = []
             for kind, runtime in runtimes.items():
-                request = ExecutionRequest(
-                    model=prepared.model,
-                    source_hash=prepared.snapshot.source.content_hash,
-                    input_hash=prepared.snapshot.inputs.content_hash,
-                    layout_hash=configuration.layout_hash,
-                    layout_revision=prepared.revision.number,
+                request = prepared.request(
+                    layout=configuration.layout_hash,
                     parameters=configuration.parameters,
                     seed=replications.base_seed + index,
                     stopping=stopping,

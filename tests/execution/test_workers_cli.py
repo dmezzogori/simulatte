@@ -423,6 +423,6 @@ def test_prune_removes_unreferenced_blobs_and_environments(tmp_path, monkeypatch
     assert code == 2 and "Connection refused" in err
     code, out, _ = run_cli(capsys, "prune", "down", "--json")
     assert code == 2 and json.loads(out)["status"] == "unreachable"
-    from simulatte.execution.provisioning import remove_tree
+    from simulatte.execution.durability import remove_tree
 
     remove_tree(cache)  # Read-only trees would trouble pytest's temporary-directory cleanup.

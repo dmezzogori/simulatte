@@ -14,7 +14,6 @@ from simulatte.execution.store import RevisionConflict
 from simulatte.execution.snapshot import discover_project
 from simulatte.layout.bundle import LayoutBundle, reresolve_presentation
 from simulatte.layout.layers import FileLayer
-from simulatte.layout.identity import layout_hash
 from simulatte.model import ParameterSchema, validate_parameters
 
 
@@ -37,6 +36,17 @@ class LayoutValidation:
     key: AttemptKey | None = None
     bundle: LayoutBundle | None = None
     changed_paths: tuple[tuple[str, ...], ...] = ()
+
+
+def _options(request: ExecutionRequest) -> dict[str, Any]:
+    """What the user chose of ``request``: the options of an ``InputState``."""
+    return {
+        "parameters": _plain(request.parameters),
+        "seed": str(request.seed),
+        "stopping": _plain(request.stopping),
+        "level": request.level,
+        "kpis": list(request.kpis),
+    }
 
 
 class InputOwner:
@@ -65,6 +75,19 @@ class InputOwner:
         if self.coordinator.store.current_revision() != base:
             raise RevisionConflict("Project revision changed; reload before editing")
 
+    def _current(self, base):
+        """The state and the preparation at revision ``base``, which must be the project's current one."""
+        self._check(base)
+        if self._state is None or self._prepared is None or self._state.revision != base:
+            raise RevisionConflict("Input metadata must be refreshed before editing")
+        return self._state, self._prepared
+
+    def _pause(self, cause, message, *, captured=None):
+        """Commit the inputs as they are with the issue ``cause``: no request, and the active attempt is revoked."""
+        assert self._state is not None and self._prepared is not None
+        issues = {**_plain(self._state.issues), cause: str(message)[:4096]}
+        return self._commit(self._prepared, _plain(self._state.options), issues, None, captured=captured)
+
     def bind(self, prepared: PreparedModel, *, initial=None, initial_error: str | None = None):
         """Adopt inspected metadata, retaining only still-valid parameter values."""
         with self.coordinator._condition:
@@ -90,26 +113,14 @@ class InputOwner:
                 supplied = initial.get("parameters", {})
                 partial = ParameterSchema(tuple(field for field in schema.fields if field.name in supplied))
                 parameters = validate_parameters(partial, supplied)
-                draft = ExecutionRequest(
-                    model=prepared.model,
-                    source_hash=prepared.snapshot.source.content_hash,
-                    input_hash=prepared.snapshot.inputs.content_hash,
-                    layout_hash=layout_hash("file", prepared.layout),
-                    layout_revision=prepared.revision.number,
+                draft = prepared.request(
                     parameters=parameters,
                     seed=initial.get("seed", 0),
                     stopping=initial.get("stopping", selected["stopping"]),
                     level=initial.get("level", "full"),
                     kpis=initial.get("kpis", ()),
-                    runtime=prepared.runtime,
                 )
-                initial_options = {
-                    "parameters": _plain(draft.parameters),
-                    "seed": str(draft.seed),
-                    "stopping": _plain(draft.stopping),
-                    "level": draft.level,
-                    "kpis": list(draft.kpis),
-                }
+                initial_options = _options(draft)
             old = (
                 (initial_options or {}).get("parameters", {})
                 if self._state is None
@@ -199,10 +210,7 @@ class InputOwner:
 
     def apply(self, base: Revision, changes: Mapping[str, Any], *, auto_run=True, timeout=None):
         with self.coordinator._condition:
-            self._check(base)
-            state, prepared = self._state, self._prepared
-            if state is None or prepared is None or state.revision != base:
-                raise RevisionConflict("Input metadata must be refreshed before editing")
+            state, prepared = self._current(base)
             if "layout" in state.issues:
                 raise ValueError("Layout must be refreshed before applying execution inputs")
             if "source" in state.issues:
@@ -213,13 +221,7 @@ class InputOwner:
             schema = ParameterSchema.from_dict(selected_model(prepared.metadata)["parameters"])
             options["parameters"] = validate_parameters(schema, options["parameters"])
             request = self._request(prepared, options)
-            options = {
-                "parameters": _plain(request.parameters),
-                "seed": str(request.seed),
-                "stopping": _plain(request.stopping),
-                "level": request.level,
-                "kpis": list(request.kpis),
-            }
+            options = _options(request)
             if options == _plain(state.options) and not state.issues:
                 return state
             state = self._commit(prepared, options, {}, request)
@@ -230,10 +232,7 @@ class InputOwner:
     def validate_layout(self, base: Revision, patch: Mapping[str, Any]):
         """Classify from the captured dependency closure without executing Python."""
         with self.coordinator._condition:
-            self._check(base)
-            state = self._state
-            if state is None or state.revision != base:
-                raise RevisionConflict("Input metadata must be refreshed before editing")
+            state, _ = self._current(base)
             view = self.coordinator.store.presentation_view(revision=base)
             original = None if view is None else self.coordinator.store.request(view.key.request_id)
         layer = FileLayer(patch)
@@ -292,10 +291,7 @@ class InputOwner:
     def observe_layout(self, base: Revision, *, auto_run=True, timeout=None):
         captured = read_layout_file(self.coordinator.project.root, self.coordinator.project.layout)
         with self.coordinator._condition:
-            self._check(base)
-            state, prepared = self._state, self._prepared
-            if state is None or prepared is None or state.revision != base:
-                raise RevisionConflict("Input metadata must be refreshed before editing")
+            state, _ = self._current(base)
             if captured == self._captured:
                 return state
         try:
@@ -303,13 +299,7 @@ class InputOwner:
         except ValueError as error:
             with self.coordinator._condition:
                 self._check(base)
-                return self._commit(
-                    prepared,
-                    _plain(state.options),
-                    {**_plain(state.issues), "layout": str(error)[:4096]},
-                    None,
-                    captured=captured,
-                )
+                return self._pause("layout", error, captured=captured)
         validation = self.validate_layout(base, layer.data)
         with self.coordinator._condition:
             self._check(base)
@@ -323,16 +313,8 @@ class InputOwner:
     def invalidate(self, base: Revision, message: str):
         """Pause automatic execution and revoke provisional data before recapture."""
         with self.coordinator._condition:
-            self._check(base)
-            state, prepared = self._state, self._prepared
-            if state is None or prepared is None or state.revision != base:
-                raise RevisionConflict("Input metadata must be refreshed before editing")
-            invalid = self._commit(
-                prepared,
-                _plain(state.options),
-                {**_plain(state.issues), "source": message[:4096]},
-                None,
-            )
+            self._current(base)
+            invalid = self._pause("source", message)
             self._refreshing = None
             return invalid
 
@@ -378,13 +360,7 @@ class InputOwner:
                             captured = read_layout_file(project.root, project.layout)
                         except (OSError, ValueError):
                             pass  # Keep the previous baseline when the file itself is unreadable.
-                        self._commit(
-                            self._prepared,
-                            _plain(self._state.options),
-                            {**_plain(self._state.issues), "source": str(error)[:4096]},
-                            None,
-                            captured=captured,
-                        )
+                        self._pause("source", error, captured=captured)
             raise
         if auto_run and state.request is not None:
             self.coordinator.submit(state.request, state.revision, timeout=timeout)
@@ -419,13 +395,7 @@ class InputOwner:
                         # A rename or SQL failure can leave disk and indexed inputs
                         # different. Pause execution even when no new index write works.
                         try:
-                            assert self._prepared is not None
-                            self._commit(
-                                self._prepared,
-                                _plain(state.options),
-                                {**_plain(state.issues), "layout": str(error)[:4096]},
-                                None,
-                            )
+                            self._pause("layout", error)
                         except Exception:
                             self.coordinator._fail_admission(error)
                         raise

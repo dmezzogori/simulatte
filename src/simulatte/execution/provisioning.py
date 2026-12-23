@@ -28,7 +28,8 @@ import tomllib
 from typing import Any
 
 from simulatte._wire import canonical_pack, freeze
-from simulatte.execution.durability import replace_durable, sync_directory
+from simulatte.execution.durability import remove_tree, replace_durable, sync_directory
+from simulatte.execution.hashing import file_sha256
 from simulatte.execution.protocol import MAX_FRAGMENT
 from simulatte.execution.runtime import describe_runtime, provisioning_spec_hash
 from simulatte.execution.schema import _hash, _plain, _runtime
@@ -49,22 +50,6 @@ class RemoteError(ValueError):
 
     def body(self) -> dict[str, Any]:
         return {"code": self.code, "message": str(self)[:4096], **self.details}
-
-
-def remove_tree(path: Path) -> None:
-    """Remove a possibly read-only tree without following (or changing) symlinks."""
-    if path.is_symlink() or path.is_file():
-        path.unlink()
-        return
-    if not path.exists():
-        return
-    path.chmod(0o700)
-    for directory, directories, files in os.walk(path, followlinks=False):
-        for name in directories + files:
-            item = Path(directory) / name
-            if not item.is_symlink():
-                item.chmod(0o700 if item.is_dir() else 0o600)
-    shutil.rmtree(path)
 
 
 def _read_only(path: Path, *, include_root: bool = True) -> None:
@@ -123,8 +108,8 @@ def _extract(archive: Path, destination: Path, only: frozenset[str] | None) -> s
 class BlobUpload:
     """One incoming blob: fsynced fragments in order, published only when the hash verifies."""
 
-    def __init__(self, store: BlobStore, kind: str, sha256: str, length: int):
-        self.store, self.kind, self.sha256, self.length = store, kind, sha256, length
+    def __init__(self, store: BlobStore, sha256: str, length: int):
+        self.store, self.sha256, self.length = store, sha256, length
         self.received = 0
         self._digest = hashlib.sha256()
         # A per-session name: two slots on one host may stage the same blob at once.
@@ -174,9 +159,8 @@ class BlobStore:
         path = self.path(str(sha256))
         if path.is_file() and path.stat().st_size == length:
             return None
-        if path.exists() or path.is_symlink():
-            remove_tree(path)  # A truncated or foreign entry is never trusted; stage it again.
-        return BlobUpload(self, kind, str(sha256), length)
+        remove_tree(path)  # A truncated or foreign entry is never trusted; stage it again.
+        return BlobUpload(self, str(sha256), length)
 
     def require(self, sha256: str) -> Path:
         path = self.path(sha256)
@@ -351,9 +335,8 @@ class Provisioner:
         if not {"pyproject.toml", "uv.lock"} <= names:
             raise RemoteError("provisioning_failed", "Staged source lacks pyproject.toml or uv.lock", reason="project")
         for name, field in (("pyproject.toml", "pyproject_hash"), ("uv.lock", "lock_hash")):
-            with (build / name).open("rb") as stream:
-                if hashlib.file_digest(stream, "sha256").hexdigest() != spec[field]:
-                    raise RemoteError("provisioning_failed", f"Staged {name} differs from the spec", reason="project")
+            if file_sha256(build / name) != spec[field]:
+                raise RemoteError("provisioning_failed", f"Staged {name} differs from the spec", reason="project")
         members = archive_names(source_blob)
         projects, files = _local_packages(spec, build / "uv.lock", members)
         extract_archive(source_blob, build, only=frozenset(projects - names))

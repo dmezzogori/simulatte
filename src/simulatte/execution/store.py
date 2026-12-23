@@ -11,7 +11,6 @@ import os
 from pathlib import Path
 import re
 import secrets
-import shutil
 import sqlite3
 import threading
 import time
@@ -19,7 +18,7 @@ from typing import Any
 
 from simulatte._wire import canonical_pack, freeze, unpack
 from simulatte.execution.hashing import canonical_hash
-from simulatte.execution.durability import sync_directory
+from simulatte.execution.durability import remove_tree, sync_directory
 from simulatte.execution.schema import (
     AttemptKey,
     ExecutionRequest,
@@ -210,21 +209,6 @@ def _directory(path: Path) -> None:
             raise ValueError(f"Store directory is not a directory: {path.name}") from None
     else:
         sync_directory(path.parent)
-
-
-def _remove(path: Path) -> None:
-    if path.is_symlink() or not path.is_dir():
-        path.unlink()
-    else:
-        # Detached snapshots are deliberately read-only. Recovery owns these
-        # trees; make ordinary entries removable without following symlinks.
-        path.chmod(0o700)
-        for directory, directories, files in os.walk(path, followlinks=False):
-            for name in directories + files:
-                item = Path(directory) / name
-                if not item.is_symlink():
-                    item.chmod(0o700 if item.is_dir() else 0o600)
-        shutil.rmtree(path)
 
 
 class RunStore:
@@ -1100,9 +1084,7 @@ class RunStore:
 
     def _remove_results(self, attempts) -> None:
         for attempt in attempts:
-            path = self.root / "results" / attempt
-            if path.exists() or path.is_symlink():
-                _remove(path)
+            remove_tree(self.root / "results" / attempt)
 
     def prune(self, dry_run: bool = False) -> dict:
         """Remove unreferenced results (see ``_unreferenced``) and snapshots referenced by no request.
@@ -1134,7 +1116,7 @@ class RunStore:
         if not dry_run:
             self._remove_results(attempts)
             for name in snapshots:
-                _remove(self.root / "snapshots" / name)
+                remove_tree(self.root / "snapshots" / name)
         return {"results": attempts, "snapshots": snapshots}
 
     def delete_experiment_run(self, run_id: str) -> dict:
@@ -1197,10 +1179,10 @@ class RunStore:
             )
             indexed = {row[0] for row in db.execute("SELECT attempt FROM results")}
         for path in (self.root / "staging").iterdir():
-            _remove(path)
+            remove_tree(path)
         for path in (self.root / "results").iterdir():
             if path.name not in indexed:
-                _remove(path)
+                remove_tree(path)
 
     def close(self) -> None:
         """Close the store and release its lock."""

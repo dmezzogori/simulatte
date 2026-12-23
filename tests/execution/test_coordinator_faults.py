@@ -28,8 +28,7 @@ class Peer:
     def receive(self, timeout):
         if self.hello:
             self.hello = False
-            capabilities = [] if self.failure == "hello" else ["metadata-artifacts"]
-            return SimpleNamespace(type="hello", body={"protocol": [1, 0], "capabilities": capabilities})
+            return SimpleNamespace(type="hello", body={})
         if self.failure == "eof":
             raise OSError("closed")
         if self.failure == "heartbeat":
@@ -366,7 +365,7 @@ def test_cleanup_failure_is_reported_without_losing_attempt_failure(coordinator,
         raise PermissionError("cleanup blocked")
 
     monkeypatch.setattr(m, "materialize", materialize)
-    monkeypatch.setattr(m, "_remove", fail)
+    monkeypatch.setattr(m, "remove_tree", fail)
     key = coordinator._schedule(request(schema), coordinator.store.create_revision({}), None, {}, 2)
     with pytest.raises(m.ExecutionFailure, match="fixture failure"):
         coordinator.wait(key, timeout=3)

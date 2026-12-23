@@ -283,5 +283,5 @@ class LocalTransport(_PipeTransport):
             bufsize=0,
         )
         channel = FramedChannel(process.stdout, process.stdin)
-        channel.send("hello", {"protocol": [1, 0]})
+        channel.send("hello", {})
         return cls(process, channel)

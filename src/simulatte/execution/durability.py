@@ -1,9 +1,10 @@
-"""Publish already-fsynced local files before acknowledging their visibility."""
+"""Publish already-fsynced local files before acknowledging their visibility, and remove read-only trees."""
 
 from __future__ import annotations
 
 import os
 from pathlib import Path
+import shutil
 
 
 def replace_durable(source: Path, destination: Path) -> None:
@@ -36,3 +37,17 @@ def sync_directory(path: Path) -> None:
         os.fsync(descriptor)
     finally:
         os.close(descriptor)
+
+
+def remove_tree(path: Path) -> None:
+    """Remove a file, a symlink or a possibly read-only tree, if it is there; symlinks are never followed."""
+    if path.is_symlink() or not path.is_dir():
+        path.unlink(missing_ok=True)
+        return
+    path.chmod(0o700)
+    for directory, directories, files in os.walk(path, followlinks=False):
+        for name in directories + files:
+            item = Path(directory) / name
+            if not item.is_symlink():
+                item.chmod(0o700 if item.is_dir() else 0o600)
+    shutil.rmtree(path)

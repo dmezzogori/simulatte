@@ -1,10 +1,41 @@
 """Run the trusted actor on a socket pair; execution remains in real children."""
 
+from dataclasses import asdict
 import socket
 import threading
 
+from simulatte._wire import unpack
+from simulatte.execution.receipts import FragmentReceipt
+from simulatte.execution.references import write_document
+from simulatte.execution.schema import AttemptKey, InspectionRequest, _plain, inspection_id
 from simulatte.execution.supervisor import Supervisor
 from simulatte.execution.transport import FramedChannel
+
+
+def inspection(documents, model="plant.py", runtime=None, attempt="b" * 32):
+    """The key of an inspection of ``model`` and the reference to its request, which is written to ``documents``."""
+    request = InspectionRequest(model=model, source_hash="a" * 64, runtime=runtime or {})
+    return AttemptKey(inspection_id(request), attempt, 1), write_document(documents, "request", request.to_dict())
+
+
+def terminal(channel, key):
+    """The message that ends the attempt, and the bytes of the metadata before it, acknowledged as they came."""
+    data = b""
+    while (message := channel.receive(5)).type not in ("model_info", "result", "error", "cancelled"):
+        if message.type == "artifact_fragment":
+            segment, offset = _plain(message.body["segment"]), message.body["fragment_offset"]
+            complete = offset + len(message.payload) == segment["length"]
+            receipt = FragmentReceipt(segment["id"], offset, len(message.payload), segment["sha256"], complete)
+            channel.send("ack", asdict(receipt), key=key)
+            data += message.payload
+    return message, data
+
+
+def inspected(worker, key):
+    """The metadata that an inspection of ``worker`` sends, and its last message."""
+    message, data = terminal(worker, key)
+    assert message.type == "model_info", message.body
+    return _plain(unpack(data)), message
 
 
 class WorkerHarness:

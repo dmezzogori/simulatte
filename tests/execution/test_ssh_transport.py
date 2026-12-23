@@ -79,7 +79,8 @@ def wait_for(predicate, timeout=5.0):
 
 def test_frozen_runtime_archive_imports_the_supervisor_in_an_isolated_child(runtime, tmp_path):
     assert runtime.archive.is_file() and len(runtime.archive_sha256) == 64
-    assert dict(runtime.supervisor_distributions).keys() == {"msgpack", "simpy"}
+    (deps,) = (runtime.root.parent / "supervisor-deps").iterdir()
+    assert {path.name.split("-")[0] for path in deps.iterdir()} == {"msgpack", "simpy"}
     target = tmp_path / "extracted"
     with tarfile.open(runtime.archive) as archive:
         names = archive.getnames()
@@ -101,8 +102,8 @@ def test_frozen_runtime_archive_imports_the_supervisor_in_an_isolated_child(runt
     assert done.returncode == 0, done.stderr
     # The deps root is supervisor-only; the trusted runtime root itself holds simulatte alone.
     assert sorted(path.name for path in runtime.root.iterdir()) == ["simulatte"]
-    assert (runtime.supervisor_deps / "msgpack" / "fallback.py").is_file()
-    assert not list(runtime.supervisor_deps.rglob("_cmsgpack*"))
+    assert (deps / "msgpack" / "fallback.py").is_file()
+    assert not list(deps.rglob("_cmsgpack*"))
 
 
 # ----- remote scripts -----
@@ -150,9 +151,7 @@ def test_staging_verifies_the_hash_and_is_skipped_when_present(fake_ssh, home, r
     for _ in range(2):
         transport = SshTransport.start(spec, runtime=runtime, python=PYTHON)
         try:
-            hello = transport.receive(10)
-            assert hello.type == "hello" and list(hello.body["protocol"]) == [1, 1]
-            assert hello.body["trusted_runtime_hash"] == runtime.content_hash
+            assert transport.receive(10).type == "hello"
         finally:
             transport.close()
         assert transport.process.returncode is not None
@@ -164,6 +163,7 @@ def test_staging_verifies_the_hash_and_is_skipped_when_present(fake_ssh, home, r
     assert [path.name for path in staged.parent.iterdir()] == [runtime.archive_sha256]
     uv = [json.loads(line) for line in (tmp_path / "uv.jsonl").read_text().splitlines()]
     assert uv[0]["argv"][:6] == ["run", "--no-project", "--python", PYTHON, "--no-sync", "--"]
+    assert uv[0]["argv"][-3] == runtime.content_hash
 
 
 def test_staging_rejects_a_hash_mismatch_and_leaves_no_partial_file(fake_ssh, home, runtime, tmp_path):  # noqa: F811
@@ -241,8 +241,7 @@ def test_probe_and_stage_failures_are_bootstrap_errors(fake_ssh, home, runtime, 
 def test_banner_then_valid_hello(fake_ssh, home, runtime):  # noqa: F811
     transport = SshTransport.start(worker("banner-hello"), runtime=runtime, python=PYTHON)
     try:
-        hello = transport.receive(10)
-        assert hello.type == "hello" and list(hello.body["protocol"]) == [1, 1]
+        assert transport.receive(10).type == "hello"
         assert transport.receive(3).type == "heartbeat"
     finally:
         transport.close()
@@ -323,45 +322,18 @@ def test_eof_mid_fragment_marks_lost(fake_ssh, home, coordinator):  # noqa: F811
     wait_for(lambda: started[0].process.returncode is not None, timeout=10)
 
 
-REMOTE = ["metadata-artifacts", "staging-v1", "uv-provisioning-v1"]
-
-
 class Peer:
-    def __init__(self, protocol=(1, 1), failure=None, capabilities=REMOTE, runtime=None):
-        self.protocol, self.failure, self.capabilities, self.runtime = protocol, failure, capabilities, runtime
+    def __init__(self, failure=None):
+        self.failure = failure
         self.closed = False
 
     def receive(self, timeout):
         if self.failure is not None:
             raise self.failure
-        body = {"protocol": list(self.protocol), "capabilities": list(self.capabilities)}
-        if self.runtime is not None:
-            body["trusted_runtime_hash"] = self.runtime
-        return SimpleNamespace(type="hello", body=body)
+        return SimpleNamespace(type="hello", body={})
 
     def close(self):
         self.closed = True
-
-
-@pytest.mark.parametrize(
-    "kind,protocol,accepted",
-    [
-        ("local", (1, 0), True),
-        ("local", (1, 1), True),
-        ("uv", (1, 1), True),
-        ("uv", (1, 0), False),
-        ("local", (2, 0), False),
-    ],
-)
-def test_protocol_minor_versions_by_slot_kind(coordinator, kind, protocol, accepted):
-    runtime = coordinator.runtime.content_hash
-    peer = functools.partial(Peer, protocol, runtime=runtime)
-    actor = m.SlotActor(coordinator, "w-0", peer, kind=kind, host=None if kind == "local" else "w")
-    if accepted:
-        assert actor._start_worker() is actor.worker
-    else:
-        with pytest.raises(ValueError, match="incompatible"):
-            actor._start_worker()
 
 
 @pytest.mark.parametrize("failure", [TimeoutError("hello timeout"), OSError("closed")])
@@ -391,29 +363,12 @@ def test_an_unreachable_host_at_probe_is_lost_and_other_bootstrap_failures_are_n
         m.SlotActor(coordinator, "w-0", factory("staging_failed"), kind="uv", host="w")._start_worker(python=PYTHON)
 
 
-@pytest.mark.parametrize(
-    "peer,code",
-    [
-        (Peer(capabilities=["metadata-artifacts"], runtime="0" * 64), "worker_capabilities"),
-        (Peer(runtime="0" * 64), "runtime_mismatch"),
-        (Peer(), "runtime_mismatch"),
-    ],
-)
-def test_remote_hello_must_offer_staging_and_the_coordinator_runtime(coordinator, peer, code):
-    from simulatte.execution.staging import RemoteStepError
-
-    actor = m.SlotActor(coordinator, "w-0", lambda **kwargs: peer, kind="uv", host="w")
-    with pytest.raises(RemoteStepError) as caught:
-        actor._start_worker(python=PYTHON)
-    assert caught.value.code == code and caught.value.details["code"] == code
-
-
 def test_a_remote_worker_restarts_for_another_python(coordinator):
     started = []
 
     def factory(**kwargs):
         started.append(kwargs)
-        return Peer(runtime=coordinator.runtime.content_hash)
+        return Peer()
 
     actor = m.SlotActor(coordinator, "w-0", factory, kind="uv", host="w")
     first = actor._start_worker(python="3.13.2")
@@ -445,7 +400,7 @@ def test_remote_jobs_need_uv_requests_a_live_transport_and_the_requested_environ
         "local_packages": [],
         "trusted_runtime_hash": coordinator.runtime.content_hash,
     }
-    peer = Peer(runtime=coordinator.runtime.content_hash)
+    peer = Peer()
     actor = m.SlotActor(coordinator, "w-1", lambda **kwargs: peer, kind="uv", host="w", worker=worker("w"))
     archive = SimpleNamespace(
         archive=Path(__file__), archive_hash="3" * 64, project=SimpleNamespace(python_path=(".",))

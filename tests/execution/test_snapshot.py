@@ -241,7 +241,8 @@ def test_runtime_identity_covers_the_package_alone_and_the_archive_adds_supervis
     assert {name.split("/")[0] for name in names} == {"simulatte", "supervisor-deps"}
     assert {"supervisor-deps/msgpack/fallback.py", "supervisor-deps/simpy/core.py"} <= set(names)
     assert all(m.uid == m.gid == m.mtime == 0 and m.mode in (0o644, 0o755) for m in members)
-    assert {name for name, _ in runtime.supervisor_distributions} == {"msgpack", "simpy"}
+    deps = {name.split("/")[1] for name in names if name.startswith("supervisor-deps/")}
+    assert {name.split("-")[0] for name in deps} == {"msgpack", "simpy"}
     assert m.freeze_runtime(package, store) == runtime
 
 
@@ -268,7 +269,8 @@ def test_supervisor_deps_cache_and_self_check_failures(tmp_path, monkeypatch):
     monkeypatch.undo()
     (package / "execution" / "supervisor.py").unlink()
     runtime = m.freeze_runtime(package, store)
-    tampered = runtime.supervisor_deps / "simpy" / "core.py"
+    (deps,) = (runtime.root.parent / "supervisor-deps").iterdir()
+    tampered = deps / "simpy" / "core.py"
     tampered.chmod(0o644)
     tampered.write_text("tampered")
     with pytest.raises(ValueError, match="Supervisor dependency cache was modified"):

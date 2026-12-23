@@ -121,7 +121,6 @@ def main():
                 "external_roots": [str(coordinator.runtime.root), *coordinator.distribution_roots],
                 "distribution_roots": coordinator.distribution_roots,
                 "reference": bound.request.model,
-                "metadata_artifacts": True,
                 **_plain(prepared.documents),
             }
             worker = LocalTransport.start(coordinator.runtime.root, external_roots=coordinator.distribution_roots)
@@ -133,7 +132,8 @@ def main():
             acknowledged = False
             try:
                 assert worker.receive(10).type == "hello"
-                worker.send("run", {"config": config, "request": bound.request.to_dict(), "timeout": 120}, key=key)
+                request = coordinator._document("request", bound.request.to_dict())
+                worker.send("run", {"config": config, "request_ref": request, "timeout": 120}, key=key)
                 deadline = time.monotonic() + 130
                 while time.monotonic() < deadline:
                     message = worker.receive(5)

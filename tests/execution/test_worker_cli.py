@@ -15,12 +15,8 @@ def test_internal_worker_dispatch_without_web_imports(monkeypatch):
     assert cli.main(["_worker"]) == 7
 
 
-def test_remote_worker_dispatch_reports_the_trusted_runtime_hash(monkeypatch):
-    from simulatte.execution.supervisor import worker_hello
-
-    monkeypatch.setattr(Supervisor, "run_stdio", lambda self: self.trusted_runtime_hash)
-    assert cli.main(["_worker", "a" * 64]) == "a" * 64
+def test_remote_worker_dispatch_passes_the_trusted_runtime_hash(monkeypatch, tmp_path):
+    monkeypatch.setattr(Supervisor, "run_stdio", lambda self: self.cache.trusted_runtime_hash)
+    assert cli.main(["_worker", "a" * 64, str(tmp_path), "uv"]) == "a" * 64
     with pytest.raises(ValueError):
-        cli.main(["_worker", "not-a-hash"])
-    assert worker_hello()["protocol"] == [1, 1] and "trusted_runtime_hash" not in worker_hello()
-    assert worker_hello("a" * 64)["trusted_runtime_hash"] == "a" * 64
+        cli.main(["_worker", "not-a-hash", str(tmp_path), "uv"])

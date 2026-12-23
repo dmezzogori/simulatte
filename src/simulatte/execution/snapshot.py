@@ -28,7 +28,7 @@ import unicodedata
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
-from simulatte.execution.hashing import canonical_hash
+from simulatte.execution.hashing import canonical_hash, file_sha256
 from simulatte._wire import pack, unpack, freeze
 from simulatte.execution.schema import _hash
 from simulatte.execution.durability import replace_durable, sync_directory
@@ -267,6 +267,13 @@ def local_package_roots(root: Path, config: Mapping, distributions=None) -> tupl
     return tuple(sorted(roots))
 
 
+def _excluded(project: ProjectSpec, name: str) -> bool:
+    """Whether ``name`` lies in a reserved directory or matches ``bundle.exclude``."""
+    return not _RESERVED.isdisjoint(PurePosixPath(name).parts) or any(
+        fnmatch.fnmatchcase(name, pattern) for pattern in project.exclude
+    )
+
+
 def _candidates(project: ProjectSpec) -> set[str]:
     names = set()
     if project.git:
@@ -290,13 +297,7 @@ def _candidates(project: ProjectSpec) -> set[str]:
                 names.add(path.relative_to(project.root).as_posix())
     if (project.root / "pyproject.toml").is_file():
         names.add("pyproject.toml")
-    return {
-        name
-        for name in names
-        if not set(PurePosixPath(name).parts) & _RESERVED
-        and name != project.layout
-        and not any(fnmatch.fnmatchcase(name, pattern) for pattern in project.exclude)
-    }
+    return {name for name in names if name != project.layout and not _excluded(project, name)}
 
 
 def _non_source(project: ProjectSpec, name: str) -> bool:
@@ -317,10 +318,7 @@ def non_source_members(project: ProjectSpec) -> tuple[str, ...]:
     names.update(
         name
         for name in project.layouts
-        if name != project.layout
-        and (project.root / name).is_file()
-        and not set(PurePosixPath(name).parts) & _RESERVED
-        and not any(fnmatch.fnmatchcase(name, pattern) for pattern in project.exclude)
+        if name != project.layout and (project.root / name).is_file() and not _excluded(project, name)
     )
     _validate_names(names)
     return tuple(sorted(names, key=lambda n: n.encode("utf-8")))
@@ -389,11 +387,6 @@ def _copy(root: Path, name: str, destination: Path | None, remaining: int) -> En
     return Entry(name, size, digest.hexdigest(), bool(before.st_mode & 0o111), link)
 
 
-def _digest_file(path: Path) -> str:
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
 def _write_tar(path: Path, members) -> str:
     """Normalized PAX archive (given order, uid/gid 0, mtime 0, 0644/0755); returns its SHA-256."""
     with tarfile.open(path, "w", format=tarfile.PAX_FORMAT) as target:
@@ -408,7 +401,7 @@ def _write_tar(path: Path, members) -> str:
                 target.addfile(info, content)
     with open(path, "r+b") as stream:
         os.fsync(stream.fileno())
-    return _digest_file(path)
+    return file_sha256(path)
 
 
 def _publish(project: ProjectSpec, entries: tuple[Entry, ...], tree: Path, kind: str) -> SourceSnapshot:
@@ -421,7 +414,7 @@ def _publish(project: ProjectSpec, entries: tuple[Entry, ...], tree: Path, kind:
     try:
         digest = _write_tar(Path(temporary), [(entry, tree / entry.path) for entry in entries])
         if archive.exists():
-            if _digest_file(archive) != digest:
+            if file_sha256(archive) != digest:
                 raise ValueError("Stored snapshot archive hash mismatch")
         else:
             replace_durable(Path(temporary), archive)
@@ -478,7 +471,7 @@ def capture_source(project: ProjectSpec) -> SourceSnapshot:
 
 
 def _extract(source: SourceSnapshot, destination: Path) -> None:
-    if _digest_file(source.archive) != source.archive_hash:
+    if file_sha256(source.archive) != source.archive_hash:
         raise ValueError("Snapshot archive hash mismatch")
     expected = {entry.path: entry for entry in source.entries}
     seen = set()
@@ -498,7 +491,7 @@ def _extract(source: SourceSnapshot, destination: Path) -> None:
                 raise ValueError("Missing regular archive payload")
             with content, target.open("xb") as sink:
                 shutil.copyfileobj(content, sink, 1 << 20)
-            if _digest_file(target) != entry.sha256:
+            if file_sha256(target) != entry.sha256:
                 raise ValueError("Snapshot member hash mismatch")
             target.chmod(0o755 if entry.executable else 0o644)
     if seen != set(expected):
@@ -513,11 +506,7 @@ def capture_inputs(source: SourceSnapshot, declarations: tuple[str, ...]) -> Sna
         raise ValueError("Configured layout cannot also be a declared input")
     if len(names) > project.max_files:
         raise ValueError("Snapshot file limit exceeded")
-    if any(
-        any(fnmatch.fnmatchcase(name, pattern) for pattern in project.exclude)
-        or set(PurePosixPath(name).parts) & _RESERVED
-        for name in names
-    ):
+    if any(_excluded(project, name) for name in names):
         raise ValueError("Declared input conflicts with bundle excludes")
     with tempfile.TemporaryDirectory(dir=project.root / ".simulatte", prefix="inputs-") as temporary:
         tree = Path(temporary)
@@ -597,7 +586,7 @@ def load_source(project: ProjectSpec, identity: str, *, kind: str = "source") ->
         if canonical_hash(f"{kind}-manifest-v1", [e.to_dict() for e in entries]) != identity:
             raise ValueError("Snapshot manifest hash mismatch")
         _hash(data["archive_hash"])
-        if _digest_file(archive) != data["archive_hash"]:
+        if file_sha256(archive) != data["archive_hash"]:
             raise ValueError("Snapshot archive hash mismatch")
         return SourceSnapshot(project, entries, archive, identity, data["archive_hash"])
     except (OSError, TypeError, KeyError) as error:
@@ -608,18 +597,16 @@ def load_source(project: ProjectSpec, identity: str, *, kind: str = "source") ->
 class RuntimeSnapshot:
     """The frozen trusted package (``root``, identity ``content_hash``) and its remote archive form.
 
-    ``supervisor_deps`` holds pure-Python copies of the supervisor's third-party imports. It is a
-    supervisor-only import root: execution children never receive it, so models run on the
-    project's own locked dependencies. ``archive`` (``simulatte/`` plus ``supervisor-deps/``) is
-    what remote hosts stage under ``<cache>/runtime/<archive_sha256>``.
+    ``archive`` is what remote hosts stage under ``<cache>/runtime/<archive_sha256>``: ``simulatte/`` and
+    ``supervisor-deps/``, pure-Python copies of the supervisor's third-party imports. The second is a
+    supervisor-only import root: execution children never receive it, so models run on the project's own locked
+    dependencies.
     """
 
     root: Path
     content_hash: str
     archive: Path
     archive_sha256: str
-    supervisor_deps: Path
-    supervisor_distributions: tuple[tuple[str, str], ...]
 
 
 # The remote supervisor's third-party import closure. msgpack's C accelerator is optional; its
@@ -669,7 +656,19 @@ def _supervisor_members(name: str) -> tuple[str, list[tuple[str, Path, str]]]:
     return version, members
 
 
-def _freeze_supervisor_deps(tools: Path) -> tuple[Path, tuple[tuple[str, str], ...], list[Entry]]:
+def _install(tree: Path, entries: list[Entry], destination: Path, modified: str) -> None:
+    """Move ``tree`` read-only to its content-addressed ``destination``, or verify the copy that is there."""
+    if destination.exists():
+        if any(_copy(destination, entry.path, None, 1 << 30) != entry for entry in entries):
+            raise ValueError(modified)
+        return
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    for entry in entries:
+        (tree / entry.path).chmod(0o555 if entry.executable else 0o444)
+    os.replace(tree, destination)
+
+
+def _freeze_supervisor_deps(tools: Path) -> tuple[Path, list[Entry]]:
     with tempfile.TemporaryDirectory(dir=tools, prefix="deps-") as temporary:
         tree = Path(temporary) / "tree"
         entries = []
@@ -689,17 +688,8 @@ def _freeze_supervisor_deps(tools: Path) -> tuple[Path, tuple[tuple[str, str], .
         # Content-addressed apart from the package tree: upgrading the environment's msgpack or
         # simpy yields a new directory instead of rewriting a published one.
         destination = tools / "supervisor-deps" / identity
-        if not destination.exists():
-            destination.parent.mkdir(exist_ok=True)
-            for path in tree.rglob("*"):
-                if path.is_file():
-                    path.chmod(0o444)
-            os.replace(tree, destination)
-        else:
-            for entry in entries:
-                if _copy(destination, entry.path, None, 1 << 30) != entry:
-                    raise ValueError("Supervisor dependency cache was modified")
-    return destination, tuple(distributions), entries
+        _install(tree, entries, destination, "Supervisor dependency cache was modified")
+    return destination, entries
 
 
 def _runtime_archive(tools: Path, root: Path, entries, deps: Path, deps_entries) -> tuple[Path, str]:
@@ -759,37 +749,22 @@ def freeze_runtime(package: Path, project_root: Path) -> RuntimeSnapshot:
     _validate_names(names)
     if len(names) > 100_000:
         raise ValueError("Runtime file limit exceeded")
-    project = ProjectSpec(root, f"{package.name}/__init__.py", "layout.json", (), (), (".",), False)
+    tools = cache / "tools"
     with tempfile.TemporaryDirectory(dir=cache, prefix="runtime-") as temporary:
-        tree = Path(temporary)
+        tree = Path(temporary) / "tree"
         entries = []
-        remaining = project.max_bytes
+        remaining = 1 << 30
         for name in names:
             entry = _copy(package.parent, name, tree / name, remaining)
             entries.append(entry)
             remaining -= entry.size
-        for entry in entries:
-            if _copy(package.parent, entry.path, None, project.max_bytes) != entry:
-                raise SnapshotChanged("Trusted runtime changed during capture")
-        captured = _publish(project, tuple(entries), tree, "runtime")
-    destination = cache / "tools" / captured.content_hash
-    if not destination.exists():
-        destination.parent.mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=destination.parent) as temporary:
-            staged = Path(temporary) / "tree"
-            staged.mkdir()
-            _extract(captured, staged)
-            for path in staged.rglob("*"):
-                if path.is_file():
-                    path.chmod(0o555 if path.stat().st_mode & 0o111 else 0o444)
-            os.replace(staged, destination)
-    else:
-        for entry in entries:
-            if _copy(destination, entry.path, None, project.max_bytes) != entry:
-                raise ValueError("Trusted runtime cache was modified")
-    tools = destination.parent
-    deps, distributions, deps_entries = _freeze_supervisor_deps(tools)
+        if any(_copy(package.parent, entry.path, None, 1 << 30) != entry for entry in entries):
+            raise SnapshotChanged("Trusted runtime changed during capture")
+        content_hash = canonical_hash("runtime-manifest-v1", [entry.to_dict() for entry in entries])
+        destination = tools / content_hash
+        _install(tree, entries, destination, "Trusted runtime cache was modified")
+    deps, deps_entries = _freeze_supervisor_deps(tools)
     archive, archive_sha256 = _runtime_archive(tools, destination, entries, deps, deps_entries)
     if (package / "execution" / "supervisor.py").is_file():
         _check_supervisor(destination, deps, archive.with_suffix(".verified"))
-    return RuntimeSnapshot(destination, captured.content_hash, archive, archive_sha256, deps, distributions)
+    return RuntimeSnapshot(destination, content_hash, archive, archive_sha256)

@@ -1,4 +1,4 @@
-"""Protocol 1.1 staging: coordinator ``stage_blob`` against a real supervisor with a remote cache."""
+"""Staging: coordinator ``stage_blob`` against a real supervisor with a remote cache."""
 
 import hashlib
 import os
@@ -41,8 +41,7 @@ class Recording:
 @pytest.fixture
 def worker(tmp_path):
     harness = WorkerHarness(trusted_runtime_hash="c" * 64, cache=str(tmp_path / "cache"))
-    hello = harness.receive()
-    assert {"staging-v1", "uv-provisioning-v1"} <= set(hello.body["capabilities"])
+    assert harness.receive().type == "hello"
     yield harness
     harness.close()
 
@@ -126,8 +125,7 @@ def test_stray_fragments_are_ignored_and_a_second_stage_is_busy(worker, tmp_path
 def test_a_supervisor_without_cache_refuses_staging_and_provisioning():
     harness = WorkerHarness()
     try:
-        hello = harness.receive()
-        assert "staging-v1" not in hello.body["capabilities"]
+        assert harness.receive().type == "hello"
         harness.send("stage", {"kind": "source", "sha256": "1" * 64, "length": 1}, key=KEY)
         harness.send("provision", {"spec": {}, "source_sha256": "1" * 64, "timeout": 1}, key=KEY)
         assert [reply(harness).body["code"] for _ in range(2)] == ["staging_unavailable", "staging_unavailable"]

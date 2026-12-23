@@ -152,7 +152,7 @@ The following end a replication as `failed`, and it is not retried:
 | `uv_missing` | uv was not found on the worker. Run `simulatte workers setup NAME --install-uv`. |
 | `provisioning_failed` | `uv sync` failed or passed `provision_timeout`. Raise the timeout if the first build is slow. |
 | `bootstrap_failed` | The start on the worker failed, for example because the Python version is not available there. |
-| `runtime_missing`, `runtime_mismatch`, `runtime_changed` | The worker's copy of Simulatte or its environment is not what the request asked for. |
+| `runtime_missing`, `runtime_changed` | The worker's copy of Simulatte or its environment is not what the request asked for. |
 
 The message of the failure, with the end of what uv or the worker printed, is kept with the replication:
 `simulatte experiment results RUN_ID --json` gives it as `error`.
