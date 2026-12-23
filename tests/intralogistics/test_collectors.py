@@ -634,33 +634,27 @@ def test_a_fleet_without_a_coordinator_has_no_request_series() -> None:
     assert "SHELF" not in alone.buffer_fill_ts and "LATE-SHELF" not in alone.buffer_fill_ts  # another kind
 
 
-def test_fleet_utilization_from_events_without_touching_agv_state(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The utilization series is computed from ``agv.state_changed`` events."""
+def test_fleet_utilization_reads_the_vehicles_and_leaves_their_accounting_unchanged() -> None:
+    """The utilization series is the mean of ``AGV.utilization`` at each ``agv.state_changed``."""
 
-    def run(patched: bool) -> list[tuple[float, float]]:
+    def run(observed: bool) -> tuple[list[tuple[float, float]], list[dict[AGVState, float]]]:
         env = Environment(seed=3)
         system = build_simple_system(env, n_agvs=3, agv_battery_capacity=80.0)
-        series = FleetTimeSeries(system.fleet).attach(env)
-        reference: list[tuple[float, float]] = []
-        if patched:
-
-            def untouchable(self: AGV, *args: object) -> None:
-                raise AssertionError("the collector read the vehicle's accounting")
-
-            for method in ("utilization", "state_percentage", "time_allocation", "_durations_now"):
-                monkeypatch.setattr(AGV, method, untouchable)
+        points: list[tuple[float, float]] = []
+        if observed:
+            points = FleetTimeSeries(system.fleet).attach(env).fleet_utilization_ts
         else:  # the vehicles' own accounting, read at each state change
             env.bus.subscribe(
-                lambda e: reference.append((e.t, math.fsum(a.utilization() for a in system.agvs) / 3)),
+                lambda e: points.append((e.t, math.fsum(a.utilization() for a in system.agvs) / 3)),
                 (AgvStateChanged,),
             )
         env.process(_stream(env, system, "orders"))
         env.run(until=250)
         assert any(agv.state_durations[AGVState.CHARGING] > 0 for agv in system.agvs)
-        return series.fleet_utilization_ts if patched else reference
+        return points, [agv.state_durations for agv in system.agvs]
 
     reference = run(False)
-    assert len(reference) > 50
+    assert len(reference[0]) > 50
     assert run(True) == reference  # exactly, value by value
 
 
