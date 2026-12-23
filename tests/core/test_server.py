@@ -62,6 +62,32 @@ class TestServer:
 
         assert server.average_queue_length == 0.0
 
+    def test_average_queue_length_between_two_changes_of_the_queue(self) -> None:
+        """average_queue_length should count the jobs that wait now, up to the current time."""
+        env = Environment()
+        sf = ShopFloor(env=env)
+        server = Server(env=env, capacity=1, shopfloor=sf)
+        for _ in range(3):
+            sf.add(ProductionJob(env=env, sku="A", servers=[server], processing_times=[100], due_date=1000))
+
+        env.run(until=99)  # two jobs wait since time 0
+        assert server.average_queue_length == 2.0
+        env.run(until=199)  # one job waits since time 100
+        assert server.average_queue_length == (2 * 100 + 1 * 99) / 199
+
+    def test_average_queue_length_after_a_withdrawn_request(self) -> None:
+        """average_queue_length should count a withdrawn request for the time it waited."""
+        env = Environment()
+        server = Server(env=env, capacity=1)
+        jobs = [ProductionJob(env=env, sku="A", servers=[server], processing_times=[1], due_date=10) for _ in range(2)]
+        server.request(job=jobs[0])
+        waiting = server.request(job=jobs[1])
+
+        env.run(until=10)
+        waiting.cancel()
+        env.run(until=40)
+        assert server.average_queue_length == 10 / 40
+
     def test_utilization_rate_at_t0(self) -> None:
         """utilization_rate should return 0 at t=0."""
         env = Environment()
