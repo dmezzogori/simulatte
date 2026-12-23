@@ -177,16 +177,14 @@ class Slar:
             return
         candidate = min(candidates, key=lambda j: self._pst(j, server))
         emit_decision(self.psp.env, self, candidate, "postpone")
+        # Out of the pool before the process starts, so that a rule called after this one cannot release it too.
+        self.psp.remove(job=candidate, reason="postponed")
         self.psp.env.process(self._postponed_release(candidate))
 
     def _postponed_release(self, job: ProductionJob) -> ProcessGenerator:
-        """Release *job* from PSP after a tiny delay.
+        """Add *job*, already out of the pool, to the shop floor after a tiny delay.
 
-        Removes *job* from the PSP immediately so other triggers cannot
-        select the same candidate, then yields a small timeout so the
-        single queued job at the triggering server starts processing first,
-        then adds *job* to the shopfloor.
+        The delay lets the job left in the queue of the triggering server take the server first.
         """
-        self.psp.remove(job=job, reason="postponed")
         yield self.psp.env.timeout(self._POSTPONED_DELAY)
         self.psp.shopfloor.add(job)
