@@ -75,10 +75,15 @@ class ProductionJob(Entity, kind="job"):
         Args:
             env: The simulation environment.
             sku: Stock keeping unit identifier for the job.
-            servers: Sequence of servers defining the job's routing.
+            servers: Sequence of servers defining the job's routing, each at most once: the job keeps its
+                processing, entry and exit times by server.
             processing_times: Processing time at each server (must match servers length).
             due_date: Target completion time for the job.
             priority_policy: Optional function(job, server) -> float for priority calculation.
+
+        Raises:
+            ValueError: A server occurs more than once in `servers`, or the lengths of `servers` and
+                `processing_times` differ.
         """
         self._env = env
         self.id = None  # ty: ignore[invalid-assignment]  # set by attach; initialized so attach reads no unset slot
@@ -89,6 +94,9 @@ class ProductionJob(Entity, kind="job"):
         self.priority_policy = priority_policy
 
         self.routing: dict[Server, float] = dict(zip(self._servers, self._processing_times, strict=True))
+        if len(self.routing) != len(self._servers):
+            ids = [server.id for server in self._servers]
+            raise ValueError(f"ProductionJob: a routing visits each server at most once, got {ids}")
         # Where the job is: null, "psp:<id>", "queue:<server>", "server:<server>", "transit" or "done".
         self._location: str | None = None
         # Entity state with no other home; it stays null until shop-floor flow events set it.

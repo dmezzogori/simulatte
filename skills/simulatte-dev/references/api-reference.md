@@ -192,7 +192,7 @@ ProductionJob(
     *,
     env: Environment,
     sku: str,                                   # Product identifier
-    servers: Sequence[Server],                  # Routing sequence
+    servers: Sequence[Server],                  # Routing sequence, each server at most once
     processing_times: Sequence[float],          # Must match len(servers)
     due_date: SimTime,                          # ABSOLUTE sim time, not offset
     priority_policy: Callable[[job, Server], float] | None = None,

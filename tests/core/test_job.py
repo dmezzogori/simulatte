@@ -27,6 +27,15 @@ def test_production_job_repr() -> None:
     assert prod_job.id in repr(prod_job)
 
 
+def test_a_routing_that_repeats_a_server_is_refused() -> None:
+    """The times of a job are kept by server, so a second visit would overwrite the first."""
+    env = Environment()
+    first, second = (Server(env=env, capacity=1, name=name) for name in ("first", "second"))
+    with pytest.raises(ValueError, match=r"visits each server at most once, got \['first', 'second', 'first'\]"):
+        ProductionJob(env=env, sku="A", servers=[first, second, first], processing_times=[1, 2, 5], due_date=10)
+    assert env.entities.live() == (first, second)
+
+
 class TestJobProperties:
     """Tests for ProductionJob property edge cases."""
 

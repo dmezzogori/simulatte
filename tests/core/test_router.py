@@ -45,6 +45,26 @@ def test_generate_job_adds_to_psp_and_sets_attributes() -> None:
         assert all(v is None for v in job.servers_exit_at.values())
 
 
+def test_a_routing_that_repeats_a_server_stops_the_run() -> None:
+    env = Environment()
+    sf = ShopFloor(env=env)
+    server = Server(env=env, capacity=1, shopfloor=sf)
+    Router(
+        env=env,
+        shopfloor=sf,
+        servers=[server],
+        psp=None,
+        inter_arrival_distribution=1.0,
+        sku_distributions={"A": 1.0},
+        sku_routings={"A": [server, server]},
+        sku_service_times={"A": {server: 2.0}},
+        due_date_offset_distribution={"A": 3.0},
+    )
+    with pytest.raises(ValueError, match="visits each server at most once"):
+        env.run(until=1.1)
+    assert env.now == 1.0
+
+
 def test_due_date_rule_overrides_offset_with_work_content() -> None:
     """A per-SKU due_date_rule sets the due date from the job's total work content."""
     env = Environment()

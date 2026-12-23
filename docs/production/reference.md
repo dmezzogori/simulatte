@@ -32,6 +32,9 @@ fix the shop type and take the other fields.
 | `ShopType.GFS`, general flow shop | the same random choice, visited in the order of the machines |
 | `ShopType.PFS`, pure flow shop | every machine, in the order of the machines |
 
+A routing visits each machine at most once, also one of your own: `ProductionJob` raises `ValueError` for a routing
+that repeats a machine.
+
 A `SkuFamily` is one product:
 
 | Field | Default | Meaning |
