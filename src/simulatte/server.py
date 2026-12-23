@@ -171,6 +171,7 @@ class ServerPriorityRequest(PriorityRequest):
             return
         super().cancel()
         server = self.server
+        server._update_queue_history(None)
         env = server.env
         job = self.job
         job._location = "transit"
@@ -286,10 +287,13 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
 
     @property
     def average_queue_length(self) -> float:
-        """Time-weighted average queue length over the simulation."""
-        if self.env.now == 0:
+        """Time-weighted average queue length from time 0 to now."""
+        now = self.env.now
+        if now == 0:
             return 0.0
-        return math.fsum(queue_length * time for queue_length, time in self._queue_history.items()) / self.env.now
+        areas = [queue_length * time for queue_length, time in self._queue_history.items()]
+        areas.append(self._last_queue_level * (now - self._last_queue_level_timestamp))  # since the last change
+        return math.fsum(areas) / now
 
     @property
     def utilization_rate(self) -> float:
