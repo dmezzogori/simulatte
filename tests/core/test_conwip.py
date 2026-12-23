@@ -201,6 +201,32 @@ def test_conwip_on_arrival_blocks_at_cap() -> None:
     assert job in psp
 
 
+def test_conwip_on_arrival_after_a_raised_cap_selects_by_edd() -> None:
+    """The jobs that waited under the lower cap take the free places before an arriving job due later."""
+    env = Environment()
+    sf = ShopFloor(env=env)
+    server = Server(env=env, capacity=1, shopfloor=sf)
+    psp = PreShopPool(env=env, shopfloor=sf)
+
+    conwip = ConWIP(shopfloor=sf, psp=psp, wip_cap=1)
+
+    blocker = ProductionJob(env=env, sku="A", servers=[server], processing_times=[100.0], due_date=200.0)
+    psp.add(blocker)
+    env.run(until=0.1)
+    job_mid = ProductionJob(env=env, sku="A", servers=[server], processing_times=[1.0], due_date=30.0)
+    job_early = ProductionJob(env=env, sku="A", servers=[server], processing_times=[1.0], due_date=20.0)
+    psp.add(job_mid)
+    psp.add(job_early)
+    assert list(sf.jobs) == [blocker]
+
+    conwip.wip_cap = 3
+    job_late = ProductionJob(env=env, sku="A", servers=[server], processing_times=[1.0], due_date=900.0)
+    psp.add(job_late)
+
+    assert list(sf.jobs) == [blocker, job_early, job_mid]
+    assert list(psp.jobs) == [job_late]
+
+
 def test_conwip_on_arrival_idempotent_if_already_released() -> None:
     """No crash if job already released by another callback."""
     env = Environment()
