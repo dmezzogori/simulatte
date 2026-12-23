@@ -92,8 +92,9 @@ def publish(
 ) -> PublishedResult:
     """Caller must have observed child exit and successful descendant cleanup.
 
-    Failed staging/renamed directories are intentionally left unindexed for
-    recovery. No automatic retry can adopt them or overwrite immutable results.
+    A failed publication stays unindexed: in staging it goes with the attempt's
+    other files, and once renamed it waits for recovery. No automatic retry can
+    adopt it or overwrite immutable results.
     """
     with store._transaction() as db:
         if store._require_active(db, key)["status"] != "finalizing":

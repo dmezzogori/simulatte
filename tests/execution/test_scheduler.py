@@ -346,6 +346,18 @@ def test_model_failure_is_terminal_and_not_redispatched(tmp_path):
         assert len(failed) == 2 and all(item["dispatches"] == 1 for item in failed)
 
 
+def test_replications_leave_nothing_in_staging_while_the_coordinator_is_open(tmp_path):
+    spec = project(tmp_path, SLOW)
+    path = write_experiment(spec.root, replications={"count": 2}, configurations={"grid": {"n": [0, 3]}})
+    with m.Coordinator(spec, slots=SlotConfig(local=2)) as coordinator:
+        run_id = coordinator.start_experiment(load_experiment(path))
+        counts = coordinator.wait_experiment(run_id, timeout=60)["counts"]
+        assert counts["failed"] == 2 and counts["succeeded"] == 2
+        inspection = [row["id"] for row in attempts(coordinator.store, prefix="interactive")]
+        assert [folder.name for folder in (coordinator.store.root / "staging").iterdir()] == inspection
+    assert not list((spec.root / ".simulatte" / "staging").iterdir())
+
+
 # Replication 1 (seed 1) ends at t = 30, after its third tick, as the mode says; the others tick four times.
 FAILING = """from dataclasses import dataclass
 from typing import ClassVar
