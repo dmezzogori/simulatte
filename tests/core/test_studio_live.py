@@ -166,6 +166,29 @@ def test_live_prefix_revokes_on_cancel_and_old_cancel_cannot_target_replacement(
         coordinator.close()
 
 
+def test_a_read_of_the_live_recording_outlasts_the_run_and_its_files_go_with_the_next_attempt(tmp_path):
+    slow = MODEL.replace("yield env.timeout(1)", 'yield env.timeout(1)\n        __import__("time").sleep(3)')
+    coordinator, server = setup(tmp_path, slow)
+    staging = coordinator.store.root / "staging"
+    try:
+        with TestClient(server.app, base_url=server.origin) as client:
+            headers = auth(server, client)
+            state = wait_state(client, headers, lambda value: value["active"] and value["active"]["prefix"])
+            prefix = state["active"]["prefix"]
+            source, _ = server._range_source(prefix["attempt"], str(prefix["generation"]))
+            wait_state(client, headers, lambda value: bool(value["results"]))
+            while coordinator._actors["interactive"].current is not None:
+                time.sleep(0.01)
+            recording = client.get(prefix["url"], headers=headers).content
+            assert b"".join(source.chunks(0, source.length - 1)) == recording
+            assert (staging / prefix["attempt"]).exists()
+            coordinator.prepare(timeout=10)  # An inspection, which is the slot's next attempt.
+            assert not (staging / prefix["attempt"]).exists()
+    finally:
+        coordinator.close()
+    assert not list(staging.iterdir())
+
+
 def test_layout_put_requires_origin_and_base_and_preserves_presentation_trace(tmp_path):
     from tests.execution.test_inputs import PRESENTATION_MODEL
 

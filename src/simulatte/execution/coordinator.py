@@ -929,6 +929,7 @@ class SlotActor:
         self.transport_factory = transport_factory
         self.pending: _Job | None = None
         self.current: _Job | None = None
+        self.watched: AttemptKey | None = None  # The interactive slot's last attempt, whose segments are still staged.
         self.worker: Any = None
         self.python: str | None = None  # The Python a remote supervisor was started on.
         self.backoff = 0.0  # The last backoff delay; 0 once a hello succeeds.
@@ -1022,7 +1023,7 @@ class SlotActor:
 
     def _run_job(self, job):
         c, key = self.coordinator, job.key
-        snapshot_path = c.store.root / "staging" / key.attempt_id / "snapshot"
+        self._remove_watched()
         self._reached = False
         try:
             c.store.require_active(key)
@@ -1033,7 +1034,7 @@ class SlotActor:
             if self.kind == "uv" and not inspect:
                 worker, body = self._remote(job)
             else:
-                paths = materialize(job.snapshot, snapshot_path)
+                paths = materialize(job.snapshot, receiver.root / "snapshot")
                 c._remaining(job.deadline)
                 worker = self._start_worker()
                 config = {
@@ -1071,12 +1072,27 @@ class SlotActor:
             # accepting another assignment. No automatic retry of this request.
             self._close_worker()
         finally:
-            try:
-                remove_tree(snapshot_path)
-            except OSError as error:
-                c._emit("cleanup_error", key, {"message": str(error)[:4096]})
+            if self.slot == INTERACTIVE:
+                # Studio can still be sending the segments to a browser that asked for them during the run.
+                self._remove_staged(key, "snapshot")
+                self.watched = key
+            else:
+                self._remove_staged(key)
             with c._condition:
                 c._condition.notify_all()
+
+    def _remove_staged(self, key, part=""):
+        """Remove what an ended attempt staged, or a part of it; what an error leaves here goes with recovery."""
+        c = self.coordinator
+        try:
+            remove_tree(c.store.root / "staging" / key.attempt_id / part)
+        except OSError as error:
+            c._emit("cleanup_error", key, {"message": str(error)[:4096]})
+
+    def _remove_watched(self):
+        if self.watched is not None:
+            self._remove_staged(self.watched)
+            self.watched = None
 
     def _close_worker(self):
         if self.worker is not None:
@@ -1275,3 +1291,4 @@ class SlotActor:
             if self.worker is not None:
                 self.worker.close()
                 self.worker = None
+            self._remove_watched()
