@@ -32,8 +32,8 @@ from simulatte.intralogistics.plant import (
 from simulatte.intralogistics.rack import Rack
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.routing import ShortestDistanceRouter
-from simulatte.intralogistics.stand import Stand
 from simulatte.intralogistics.staging import StagingArea
+from simulatte.intralogistics.stand import Stand
 from simulatte.intralogistics.traffic import FreeFlowController
 from simulatte.intralogistics.traffic_policy import WaitOnly
 from simulatte.layout import Explicit, Layout, LayoutError, LayoutLimits

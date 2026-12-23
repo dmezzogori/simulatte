@@ -33,13 +33,13 @@ from simulatte.environment import Environment
 from simulatte.failures import RunFailure
 from simulatte.intralogistics import (
     AGV,
+    SKU,
     AGVType,
     Arc,
     FreeFlowController,
     LayoutGraph,
     Node,
     ReservationController,
-    SKU,
     TrapezoidalProfile,
 )
 from simulatte.intralogistics.buffer import Buffer

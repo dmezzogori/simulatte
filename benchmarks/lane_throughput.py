@@ -40,13 +40,13 @@ deadlock) shows. A run that fails is measured up to its failure.
 from __future__ import annotations
 
 import argparse
-from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
 import math
 import os
-from pathlib import Path
 import sys
 import time
+from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,8 +61,8 @@ from simulatte.intralogistics.control import Assign, Controller, Trigger  # noqa
 from simulatte.intralogistics.coordinator import Coordinator  # noqa: E402
 from simulatte.intralogistics.events import (  # noqa: E402
     AgvMoveEnded,
-    AgvRouted,
     AgvMoveStarted,
+    AgvRouted,
     MissionConcluded,
     MissionConfirmed,
     PalletMoved,
@@ -81,8 +81,8 @@ from simulatte.intralogistics.staging import StagingArea  # noqa: E402
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly  # noqa: E402
 from simulatte.layout import Explicit  # noqa: E402
 from tests.intralogistics.lane_support import LANE_TYPE, lane_graph, lane_zones, position_id  # noqa: E402
-from tests.intralogistics.pallet_support import SKU_A  # noqa: E402
 from tests.intralogistics.lane_worlds import StepLimit, bounded  # noqa: E402
+from tests.intralogistics.pallet_support import SKU_A  # noqa: E402
 
 ROWS, COLUMNS = 3, 11
 CONTROLLERS = ("wait_only", "standard", "free")

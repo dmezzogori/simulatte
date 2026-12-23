@@ -1,8 +1,10 @@
 """Run the trusted actor on a socket pair; execution remains in real children."""
 
-from dataclasses import asdict
+from __future__ import annotations
+
 import socket
 import threading
+from dataclasses import asdict
 
 from simulatte._wire import unpack
 from simulatte.execution.receipts import FragmentReceipt

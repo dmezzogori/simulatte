@@ -7,8 +7,8 @@ a segment once it has its row in the store's ``receipts``, which is written when
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import hashlib
+from dataclasses import dataclass
 from pathlib import Path
 
 from simulatte._wire import MAX_SAFE_INT

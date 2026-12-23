@@ -13,13 +13,15 @@ script selects the behaviour of ``sync``:
 * ``{"sleep": S}``: start a grandchild ``sleep`` (pid in ``sleeper.pid``), then sleep S seconds.
 """
 
+from __future__ import annotations
+
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import sysconfig
 import time
+from pathlib import Path
 
 here = Path(__file__).resolve().parent
 args = sys.argv[1:]

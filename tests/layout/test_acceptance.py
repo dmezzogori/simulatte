@@ -1,8 +1,9 @@
 """Integrated public API acceptance, including native execution of published examples."""
 
-from pathlib import Path
-import re
+from __future__ import annotations
 
+import re
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -66,9 +67,10 @@ def test_stage_file_edits_observers_and_saved_reuse(tmp_path):
 
 def test_custom_binder_cannot_escape_closure_or_read_auto():
     import pytest
+
     from simulatte import Environment, Layout
-    from simulatte.layout import Grid, Lattice, LayoutError, Point
     from simulatte.intralogistics.traffic import FreeFlowController
+    from simulatte.layout import Grid, Lattice, LayoutError, Point
     from simulatte.server import Server
 
     class CustomTraffic(FreeFlowController):

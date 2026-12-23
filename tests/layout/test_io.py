@@ -1,5 +1,7 @@
 """Bounded strict input and author-preserving atomic persistence."""
 
+from __future__ import annotations
+
 import json
 
 import pytest

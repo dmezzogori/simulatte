@@ -32,7 +32,6 @@ from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.sku import SKU
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.layout import LayoutError
-
 from tests.intralogistics.traffic_support import World, declare
 
 SKU_A = SKU(id="SKU-A", weight=1.0, volume=0.1)

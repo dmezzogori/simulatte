@@ -1,15 +1,17 @@
 """Deferred targets, deterministic diagnostics and Unicode boundary validation."""
 
+from __future__ import annotations
+
 import pytest
 from jsonschema import Draft202012Validator
 
+from simulatte import Environment, Layout
+from simulatte.intralogistics.graph import LayoutGraph, Node
+from simulatte.layout import Connector, Explicit, Footprint, Grid, LayoutDiagnostic, Point, Port
 from simulatte.layout.errors import LayoutError
 from simulatte.layout.layers import FileLayer, resolve_layers
 from simulatte.layout.refs import Address
 from simulatte.layout.schema import parse_patch, schema
-from simulatte import Environment, Layout
-from simulatte.intralogistics.graph import LayoutGraph, Node
-from simulatte.layout import Connector, Explicit, Footprint, Grid, LayoutDiagnostic, Point, Port
 from simulatte.server import Server
 
 

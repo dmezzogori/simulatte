@@ -5,19 +5,19 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from pathlib import Path
 import secrets
 import socket
 import stat
 import sys
 import threading
 import webbrowser
+from pathlib import Path
 
-from starlette.applications import Starlette
 import uvicorn
+from starlette.applications import Starlette
 
-from simulatte.studio.auth import LocalServer
 from simulatte.execution.references import _identity
+from simulatte.studio.auth import LocalServer
 
 BUILD_COMMAND = "pnpm --dir studio build && uv run python studio/scripts/package_assets.py"
 

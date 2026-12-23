@@ -67,8 +67,8 @@ from simulatte.intralogistics import (
     ThresholdThenFull,
     TransportRequest,
     TrapezoidalProfile,
+    routing,
 )
-from simulatte.intralogistics import routing
 from simulatte.intralogistics.events import AgvRouted, TrafficDeadlock, TrafficWaitEnded, TrafficWaitStarted
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.traffic import FreeFlowController, TrafficController

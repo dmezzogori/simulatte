@@ -5,9 +5,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.events import Deltas
-from simulatte.layout.binding import ComponentKind, graph_input, pending, readonly, register_kind
-from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics import control
+from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.control import InvalidDecision, Trigger
 from simulatte.intralogistics.events import FleetAgvAdded, MissionConfirmed, MissionRevoked
 from simulatte.intralogistics.lanes import lane_route
@@ -16,18 +15,19 @@ from simulatte.intralogistics.pallet import Position, PositionState
 from simulatte.intralogistics.parking import ParkingArea
 from simulatte.intralogistics.routing import RouteRequest, ShortestDistanceRouter
 from simulatte.intralogistics.traffic import FreeFlowController
+from simulatte.layout.binding import ComponentKind, graph_input, pending, readonly, register_kind
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from simulatte.environment import Environment
-    from simulatte.layout.refs import GraphRef
     from simulatte.intralogistics.agv import AGV
     from simulatte.intralogistics.coordinator import Coordinator
     from simulatte.intralogistics.graph import LayoutGraph, Node
     from simulatte.intralogistics.pallet import Pallet
     from simulatte.intralogistics.routing import Router
     from simulatte.intralogistics.traffic import TrafficController, TrafficCounter
+    from simulatte.layout.refs import GraphRef
 
 
 SendPurpose = Literal["rest", "make_way", "charging"]

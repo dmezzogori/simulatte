@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 from contextlib import suppress
 from dataclasses import asdict
-import sqlite3
 
 from simulatte.execution.coordinator import selected_model
 from simulatte.execution.references import read_document
@@ -13,7 +13,7 @@ from simulatte.execution.schema import Revision
 from simulatte.execution.snapshot import discover_project
 from simulatte.execution.store import INTERACTIVE, RevisionConflict, _read
 from simulatte.studio.monitor import ProjectMonitor
-from simulatte.studio.watcher import ProjectWatcher, InputChange
+from simulatte.studio.watcher import InputChange, ProjectWatcher
 
 
 class ProjectSession:

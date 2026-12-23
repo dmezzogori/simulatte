@@ -9,9 +9,9 @@ from typing import Any
 
 import pytest
 
-from simulatte.failures import RunFailure
 from simulatte.entities import EntityCreated, EntityRetired
 from simulatte.environment import Environment
+from simulatte.failures import RunFailure
 from simulatte.intralogistics import control
 from simulatte.intralogistics.agv import AGV
 from simulatte.intralogistics.buffer import Buffer
@@ -35,9 +35,9 @@ from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.kinematics import Kinematics
 from simulatte.intralogistics.metrics import FleetKPIs
 from simulatte.intralogistics.mission import Mission
-from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.pallet import Phase, PositionState, Service
 from simulatte.intralogistics.policies import NearestIdle
+from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.layout import Explicit, LayoutBundle, LayoutNotReady
 from tests.intralogistics.pallet_support import SKU_A, FakeMission, PalletInvariants, builder_type
 from tests.intralogistics.traffic_support import FullReplay

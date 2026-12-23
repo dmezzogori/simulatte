@@ -80,7 +80,6 @@ from simulatte.intralogistics.policies import NearestIdle, NearestParking, Thres
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.traffic import FreeFlowController
-
 from tests.intralogistics.test_entities import SKU_A, _agv_type, _line_graph
 from tests.intralogistics.traffic_support import FullReplay, World, declare
 

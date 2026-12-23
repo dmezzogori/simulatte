@@ -6,9 +6,9 @@ layout variants and runtimes, and never touches a worker or the store.
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Mapping
 from dataclasses import dataclass
-import itertools
 from typing import Any
 
 from simulatte.execution.coordinator import PreparedModel, selected_model

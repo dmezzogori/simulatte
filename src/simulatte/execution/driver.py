@@ -2,25 +2,25 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
 import hashlib
 import inspect
 import os
-from pathlib import Path
 import threading
+from dataclasses import asdict
+from pathlib import Path
 
 from simulatte import Environment, Provenance, TraceRecorder
-from simulatte._wire import pack, freeze
+from simulatte._wire import freeze, pack
 from simulatte.execution.bootstrap import load_configuration
 from simulatte.execution.hashing import canonical_hash
 from simulatte.execution.references import open_unchanged, read_document
-from simulatte.execution.schema import ExecutionRequest, ResolvedManifest, request_id, _plain
+from simulatte.execution.schema import ExecutionRequest, ResolvedManifest, _plain, request_id
 from simulatte.execution.snapshot import _path
 from simulatte.failures import RunFailure
 from simulatte.layout import Layout
 from simulatte.layout.identity import layout_hash
-from simulatte.model import get_model_spec, construct_parameters
-from simulatte.stopping import Horizon, stopping_from_dict, execute_until
+from simulatte.model import construct_parameters, get_model_spec
+from simulatte.stopping import Horizon, execute_until, stopping_from_dict
 from simulatte.trace.sink import SegmentSink
 
 

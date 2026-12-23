@@ -59,6 +59,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import generate
+
 from simulatte import Trace, TraceRecorder
 from simulatte.environment import Environment
 from simulatte.layout.auto import outline_box

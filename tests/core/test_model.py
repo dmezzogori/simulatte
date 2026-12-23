@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError, dataclass, field, make_dataclass
-from enum import Enum
 import importlib
 import math
+from dataclasses import FrozenInstanceError, dataclass, field, make_dataclass
+from enum import Enum
 from typing import Annotated, Literal
 
 import pytest

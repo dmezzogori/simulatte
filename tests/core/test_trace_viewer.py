@@ -9,9 +9,9 @@ import pytest
 
 from simulatte import Environment, Trace, TraceRecorder
 from simulatte.events import DomainEvent, ObserverEvent, event_type
-from simulatte.kpi import Collector, KPI
-from simulatte.trace import ChunkLimits
+from simulatte.kpi import KPI, Collector
 from simulatte.server import Server
+from simulatte.trace import ChunkLimits
 
 
 @event_type("test.viewer.domain")

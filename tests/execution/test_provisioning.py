@@ -6,20 +6,24 @@ the fake ``ssh`` ``local-sh`` destination runs the probe, stage and bootstrap sc
 environment links ``site-packages`` to this interpreter's ``purelib``.
 """
 
+from __future__ import annotations
+
 import hashlib
 import io
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import sysconfig
 import tarfile
 import time
+from pathlib import Path
 
 import pytest
 
-from simulatte.execution import coordinator as m, staging
+from simulatte.execution import coordinator as m
+from simulatte.execution import staging
+from simulatte.execution.durability import remove_tree
 from simulatte.execution.provisioning import (
     Provisioner,
     RemoteCache,
@@ -27,7 +31,6 @@ from simulatte.execution.provisioning import (
     archive_names,
     extract_archive,
 )
-from simulatte.execution.durability import remove_tree
 from simulatte.execution.references import write_document
 from simulatte.execution.runtime import RuntimeChanged, provisioning_spec_hash, verify_runtime
 from simulatte.execution.slots import SlotConfig

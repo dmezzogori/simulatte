@@ -1,5 +1,7 @@
 """Headless `simulatte replay`: one JSON envelope; exit 0 verified, 1 unverified or failed, 2 usage."""
 
+from __future__ import annotations
+
 import sys
 from unittest.mock import patch
 

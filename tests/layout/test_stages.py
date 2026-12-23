@@ -7,11 +7,11 @@ import pytest
 
 from simulatte.entities import Entity, StateSchema
 from simulatte.environment import Environment
-from simulatte.server import Server
 from simulatte.layout.errors import LayoutError
 from simulatte.layout.layers import FileLayer
 from simulatte.layout.lifecycle import PreparationState
 from simulatte.layout.stages import StageSpec, ordered_stages
+from simulatte.server import Server
 from tests.layout.support import coordinator, recorded
 
 

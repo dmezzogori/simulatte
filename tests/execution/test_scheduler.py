@@ -1,5 +1,7 @@
 """Multi-slot scheduling of experiment replications through the local coordinator."""
 
+from __future__ import annotations
+
 import json
 import threading
 import time

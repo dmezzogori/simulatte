@@ -1,5 +1,7 @@
 """Local runtime evidence is data-only and verified again in execution children."""
 
+from __future__ import annotations
+
 import importlib
 import importlib.util
 from types import SimpleNamespace
@@ -27,8 +29,8 @@ def test_runtime_identity_changes_with_external_distribution_evidence(monkeypatc
 
 def test_runtime_verification_refuses_changed_environment(tmp_path, monkeypatch):
     m = api()
-    from simulatte.execution.references import write_document
     from simulatte.execution.hashing import canonical_hash
+    from simulatte.execution.references import write_document
 
     evidence = {"facts": {"implementation": "fixture"}, "dependencies": {"packages": {}}, "warnings": []}
     monkeypatch.setattr(m, "describe_runtime", lambda roots: evidence)
@@ -59,8 +61,8 @@ def test_missing_or_ambiguous_distribution_metadata_fails(monkeypatch, names):
 
 @pytest.mark.parametrize("changed", [{"extra": 1}, {"facts": {}}, {"dependencies_hash": "a" * 64}])
 def test_request_must_match_actual_runtime_identity(tmp_path, monkeypatch, changed):
-    from simulatte.execution.references import write_document
     from simulatte.execution.hashing import canonical_hash
+    from simulatte.execution.references import write_document
 
     m = api()
     evidence = {"facts": {"python": "fixture"}, "dependencies": {}, "warnings": []}

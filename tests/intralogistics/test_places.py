@@ -37,10 +37,9 @@ from simulatte.intralogistics.events import (
     PositionReleased,
 )
 from simulatte.intralogistics.graph import Node
+from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.traffic import FreeFlowController
 from simulatte.intralogistics.traffic_policy import WaitOnly
-from simulatte.intralogistics.speed import TrapezoidalProfile
-
 from tests.intralogistics.pallet_support import FleetWorld, builder_type, line_world
 from tests.intralogistics.test_missions import GiveUpOnce, reserving
 

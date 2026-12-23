@@ -63,6 +63,7 @@ def test_outbound_queue_is_bounded_without_a_reader():
 
 def test_inbound_flood_fails_with_bounded_storage():
     import time
+
     from simulatte.execution.protocol import MAGIC, encode_message
     from simulatte.execution.transport import envelope
 

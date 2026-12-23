@@ -1,5 +1,7 @@
 """Layer precedence and provenance at the staged/presentation boundary."""
 
+from __future__ import annotations
+
 import pytest
 
 from simulatte.layout.errors import LayoutError

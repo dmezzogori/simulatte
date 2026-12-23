@@ -10,18 +10,18 @@ Preparation probes use CPython tracemalloc; fixture mode also runs on PyPy.
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict
 import gc
-import json
 import importlib.resources
 import importlib.util
+import json
 import math
-from pathlib import Path
 import platform
 import re
 import sys
 import tempfile
 import time
+from dataclasses import asdict
+from pathlib import Path
 
 from simulatte import Environment, Layout, Trace, TraceRecorder
 from simulatte.intralogistics.builders import build_simple_system

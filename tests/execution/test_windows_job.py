@@ -135,6 +135,7 @@ def test_windows_environment_is_explicit_and_rejects_invalid_entries(monkeypatch
 
 def test_guardian_windows_backend_loads_without_importing_model_code(monkeypatch):
     from types import SimpleNamespace
+
     from simulatte.execution import process as containment
 
     install(monkeypatch)

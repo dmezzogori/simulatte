@@ -1,5 +1,7 @@
 """Durability ordering; Windows API contract is unit-tested on other platforms."""
 
+from __future__ import annotations
+
 import ctypes
 from pathlib import PureWindowsPath
 from types import SimpleNamespace

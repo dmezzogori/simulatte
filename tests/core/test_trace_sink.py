@@ -1,5 +1,7 @@
 """Segment boundaries concatenate to the existing file format byte for byte."""
 
+from __future__ import annotations
+
 import struct
 
 import pytest
@@ -7,7 +9,7 @@ import pytest
 from simulatte import Environment, Trace, TraceRecorder
 from simulatte.builders import build_immediate_release_system
 from simulatte.events import LogEvent
-from simulatte.execution.control import Control, Cancelled
+from simulatte.execution.control import Cancelled, Control
 from simulatte.execution.spool import Spool
 from simulatte.provenance import VolatileMetadata
 from simulatte.scenario import Scenario

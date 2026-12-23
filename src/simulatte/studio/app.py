@@ -3,19 +3,19 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager
-from dataclasses import asdict
-from functools import partial
 import json
 import re
 import sqlite3
+from contextlib import asynccontextmanager
+from dataclasses import asdict
+from functools import partial
 
 from starlette.applications import Starlette
 from starlette.responses import Response, StreamingResponse
 from starlette.routing import WebSocketRoute
 
 from simulatte.execution import scheduler
-from simulatte.execution.layout_files import read_layout_file, backup_layout, stage_layout
+from simulatte.execution.layout_files import backup_layout, read_layout_file, stage_layout
 from simulatte.execution.receipts import segment_file
 from simulatte.execution.references import read_document
 from simulatte.execution.schema import AttemptKey, Revision, _plain

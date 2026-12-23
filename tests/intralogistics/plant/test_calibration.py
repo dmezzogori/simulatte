@@ -16,7 +16,7 @@ from decimal import Decimal
 
 import pytest
 
-from simulatte.intralogistics.plant.config import CalibrationRecord, ProfileSpec, Profiles
+from simulatte.intralogistics.plant.config import CalibrationRecord, Profiles, ProfileSpec
 from simulatte.intralogistics.plant.profiles import (
     Profile,
     bases,

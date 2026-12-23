@@ -18,8 +18,8 @@ from typing import Any
 import pytest
 
 from simulatte.environment import Environment
-from simulatte.failures import RunFailure
 from simulatte.events import DomainEvent
+from simulatte.failures import RunFailure
 from simulatte.intralogistics.agv import AGV, AGVState
 from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.events import TrafficDeadlock, TrafficWaitStarted, TrafficWaitStuck

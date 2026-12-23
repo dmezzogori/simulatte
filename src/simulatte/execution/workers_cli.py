@@ -20,7 +20,6 @@ from simulatte.execution.workers import (
     setup_worker,
 )
 
-
 WINDOWS_COORDINATOR_MESSAGE = "SSH workers from a Windows coordinator are untested in 0.17"
 _WINDOWS_COORDINATOR = sys.platform == "win32"
 

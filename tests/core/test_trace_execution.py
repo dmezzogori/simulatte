@@ -1,12 +1,14 @@
 """Optional execution provenance must not change semantic trace verification."""
 
+from __future__ import annotations
+
 import struct
 from typing import Any
 
 import pytest
 
 from simulatte import Environment, Trace, TraceRecorder
-from simulatte.execution.schema import ExecutionRequest, ResolvedManifest, request_id, _plain
+from simulatte.execution.schema import ExecutionRequest, ResolvedManifest, _plain, request_id
 from simulatte.stopping import Horizon, execute_until
 
 

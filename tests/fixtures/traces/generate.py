@@ -30,11 +30,11 @@ from unittest import mock
 
 from simulatte._wire import FrozenMap
 from simulatte.builders import build_immediate_release_system, build_lumscor_system
+from simulatte.distributions import Deterministic
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.environment import Environment
 from simulatte.events import Deltas, DomainEvent, event_type
 from simulatte.provenance import Provenance, VolatileMetadata
-from simulatte.distributions import Deterministic
 from simulatte.scenario import Scenario, ShopType
 from simulatte.trace import ChunkLimits, Trace, TraceRecorder
 

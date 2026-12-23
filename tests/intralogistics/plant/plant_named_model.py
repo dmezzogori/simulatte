@@ -17,8 +17,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-import simulatte
 from named import SR01_POLICIES, FixedComposer
+
+import simulatte
 from simulatte.intralogistics.plant import build_plant, builtin_demand, plant_controller
 from simulatte.intralogistics.plant.config import PlantConfig
 

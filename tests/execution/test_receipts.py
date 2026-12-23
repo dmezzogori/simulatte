@@ -1,5 +1,7 @@
 """The credit of a fragment is distinct from the visibility of its segment."""
 
+from __future__ import annotations
+
 import hashlib
 import importlib
 import importlib.util

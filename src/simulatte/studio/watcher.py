@@ -7,20 +7,20 @@ are hints: manifest membership and content hashes decide whether inputs changed.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import asdict, dataclass, field, replace
 import hashlib
-from pathlib import Path
 import os
-import time
 import threading
+import time
+from dataclasses import asdict, dataclass, field, replace
 from itertools import chain
+from pathlib import Path
 
 from simulatte.execution.hashing import canonical_hash
 from simulatte.execution.schema import _hash
 from simulatte.execution.snapshot import (
+    _RESERVED,
     Entry,
     ProjectSpec,
-    _RESERVED,
     _copy,
     _excluded,
     _git,

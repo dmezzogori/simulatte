@@ -30,10 +30,10 @@ from simulatte.intralogistics import (
     Node,
     TrafficKPIs,
 )
-from simulatte.intralogistics.coordinator import TransportRequest
 from simulatte.intralogistics.agv import BUSY_STATES
-from simulatte.intralogistics.control import Assign
 from simulatte.intralogistics.builders import SimpleSystem, build_simple_system
+from simulatte.intralogistics.control import Assign
+from simulatte.intralogistics.coordinator import TransportRequest
 from simulatte.intralogistics.events import (
     AgvBatteryChanged,
     AgvRouted,
@@ -49,7 +49,6 @@ from simulatte.intralogistics.pallet import Operation, Pallet, Phase, Position, 
 from simulatte.layout import Explicit, NodeRef
 from simulatte.layout.binding import ComponentKind, register_kind
 from simulatte.typing import ProcessGenerator
-
 from tests.intralogistics.pallet_support import SKU_A, builder_type, line_world
 
 ROLES = ("WH_A_OUT", "N1", "N2", "N3", "WH_B_IN")  # the nodes of the builder's line, in line order

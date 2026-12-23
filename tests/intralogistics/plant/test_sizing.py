@@ -31,6 +31,7 @@ from simulatte.intralogistics.plant.config import (
     WarehouseConfig,
 )
 from simulatte.intralogistics.plant.geometry import WarehouseDimensions, docks_height
+from simulatte.intralogistics.plant.scenarios import sr02_config, sr03a_config, sr03b_config
 from simulatte.intralogistics.plant.sizing import (
     Candidate,
     Iteration,
@@ -38,7 +39,6 @@ from simulatte.intralogistics.plant.sizing import (
     size,
 )
 from simulatte.intralogistics.plant.validation import ConfigError
-from simulatte.intralogistics.plant.scenarios import sr02_config, sr03a_config, sr03b_config
 from tests.intralogistics.plant.support import sr01_config, sr01_cycling_base, sr01_sizing_base, sr04_config
 
 F = Fraction

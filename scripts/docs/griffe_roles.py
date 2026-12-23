@@ -11,8 +11,8 @@ colon. The extension is named in ``zensical.toml`` and changes nothing outside t
 
 from __future__ import annotations
 
-from pathlib import Path
 import re
+from pathlib import Path
 from typing import Any
 
 import griffe

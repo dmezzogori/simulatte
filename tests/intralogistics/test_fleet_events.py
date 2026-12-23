@@ -79,7 +79,6 @@ from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.mission import MissionState
 from simulatte.intralogistics.policies import NearestIdle
 from simulatte.layout import LayoutError
-
 from tests.intralogistics.test_entities import SKU_A, _agv_type, _line_graph
 from tests.intralogistics.traffic_support import declare
 

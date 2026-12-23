@@ -1,5 +1,7 @@
 """Model-visible canonical values and final saved-layout boundary regressions."""
 
+from __future__ import annotations
+
 import math
 
 import pytest

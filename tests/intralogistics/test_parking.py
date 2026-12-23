@@ -4,10 +4,10 @@ import pytest
 
 from simulatte.environment import Environment
 from simulatte.intralogistics.agv import AGV, AGVType
-from simulatte.intralogistics.control import Controller
-from simulatte.intralogistics.events import DecisionApplied, ParkingEntered
 from simulatte.intralogistics.buffer import Buffer
+from simulatte.intralogistics.control import Controller
 from simulatte.intralogistics.coordinator import Coordinator
+from simulatte.intralogistics.events import DecisionApplied, ParkingEntered
 from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.parking import ParkingArea
@@ -16,7 +16,6 @@ from simulatte.intralogistics.routing import FastestRouter
 from simulatte.intralogistics.sku import SKU
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.layout import NodeRef
-
 from tests.intralogistics.test_resource_events import FullReplay
 from tests.intralogistics.traffic_support import declare
 

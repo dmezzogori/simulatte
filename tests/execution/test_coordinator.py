@@ -1,5 +1,7 @@
 """Headless coordinator owns captured inputs, fresh attempts and published results."""
 
+from __future__ import annotations
+
 import importlib
 import importlib.util
 
@@ -7,7 +9,6 @@ import pytest
 
 from simulatte import Trace
 from simulatte.execution.snapshot import discover_project
-
 
 MODEL = """from dataclasses import dataclass
 from pathlib import Path
@@ -127,6 +128,7 @@ def test_capture_inspect_run_publish_and_reproduce_survive_working_tree_edits(tm
         repeated = reopened.reproduce(key.request_id, timeout=15)
         assert repeated.fingerprint == result.fingerprint
         from dataclasses import replace
+
         from simulatte.execution.schema import _plain
 
         # Exercise the comparison boundary with already-published, verified

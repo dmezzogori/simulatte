@@ -1,5 +1,7 @@
 """Private child dispatch and terminal messages, with data-only inspection fixtures."""
 
+from __future__ import annotations
+
 import socket
 import threading
 
@@ -124,8 +126,9 @@ def test_private_child_terminal_and_control_fences(tmp_path, monkeypatch, mode):
 
 @pytest.mark.parametrize("failure", [None, "cancel", "bad_ack", "disk_full"])
 def test_private_run_transfers_metadata_with_ack_and_terminal_cleanup(tmp_path, monkeypatch, failure):
-    from dataclasses import asdict
     import errno
+    from dataclasses import asdict
+
     from simulatte.execution.receipts import FragmentReceipt
 
     def execute(config, request, key, control, spool, send):
@@ -189,9 +192,10 @@ def test_private_run_transfers_metadata_with_ack_and_terminal_cleanup(tmp_path, 
 
 def test_inspection_metadata_larger_than_control_frame_uses_durable_fragments(tmp_path, monkeypatch):
     from dataclasses import asdict
+
+    from simulatte._wire import unpack
     from simulatte.execution.receipts import SegmentReceiver
     from simulatte.execution.store import RunStore
-    from simulatte._wire import unpack
 
     metadata = {"selected": "build", "models": [{"description": "x" * (2 << 20)}]}
     monkeypatch.setattr(bootstrap, "inspect_configuration", lambda config: metadata)

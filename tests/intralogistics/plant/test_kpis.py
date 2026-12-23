@@ -46,7 +46,6 @@ from simulatte.intralogistics.events import (
 )
 from simulatte.intralogistics.metrics import FleetKPIs, TrafficKPIs
 from simulatte.intralogistics.pallet import create_pallet
-from simulatte.intralogistics.policies import StayInPlace
 from simulatte.intralogistics.plant import (
     AreaFreed,
     DemandTrace,
@@ -65,6 +64,7 @@ from simulatte.intralogistics.plant import (
     plant_environment,
 )
 from simulatte.intralogistics.plant.config import PlantConfig
+from simulatte.intralogistics.policies import StayInPlace
 from simulatte.intralogistics.traffic import GiveUp, KeepWaiting, StayIdle
 from tests.intralogistics.plant.policies import test_controller
 from tests.intralogistics.plant.support import (

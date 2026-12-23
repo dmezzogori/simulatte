@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-from collections import OrderedDict, deque
-from collections.abc import Mapping
 import hashlib
 import json
 import math
 import re
+from collections import OrderedDict, deque
+from collections.abc import Mapping
 
 MAX_MESSAGE = 256 << 10
 MAX_MESSAGES = 256

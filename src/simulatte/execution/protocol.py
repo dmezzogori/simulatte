@@ -5,13 +5,13 @@ Both ends are the same frozen package, so nothing is negotiated: each side's fir
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
 import struct
 import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any
 
-from simulatte._wire import FrozenMap, MAX_SAFE_INT, canonical_pack, freeze, unpack
+from simulatte._wire import MAX_SAFE_INT, FrozenMap, canonical_pack, freeze, unpack
 from simulatte.execution.schema import AttemptKey
 
 MAGIC = b"SIMWORK\0"

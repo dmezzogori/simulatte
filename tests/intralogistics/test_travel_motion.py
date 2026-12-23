@@ -20,8 +20,8 @@ from simulatte import Layout
 from simulatte._wire import freeze
 from simulatte.environment import Environment
 from simulatte.intralogistics import FreeFlowController, ReservationController
-from simulatte.intralogistics.builders import build_simple_system
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
+from simulatte.intralogistics.builders import build_simple_system
 from simulatte.intralogistics.events import (
     AgvMoveEnded,
     AgvMoveInterrupted,

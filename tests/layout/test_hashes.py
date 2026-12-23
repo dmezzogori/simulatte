@@ -1,19 +1,20 @@
+from __future__ import annotations
+
+import dataclasses
 import hashlib
 import json
 from pathlib import Path
 
+import pytest
+
 from simulatte import Environment, Layout
 from simulatte.builders import build_immediate_release_system
+from simulatte.layout import LayoutBundle, LayoutError, NetworkOverride, Point, ResolvedLayout
+from simulatte.layout.identity import hashes, layout_hash, normalized_query
 from simulatte.scenario import Scenario
-from simulatte.layout import LayoutBundle, ResolvedLayout
-from simulatte.layout.identity import layout_hash
+from simulatte.server import Server
 from tests.layout.test_binding import line, system
 from tests.layout.test_traffic_fields import chord_only_square
-import dataclasses
-import pytest
-from simulatte.layout import LayoutError, Point, NetworkOverride
-from simulatte.layout.identity import hashes, normalized_query
-from simulatte.server import Server
 
 
 def test_canonical_geometry_and_order():
@@ -115,8 +116,8 @@ def test_eligibility_and_descriptor_identity_and_domain_separation():
 
 
 def test_unused_declared_network_and_disabled_metadata():
-    from simulatte.layout import Explicit
     from simulatte.intralogistics.graph import LayoutGraph, Node
+    from simulatte.layout import Explicit
 
     empty = Layout(Environment()).prepare().bundle
     layout = Layout(Environment())

@@ -12,6 +12,8 @@ docs/intralogistics/explanation/traffic.md, drawn bare and with what two vehicle
 diagram of the parts on the overview, docs/intralogistics/index.md.
 """
 
+from __future__ import annotations
+
 import sys
 from pathlib import Path
 

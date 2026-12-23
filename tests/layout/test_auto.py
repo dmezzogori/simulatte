@@ -1,5 +1,7 @@
 """Static topology and callback-free deterministic presentation placement."""
 
+from __future__ import annotations
+
 import json
 import os
 import subprocess

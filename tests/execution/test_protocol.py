@@ -106,7 +106,7 @@ def test_raw_bad_envelope_is_validated_before_dispatch():
 
 def test_invalid_payloads_envelopes_and_parser_poisoning():
     m = api()
-    from simulatte._wire import pack, freeze
+    from simulatte._wire import freeze, pack
 
     invalid = [envelope() | {"body": []}, envelope("trace_chunk", payload_bytes=1)]
     for value in invalid:

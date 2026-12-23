@@ -9,25 +9,25 @@ from simulatte._wire import FrozenMap, freeze, wire_float
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.events import Deltas
 from simulatte.failures import Diagnosis, fail
-from simulatte.layout.binding import ComponentKind, node_input, pending, register_kind
-from simulatte.layout.errors import LayoutNotReady
 from simulatte.intralogistics.battery import Battery, Depleted
 from simulatte.intralogistics.events import AgvBatteryChanged, AgvPlaced, AgvStateChanged
+from simulatte.layout.binding import ComponentKind, node_input, pending, register_kind
+from simulatte.layout.errors import LayoutNotReady
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from simulatte.environment import Environment
-    from simulatte.intralogistics.fleet import Fleet
-    from simulatte.intralogistics.mission import Mission
     from simulatte.events import DeltaBuilder
+    from simulatte.intralogistics.fleet import Fleet
     from simulatte.intralogistics.graph import Node, NodeBinding
+    from simulatte.intralogistics.mission import Mission
     from simulatte.intralogistics.network import ClaimItem
     from simulatte.intralogistics.pallet import Pallet, Position
     from simulatte.intralogistics.speed import SpeedProfile
     from simulatte.intralogistics.traffic import Blocker
-    from simulatte.rng import SamplerDescription
     from simulatte.layout.refs import NodeRef, PortRef
+    from simulatte.rng import SamplerDescription
 
 
 class AGVState(Enum):

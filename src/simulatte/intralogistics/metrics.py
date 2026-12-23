@@ -21,7 +21,6 @@ import math
 from typing import TYPE_CHECKING, ClassVar
 
 from simulatte._optional import import_optional
-
 from simulatte.intralogistics.agv import BUSY_STATES, AGVState
 from simulatte.intralogistics.events import (
     AgvBatteryChanged,

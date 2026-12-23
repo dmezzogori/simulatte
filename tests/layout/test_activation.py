@@ -1,22 +1,23 @@
+from __future__ import annotations
+
 import sys
 import threading
+from typing import Any
+
+import pytest
 
 from simulatte import Environment, Layout, TraceRecorder
-from simulatte.layout import LayoutError
+from simulatte.builders import build_immediate_release_system
 from simulatte.entities import Entity, FieldSpec, StateSchema
-from simulatte.layout import Footprint, Grid, Lattice, Point
+from simulatte.intralogistics.coordinator import Coordinator
+from simulatte.job import ProductionJob
+from simulatte.layout import Footprint, Grid, Lattice, LayoutError, Point, identity, lifecycle
 from simulatte.layout import bundle as bundle_module
-from simulatte.layout import identity, lifecycle
 from simulatte.layout import layout as facade_module
 from simulatte.layout.lifecycle import PreparationCoordinator
-from simulatte.builders import build_immediate_release_system
-from simulatte.job import ProductionJob
 from simulatte.scenario import Scenario
 from simulatte.server import Server
-from simulatte.intralogistics.coordinator import Coordinator
 from tests.layout.test_binding import line, system, transfer, vehicle
-import pytest
-from typing import Any
 
 
 def test_stage_cannot_advance_and_failure_latches():
@@ -311,6 +312,7 @@ def test_pending_declaration_can_be_read_before_its_later_attachment():
 
 def test_facade_file_roundtrip_load_once_flows_and_validation(tmp_path):
     import json
+
     from simulatte.layout import LayoutLimits, NetworkOverride
     from simulatte.server import Server
 
@@ -415,8 +417,8 @@ def test_graph_reference_without_network_fails_before_binding():
 
 
 def test_port_binding_aliases_share_canonical_graph_node_and_capacity():
-    from simulatte.layout import Connector, Port
     from simulatte.intralogistics.reservation import ReservationController
+    from simulatte.layout import Connector, Port
 
     env = Environment()
     layout = line(env)

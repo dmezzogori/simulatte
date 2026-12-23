@@ -56,14 +56,13 @@ from simulatte.intralogistics.fleet import Fleet, MissionRules
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.mission import Mission, MissionState
 from simulatte.intralogistics.pallet import Pallet, Position, remove_pallet
-from simulatte.intralogistics.policies import StayInPlace
 from simulatte.intralogistics.parking import ParkingArea
+from simulatte.intralogistics.policies import StayInPlace
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.routing import CongestionAwareRouter, FastestRouter, ShortestDistanceRouter
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly
 from simulatte.layout import Explicit
 from simulatte.layout.types import placement_defaults
-
 from tests.intralogistics.pallet_support import SKU_A, FleetWorld, PalletInvariants, builder_type, line_world
 from tests.intralogistics.traffic_support import (
     FullReplay,
@@ -581,7 +580,6 @@ def test_a_rest_slot_without_memory_that_answers_stay_stops_asking() -> None:
     answers None once it has answered for every idle vehicle, and the round ends: one ``Stay`` at the conclusion, no
     ``stalled`` failure."""
     from simulatte.intralogistics.policies import NearestIdle
-
     from tests.intralogistics.test_fleet import line, model
 
     env = Environment()

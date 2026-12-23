@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from typing import Any
-import math
 
 from simulatte._wire import FrozenMap, freeze
 

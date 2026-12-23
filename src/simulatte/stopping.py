@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-import math
 from typing import Any
 
 from simulatte._wire import MAX_SAFE_INT
@@ -247,10 +247,11 @@ def execute_until(env: Any, policy: Horizon | FinitePopulation, control: Any = N
     Control is a zero-argument callable that raises on cancellation/deadline.
     It cannot stop a blocked native call; the supervisor's process escalation can.
     """
-    from datetime import UTC, datetime
     import time
+    from datetime import UTC, datetime
 
     import simpy
+
     from simulatte._wire import freeze
 
     if type(policy) not in (Horizon, FinitePopulation):

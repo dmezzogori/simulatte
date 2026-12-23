@@ -44,9 +44,8 @@ from simulatte.intralogistics.traffic import (
 from simulatte.intralogistics.travel import TravelOutcome
 from tests.intralogistics.test_idle_traffic import SKU_A, lane
 from tests.intralogistics.test_travel_motion import arrivals
-from tests.intralogistics.traffic_support import FullReplay
+from tests.intralogistics.traffic_support import FullReplay, build, line, steady, vehicle, world
 from tests.intralogistics.traffic_support import TravelWorld as World
-from tests.intralogistics.traffic_support import build, line, steady, vehicle, world
 
 ARRIVAL = 8.541666666666668
 """The time of a 10 m arc from rest to rest under ``TrapezoidalProfile(1.5, 0.8, 0.8)`` as the travel executor plans

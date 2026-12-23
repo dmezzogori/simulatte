@@ -1,11 +1,13 @@
 """Attempt fences and private message classification, independent of OS timing."""
 
+from __future__ import annotations
+
 from collections import deque
 from types import SimpleNamespace
 
 import pytest
 
-from simulatte._wire import freeze, FrozenMap
+from simulatte._wire import FrozenMap, freeze
 from simulatte.execution import supervisor as m
 from simulatte.execution.protocol import Message
 from simulatte.execution.schema import AttemptKey

@@ -5,11 +5,11 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import json
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
-from jsonschema import Draft202012Validator
 import pytest
+from jsonschema import Draft202012Validator
 
 from simulatte.execution.schema import ExecutionRequest, Revision, content_id, request_id
 from simulatte.execution.snapshot import ProjectSpec, Snapshot, SourceSnapshot, capture_source, discover_project

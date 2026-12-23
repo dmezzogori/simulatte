@@ -69,7 +69,6 @@ from simulatte.intralogistics.traffic import ClaimRequest, GaveUp, TrafficView, 
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly
 from simulatte.intralogistics.travel import standard_target
 from simulatte.layout import Explicit
-
 from tests.intralogistics.pallet_support import LINE, SKU_A, FleetWorld, PalletInvariants, builder_type, line_world
 from tests.intralogistics.test_idle_traffic import Unreachable
 from tests.intralogistics.test_missions import GiveUpOnce

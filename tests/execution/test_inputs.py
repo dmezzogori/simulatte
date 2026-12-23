@@ -1,12 +1,13 @@
 """Coordinator-owned inputs use one revision boundary for validated Apply."""
 
+from __future__ import annotations
+
 import pytest
 
 from simulatte.execution.coordinator import Coordinator, ExecutionFailure
-from simulatte.execution.store import RevisionConflict
 from simulatte.execution.schema import AttemptKey
+from simulatte.execution.store import RevisionConflict
 from tests.execution.test_coordinator import MODEL, project
-
 
 PRESENTATION_MODEL = MODEL.replace(
     "    cell = Cell(env)",
@@ -75,6 +76,7 @@ def test_schema_refresh_retains_valid_fields_and_flags_incompatible_values(tmp_p
 
 def test_input_revision_and_preparation_commit_roll_back_together(tmp_path):
     from dataclasses import replace
+
     from simulatte.execution.schema import request_id
 
     with Coordinator(project(tmp_path)) as coordinator:
@@ -210,8 +212,8 @@ def test_failed_source_refresh_leaves_current_invalid_revision(tmp_path):
 
 @pytest.mark.parametrize("boundary", ["before_capture", "before_adoption"])
 def test_superseded_source_refresh_cannot_overwrite_newer_success(tmp_path, monkeypatch, boundary):
-    from concurrent.futures import ThreadPoolExecutor
     import threading
+    from concurrent.futures import ThreadPoolExecutor
 
     spec = project(tmp_path)
     with Coordinator(spec) as coordinator:
@@ -333,9 +335,10 @@ def test_running_presentation_view_follows_original_attempt_to_publication(tmp_p
 
 @pytest.mark.parametrize("boundary", ["directory_sync", "revision_commit"])
 def test_save_failure_after_rename_retains_backup_and_pauses_execution(tmp_path, monkeypatch, boundary):
+    import base64
+
     from simulatte.execution import layout_files
     from simulatte.execution.store import _read
-    import base64
 
     spec = project(tmp_path)
     path = spec.root / spec.layout
@@ -391,8 +394,9 @@ def test_layout_aba_and_second_tab_cannot_write_with_old_revision(tmp_path):
 
 
 def test_presentation_validation_reply_is_fenced_after_concurrent_apply(tmp_path, monkeypatch):
-    from concurrent.futures import ThreadPoolExecutor
     import threading
+    from concurrent.futures import ThreadPoolExecutor
+
     from simulatte.execution import inputs
     from tests.execution.test_revisions import layout_bundle
 
@@ -524,6 +528,7 @@ def test_removed_parameter_and_changed_stopping_family_require_review(tmp_path):
 @pytest.mark.parametrize("change", ["different_seed", "cancel_during_validation"])
 def test_presentation_reuse_requires_equal_inputs_and_still_valid_attempt(tmp_path, monkeypatch, change):
     from dataclasses import replace
+
     from simulatte.execution import inputs
     from tests.execution.test_revisions import layout_bundle
 

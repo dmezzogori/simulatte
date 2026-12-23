@@ -1131,6 +1131,7 @@ def test_malformed_records_are_corruption_in_both_readers(tmp_path: Path, name: 
 )
 def test_malformed_kpi_declarations(tmp_path: Path, changes: dict[str, Any]) -> None:
     from dataclasses import asdict
+
     from simulatte.kpi import KPI
 
     declaration = {
@@ -1150,6 +1151,7 @@ def test_invalid_kpi_declaration_container(tmp_path: Path, value: Any) -> None:
 
 def test_duplicate_kpi_declarations(tmp_path: Path) -> None:
     from dataclasses import asdict
+
     from simulatte.kpi import KPI
 
     declaration = asdict(KPI("x", unit="time", empty=0.0))

@@ -1,5 +1,7 @@
 """User worker configuration: ``workers.toml`` parsing, strict validation and name resolution."""
 
+from __future__ import annotations
+
 import dataclasses
 from pathlib import Path
 

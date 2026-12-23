@@ -7,9 +7,9 @@ from dataclasses import fields, is_dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .bundle import ResolvedLayout, validate_file_eligibility
 from .auto import _BOUND_KINDS, AutoLayer, NetworkGeometry, TargetMetadata, auto_layout
 from .binding import _loaded, bind_components, registered
+from .bundle import ResolvedLayout, validate_file_eligibility
 from .dependencies import MISSING, DependencyClosure
 from .errors import LayoutError, LayoutNotReady, sort_diagnostics
 from .io import load_layout, save_layout

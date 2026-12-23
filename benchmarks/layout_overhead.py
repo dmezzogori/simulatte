@@ -35,7 +35,6 @@ and the machine.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable
 import gc
 import json
 import platform
@@ -43,6 +42,7 @@ import statistics
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -51,8 +51,8 @@ from simulatte import Environment, Layout
 from simulatte.builders import build_immediate_release_system
 from simulatte.events import DomainEvent
 from simulatte.intralogistics import Arc, LayoutGraph, Node
-from simulatte.layout import Explicit, Grid, Lattice
 from simulatte.job import ProductionJob
+from simulatte.layout import Explicit, Grid, Lattice
 from simulatte.scenario import Scenario
 from simulatte.server import Server
 

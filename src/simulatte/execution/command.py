@@ -4,17 +4,17 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import shutil
 import sqlite3
 import sys
+from pathlib import Path
 from typing import Any
 
 from simulatte.execution.coordinator import Coordinator, ExecutionFailure
 from simulatte.execution.schema import _plain
 from simulatte.execution.snapshot import discover_project
 from simulatte.model import ParameterSchema, parse_parameters
-from simulatte.stopping import Horizon, FinitePopulation, stopping_from_dict
+from simulatte.stopping import FinitePopulation, Horizon, stopping_from_dict
 
 
 def add_arguments(parser, *, headless=True):

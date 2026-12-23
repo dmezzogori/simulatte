@@ -4,6 +4,8 @@ All APIs are unstable. Definitions are ``experiment-v1`` documents with the
 published schema ``schema/experiment-v1.schema.json``.
 """
 
+from __future__ import annotations
+
 from simulatte.experiments.definition import (
     Experiment,
     Explicit,

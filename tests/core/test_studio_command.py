@@ -1,5 +1,7 @@
 """Studio CLI shares data-only parsing and keeps web imports optional."""
 
+from __future__ import annotations
+
 import argparse
 from types import SimpleNamespace
 
@@ -55,6 +57,7 @@ def test_uvicorn_configuration_uses_bounded_backend_explicitly():
 def test_studio_serving_lifecycle_and_terminal_link(tmp_path, monkeypatch, capsys, browser, opened):
     import io
     import sys
+
     from simulatte.studio import command, server
     from tests.execution.test_coordinator import project
 

@@ -6,11 +6,13 @@ request with a committed result and a bound view). Regenerate it with
 ``tests/fixtures/stores/make_v1.py``; its docstring gives the command.
 """
 
-from contextlib import closing
-from dataclasses import replace
+from __future__ import annotations
+
 import importlib
 import shutil
 import sqlite3
+from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 
 import pytest

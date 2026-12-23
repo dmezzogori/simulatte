@@ -15,8 +15,14 @@ from pathlib import Path
 import pytest
 
 from simulatte.failures import RunFailure
-from simulatte.intralogistics import NearestParking, Send, ShortestDistanceRouter, StayInPlace, ThresholdThenFull
-from simulatte.intralogistics import WaitOnly
+from simulatte.intralogistics import (
+    NearestParking,
+    Send,
+    ShortestDistanceRouter,
+    StayInPlace,
+    ThresholdThenFull,
+    WaitOnly,
+)
 from simulatte.intralogistics.plant import REST_TRIGGERS, PlantController, build_plant, plant_environment
 
 ROOT = Path(__file__).resolve().parents[3]

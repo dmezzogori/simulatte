@@ -1,20 +1,22 @@
 """Fresh-process execution must await durable readiness and publish verified bytes."""
 
-from dataclasses import asdict
+from __future__ import annotations
+
 import os
-from pathlib import Path
 import sysconfig
 import time
+from dataclasses import asdict
+from pathlib import Path
 
 import pytest
 
 from simulatte._wire import unpack
+from simulatte.execution.publication import ResultProposal, publish
+from simulatte.execution.receipts import SegmentReceiver
 from simulatte.execution.references import write_document
-from simulatte.execution.schema import ExecutionRequest, ResolvedManifest, request_id, _plain
+from simulatte.execution.schema import ExecutionRequest, ResolvedManifest, _plain, request_id
 from simulatte.execution.snapshot import freeze_runtime
 from simulatte.execution.store import RunStore
-from simulatte.execution.receipts import SegmentReceiver
-from simulatte.execution.publication import ResultProposal, publish
 from simulatte.layout.identity import layout_hash
 from simulatte.stopping import Horizon
 from tests.execution._worker_harness import WorkerHarness, inspected, inspection
@@ -37,8 +39,8 @@ def build(env, layout, params):
 
 
 def runtime_evidence(tmp_path, trusted_hash):
-    from simulatte.execution.runtime import describe_runtime
     from simulatte.execution.hashing import canonical_hash
+    from simulatte.execution.runtime import describe_runtime
 
     roots = list(dict.fromkeys(sysconfig.get_path(name) for name in ("purelib", "platlib")))
     evidence = describe_runtime(roots)
@@ -170,14 +172,14 @@ def test_invalid_build_never_becomes_ready(tmp_path, body):
 
 def local_driver(tmp_path, monkeypatch, build, *, change=None, send_hook=None, control=None):
     """Keep real environment, recorder and spool; replace only process-local import setup."""
+    from dataclasses import dataclass
     from types import SimpleNamespace
+
     from simulatte.execution import driver
     from simulatte.execution.control import Control
     from simulatte.execution.schema import AttemptKey
     from simulatte.execution.spool import Spool
     from simulatte.model import model
-
-    from dataclasses import dataclass
 
     @dataclass(frozen=True)
     class Params:
@@ -260,6 +262,7 @@ def test_local_driver_artifact_streams_and_final_import_audit(tmp_path, monkeypa
 )
 def test_driver_failures_cannot_propose_a_result(tmp_path, monkeypatch, failure):
     from dataclasses import replace
+
     from simulatte.execution.control import Cancelled
     from simulatte.execution.schema import AttemptKey
 
@@ -413,6 +416,7 @@ def test_artifact_mutation_and_name_collisions_are_refused(tmp_path, monkeypatch
 
 def test_driver_selected_kpis_and_finite_empty_population(tmp_path, monkeypatch):
     from dataclasses import replace
+
     from simulatte.execution.schema import AttemptKey
     from simulatte.stopping import FinitePopulation, Population
     from tests.core.test_kpi import _desk_system
@@ -441,6 +445,7 @@ def test_driver_selected_kpis_and_finite_empty_population(tmp_path, monkeypatch)
 
 def test_driver_records_the_instant_and_kpis_of_a_run_failure_for_the_child(tmp_path, monkeypatch):
     from dataclasses import replace
+
     from simulatte.execution.control import Control
     from simulatte.execution.schema import AttemptKey
     from simulatte.failures import Diagnosis, RunFailure, fail
@@ -477,6 +482,7 @@ def test_driver_records_the_instant_and_kpis_of_a_run_failure_for_the_child(tmp_
 
 def test_a_time_weighted_kpi_of_a_failed_run_covers_the_window_up_to_the_failure(tmp_path, monkeypatch):
     from typing import ClassVar
+
     from simulatte.execution.control import Control
     from simulatte.failures import Diagnosis, RunFailure, fail
     from simulatte.kpi import KPI, Collector, TimeWeighted

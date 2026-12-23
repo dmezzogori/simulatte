@@ -18,8 +18,8 @@ from simulatte.intralogistics.plant.config import (
     CustomComposer,
     Dist,
     PlantConfig,
-    ProfileSpec,
     Profiles,
+    ProfileSpec,
     SkuRecord,
 )
 from simulatte.intralogistics.plant.validation import ConfigError, Problem, validate

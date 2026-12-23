@@ -44,6 +44,7 @@ from simulatte.intralogistics.plant import (
 )
 from simulatte.intralogistics.plant.config import PlantConfig
 from simulatte.intralogistics.traffic_policy import WaitOnly
+from tests.intralogistics.lane_worlds import bounded
 from tests.intralogistics.plant.policies import AssignmentNearest, ConfirmThenRevoke
 from tests.intralogistics.plant.support import (
     SR01_ROWS,
@@ -59,7 +60,6 @@ from tests.intralogistics.plant.support import (
     sr02_config,
     timed_order,
 )
-from tests.intralogistics.lane_worlds import bounded
 from tests.intralogistics.traffic_support import line, world
 
 STEPS = 100_000

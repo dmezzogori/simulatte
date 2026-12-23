@@ -1,8 +1,10 @@
 """Full-level replays linked `replay-of` and verified against the original."""
 
+from __future__ import annotations
+
+import threading
 from dataclasses import replace
 from pathlib import Path
-import threading
 from types import SimpleNamespace
 
 import pytest

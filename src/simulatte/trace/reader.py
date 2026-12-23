@@ -14,8 +14,8 @@ cursor is at or before the given one; the activation cursor ``(t_activation, -1)
 
 from __future__ import annotations
 
-import os
 import heapq
+import os
 import zlib
 from bisect import bisect_right
 from collections import OrderedDict

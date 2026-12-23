@@ -1,5 +1,7 @@
 """Websocket handshake never grants project access on a cookie alone."""
 
+from __future__ import annotations
+
 from contextlib import ExitStack
 
 import pytest
@@ -189,7 +191,9 @@ def test_slow_socket_closes_even_when_network_send_is_blocked(shutdown):
     import asyncio
     import json
     from types import SimpleNamespace
+
     from starlette.datastructures import Headers
+
     from simulatte.studio.auth import SessionAuth
     from simulatte.studio.websocket import ConnectionHub
 

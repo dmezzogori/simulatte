@@ -1,8 +1,10 @@
 """Studio starts watching before inspection and remains usable after invalid source."""
 
-import asyncio
-import pytest
+from __future__ import annotations
 
+import asyncio
+
+import pytest
 
 pytest.importorskip("watchfiles")
 
@@ -97,6 +99,7 @@ def test_required_parameters_open_without_auto_run(tmp_path):
 def test_initial_permission_pause_and_undurable_index_close_admission(tmp_path, monkeypatch):
     import errno
     from types import SimpleNamespace
+
     from simulatte.execution.coordinator import ExecutionFailure
 
     spec = project(tmp_path)
@@ -127,6 +130,7 @@ def test_initial_permission_pause_and_undurable_index_close_admission(tmp_path, 
 
 def test_initial_inspection_callback_fences_closed_session(tmp_path, monkeypatch):
     import pytest
+
     from simulatte.execution.store import RevisionConflict
 
     with Coordinator(project(tmp_path)) as coordinator:
@@ -206,6 +210,7 @@ def test_close_contains_active_initial_inspection(tmp_path):
             session.close()
             await task
             import pytest
+
             from simulatte.execution.store import StaleAttempt
 
             with pytest.raises(StaleAttempt):
@@ -216,6 +221,7 @@ def test_close_contains_active_initial_inspection(tmp_path):
 
 def test_explicit_rescan_retries_unchanged_failure_and_rejects_a_stale_scan(tmp_path, monkeypatch):
     import pytest
+
     from simulatte.execution.store import RevisionConflict
 
     async def run():

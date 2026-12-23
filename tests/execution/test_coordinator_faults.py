@@ -1,13 +1,16 @@
 """Coordinator ownership and terminal state under broken worker peers and storage."""
 
+from __future__ import annotations
+
 import errno
 import sqlite3
-from types import SimpleNamespace
 import time
+from types import SimpleNamespace
 
 import pytest
 
-from simulatte.execution import coordinator as m, schema
+from simulatte.execution import coordinator as m
+from simulatte.execution import schema
 from simulatte.execution.snapshot import ProjectSpec
 from tests.execution.test_schema import request
 
@@ -177,8 +180,8 @@ def test_closed_coordinator_cannot_prepare_or_queue(coordinator):
 
 
 def test_metadata_reference_must_match_durable_bytes_and_receipt(coordinator):
-    from simulatte.execution.receipts import SegmentReceiver
     from simulatte._wire import canonical_pack, freeze
+    from simulatte.execution.receipts import SegmentReceiver
     from tests.execution.test_receipts import descriptor
 
     key = coordinator.store.assign(request(schema), coordinator.store.create_revision({}))

@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import argparse
 import json
-from decimal import Decimal
 import multiprocessing
 import os
 import signal
@@ -29,6 +28,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Generator
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 

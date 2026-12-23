@@ -16,7 +16,6 @@ from simulatte.psp import PreShopPool
 from simulatte.server import Server
 from simulatte.shopfloor import ShopFloor
 
-
 # ----- Constructor / validation -----
 
 

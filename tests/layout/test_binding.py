@@ -1,32 +1,42 @@
+from __future__ import annotations
+
 import ast
 import types
 from dataclasses import replace
 from pathlib import Path
 from typing import ClassVar
 
-from simulatte import Environment, Layout
-from simulatte.intralogistics.agv import AGV, AGVType
-from simulatte.intralogistics.graph import Arc, LayoutGraph, Node, chord_length
-from simulatte.intralogistics.speed import TrapezoidalProfile
-from simulatte.intralogistics.reservation import ReservationController
-from simulatte.layout import Explicit, LayoutNotReady
-from simulatte import Trace, TraceRecorder
+import pytest
+
+from simulatte import Environment, Layout, Trace, TraceRecorder
 from simulatte._wire import FrozenMap
 from simulatte.entities import Entity, EntityCreated, FieldSpec, StateSchema
-from simulatte.layout import binding
-from simulatte.layout.binding import ComponentKind, node_input, register_kind, registered
-from simulatte.intralogistics.charging import ChargingStation
+from simulatte.intralogistics.agv import AGV, AGVType
 from simulatte.intralogistics.buffer import Buffer
+from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.control import Controller
 from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.fleet import Fleet
-from simulatte.intralogistics.policies import NearestIdle
+from simulatte.intralogistics.graph import Arc, LayoutGraph, Node, chord_length
 from simulatte.intralogistics.parking import ParkingArea
+from simulatte.intralogistics.policies import NearestIdle
+from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.sku import SKU
+from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.traffic import FreeFlowController
-from simulatte.layout import Address, Grid, Lattice, LayoutError, NetworkOverride, Point
+from simulatte.layout import (
+    Address,
+    Explicit,
+    Grid,
+    Lattice,
+    LayoutError,
+    LayoutNotReady,
+    NetworkOverride,
+    Point,
+    binding,
+)
+from simulatte.layout.binding import ComponentKind, node_input, register_kind, registered
 from tests.intralogistics.test_fleet_events import FleetReplay
-import pytest
 
 
 def vehicle(env, node, name=None):

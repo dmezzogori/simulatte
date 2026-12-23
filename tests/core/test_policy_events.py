@@ -18,7 +18,7 @@ from simulatte.builders import (
 from simulatte.environment import Environment
 from simulatte.events import DomainEvent, Event, apply_deltas
 from simulatte.job import ProductionJob
-from simulatte.policies import ConWIP, ContinuousRelease, Draco, LumsCor, PolicyDecision, Slar
+from simulatte.policies import ContinuousRelease, ConWIP, Draco, LumsCor, PolicyDecision, Slar
 from simulatte.psp import PreShopPool, PspExited
 from simulatte.server import Server
 from simulatte.shopfloor import ShopFloor

@@ -17,7 +17,6 @@ from simulatte.intralogistics.graph import Node
 from simulatte.intralogistics.mission import MissionState
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.traffic import FreeFlowController
-
 from tests.intralogistics.test_entities import _agv_type, _line_graph, _system
 from tests.intralogistics.test_fleet_events import FleetReplay
 from tests.intralogistics.traffic_support import declare

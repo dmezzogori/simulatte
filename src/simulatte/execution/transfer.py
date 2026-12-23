@@ -7,7 +7,7 @@ import time
 
 from simulatte.execution.control import Cancelled
 from simulatte.execution.protocol import MAX_FRAGMENT
-from simulatte.execution.spool import Spool, Segment
+from simulatte.execution.spool import Segment, Spool
 
 _ACK_FIELDS = ("id", "offset", "length", "sha256", "segment_complete")
 

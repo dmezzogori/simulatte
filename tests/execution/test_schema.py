@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError, replace
 import importlib
 import importlib.util
+from dataclasses import FrozenInstanceError, replace
 
 import pytest
 
@@ -142,7 +142,7 @@ def test_attempt_revision_and_resolved_manifest_validation():
 
 
 def test_stopping_rejects_nonfinite_and_negative_cutoffs():
-    from simulatte import Horizon, FinitePopulation
+    from simulatte import FinitePopulation, Horizon
 
     for make in [
         lambda: Horizon(10**1000),

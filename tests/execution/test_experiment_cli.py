@@ -1,6 +1,8 @@
 """Headless `simulatte experiment` and `store prune` commands: one JSON envelope, the exit codes of the other
 commands, core install."""
 
+from __future__ import annotations
+
 import hashlib
 import json
 import sys

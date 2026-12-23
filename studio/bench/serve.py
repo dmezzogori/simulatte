@@ -1,10 +1,11 @@
 """Isolated local bench harness; never shipped as the product server."""
 
 from __future__ import annotations
+
 import argparse
+import shutil
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-import shutil
 
 parser = argparse.ArgumentParser()
 parser.add_argument("trace", type=Path)

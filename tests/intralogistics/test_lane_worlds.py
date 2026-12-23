@@ -7,15 +7,15 @@ a junction serves and counts the trips to another fleet's parking node apart."""
 
 from __future__ import annotations
 
-import pytest
-
 from dataclasses import replace
 from types import SimpleNamespace
 
+import pytest
+
 from simulatte.environment import Environment
-from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.pallet import create_pallet
 from simulatte.intralogistics.policies import NearestParking
+from simulatte.intralogistics.speed import TrapezoidalProfile
 from tests.intralogistics.lane_support import lane_graph, lane_world, lane_zones
 from tests.intralogistics.lane_worlds import (
     AISLES,

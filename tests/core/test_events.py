@@ -15,7 +15,6 @@ from simulatte._wire import FrozenMap, canonical_pack, freeze, pack, unpack
 from simulatte.entities import Entity, EntityRegistry, FieldSpec, StateSchema
 from simulatte.environment import Environment
 from simulatte.events import (
-    Op,
     CATALOG,
     Catalog,
     CatalogEntry,
@@ -26,6 +25,7 @@ from simulatte.events import (
     KpiSample,
     LogEvent,
     ObserverEvent,
+    Op,
     apply_deltas,
     event_type,
 )

@@ -14,7 +14,6 @@ from simulatte.intralogistics.events import (
     PalletMoved,
     RequestOpened,
 )
-
 from tests.intralogistics.test_fleet import kind, line, model, reserving
 
 

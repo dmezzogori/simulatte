@@ -4,13 +4,16 @@ Invoked by studio_latency.mjs with an installed Python and an owned temporary
 project. Runtime instrumentation is local to this process; no package is edited.
 """
 
+from __future__ import annotations
+
 import json
-from pathlib import Path
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 from studio_execution import MODEL
+
 from simulatte import Trace
 from simulatte.cli import main
 from simulatte.execution.coordinator import Coordinator

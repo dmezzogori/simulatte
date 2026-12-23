@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-import json
 from typing import Any
 
-from .identity import normalize, normalized_query
 from .errors import LayoutError
+from .identity import normalize, normalized_query
 from .layers import FileLayer, ResolvedValues, _thaw, resolve_layers
 from .types import _freeze
 

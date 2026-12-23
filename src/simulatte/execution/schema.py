@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
+import math
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, fields
-import math
 from pathlib import PurePosixPath
-import re
 from typing import Any
 
-from simulatte._wire import FrozenMap, MAX_SAFE_INT, freeze
+from simulatte._wire import MAX_SAFE_INT, FrozenMap, freeze
 from simulatte.execution.hashing import canonical_hash
 from simulatte.stopping import stopping_from_dict
-
 
 SLOT_NAME = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 """An execution slot: ``interactive``, ``local-<n>`` or the name of a worker with ``-<n>``."""

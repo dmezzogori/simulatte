@@ -32,7 +32,6 @@ from simulatte.intralogistics.mission import Mission
 from simulatte.intralogistics.pallet import Operation, Pallet, Phase, Position, PositionState, Service
 from simulatte.layout import Explicit
 from simulatte.layout.binding import ComponentKind, register_kind
-
 from tests.intralogistics.pallet_support import SKU_A, PalletInvariants, builder_type, line_world
 from tests.intralogistics.traffic_support import FullReplay
 

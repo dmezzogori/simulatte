@@ -1,11 +1,13 @@
 """``simulatte workers``: check_worker and setup_worker against a fake ``ssh`` on PATH; the real one is never run."""
 
+from __future__ import annotations
+
 import json
 import os
-from pathlib import Path
 import shlex
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 

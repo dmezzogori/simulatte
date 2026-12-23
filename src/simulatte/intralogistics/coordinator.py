@@ -21,6 +21,7 @@ from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.environment import deferrable
 from simulatte.events import Deltas
 from simulatte.failures import Diagnosis, fail
+from simulatte.intralogistics import travel
 from simulatte.intralogistics.agv import AGV, AGVState
 from simulatte.intralogistics.control import (
     Assign,
@@ -37,7 +38,6 @@ from simulatte.intralogistics.control import (
     coordinator_of,
 )
 from simulatte.intralogistics.events import DecisionApplied, RequestClosed, RequestOpened
-from simulatte.intralogistics import travel
 from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.mission import Mission
 from simulatte.intralogistics.pallet import Holder, Pallet, Position, live_pallets

@@ -22,11 +22,11 @@ from simulatte.intralogistics.events import (
     PalletMoved,
     PositionReleased,
     ServiceEnded,
+    ServicePhase,
+    ServiceStarted,
     TrafficReleased,
     TrafficWaitEnded,
     TrafficWaitStarted,
-    ServicePhase,
-    ServiceStarted,
 )
 from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node

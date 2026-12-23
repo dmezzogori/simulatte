@@ -10,7 +10,6 @@ import pytest
 from simulatte.environment import Environment
 from simulatte.intralogistics.events import ChargingStarted
 from simulatte.intralogistics.sku import SKU
-
 from tests.intralogistics.test_collectors import _declare_lines, _roles
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -169,8 +168,7 @@ class TestImportSurface:
         assert FleetKPIs is not None
 
     def test_builder_export(self) -> None:
-        from simulatte.intralogistics import SimpleSystem, build_simple_system
-        from simulatte.intralogistics import builders
+        from simulatte.intralogistics import SimpleSystem, build_simple_system, builders
 
         assert build_simple_system is builders.build_simple_system
         assert SimpleSystem is builders.SimpleSystem

@@ -1,7 +1,11 @@
+from __future__ import annotations
+
 import json
 from typing import Any
+
 import pytest
-from simulatte.layout import Address, GraphRef, NodeRef, PortRef, ValueRef, LayoutNotReady
+
+from simulatte.layout import Address, GraphRef, LayoutNotReady, NodeRef, PortRef, ValueRef
 
 
 def test_owner_identity_and_wire_addresses():

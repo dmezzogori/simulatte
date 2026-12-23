@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from simulatte.events import DomainEvent
+from simulatte.intralogistics.agv import AGV
 from simulatte.intralogistics.events import (
     AgvMoveEnded,
     AgvMoveStarted,
@@ -38,7 +39,6 @@ from simulatte.intralogistics.events import (
     TrafficReserved,
     TrafficWaitStarted,
 )
-from simulatte.intralogistics.agv import AGV
 from simulatte.intralogistics.pallet import Position, live_pallets
 from simulatte.intralogistics.plant.builder import Plant, build_plant, plant_environment
 from simulatte.intralogistics.plant.config import (
@@ -47,13 +47,6 @@ from simulatte.intralogistics.plant.config import (
 )
 from simulatte.intralogistics.plant.control import AREA_ASSIGNMENT_TRIGGERS, AssignArea, PlantController
 from simulatte.intralogistics.plant.demand import DemandContext, Order
-from simulatte.intralogistics.plant.exact import exact
-from simulatte.intralogistics.plant.scenarios import FixedComposer as FixedComposer
-from simulatte.intralogistics.plant.scenarios import sr01_config as sr01_config
-from simulatte.intralogistics.plant.scenarios import sr02_config as sr02_config
-from simulatte.intralogistics.plant.scenarios import sr03a_config as sr03a_config
-from simulatte.intralogistics.plant.scenarios import sr03b_config as sr03b_config
-from simulatte.intralogistics.plant.scenarios import sr04_config as sr04_config
 from simulatte.intralogistics.plant.events import (
     AreaFreed,
     CommitmentMade,
@@ -61,6 +54,13 @@ from simulatte.intralogistics.plant.events import (
     OrderAssigned,
     TruckAdmitted,
 )
+from simulatte.intralogistics.plant.exact import exact
+from simulatte.intralogistics.plant.scenarios import FixedComposer as FixedComposer
+from simulatte.intralogistics.plant.scenarios import sr01_config as sr01_config
+from simulatte.intralogistics.plant.scenarios import sr02_config as sr02_config
+from simulatte.intralogistics.plant.scenarios import sr03a_config as sr03a_config
+from simulatte.intralogistics.plant.scenarios import sr03b_config as sr03b_config
+from simulatte.intralogistics.plant.scenarios import sr04_config as sr04_config
 from simulatte.intralogistics.routing import ShortestDistanceRouter
 from simulatte.intralogistics.traffic_policy import WaitOnly
 from tests.intralogistics.pallet_support import PalletInvariants

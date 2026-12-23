@@ -16,7 +16,6 @@ from .refs import Address
 from .topology import predecessors_of, reached, strong_components
 from .types import Direction, LayoutLimits, Point
 
-
 if TYPE_CHECKING:
     from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
     from simulatte.intralogistics.network import Zone

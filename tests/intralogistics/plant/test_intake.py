@@ -421,10 +421,9 @@ def test_the_plant_invariants_hold_through_lane_traffic() -> None:
     truck departs with its pallet. The invariants and their lane checks hold after every event, and ``LaneCounts``
     counts that wait as the one wait for a row."""
     from simulatte.intralogistics.dock import Truck
+    from simulatte.intralogistics.fleet import MissionRules
     from simulatte.intralogistics.pallet import create_pallet
     from simulatte.intralogistics.policies import NearestParking
-
-    from simulatte.intralogistics.fleet import MissionRules
 
     plant = plant_of(fixed_demand([]), rest=NearestParking())
     for fleet in plant.fleets.values():  # the missions scripted here test the invariants, not the plant's rules

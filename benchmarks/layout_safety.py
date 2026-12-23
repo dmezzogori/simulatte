@@ -38,14 +38,14 @@ exit status to 1 as any run does."""
 from __future__ import annotations
 
 import argparse
-from collections import Counter, defaultdict
-from concurrent.futures import ProcessPoolExecutor
 import os
-from pathlib import Path
 import signal
 import sys
 import time
 import traceback
+from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]

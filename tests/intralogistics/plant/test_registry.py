@@ -20,12 +20,15 @@ from typing import Any
 
 import pytest
 
+from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.plant import (
     REFERENCE_POLICIES,
+    TRACE_FILE,
     AssignAtRelease,
     AssignAtRetrievalStart,
     BatteryWarning,
     ByAssignmentNearestVehicle,
+    DemandTrace,
     FarthestPallet,
     FifoPallet,
     NearestPallet,
@@ -35,15 +38,12 @@ from simulatte.intralogistics.plant import (
     RandomFreeSlot,
     RandomNearestSlot,
     RandomPallet,
-    TRACE_FILE,
-    DemandTrace,
     build_plant,
     builtin_demand,
     plant_controller,
     plant_environment,
     policy,
 )
-from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.plant.config import Dist
 from simulatte.intralogistics.policies import EnergyAware, NearestParking, StayInPlace, ThresholdThenFull
 from simulatte.intralogistics.routing import CongestionAwareRouter, FastestRouter, ShortestDistanceRouter

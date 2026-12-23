@@ -26,8 +26,8 @@ from simulatte.intralogistics.control import Controller
 from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.events import (
     AgvMoveEnded,
-    AgvRouted,
     AgvMoveStarted,
+    AgvRouted,
     MissionConcluded,
     TrafficDeadlock,
     TrafficWaitEnded,

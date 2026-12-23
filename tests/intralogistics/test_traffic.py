@@ -10,9 +10,8 @@ from simulatte._wire import freeze
 from simulatte.environment import Environment
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
 from simulatte.intralogistics.graph import Node
-from simulatte.intralogistics.speed import TrapezoidalProfile
-from simulatte.layout import NodeRef
 from simulatte.intralogistics.network import Claim
+from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.traffic import (
     ClaimRequest,
     Disposition,
@@ -24,6 +23,7 @@ from simulatte.intralogistics.traffic import (
     TrafficView,
     WaitHooks,
 )
+from simulatte.layout import NodeRef
 from tests.intralogistics.traffic_support import line
 
 

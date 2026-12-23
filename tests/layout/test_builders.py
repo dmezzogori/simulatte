@@ -7,11 +7,10 @@ import pytest
 
 from simulatte import Environment, Layout
 from simulatte.intralogistics import Arc, FleetKPIs, LayoutGraph, Node
-from simulatte.intralogistics.graph import chord_length
 from simulatte.intralogistics.builders import SimpleSystem, build_simple_system
+from simulatte.intralogistics.events import AgvMoveEnded, AgvMoveStarted, MissionStateChanged, TrafficReserved
+from simulatte.intralogistics.graph import chord_length
 from simulatte.intralogistics.mission import MissionState
-from simulatte.intralogistics.events import AgvMoveEnded, AgvMoveStarted, MissionStateChanged
-from simulatte.intralogistics.events import TrafficReserved
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.traffic import FreeFlowController
 from simulatte.layout import Connector, Explicit, Footprint, GraphRef, LayoutError, LayoutNotReady, Point, Port

@@ -5,15 +5,15 @@ The spool ends with its worker, so its files are not synced.
 
 from __future__ import annotations
 
-from collections import deque
-from dataclasses import dataclass
 import hashlib
 import math
 import os
-from pathlib import Path
 import tempfile
 import threading
 import time
+from collections import deque
+from dataclasses import dataclass
+from pathlib import Path
 
 from simulatte._wire import MAX_SAFE_INT
 from simulatte.execution.control import Control

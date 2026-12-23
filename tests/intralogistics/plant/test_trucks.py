@@ -18,8 +18,8 @@ from simulatte.events import Deltas, DomainEvent
 from simulatte.failures import RunFailure
 from simulatte.intralogistics.control import InvalidDecision, Wait
 from simulatte.intralogistics.dock import Dock, Truck
-from simulatte.intralogistics.fleet import MissionRules
 from simulatte.intralogistics.events import MissionConfirmed, PositionReserved, TruckArrived, TruckDeparted
+from simulatte.intralogistics.fleet import MissionRules
 from simulatte.intralogistics.mission import Mission
 from simulatte.intralogistics.pallet import create_pallet
 from simulatte.intralogistics.plant import (

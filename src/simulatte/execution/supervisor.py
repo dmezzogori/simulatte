@@ -5,16 +5,16 @@ from __future__ import annotations
 import errno
 import json
 import math
-from pathlib import Path
 import secrets
 import socket
 import struct
 import sys
-import threading
 import tempfile
+import threading
 import time
+from pathlib import Path
 
-from simulatte.execution.control import Control, Cancelled, AttemptTimeout
+from simulatte.execution.control import AttemptTimeout, Cancelled, Control
 from simulatte.execution.diagnostics import Diagnostics, Progress
 from simulatte.execution.durability import remove_tree
 from simulatte.execution.process import ContainedProcess
