@@ -16,33 +16,13 @@ from simulatte.builders import (
     build_slar_system,
 )
 from simulatte.environment import Environment
-from simulatte.events import DomainEvent, Event, apply_deltas
+from simulatte.events import Event
 from simulatte.job import ProductionJob
 from simulatte.policies import ContinuousRelease, ConWIP, Draco, LumsCor, PolicyDecision, Slar
 from simulatte.psp import PreShopPool, PspExited
 from simulatte.server import Server
 from simulatte.shopfloor import ShopFloor
-
-
-class ReplayChecker:
-    """Applies the deltas of every domain event and compares the result with the live registry."""
-
-    def __init__(self, env: Environment) -> None:
-        self.env = env
-        self.state: dict[str, dict[str, Any]] = {}
-        self.checked: list[str] = []
-        env.bus.subscribe(self, "*")
-
-    def __call__(self, event: DomainEvent) -> None:
-        apply_deltas(self.state, event.deltas)
-        assert self.state == self.env.entities.snapshot(), event
-        self.checked.append(event.type_name)
-
-
-def _record(env: Environment, types: Any = "*") -> list[Event]:
-    seen: list[Event] = []
-    env.bus.subscribe(seen.append, types)
-    return seen
+from tests.core.support import ReplayChecker, record
 
 
 def _decisions(seen: list[Event]) -> list[tuple[str, str, str]]:
@@ -66,7 +46,7 @@ def _job(env: Environment, server: Server, *, time: float, due: float) -> Produc
 def test_slar_postpone_events() -> None:
     env = Environment(debug=True)
     replay = ReplayChecker(env)
-    seen = _record(env)
+    seen = record(env, "*")
     sf, server, psp = _shop(env)
     Slar(shopfloor=sf, psp=psp, router=Mock(), allowance_factor=2)
 
@@ -100,7 +80,7 @@ def test_slar_release_actions() -> None:
     """Idle prevention is a plain release: psp.exited(released), never null-location."""
     env = Environment(debug=True)
     replay = ReplayChecker(env)
-    seen = _record(env)
+    seen = record(env, "*")
     sf, server, psp = _shop(env)
     Slar(shopfloor=sf, psp=psp, router=Mock(), allowance_factor=2)
 
@@ -121,7 +101,7 @@ def test_slar_release_actions() -> None:
 def test_slar_limit_policy_id_is_the_subclass_name() -> None:
     env = Environment(seed=3, debug=True)
     replay = ReplayChecker(env)
-    seen = _record(env, (PolicyDecision,))
+    seen = record(env, (PolicyDecision,))
     build_slar_limit_system(env=env, allowance_factor=2.0, wl_norm_level=6.0)
     env.run(until=150)
 
@@ -134,7 +114,7 @@ def test_slar_limit_policy_id_is_the_subclass_name() -> None:
 def test_lumscor_periodic_release_events() -> None:
     env = Environment(debug=True)
     replay = ReplayChecker(env)
-    seen = _record(env)
+    seen = record(env, "*")
     sf, server, psp = _shop(env)
     LumsCor(shopfloor=sf, psp=psp, router=Mock(), wl_norm=100.0, check_timeout=1.0, allowance_factor=2)
 
@@ -160,7 +140,7 @@ def test_lumscor_periodic_release_events() -> None:
 def test_lumscor_starvation_release_and_postpone_events() -> None:
     env = Environment(debug=True)
     replay = ReplayChecker(env)
-    seen = _record(env)
+    seen = record(env, "*")
     sf, server, psp = _shop(env)
     LumsCor(shopfloor=sf, psp=psp, router=Mock(), wl_norm=100.0, check_timeout=10_000.0, allowance_factor=2)
 
@@ -184,7 +164,7 @@ def test_lumscor_starvation_release_and_postpone_events() -> None:
     # second completes with the server idle: a release candidate starting there is released outright.
     env2 = Environment(debug=True)
     replay2 = ReplayChecker(env2)
-    seen2 = _record(env2)
+    seen2 = record(env2, "*")
     sf2, server2, psp2 = _shop(env2)
     LumsCor(shopfloor=sf2, psp=psp2, router=Mock(), wl_norm=100.0, check_timeout=10_000.0, allowance_factor=2)
     sf2.add(_job(env2, server2, time=1.0, due=10.0))
@@ -201,7 +181,7 @@ def test_lumscor_starvation_release_and_postpone_events() -> None:
 def test_draco_force_pin_event() -> None:
     env = Environment(debug=True)
     replay = ReplayChecker(env)
-    seen = _record(env)
+    seen = record(env, "*")
     sf, s1, psp = _shop(env)
     draco = Draco(
         shopfloor=sf, router=Mock(), psp=psp, wip_target=100, loop_target=5, total_impact_weights=(0.8, 0.1, 0.1)
@@ -225,7 +205,7 @@ def test_draco_force_pin_event() -> None:
 def test_draco_queue_winner_is_only_pinned() -> None:
     env = Environment(debug=True)
     replay = ReplayChecker(env)
-    seen = _record(env)
+    seen = record(env, "*")
     sf, s1, psp = _shop(env)
     # tau=1 with two floor jobs: the shop is over target, so ro^Q dominates and the queued job wins.
     draco = Draco(
@@ -250,7 +230,7 @@ def test_draco_queue_winner_is_only_pinned() -> None:
 def test_conwip_release_event() -> None:
     env = Environment(debug=True)
     replay = ReplayChecker(env)
-    seen = _record(env)
+    seen = record(env, "*")
     sf, server, psp = _shop(env)
     ConWIP(shopfloor=sf, psp=psp, wip_cap=2)
 
@@ -281,7 +261,7 @@ def test_conwip_release_event() -> None:
 def test_continuous_release_event() -> None:
     env = Environment(debug=True)
     replay = ReplayChecker(env)
-    seen = _record(env)
+    seen = record(env, "*")
     sf, server, psp = _shop(env)
     ContinuousRelease(shopfloor=sf, psp=psp, wl_norm={server: 100.0}, allowance_factor=2)
 
@@ -322,7 +302,7 @@ def test_no_release_leaves_a_null_location(build: Any) -> None:
     """Every pool exit of a built policy is a release or a postponement, so jobs are in transit, never null."""
     env = Environment(seed=11, debug=True)
     replay = ReplayChecker(env)
-    seen = _record(env, (PspExited,))
+    seen = record(env, (PspExited,))
     build(env)
     env.run(until=150)
 

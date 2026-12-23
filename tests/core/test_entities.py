@@ -23,12 +23,13 @@ from simulatte.entities import (
     presentation_of,
 )
 from simulatte.environment import Environment
-from simulatte.events import CATALOG, Deltas, Event, apply_deltas
+from simulatte.events import CATALOG, Deltas, apply_deltas
 from simulatte.job import ProductionJob
 from simulatte.psp import PreShopPool
 from simulatte.router import Router
 from simulatte.server import Server
 from simulatte.shopfloor import ShopFloor
+from tests.core.support import record
 
 
 class Widget(Entity, kind="test_widget"):
@@ -50,12 +51,6 @@ class Widget(Entity, kind="test_widget"):
 @pytest.fixture
 def env_debug() -> Environment:
     return Environment(debug=True)
-
-
-def _record(env: Environment, types: Any = "**") -> list[Event]:
-    seen: list[Event] = []
-    env.bus.subscribe(seen.append, types)
-    return seen
 
 
 def _job(env: Environment, servers: list[Server], due_date: float = 10) -> ProductionJob:
@@ -189,7 +184,7 @@ def test_created_is_only_create_owner() -> None:
     assert not env.wants(EntityCreated)
     Server(env=env, capacity=1, name="unobserved")  # nothing listens: nothing is built
 
-    seen = _record(env, "*")
+    seen = record(env, "*")
     sf = ShopFloor(env=env)
     server = Server(env=env, capacity=2, shopfloor=sf)
     psp = PreShopPool(env=env, shopfloor=sf)
@@ -383,7 +378,7 @@ def test_kind_registration_rules() -> None:
 
 
 def test_debug_lifecycle_ops_for_dynamically_registered_kind(env_debug: Environment) -> None:
-    seen = _record(env_debug)
+    seen = record(env_debug)
 
     class Gizmo(Entity, kind="test_gizmo"):  # registered after the environment exists
         state_schema: ClassVar[StateSchema] = StateSchema(
@@ -441,7 +436,7 @@ def test_debug_lifecycle_ops_for_dynamically_registered_kind(env_debug: Environm
 
 
 def test_debug_validates_production_creations(env_debug: Environment) -> None:
-    seen = _record(env_debug, "*")
+    seen = record(env_debug, "*")
     sf = ShopFloor(env=env_debug)
     server = Server(env=env_debug, capacity=1, shopfloor=sf)
     PreShopPool(env=env_debug, shopfloor=sf)
@@ -503,7 +498,7 @@ class Slim(Entity, kind="test_slim"):
 @pytest.mark.skipif(platform.python_implementation() == "PyPy", reason="every PyPy object supports weak references")
 def test_retire_is_atomic_for_kinds_without_weak_references() -> None:
     env = Environment()
-    seen = _record(env, (EntityRetired,))
+    seen = record(env, (EntityRetired,))
     slim = Slim(env)
     with pytest.raises(TypeError, match="weak references"):
         env.entities.retire(slim)
