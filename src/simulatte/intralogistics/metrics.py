@@ -47,7 +47,7 @@ from simulatte.intralogistics.events import (
     TrafficWaitStuck,
 )
 from simulatte.intralogistics.pallet import Holder
-from simulatte.kpi import KPI, Collector, TimeWeighted, _ExactSum
+from simulatte.kpi import KPI, Collector, TimeWeighted, _ExactSum, _time_weighted_kpi
 
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Mapping
@@ -259,18 +259,6 @@ class FleetTimeSeries(Collector):
 
 def _mission_kpi(name: str, unit: str, description: str) -> KPI:
     return KPI(name, unit=unit, observation="mission", cohort="completed_in_window", description=description)
-
-
-def _time_weighted_kpi(name: str, unit: str, description: str) -> KPI:
-    return KPI(
-        name,
-        unit=unit,
-        observation="time_weighted",
-        cohort="all",
-        aggregation="time_weighted_mean",
-        clip="window",
-        description=description,
-    )
 
 
 def _count_kpi(name: str, description: str, observation: str = "event") -> KPI:

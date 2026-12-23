@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 from simulatte._optional import import_optional
 from simulatte._plots import axes, steps
-from simulatte.kpi import KPI, Collector, TimeWeighted, _ExactSum
+from simulatte.kpi import KPI, Collector, TimeWeighted, _ExactSum, _time_weighted_kpi
 from simulatte.server import JobGranted, JobQueued, JobQueueLeft, JobReleased
 from simulatte.shopfloor import JobFinished, OperationCompleted, ShopFloorEntered, ShopFloorWipUpdated
 
@@ -344,18 +344,6 @@ class ServerTimeSeries(Collector):
 
 def _job_kpi(name: str, unit: str, description: str) -> KPI:
     return KPI(name, unit=unit, observation="job", cohort="completed_in_window", description=description)
-
-
-def _time_weighted_kpi(name: str, unit: str, description: str) -> KPI:
-    return KPI(
-        name,
-        unit=unit,
-        observation="time_weighted",
-        cohort="all",
-        aggregation="time_weighted_mean",
-        clip="window",
-        description=description,
-    )
 
 
 class ShopFloorKPIs(Collector):
