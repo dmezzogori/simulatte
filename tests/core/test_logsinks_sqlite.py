@@ -78,6 +78,19 @@ def test_query_with_limit_and_offset(tmp_path: Path) -> None:
     env.close()
 
 
+def test_diagnostics_of_a_recorder_are_kept_in_order(tmp_path: Path) -> None:
+    env = Environment(log_db_path=tmp_path / "test.db")
+    env.info("before")
+    env.log_db.diagnostic(0.0, "first")
+    env.log_db.diagnostic(0.0, "second")
+    env.info("after")
+
+    logs = env.log_db.query()
+    assert _messages(logs) == ["before", "first", "second", "after"]
+    assert [log.seq for log in logs[1:3]] == [-1, -1]
+    env.close()
+
+
 def test_extra_json_serialization(tmp_path: Path) -> None:
     env = Environment(log_db_path=tmp_path / "test.db")
     extra: dict[str, Any] = {"job_id": "abc123", "count": 42, "nested": {"key": "value"}, "list": [1, 2, 3]}

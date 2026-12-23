@@ -19,6 +19,7 @@ the sinks attached to it.
 
 from __future__ import annotations
 
+import itertools
 import json
 import sqlite3
 import sys
@@ -336,7 +337,8 @@ class SQLiteSink(LogSink):
     ``"log"`` for a ``log`` event (``data_json`` holds its ``extra``) or ``"domain"`` for a domain event written at
     ``DEBUG`` with `render_domain` (``data_json`` holds its payload, ``component`` the namespace of its type).
     Several environments, each with its own sink, can share one database file; :attr:`env_id` tells their rows
-    apart. Every row is committed when inserted.
+    apart. Every row is committed when inserted. The diagnostics of a trace recorder have no sequence number of their
+    own: in ``seq`` they count down from -1.
 
     Args:
         path: Database file, created if missing.
@@ -378,6 +380,7 @@ class SQLiteSink(LogSink):
         self._render_domain = render_domain
         self._lock = threading.Lock()
         self._conn: sqlite3.Connection | None = None
+        self._diagnostics = itertools.count(-1, -1)
 
     @property
     def path(self) -> Path:
@@ -412,7 +415,9 @@ class SQLiteSink(LogSink):
 
     def _write_log(self, event: LogEvent) -> None:
         extra = _dumps(dict(event.extra))
-        row = (self._env_id, event.seq, event.t, "log", event.type_name, event.level, event.component, event.message)
+        # Every diagnostic has sequence -1, and the key of the table needs one of its own for each row.
+        seq = event.seq if event.seq >= 0 else next(self._diagnostics)
+        row = (self._env_id, seq, event.t, "log", event.type_name, event.level, event.component, event.message)
         self._insert((*row, extra))
 
     def _write_domain(self, event: DomainEvent) -> None:
@@ -465,7 +470,7 @@ class SQLiteSink(LogSink):
         if until is not None:
             sql += " AND t <= ?"
             params.append(until)
-        sql += " ORDER BY t, seq"
+        sql += " ORDER BY t, rowid"
         if limit is not None:
             sql += " LIMIT ?"
             params.append(limit)
@@ -478,7 +483,7 @@ class SQLiteSink(LogSink):
         return [
             LogEvent(
                 t=row["t"],
-                seq=row["seq"],
+                seq=max(row["seq"], -1),
                 level=row["level"],
                 message=row["message"],
                 component=row["component"],
