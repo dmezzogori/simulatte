@@ -246,7 +246,7 @@ INTRALOGISTICS_REFERENCE_RUN_BLOCKS = {
     "explanation/traffic.md": 1,
     "how-to/declare-a-network.md": 4,
     "reference/decisions-and-rules.md": 1,
-    "reference/fleet-and-missions.md": 2,
+    "reference/fleet-and-missions.md": 3,
     "reference/holders.md": 1,
     "reference/layout-files.md": 3,
     "reference/network-declarations.md": 1,

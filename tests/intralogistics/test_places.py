@@ -26,6 +26,8 @@ from simulatte.intralogistics.events import (
     ChargingRequested,
     ChargingReserved,
     ChargingStarted,
+    MissionConcluded,
+    MissionConfirmed,
     MissionStarted,
     PalletMoved,
     ParkingEntered,
@@ -36,6 +38,7 @@ from simulatte.intralogistics.events import (
 )
 from simulatte.intralogistics.graph import Node
 from simulatte.intralogistics.traffic import FreeFlowController
+from simulatte.intralogistics.traffic_policy import WaitOnly
 from simulatte.intralogistics.speed import TrapezoidalProfile
 
 from tests.intralogistics.pallet_support import FleetWorld, builder_type, line_world
@@ -122,6 +125,28 @@ def test_a_place_is_reserved_occupied_and_released() -> None:
     assert freed == [(float(left.t), area)]
     idle = [time for time, trigger, subject in recorder.raised if trigger is Trigger.VEHICLE_IDLE]
     assert idle == [float(entered.t), w.env.now]  # after each move
+
+
+@pytest.mark.parametrize("controller", [None, reserving(WaitOnly())], ids=["free_flow", "reservation"])
+def test_a_mission_given_at_settle_starts_at_the_instant_the_vehicle_parks(controller: Any) -> None:
+    """The vehicle takes its place, and in the settle pass of that instant it is given a mission: it leaves at once,
+    which frees the place."""
+    w = far_line(agv_type=steady(length=0.0), controller=controller)
+    agv, area = w.agvs["vehicle-0"], w.areas["PA"]
+
+    def give_work() -> None:
+        pallet = w.source.positions[0].pallet
+        if agv in area.parked and not w.fleet.busy(agv) and pallet is not None:
+            w.fleet.assign(pallet, w.sink.positions[0], agv)
+
+    w.env.at_settle(give_work)
+    w.fleet.send(agv, area, "rest")
+    w.env.run()
+    (entered,) = w.of(ParkingEntered)
+    order = [ParkingEntered, MissionConfirmed, MissionStarted, AgvRouted, AgvMoveStarted, ParkingLeft]
+    assert [type(event) for event in w.of(*order) if event.t == entered.t] == order
+    assert (area.reserved, area.parked, area.available) == ((), (), 1)
+    assert len(w.of(MissionConcluded)) == 1 and agv.state is AGVState.IDLE
 
 
 def test_a_send_to_the_node_of_a_parking_area_is_a_send_to_the_area() -> None:
