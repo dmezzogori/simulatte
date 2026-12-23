@@ -14,6 +14,10 @@ from simulatte.execution.hashing import canonical_hash
 from simulatte.stopping import stopping_from_dict
 
 
+SLOT_NAME = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+"""An execution slot: ``interactive``, ``local-<n>`` or the name of a worker with ``-<n>``."""
+
+
 def _hash(value: str) -> None:
     if type(value) is not str or re.fullmatch("[0-9a-f]{64}", value) is None:
         raise ValueError("Expected a SHA-256 hex identity")

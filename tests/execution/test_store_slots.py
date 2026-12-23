@@ -279,6 +279,8 @@ def test_slot_names_and_workers_are_validated(tmp_path):
             "generation": remote.generation,
         }
         assert store.attempt(remote)["worker"] == "strangelove"
+        for worker in ("_gpu", "-box", ".hidden", "x" * 62):
+            store.assign(request(schema), revision, slot=f"{worker}-1", worker=worker)
         with pytest.raises(ValueError, match="worker"):
             store.assign(request(schema), revision, slot="strangelove-1")
         with pytest.raises(ValueError, match="worker"):
