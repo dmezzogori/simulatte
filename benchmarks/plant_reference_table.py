@@ -71,7 +71,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from benchmarks.bounded_runs import CUT, DONE, load_averages, run_bounded  # noqa: E402
-from benchmarks.plant_deadlock_survey import DeadlockCount, _commit, _failure  # noqa: E402
+from benchmarks.limits import positive, up_to  # noqa: E402
+from benchmarks.plant_deadlock_survey import DeadlockCount, all_kpis, failure_record, head_commit  # noqa: E402
 from simulatte.failures import RunFailure  # noqa: E402
 from simulatte.intralogistics.events import TrafficDeadlock  # noqa: E402
 from simulatte.intralogistics.plant import (  # noqa: E402
@@ -224,13 +225,8 @@ def _plant_run(spec: RunSpec, row: dict[str, Any]) -> None:
         plant.run()
         row["outcome"] = "completed"
     except RunFailure as failure:
-        nodes = {
-            agv.id: (None if agv.current_node is None else agv.current_node.id)
-            for fleet in plant.fleets.values()
-            for agv in fleet.vehicles
-        }
         row["outcome"] = failure.kind
-        row["failure"] = _failure(failure, nodes)
+        row["failure"] = failure_record(failure, plant)
     except StepLimit:
         row["outcome"] = "step_cap"
     row["end"] = float(env.now)
@@ -238,11 +234,7 @@ def _plant_run(spec: RunSpec, row: dict[str, Any]) -> None:
     row["deadlocks_resolved"] = deadlocks.resolved
     row["deadlocks_unresolved"] = deadlocks.unresolved
     row["demand_trace"] = plant.demand_trace.sha256
-    kpis: dict[str, float] = dict(collectors.plant.scalars())
-    for group in (collectors.fleets, collectors.traffic):
-        for collector in group.values():
-            kpis |= collector.scalars()
-    row["kpis"] = kpis
+    kpis = row["kpis"] = all_kpis(collectors)
     if row["outcome"] == "completed":
         if stood_still(kpis):
             row["outcome"] = "stood_still"
@@ -482,20 +474,6 @@ def problems(rows: Sequence[Mapping[str, Any]]) -> list[str]:
 # The command line
 
 
-def _jobs(text: str) -> int:
-    value = int(text)
-    if not 1 <= value <= MAX_JOBS:
-        raise argparse.ArgumentTypeError(f"1 to {MAX_JOBS} worker processes, got {text}")
-    return value
-
-
-def _positive(text: str) -> float:
-    value = float(text)
-    if not value > 0:
-        raise argparse.ArgumentTypeError(f"a positive number, got {text}")
-    return value
-
-
 def parser() -> argparse.ArgumentParser:
     found = argparse.ArgumentParser(
         description="The measured results of the reference plants with the named policies on fixed seeds, as Markdown.",
@@ -520,7 +498,7 @@ def parser() -> argparse.ArgumentParser:
     )
     found.add_argument(
         "--load-observation",
-        type=_positive,
+        type=positive,
         default=LOAD_OBSERVATION,
         help=f"the load plant's observation window in seconds (default {LOAD_OBSERVATION:.0f}; the configuration's own "
         "is 2592000)",
@@ -531,8 +509,10 @@ def parser() -> argparse.ArgumentParser:
         help="run with point vehicles that pass at no cost (the overrides POINT_VEHICLES) instead of the reference "
         "plants' vehicles with a body and a passing speed",
     )
-    found.add_argument("--jobs", type=_jobs, default=MAX_JOBS, help=f"worker processes, 1 to {MAX_JOBS} (default 3)")
-    found.add_argument("--limit", type=_positive, default=LIMIT, help="wall-clock seconds a run may take (default 900)")
+    found.add_argument(
+        "--jobs", type=up_to(MAX_JOBS), default=MAX_JOBS, help=f"worker processes, 1 to {MAX_JOBS} (default 3)"
+    )
+    found.add_argument("--limit", type=positive, default=LIMIT, help="wall-clock seconds a run may take (default 900)")
     found.add_argument("--steps", type=int, default=STEPS, help="SimPy steps a run may take")
     found.add_argument("--log-level", default="ERROR", help="the environments' log level (default ERROR)")
     found.add_argument("--out", type=Path, help="write the table to this file (replaced) as well as to standard output")
@@ -570,7 +550,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     specs = specs_of(args)
     started = time.perf_counter()
-    commit = _commit()
+    commit = head_commit()
     _say(
         f"{len(specs)} runs, jobs {args.jobs}, a fresh process per run; commit {commit}; "
         f"{'point vehicles' if args.point_vehicles else 'vehicles with a body'}; {_uptime()}"

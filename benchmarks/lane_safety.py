@@ -45,7 +45,6 @@ from __future__ import annotations
 import argparse
 import os
 import re
-import signal
 import sys
 import time
 import traceback
@@ -58,6 +57,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from benchmarks.limits import Cut, positive, wall_clock  # noqa: E402
 from tests.intralogistics.lane_worlds import (  # noqa: E402
     AISLES,
     FEATURES,
@@ -73,14 +73,6 @@ from tests.intralogistics.lane_worlds import (  # noqa: E402
 POLICIES = ("wait_only", "standard")
 
 
-class _Timeout(Exception):
-    pass
-
-
-def _alarm(signum: int, frame: Any) -> None:
-    raise _Timeout
-
-
 EXPECTED = frozenset({"deadlock"})
 """The failure kinds that are outcomes of these worlds."""
 IDLE = 300.0
@@ -88,19 +80,14 @@ IDLE = 300.0
 
 
 def _run(spec: Any, policy: str, limit: float) -> LaneRunRecord | tuple[str, str]:
-    """The record of one run, or ``(kind, text)`` when it raised or did not return within `limit` seconds; the
-    previous ``SIGALRM`` handler is put back."""
-    previous = signal.signal(signal.SIGALRM, _alarm)
-    signal.setitimer(signal.ITIMER_REAL, limit)
+    """The record of one run, or ``(kind, text)`` when it raised or did not return within `limit` seconds."""
     try:
-        return run_lane_world(spec, policy=policy)  # type: ignore[arg-type]
-    except _Timeout:
+        with wall_clock(limit):
+            return run_lane_world(spec, policy=policy)  # type: ignore[arg-type]
+    except Cut:
         return "did not return", f"no return within {limit:g} s"
     except Exception as exc:
         return "raised", "".join(traceback.format_exception_only(exc)).strip()
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, previous)
 
 
 def world(seed: int, limit: float, features: bool = True) -> list[dict[str, Any]]:
@@ -118,13 +105,6 @@ def world(seed: int, limit: float, features: bool = True) -> list[dict[str, Any]
     return rows
 
 
-def _limit(text: str) -> float:
-    value = float(text)
-    if not value > 0:
-        raise argparse.ArgumentTypeError("the wall-clock limit must be positive: 0 would remove the bound")
-    return value
-
-
 def _seeds(rows: list[dict[str, Any]]) -> str:
     return ", ".join(str(row["seed"]) for row in rows) or "none"
 
@@ -137,7 +117,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--first", type=int, default=9_940_000, help="the first seed")
     parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2), help="worker processes")
     parser.add_argument("--no-features", action="store_true", help="draw none of the four features of the worlds")
-    parser.add_argument("--limit", type=_limit, default=600.0, help="wall-clock seconds allowed to each run (positive)")
+    parser.add_argument(
+        "--limit", type=positive, default=600.0, help="wall-clock seconds allowed to each run (positive)"
+    )
     args = parser.parse_args(argv)
     seeds = range(args.first, args.first + args.worlds)
     started = time.perf_counter()

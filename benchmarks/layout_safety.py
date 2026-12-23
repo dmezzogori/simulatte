@@ -39,7 +39,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import signal
 import sys
 import time
 import traceback
@@ -52,6 +51,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from benchmarks.limits import Cut, positive, wall_clock  # noqa: E402
 from simulatte.failures import FAILURE_KINDS  # noqa: E402
 from tests.intralogistics.random_worlds import (  # noqa: E402
     CONTROLLERS,
@@ -74,29 +74,18 @@ EXPECTED = frozenset({"deadlock"})
 """The failure kinds that are outcomes of these worlds; ``battery_depleted`` is one only in the undersized worlds."""
 
 
-class _Timeout(Exception):
-    pass
-
-
-def _alarm(signum: int, frame: Any) -> None:
-    raise _Timeout
-
-
 def _run(spec: Any, router: str, controller: str, limit: float, policy: Any = None) -> RunRecord | tuple[str, str]:
     """The record of one run, or ``(kind, text)`` when it raised or did not return within `limit` seconds; `policy`
     replaces the world's drawn traffic policy when given."""
-    signal.signal(signal.SIGALRM, _alarm)
-    signal.setitimer(signal.ITIMER_REAL, limit)
     try:
-        if policy is None:
-            return run_world(spec, router=router, controller=controller)  # type: ignore[arg-type]
-        return run_world(spec, router=router, controller=controller, policy=policy)  # type: ignore[arg-type]
-    except _Timeout:
+        with wall_clock(limit):
+            if policy is None:
+                return run_world(spec, router=router, controller=controller)  # type: ignore[arg-type]
+            return run_world(spec, router=router, controller=controller, policy=policy)  # type: ignore[arg-type]
+    except Cut:
         return "did not return", f"no return within {limit:g} s"
     except Exception as exc:
         return "raised", "".join(traceback.format_exception_only(exc)).strip()
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
 
 
 def world(seed: int, limit: float) -> list[dict[str, Any]]:
@@ -174,20 +163,15 @@ def _group(label: str, rows: list[dict[str, Any]]) -> str:
     return f"  {label} {len(chosen)}: {shown}; failed: {failed_kinds}"
 
 
-def _limit(text: str) -> float:
-    value = float(text)
-    if not value > 0:
-        raise argparse.ArgumentTypeError("the wall-clock limit must be positive: 0 would remove the bound")
-    return value
-
-
 def main(argv: list[str] | None = None) -> int:
     """Run the check; the exit status is 1 on an exception, a run that did not return or a violation."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--worlds", type=int, default=1000)
     parser.add_argument("--first", type=int, default=100_000, help="the first seed")
     parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2), help="worker processes")
-    parser.add_argument("--limit", type=_limit, default=120.0, help="wall-clock seconds allowed to each run (positive)")
+    parser.add_argument(
+        "--limit", type=positive, default=120.0, help="wall-clock seconds allowed to each run (positive)"
+    )
     args = parser.parse_args(argv)
     seeds = range(args.first, args.first + args.worlds)
     started = time.perf_counter()
