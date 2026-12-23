@@ -751,6 +751,11 @@ it after the run starts.
 vehicles' nodes: call `env.activate()` first. `coordinator.request(...)` before
 activation is fine.
 
+**Fleet commands from a subscriber.** A subscriber of `env.bus` only observes: a
+command called from one raises `RuntimeError` and changes nothing. To act on an
+event, give the command from `env.at_settle(callback)`, which runs after the last
+event of each instant, or from a process, or leave the decision to a slot.
+
 **No rest slot with charging.** A charged vehicle keeps its station's place and
 takes no mission until it leaves the node; without a rest slot it stays. Give the
 controller a rest slot (`StayInPlace` or `NearestParking`).

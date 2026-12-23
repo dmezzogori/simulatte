@@ -52,6 +52,10 @@ Fleet(
 A command validates completely before it changes anything. It applies completely, or raises
 `InvalidDecision` with a rule name and changes nothing.
 
+A subscriber of the event bus cannot give a command, since it
+[only observes](../../observe/events-and-kpis.md#listen-to-events): the command raises `RuntimeError` before any
+other check and changes nothing. To act on an event, see [Commands after an event](#commands-after-an-event).
+
 | Command | Effect |
 |---|---|
 | `assign(pallet, destination, agv, after=None)` | confirms a mission and returns it |
@@ -195,6 +199,66 @@ picking_up confirmed
 mission_started: mission-0 is picking_up, not confirmed
 mission-0 dropped off at 19.0, mission-1 at 50.0
 2 pallets in Dock and 1 in Store
+```
+
+### Commands after an event
+
+Give a command that answers an event from a callback of `env.at_settle(callback)`. The callback runs after the last
+event of each instant, so the command still applies at the instant of the event. It may run more than once at an
+instant: decide from the state of the model whether there is anything to do. A process may give commands too. With a
+coordinator, a [decision slot](decisions-and-rules.md#the-controller-and-its-slots) can take the decision instead.
+
+The program below gives a vehicle a mission as soon as it has parked:
+
+```python { .run }
+from simulatte import Environment
+from simulatte.intralogistics import (
+    AGV,
+    AGVType,
+    Arc,
+    Buffer,
+    Fleet,
+    LayoutGraph,
+    Node,
+    ParkingArea,
+    SKU,
+    TrapezoidalProfile,
+)
+from simulatte.intralogistics.events import MissionStarted, ParkingEntered, ParkingLeft
+from simulatte.layout import Explicit
+
+with Environment(seed=7) as env:
+    a, b = Node("A", 0, 0), Node("B", 20, 0)
+    env.layout.set_network(Explicit(LayoutGraph([a, b], [Arc(a, b)])))
+    box = SKU("box", weight=10.0, volume=0.1)
+    store = Buffer(env=env, name="Store", node=env.layout.node("A"), capacity=1, initial={box: 1})
+    dock = Buffer(env=env, name="Dock", node=env.layout.node("B"), capacity=1)
+    park = ParkingArea(env=env, name="Park", node=env.layout.node("B"), capacity=1)
+    cart = AGVType(
+        name="cart",
+        speed_profile=TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0),
+        battery_capacity=None,
+    )
+    agv = AGV(env=env, agv_type=cart, initial_node=env.layout.node("A"))
+    fleet = Fleet(env=env, graph=env.layout.graph(), vehicles=[agv], parking_areas=[park])
+    env.activate()
+
+    def work_for_a_parked_vehicle():
+        if agv in park.parked and not fleet.busy(agv) and store.pallets():
+            fleet.assign(store.pallets()[0], dock.positions[0], agv)
+
+    env.at_settle(work_for_a_parked_vehicle)
+    env.bus.subscribe(lambda e: print(f"{e.t:5.1f}  {e.type_name}"), (ParkingEntered, MissionStarted, ParkingLeft))
+    fleet.send(agv, park, "rest")
+    env.run()
+    print(len(dock.pallets()), "pallet in", dock.id)
+```
+
+```text
+ 12.0  parking.entered
+ 12.0  mission.started
+ 12.0  parking.left
+1 pallet in Dock
 ```
 
 ## Missions

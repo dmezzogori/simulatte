@@ -158,7 +158,8 @@ class Fleet(Entity, kind="fleet"):
 
     The fleet takes no decision: it never chooses a vehicle, a charger, a parking area, a position or a moment. Its
     commands, :meth:`assign`, :meth:`revoke`, :meth:`replace_pallet`, :meth:`send` and :meth:`charge`, may be called by
-    any code at any time. Each one either applies completely or raises
+    any code at any time, except by a subscriber of the event bus, which only observes: they raise ``RuntimeError``
+    there. Each one either applies completely or raises
     :class:`~simulatte.intralogistics.control.InvalidDecision` with the rule it breaks, having changed nothing.
 
     The fleet sets ``agv.fleet`` of each vehicle (``fleet.agv_added``) and places it with the traffic controller at
@@ -453,6 +454,7 @@ class Fleet(Entity, kind="fleet"):
             The confirmed mission.
 
         Raises:
+            RuntimeError: With nothing changed: a subscriber of the event bus gave the command.
             InvalidDecision: With nothing changed, for the first rule broken, checked in this order:
                 ``unknown_vehicle``; ``pallet_not_at_position``; ``pallet_taken`` (the pallet has an exit reservation);
                 ``same_position``; ``holder_retired``; ``destination_not_free``; ``incompatible`` (the type's
@@ -530,6 +532,7 @@ class Fleet(Entity, kind="fleet"):
             mission: A confirmed mission of the fleet.
 
         Raises:
+            RuntimeError: With nothing changed: a subscriber of the event bus gave the command.
             InvalidDecision: With nothing changed, for the first rule broken, checked in this order:
                 ``unknown_mission``; ``mission_started``; a rule of ``rules.check_revoke``; ``unreachable`` (a mission
                 that follows it would have no route from the start it would get; the rule names the follower).
@@ -575,6 +578,7 @@ class Fleet(Entity, kind="fleet"):
             pallet: The pallet it moves instead, at a position.
 
         Raises:
+            RuntimeError: With nothing changed: a subscriber of the event bus gave the command.
             InvalidDecision: With nothing changed, for the first rule broken, checked in this order:
                 ``unknown_mission``; ``mission_started``; the pallet's rules of :meth:`assign` (its position, its exit,
                 the destination, ``incompatible``, its holder's ``check_reachable``); a rule of ``rules.check_replace``;
@@ -609,6 +613,7 @@ class Fleet(Entity, kind="fleet"):
             purpose: ``"rest"``, ``"make_way"`` or ``"charging"``.
 
         Raises:
+            RuntimeError: With nothing changed: a subscriber of the event bus gave the command.
             InvalidDecision: With nothing changed, for the first rule broken, checked in this order:
                 ``unknown_vehicle``; ``vehicle_busy`` (the vehicle is busy, moving or has a queue; a vehicle standing
                 still in ``CHARGING_WAIT`` with a charge may be sent to rest or out of the way, and one standing out the
@@ -673,6 +678,7 @@ class Fleet(Entity, kind="fleet"):
             until: The level to charge to, as a share of the capacity, ``0 < until <= 1``.
 
         Raises:
+            RuntimeError: With nothing changed: a subscriber of the event bus gave the command.
             InvalidDecision: With nothing changed, for the first rule broken, checked in this order:
                 ``unknown_vehicle``; ``no_battery``; ``vehicle_busy`` (busy and not moving); ``vehicle_charging``;
                 ``unknown_station``; ``invalid_level``; ``level_reached`` (the level is not below ``until * capacity``);
@@ -722,11 +728,23 @@ class Fleet(Entity, kind="fleet"):
 
     # Validation
 
+    # Every command starts with _check_vehicle or _check_mission, and each of these starts with _check_caller.
+    def _check_caller(self) -> None:
+        """Refuse a command that a subscriber gives. Its events could not be emitted while the bus delivers another, so
+        it would stop half applied as soon as anybody listened to them."""
+        if self.env.bus.delivering:
+            raise RuntimeError(
+                f"{self.id}: a subscriber only observes and cannot give a fleet command; give it from a callback of "
+                "env.at_settle, which runs at the end of the instant"
+            )
+
     def _check_vehicle(self, agv: AGV) -> None:
+        self._check_caller()
         if agv.fleet is not self or agv not in self.vehicles:
             raise InvalidDecision("unknown_vehicle", f"{agv.id} is not a vehicle of {self.id}")
 
     def _check_mission(self, mission: Mission) -> None:
+        self._check_caller()
         if mission.fleet is not self:
             raise InvalidDecision("unknown_mission", f"{mission.id} is not a mission of {self.id}")
         if mission.state is not MissionState.CONFIRMED:

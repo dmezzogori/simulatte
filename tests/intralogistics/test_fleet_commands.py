@@ -18,6 +18,7 @@ from simulatte.intralogistics.events import (
     AgvMoveStarted,
     MissionConfirmed,
     MissionRevoked,
+    ParkingEntered,
     ParkingLeft,
     PositionReleased,
     PositionReserved,
@@ -27,6 +28,7 @@ from simulatte.intralogistics.graph import LayoutGraph, Node
 from simulatte.intralogistics.mission import Mission, MissionState
 from simulatte.intralogistics.pallet import Operation, Pallet, Position, PositionState, remove_pallet
 from simulatte.intralogistics.parking import ParkingArea
+from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.sku import SKU
 from simulatte.layout import Explicit
 
@@ -379,6 +381,63 @@ def test_a_failed_check_changes_nothing(case: Case) -> None:
     assert state(w) == before and len(w.replay.events) == emitted
     w.env.run(until=200.0)
     assert w.invariants.checked > 0
+
+
+COMMANDS: dict[str, Callable[[FleetWorld, Mission], object]] = {
+    "assign": lambda w, _: w.fleet.assign(pallet(w, 2), dest(w, "SINK2"), w.agvs[v0]),
+    "revoke": lambda w, queued: w.fleet.revoke(queued),
+    "replace_pallet": lambda w, queued: w.fleet.replace_pallet(queued, pallet(w, 2)),
+    "send": lambda w, _: w.fleet.send(w.agvs[v0], w.nodes["X"], "rest"),
+    "charge": lambda w, _: w.fleet.charge(w.agvs[v0], w.stations["CS"]),
+}
+"""Each command, given when ``vehicle-0`` parks and ``vehicle-1`` has a mission queued. Every one but ``send``, which
+would find the vehicle busy, breaks no rule there."""
+
+
+@pytest.mark.parametrize("digest", [False, True], ids=["unheard", "digest"])
+@pytest.mark.parametrize(
+    "controller",
+    [None, lambda env, graph: ReservationController(env=env, graph=graph)],
+    ids=["free_flow", "reservation"],
+)
+@pytest.mark.parametrize("command", COMMANDS)
+def test_a_command_from_a_subscriber_is_refused_and_changes_nothing(
+    command: str, controller: Any, digest: bool
+) -> None:
+    """Refused before any other check, also when nobody listens to the events of the command; the state, the
+    reservations and the queues are as before, and the vehicles finish what they had."""
+    w = line_world(
+        vehicles={v0: "N2", v1: "N1"},
+        agv_type=builder_type(length=0.0),
+        levels={v0: 50.0},
+        sides=[("X", 5.0, 5.0, "N1"), ("P", 15.0, 5.0, "N3"), ("C", 0.0, 5.0, "WH_A_OUT")],
+        holders=lambda env, ref: {"SINK2": Buffer(env=env, name="SINK2", node=ref("X"), capacity=1, sink=True)},
+        areas={"PA": ("P", 1)},
+        stations={"CS": ("C", 1)},
+        controller=controller,
+        source_capacity=3,
+        activate=False,
+        observed=False,
+    )
+    if digest:
+        w.env.enable_digest()
+    w.env.activate()
+    first = w.fleet.assign(pallet(w, 0), dest(w, "WH-B"), w.agvs[v1])
+    second = w.fleet.assign(pallet(w, 1), dest(w, "WH-B", 1), w.agvs[v1], after=first)
+    unchanged: list[bool] = []
+
+    def react(event: ParkingEntered) -> None:
+        before = state(w)
+        with pytest.raises(RuntimeError, match=r"a subscriber only observes.*env\.at_settle"):
+            COMMANDS[command](w, second)
+        unchanged.append(state(w) == before)
+
+    w.env.bus.subscribe(react, (ParkingEntered,))
+    w.fleet.send(w.agvs[v0], w.areas["PA"], "rest")
+    w.env.run()
+    assert unchanged == [True]
+    assert w.areas["PA"].parked == (w.agvs[v0],) and w.stations["CS"].available == 1
+    assert first.state is second.state is MissionState.CONCLUDED
 
 
 def test_the_error_keeps_its_rule_and_slot_through_a_copy() -> None:
