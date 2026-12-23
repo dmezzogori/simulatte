@@ -99,7 +99,6 @@ import multiprocessing
 import os
 import platform
 import random
-import signal
 import statistics
 import subprocess
 import sys
@@ -116,6 +115,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from benchmarks.limits import Cut, positive, up_to, wall_clock  # noqa: E402
 from simulatte.failures import RunFailure  # noqa: E402
 from simulatte.intralogistics.events import TrafficDeadlock  # noqa: E402
 from simulatte.intralogistics.plant import (  # noqa: E402
@@ -524,15 +524,6 @@ FAMILIES: dict[str, Family] = {
 # One run
 
 
-class _Cut(BaseException):
-    """The wall-clock limit of a run ran out; a ``BaseException``, so that no ``except Exception`` of the code it
-    interrupts catches it."""
-
-
-def _alarm(signum: int, frame: Any) -> None:
-    raise _Cut
-
-
 def line_waits(plant: Plant, kpis: Mapping[str, float], window: float) -> tuple[dict[str, float], dict[str, float]]:
     """The time the production lines wait for a pick-up, read from ``PlantKPIs``: by the id of each line's
     stand, the time a finished pallet stood on it waiting for its A pick-up within the observation window (the share
@@ -581,14 +572,25 @@ def _swap_run(spec: RunSpec) -> dict[str, Any]:
     }
     if result.failure is not None:
         row["outcome"] = result.failure.kind
-        row["failure"] = _failure(result.failure, {})
+        row["failure"] = failure_record(result.failure)
     else:
         row["outcome"] = "completed"
     return row
 
 
-def _failure(failure: RunFailure, nodes: Mapping[str, str | None]) -> dict[str, Any]:
+def all_kpis(collectors: Any) -> dict[str, float]:
+    """The scalars of all collectors that ``plant.attach_kpis()`` attached."""
+    kpis: dict[str, float] = dict(collectors.plant.scalars())
+    for collector in (*collectors.fleets.values(), *collectors.traffic.values()):
+        kpis |= collector.scalars()
+    return kpis
+
+
+def failure_record(failure: RunFailure, plant: Plant | None = None) -> dict[str, Any]:
+    """`failure` as a dictionary, with the node of each of its vehicles when `plant` is given."""
     diagnosis = failure.diagnosis
+    vehicles = () if plant is None else (agv for fleet in plant.fleets.values() for agv in fleet.vehicles)
+    nodes = {agv.id: None if agv.current_node is None else agv.current_node.id for agv in vehicles}
     found: dict[str, Any] = {
         "kind": failure.kind,
         "time": float(diagnosis.time),
@@ -649,13 +651,8 @@ def _plant_run(spec: RunSpec, family: Family) -> dict[str, Any]:
         row["steps"] = run()
         row["outcome"] = "completed"
     except RunFailure as failure:
-        nodes = {
-            agv.id: (None if agv.current_node is None else agv.current_node.id)
-            for fleet in plant.fleets.values()
-            for agv in fleet.vehicles
-        }
         row["outcome"] = failure.kind
-        row["failure"] = _failure(failure, nodes)
+        row["failure"] = failure_record(failure, plant)
     except StepLimit:
         row["outcome"] = "step_cap"
     finally:
@@ -669,11 +666,7 @@ def _plant_run(spec: RunSpec, family: Family) -> dict[str, Any]:
         row["demand_trace"] = plant.demand_trace.sha256
     except Exception:  # a plant that recorded no demand trace
         row["demand_trace"] = None
-    kpis: dict[str, float] = dict(collectors.plant.scalars())
-    for group in (collectors.fleets, collectors.traffic):
-        for collector in group.values():
-            kpis |= collector.scalars()
-    row["kpis"] = kpis
+    kpis = row["kpis"] = all_kpis(collectors)
     if row["outcome"] == "completed":
         row["standstill"] = standstill(kpis)
         if any(row["standstill"].values()):
@@ -698,21 +691,15 @@ def run_one(spec: RunSpec) -> dict[str, Any]:
     row["horizon"] = family.horizon
     row["step_cap"] = None if family.steps == NO_CAP else family.steps
     row["interpreter"] = f"{platform.python_implementation()} {platform.python_version()} {sys.platform}"
-    previous = signal.signal(signal.SIGALRM, _alarm)
-    timer = signal.setitimer(signal.ITIMER_REAL, spec.limit)
     started = time.perf_counter()
     try:
-        row |= _swap_run(spec) if spec.family == "swap" else _plant_run(spec, family)
-    except _Cut:
+        with wall_clock(spec.limit):
+            row |= _swap_run(spec) if spec.family == "swap" else _plant_run(spec, family)
+    except Cut:
         row["outcome"] = "cut"
     except Exception as exc:
         row["outcome"] = "raised"
         row["raised"] = "".join(traceback.format_exception(exc)).strip()[-4000:]
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, previous)
-        if timer[0] > 0:  # the caller's timer, less the time this run took (at once if it ran out meanwhile)
-            signal.setitimer(signal.ITIMER_REAL, max(timer[0] - (time.perf_counter() - started), 1e-6), timer[1])
     row["wall"] = time.perf_counter() - started
     return row
 
@@ -888,20 +875,6 @@ def _range(text: str) -> list[int]:
     return [int(text)]
 
 
-def _jobs(text: str) -> int:
-    value = int(text)
-    if not 1 <= value <= MAX_JOBS:
-        raise argparse.ArgumentTypeError(f"1 to {MAX_JOBS} worker processes, got {text}")
-    return value
-
-
-def _positive(text: str) -> float:
-    value = float(text)
-    if not value > 0:
-        raise argparse.ArgumentTypeError(f"a positive number of seconds, got {text}")
-    return value
-
-
 def specs_of(args: argparse.Namespace) -> list[RunSpec]:
     """The runs the arguments ask for, in order."""
     common = {
@@ -959,7 +932,7 @@ def specs_of(args: argparse.Namespace) -> list[RunSpec]:
     return found
 
 
-def _commit() -> str | None:
+def head_commit() -> str | None:
     """The repository's ``HEAD`` at the start of the batch, with ``+dirty`` when the working tree has changes; None
     outside a git checkout."""
     try:
@@ -1022,8 +995,10 @@ def main(argv: list[str] | None = None) -> int:
         default="default",
         help="PlantInvariants after every event: the family's default, on or off",
     )
-    parser.add_argument("--jobs", type=_jobs, default=min(MAX_JOBS, os.cpu_count() or 1), help="1 to 4 processes")
-    parser.add_argument("--limit", type=_positive, help="wall-clock seconds per run (default: the family's)")
+    parser.add_argument(
+        "--jobs", type=up_to(MAX_JOBS), default=min(MAX_JOBS, os.cpu_count() or 1), help="1 to 4 processes"
+    )
+    parser.add_argument("--limit", type=positive, help="wall-clock seconds per run (default: the family's)")
     parser.add_argument("--log-level", default="ERROR", help="the environments' log level (default ERROR)")
     parser.add_argument("--in-process", action="store_true", help="run one after another in this process")
     parser.add_argument("--out", type=Path, help="APPEND one JSON line per run to this file (it is never truncated)")
@@ -1040,7 +1015,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--trace needs --trace-dir")
     if args.trace_dir is not None:
         args.trace_dir.mkdir(parents=True, exist_ok=True)
-    args.commit = _commit()
+    args.commit = head_commit()
     specs = specs_of(args)
     if not specs:
         parser.error("nothing to run: give --seeds, --random or --family")
