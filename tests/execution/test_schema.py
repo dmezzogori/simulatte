@@ -2,16 +2,11 @@
 
 from __future__ import annotations
 
-import importlib
-import importlib.util
 from dataclasses import FrozenInstanceError, replace
 
 import pytest
 
-
-def api():
-    assert importlib.util.find_spec("simulatte.execution") is not None, "execution package missing"
-    return importlib.import_module("simulatte.execution.schema")
+from simulatte.execution import schema as m
 
 
 def request(m, **changes):
@@ -36,7 +31,6 @@ def request(m, **changes):
 
 
 def test_request_roundtrip_immutable_and_frozen_mappings():
-    m = api()
     data = {"x": 1.0}
     r = request(m, parameters=data)
     data["x"] = 2.0
@@ -51,7 +45,6 @@ def test_request_roundtrip_immutable_and_frozen_mappings():
 
 
 def test_request_identity_covers_every_execution_input():
-    m = api()
     r = request(m)
     assert m.request_id(r) == m.request_id(m.ExecutionRequest.from_dict(dict(reversed(list(r.to_dict().items())))))
     for key, value in {
@@ -89,7 +82,6 @@ def test_request_identity_covers_every_execution_input():
     ],
 )
 def test_request_rejects_invalid_identity(changes):
-    m = api()
     with pytest.raises((ValueError, OverflowError)):
         request(m, **changes)
 
@@ -117,7 +109,6 @@ def test_stop_policy_metadata_values():
 
 
 def test_attempt_revision_and_resolved_manifest_validation():
-    m = api()
     for make in [
         lambda: m.Revision(True, "a" * 64),
         lambda: m.Revision(1, "bad"),
@@ -188,7 +179,6 @@ UV_RUNTIME = {
 
 def test_local_request_identity_is_unchanged_from_0_16():
     # Ids computed with the 0.16 schema before the uv runtime kind existed.
-    m = api()
     r = m.ExecutionRequest.from_dict(LOCAL_0_16)
     assert r.to_dict() == LOCAL_0_16
     assert m.request_id(r) == "bb9d6047622211e9429bd352689b0b35ddf5a9976097c914e324ae916c9c55e8"
@@ -197,7 +187,6 @@ def test_local_request_identity_is_unchanged_from_0_16():
 
 def test_uv_runtime_requires_exactly_the_provisioning_spec():
     # Other kinds stay opaque 0.16 mappings: committed 0.16 traces use one.
-    m = api()
     r = m.ExecutionRequest.from_dict(LOCAL_0_16 | {"runtime": UV_RUNTIME})
     assert r.to_dict()["runtime"] == UV_RUNTIME
     assert m.ExecutionRequest.from_dict(r.to_dict()) == r

@@ -6,18 +6,12 @@ import base64
 
 import pytest
 
+from simulatte.execution import layout_files as m
 from simulatte.execution.store import RevisionConflict, RunStore, _read
 from simulatte.layout.layers import FileLayer
 
 
-def api():
-    from simulatte.execution import layout_files
-
-    return layout_files
-
-
 def test_save_keeps_invalid_original_bytes_in_durable_backup(tmp_path):
-    m = api()
     path = tmp_path / "layout.json"
     path.write_bytes(b"invalid original\xff")
     with RunStore.open(tmp_path / ".simulatte") as store:
@@ -36,7 +30,6 @@ def test_save_keeps_invalid_original_bytes_in_durable_backup(tmp_path):
 
 
 def test_external_edit_prevents_replace_and_temp_is_removed(tmp_path):
-    m = api()
     before = m.read_layout_file(tmp_path, "layout.json")
     assert before.raw is None
     assert before.layer().to_dict() == {"schema_version": "1.0"}
@@ -50,7 +43,6 @@ def test_external_edit_prevents_replace_and_temp_is_removed(tmp_path):
 
 
 def test_layout_file_rejects_escape_symlink_nonregular_and_oversize(tmp_path):
-    m = api()
     from simulatte.layout.types import LayoutLimits
 
     for name in ("../layout.json", str(tmp_path / "layout.json")):
@@ -68,7 +60,6 @@ def test_layout_file_rejects_escape_symlink_nonregular_and_oversize(tmp_path):
 
 
 def test_post_rename_sync_failure_reports_replaced_and_retains_backup(tmp_path, monkeypatch):
-    m = api()
     path = tmp_path / "layout.json"
     path.write_bytes(b"old")
     with RunStore.open(tmp_path / ".simulatte") as store:
@@ -89,7 +80,6 @@ def test_post_rename_sync_failure_reports_replaced_and_retains_backup(tmp_path, 
 
 
 def test_missing_and_empty_layout_backups_are_distinct_and_corruption_rejected(tmp_path):
-    m = api()
     from simulatte.execution.store import _blob
 
     with RunStore.open(tmp_path / ".simulatte") as store:
@@ -106,7 +96,6 @@ def test_missing_and_empty_layout_backups_are_distinct_and_corruption_rejected(t
 
 
 def test_staged_layout_is_bounded_and_can_only_be_replaced_once(tmp_path):
-    m = api()
     from simulatte.layout.errors import LayoutError
     from simulatte.layout.types import LayoutLimits
 
@@ -127,7 +116,6 @@ def test_layout_read_detects_mutation_during_read_and_closes_descriptor(tmp_path
     import os
     from contextlib import contextmanager
 
-    m = api()
     path = tmp_path / "layout.json"
     path.write_bytes(b"before")
     original = os.fdopen
@@ -159,7 +147,6 @@ def test_layout_read_detects_mutation_during_read_and_closes_descriptor(tmp_path
 def test_layout_replacement_between_stat_and_open_is_detected(tmp_path, monkeypatch):
     import os
 
-    m = api()
     path = tmp_path / "layout.json"
     path.write_bytes(b"old")
     replacement = tmp_path / "new.json"
@@ -184,7 +171,6 @@ def test_layout_replacement_between_stat_and_open_is_detected(tmp_path, monkeypa
 def test_staging_short_write_and_temp_creation_failure_leave_no_output(tmp_path, monkeypatch):
     from contextlib import contextmanager
 
-    m = api()
     original = m.tempfile.NamedTemporaryFile
 
     @contextmanager

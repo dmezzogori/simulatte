@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
-import importlib.util
 import os
 import signal
 import subprocess
@@ -12,10 +10,7 @@ import time
 
 import pytest
 
-
-def api():
-    assert importlib.util.find_spec("simulatte.execution.process"), "process containment missing"
-    return importlib.import_module("simulatte.execution.process")
+from simulatte.execution import process as m
 
 
 def alive(pid):
@@ -33,7 +28,6 @@ def gone(*pids):
 @pytest.mark.skipif(os.name != "posix", reason="POSIX group/guardian integration")
 @pytest.mark.parametrize("parent_exit", [True, False])
 def test_ordinary_descendants_reaped_on_exit_or_cancel(tmp_path, parent_exit):
-    m = api()
     pid_file = tmp_path / "pids"
     script = (
         "import subprocess,sys,os,time\nfrom pathlib import Path\n"
@@ -63,7 +57,6 @@ def test_ordinary_descendants_reaped_on_exit_or_cancel(tmp_path, parent_exit):
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX group/guardian integration")
 def test_group_of_unreaped_descendants_counts_as_gone():
-    m = api()
     # The holder starts a descendant in the child's group, then leaves the group and never reaps it. After the
     # terminate the group holds one zombie, and macOS answers a signal to such a group with EPERM, not ESRCH.
     holder = (
@@ -93,7 +86,6 @@ def test_group_of_unreaped_descendants_counts_as_gone():
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX lifeline integration")
 def test_supervisor_hard_death_cleans_cpu_bound_child(tmp_path):
-    m = api()
     pid_file = tmp_path / "pids"
     script = (
         "import sys,time\nfrom pathlib import Path\n"
@@ -120,7 +112,6 @@ def test_supervisor_hard_death_cleans_cpu_bound_child(tmp_path):
 
 
 def test_spawn_failure_refuses_execution_and_releases_guardian():
-    m = api()
     with pytest.raises(OSError, match="launch"):
         m.ContainedProcess.start(["/sp4/no-such-executable"])
 
@@ -134,7 +125,6 @@ def test_guardian_control_pipe_and_status_cleanup(command, early):
     import socket
     import threading
 
-    m = api()
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     listener.listen(1)
@@ -188,7 +178,6 @@ def test_guardian_malformed_configuration_is_reported(raw):
     import socket
     import threading
 
-    m = api()
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     listener.listen(1)
@@ -208,7 +197,6 @@ def test_guardian_malformed_configuration_is_reported(raw):
 
 @pytest.mark.skipif(os.name != "posix", reason="Guardian failure backup uses POSIX group ids")
 def test_guardian_failure_still_cleans_known_child_group():
-    m = api()
     process = m.ContainedProcess.start([sys.executable, "-I", "-S", "-c", "import time; time.sleep(60)"])
     process._guardian.kill()
     process._guardian.wait(timeout=5)
@@ -230,7 +218,6 @@ def test_guardian_status_parser_refuses_corruption(raw):
     import socket
     from types import SimpleNamespace
 
-    m = api()
     left, right = socket.socketpair()
     guardian = SimpleNamespace(stdout=io.BytesIO(), stderr=io.BytesIO())
     process = m.ContainedProcess(guardian, left, 123)
@@ -256,7 +243,6 @@ def test_guardian_status_deadline_and_invalid_exit():
     import socket
     from types import SimpleNamespace
 
-    m = api()
     left, right = socket.socketpair()
     process = m.ContainedProcess(SimpleNamespace(stdout=io.BytesIO(), stderr=io.BytesIO()), left, 123)
     try:
@@ -273,7 +259,6 @@ def test_guardian_status_deadline_and_invalid_exit():
 def test_unsupported_platform_and_missing_guardian_interpreter(monkeypatch):
     from types import SimpleNamespace
 
-    m = api()
     with monkeypatch.context() as patch:
         patch.setattr(m, "os", SimpleNamespace(name="unsupported"))
         with pytest.raises(OSError, match="unavailable"):
@@ -285,6 +270,5 @@ def test_unsupported_platform_and_missing_guardian_interpreter(monkeypatch):
 
 
 def test_oversize_process_configuration_never_launches_user_code():
-    m = api()
     with pytest.raises(ValueError, match="limit"):
         m.ContainedProcess.start(["x" * (256 * 1024)])

@@ -2,22 +2,14 @@
 
 from __future__ import annotations
 
-import importlib
-
 import pytest
 
 from simulatte import Environment, FinitePopulation, Horizon, Trace, TraceRecorder
+from simulatte import stopping as m
 from simulatte.kpi import observation_window
 
 
-def api():
-    module = importlib.import_module("simulatte.stopping")
-    assert hasattr(module, "Population"), "Population driver is missing"
-    return module
-
-
 def test_count_population_drains_before_housekeeping(tmp_path):
-    m = api()
     policy = FinitePopulation(arrivals=2, safety_limit=20)
     env = Environment(seed=1)
     pop = m.Population(env, policy)
@@ -55,7 +47,6 @@ def test_count_population_drains_before_housekeeping(tmp_path):
 
 
 def test_time_cutoff_rejects_arrival_at_boundary():
-    m = api()
     policy = FinitePopulation(cutoff=2, safety_limit=5)
     with Environment(seed=1) as env:
         pop = m.Population(env, policy)
@@ -77,7 +68,6 @@ def test_time_cutoff_rejects_arrival_at_boundary():
     "policy", [FinitePopulation(arrivals=0, safety_limit=4), FinitePopulation(cutoff=0, safety_limit=4)]
 )
 def test_empty_population_ends_at_zero(policy):
-    m = api()
     with Environment(seed=1) as env:
         m.Population(env, policy)
         result = m.execute_until(env, policy)
@@ -86,7 +76,6 @@ def test_empty_population_ends_at_zero(policy):
 
 
 def test_safety_boundary_completion_succeeds():
-    m = api()
     policy = FinitePopulation(arrivals=1, safety_limit=3)
     with Environment(seed=1) as env:
         pop = m.Population(env, policy)
@@ -104,7 +93,6 @@ def test_safety_boundary_completion_succeeds():
     "mode,code", [("never_admitted", "population_incomplete"), ("active", "safety_limit"), ("pending", "safety_limit")]
 )
 def test_incomplete_population_is_not_success(mode, code):
-    m = api()
     policy = FinitePopulation(arrivals=1, safety_limit=3)
     with Environment(seed=1) as env:
         pop = m.Population(env, policy)
@@ -120,7 +108,6 @@ def test_incomplete_population_is_not_success(mode, code):
 
 
 def test_duplicate_population_members_and_completion():
-    m = api()
     policy = FinitePopulation(arrivals=2, safety_limit=3)
     with Environment(seed=1) as env:
         pop = m.Population(env, policy)
@@ -143,7 +130,6 @@ def test_duplicate_population_members_and_completion():
 
 
 def test_horizon_driver_matches_plain_run_half_open_and_parameters():
-    m = api()
     states = []
     for managed in (False, True):
         with Environment(seed=1, parameters={"rate": 1.0}) as env:
@@ -169,7 +155,6 @@ def test_horizon_driver_matches_plain_run_half_open_and_parameters():
 
 
 def test_driver_control_cancels_nonadvancing_work():
-    m = api()
     with Environment(seed=1) as env:
         checks = []
 

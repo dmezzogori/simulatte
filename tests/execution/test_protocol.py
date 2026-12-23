@@ -2,16 +2,11 @@
 
 from __future__ import annotations
 
-import importlib
-import importlib.util
 import struct
 
 import pytest
 
-
-def api():
-    assert importlib.util.find_spec("simulatte.execution.protocol"), "worker framing missing"
-    return importlib.import_module("simulatte.execution.protocol")
+from simulatte.execution import protocol as m
 
 
 def envelope(type="hello", seq=0, **body):
@@ -27,7 +22,6 @@ def envelope(type="hello", seq=0, **body):
 
 
 def test_every_fragment_boundary_and_concatenation():
-    m = api()
     data = m.MAGIC + m.encode_message(envelope()) + m.encode_message(envelope("heartbeat", 1, time=1.0))
     for split in range(len(data) + 1):
         codec = m.FrameCodec()
@@ -43,7 +37,6 @@ def test_every_fragment_boundary_and_concatenation():
 
 
 def test_binary_payload_cannot_be_parsed_as_control():
-    m = api()
     codec = m.FrameCodec(expect_magic=False)
     body = envelope("artifact_fragment", payload_bytes=8)
     message = codec.feed(m.encode_message(body, b"SIMWORK\0"))[0]
@@ -54,7 +47,6 @@ def test_binary_payload_cannot_be_parsed_as_control():
 
 
 def test_noise_and_handshake_deadline_are_bounded():
-    m = api()
     clock = [0.0]
     codec = m.FrameCodec(clock=lambda: clock[0])
     assert codec.feed(b"shell noise\n") == []
@@ -69,7 +61,6 @@ def test_noise_and_handshake_deadline_are_bounded():
 
 
 def test_oversize_truncation_unknown_version_and_sequence_fail():
-    m = api()
     with pytest.raises(ValueError):
         m.FrameCodec().feed(m.MAGIC + struct.pack(">I", 2**32 - 1))
     with pytest.raises(ValueError):
@@ -94,7 +85,6 @@ def test_oversize_truncation_unknown_version_and_sequence_fail():
 
 
 def test_raw_bad_envelope_is_validated_before_dispatch():
-    m = api()
     # MessagePack with duplicate map keys must not overwrite a trusted field.
     duplicate = b"\x82\xa4type\xa5hello\xa4type\xa3run"
     payload = struct.pack(">I", len(duplicate)) + duplicate
@@ -105,7 +95,6 @@ def test_raw_bad_envelope_is_validated_before_dispatch():
 
 
 def test_invalid_payloads_envelopes_and_parser_poisoning():
-    m = api()
     from simulatte._wire import freeze, pack
 
     invalid = [envelope() | {"body": []}, envelope("trace_chunk", payload_bytes=1)]

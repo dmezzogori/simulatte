@@ -2,23 +2,17 @@
 
 from __future__ import annotations
 
-import importlib
-import importlib.util
 import time
 from dataclasses import asdict
 
 import pytest
 
+from simulatte.execution import transfer as m
 from simulatte.execution.control import Cancelled
 from simulatte.execution.protocol import MAX_FRAGMENT
 from simulatte.execution.receipts import SegmentReceiver
 from simulatte.execution.spool import Spool
 from tests.execution.test_receipts import setup
-
-
-def api():
-    assert importlib.util.find_spec("simulatte.execution.transfer"), "bounded transfer sender missing"
-    return importlib.import_module("simulatte.execution.transfer")
 
 
 def segment(spool, data):
@@ -35,7 +29,6 @@ def until(predicate):
 
 
 def test_fragment_credit_transfers_segment_larger_than_window(tmp_path):
-    m = api()
     store, key = setup(tmp_path)
     spool = Spool(tmp_path / "spool")
     data = b"x" * (17 * MAX_FRAGMENT + 3)
@@ -67,7 +60,6 @@ def test_fragment_credit_transfers_segment_larger_than_window(tmp_path):
 
 
 def test_full_window_waits_for_credit_and_cancel_needs_no_ack(tmp_path):
-    m = api()
     spool = Spool(tmp_path / "spool")
     original = segment(spool, b"x" * (3 * MAX_FRAGMENT))
     sent = []
@@ -83,7 +75,6 @@ def test_full_window_waits_for_credit_and_cancel_needs_no_ack(tmp_path):
 
 
 def test_wrong_or_out_of_order_ack_does_not_release_credit(tmp_path):
-    m = api()
     spool = Spool(tmp_path / "spool")
     original = segment(spool, b"x" * (3 * MAX_FRAGMENT))
     sender = m.SegmentSender(spool, lambda *a, **k: None, window=2 * MAX_FRAGMENT)
@@ -112,7 +103,6 @@ def test_wrong_or_out_of_order_ack_does_not_release_credit(tmp_path):
 
 
 def test_temporary_channel_backpressure_retries_without_new_reservation(tmp_path):
-    m = api()
     spool = Spool(tmp_path / "spool")
     original = segment(spool, b"abc")
     attempts = []
@@ -143,7 +133,6 @@ def test_temporary_channel_backpressure_retries_without_new_reservation(tmp_path
 def test_partial_credit_keeps_full_spool_alive_without_reclaim(tmp_path):
     import threading
 
-    m = api()
     clock = [0.0]
     spool = Spool(tmp_path / "spool", max_files=1, clock=lambda: clock[0])
     original = segment(spool, b"x" * (3 * MAX_FRAGMENT))
@@ -183,7 +172,6 @@ def test_partial_credit_keeps_full_spool_alive_without_reclaim(tmp_path):
 
 
 def test_sender_validation_timeout_and_transport_failure(tmp_path):
-    m = api()
     spool = Spool(tmp_path / "spool")
     original = segment(spool, b"abc")
     for window in (True, 0, MAX_FRAGMENT - 1, (16 << 20) + 1):
@@ -226,7 +214,6 @@ def test_sender_validation_timeout_and_transport_failure(tmp_path):
 
 
 def test_sender_rejects_truncated_spool_file(tmp_path):
-    m = api()
     spool = Spool(tmp_path / "spool")
     original = segment(spool, b"abc")
     original.path.write_bytes(b"ab")

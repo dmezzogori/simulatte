@@ -2,20 +2,14 @@
 
 from __future__ import annotations
 
-import importlib
-import importlib.util
 from types import SimpleNamespace
 
 import pytest
 
-
-def api():
-    assert importlib.util.find_spec("simulatte.execution.runtime"), "runtime evidence missing"
-    return importlib.import_module("simulatte.execution.runtime")
+from simulatte.execution import runtime as m
 
 
 def test_runtime_identity_changes_with_external_distribution_evidence(monkeypatch):
-    m = api()
     records = ["first"]
     dist = SimpleNamespace(metadata={"Name": "Example_Package"}, version="1.2", read_text=lambda name: records[0])
     monkeypatch.setattr(m.metadata, "distributions", lambda **kw: [dist])
@@ -28,7 +22,6 @@ def test_runtime_identity_changes_with_external_distribution_evidence(monkeypatc
 
 
 def test_runtime_verification_refuses_changed_environment(tmp_path, monkeypatch):
-    m = api()
     from simulatte.execution.hashing import canonical_hash
     from simulatte.execution.references import write_document
 
@@ -49,7 +42,6 @@ def test_runtime_verification_refuses_changed_environment(tmp_path, monkeypatch)
 
 @pytest.mark.parametrize("names", [[None], ["example", "Example"]])
 def test_missing_or_ambiguous_distribution_metadata_fails(monkeypatch, names):
-    m = api()
     distributions = [
         SimpleNamespace(metadata={"Name": name}, version=str(i), read_text=lambda key: "record")
         for i, name in enumerate(names)
@@ -64,7 +56,6 @@ def test_request_must_match_actual_runtime_identity(tmp_path, monkeypatch, chang
     from simulatte.execution.hashing import canonical_hash
     from simulatte.execution.references import write_document
 
-    m = api()
     evidence = {"facts": {"python": "fixture"}, "dependencies": {}, "warnings": []}
     monkeypatch.setattr(m, "describe_runtime", lambda roots: evidence)
     config = {"runtime_ref": write_document(tmp_path, "runtime", evidence), "distribution_roots": []}
