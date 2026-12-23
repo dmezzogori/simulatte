@@ -21,6 +21,7 @@ import math
 from typing import TYPE_CHECKING, ClassVar
 
 from simulatte._optional import import_optional
+from simulatte._plots import axes, steps
 from simulatte.intralogistics.agv import BUSY_STATES, AGVState
 from simulatte.intralogistics.events import (
     AgvBatteryChanged,
@@ -218,61 +219,37 @@ class FleetTimeSeries(Collector):
         mean = math.fsum(c.utilization(now) for c in clocks.values()) / len(clocks)
         self.fleet_utilization_ts.append((now, mean))
 
-    def plot_fleet_utilization(self) -> None:  # pragma: no cover
+    def plot_fleet_utilization(self) -> None:
         """Step plot of the fleet utilization over time (nothing without data)."""
-        import_optional("matplotlib.pyplot", "plot")
-        import matplotlib.pyplot as plt
-
+        plt = import_optional("matplotlib.pyplot", "plot")
         if not self.fleet_utilization_ts:
             return
-        times, utils = zip(*self.fleet_utilization_ts, strict=True)
-        plt.step(times, utils, where="post")
-        plt.xlabel("Time")
-        plt.ylabel("Fleet Utilization")
-        plt.title("Fleet Utilization Over Time")
-        plt.show()
+        with axes(plt, "Fleet Utilization Over Time", "Time", "Fleet Utilization") as ax:
+            steps(ax, self.fleet_utilization_ts)
 
-    def plot_open_requests(self) -> None:  # pragma: no cover
+    def plot_open_requests(self) -> None:
         """Step plot of the open transport requests over time (nothing without data)."""
-        import_optional("matplotlib.pyplot", "plot")
-        import matplotlib.pyplot as plt
-
+        plt = import_optional("matplotlib.pyplot", "plot")
         if not self.open_requests_ts:
             return
-        times, counts = zip(*self.open_requests_ts, strict=True)
-        plt.step(times, counts, where="post")
-        plt.xlabel("Time")
-        plt.ylabel("Open Requests")
-        plt.title("Open Transport Requests Over Time")
-        plt.show()
+        with axes(plt, "Open Transport Requests Over Time", "Time", "Open Requests") as ax:
+            steps(ax, self.open_requests_ts)
 
-    def plot_throughput(self) -> None:  # pragma: no cover
+    def plot_throughput(self) -> None:
         """Step plot of the cumulative concluded missions over time."""
-        import_optional("matplotlib.pyplot", "plot")
-        import matplotlib.pyplot as plt
+        plt = import_optional("matplotlib.pyplot", "plot")
+        with axes(plt, "Throughput Over Time", "Time", "Cumulative Missions") as ax:
+            steps(ax, self.throughput_ts)
 
-        times, counts = zip(*self.throughput_ts, strict=True)
-        plt.step(times, counts, where="post")
-        plt.xlabel("Time")
-        plt.ylabel("Cumulative Missions")
-        plt.title("Throughput Over Time")
-        plt.show()
-
-    def plot_buffer_fill(self) -> None:  # pragma: no cover
+    def plot_buffer_fill(self) -> None:
         """Step plot of the pallets held by each buffer over time (nothing without data)."""
-        import_optional("matplotlib.pyplot", "plot")
-        import matplotlib.pyplot as plt
-
+        plt = import_optional("matplotlib.pyplot", "plot")
         if not self.buffer_fill_ts:
             return
-        for buffer, points in self.buffer_fill_ts.items():
-            times, counts = zip(*points, strict=True)
-            plt.step(times, counts, where="post", label=buffer)
-        plt.xlabel("Time")
-        plt.ylabel("Pallets")
-        plt.title("Buffer Fill Over Time")
-        plt.legend()
-        plt.show()
+        with axes(plt, "Buffer Fill Over Time", "Time", "Pallets") as ax:
+            for buffer, points in self.buffer_fill_ts.items():
+                steps(ax, points, label=buffer)
+            ax.legend()
 
 
 # ---------------------------------------------------------------------------------------------------------
