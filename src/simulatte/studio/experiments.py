@@ -21,6 +21,7 @@ from simulatte.execution.coordinator import ExecutionFailure
 from simulatte.execution.durability import replace_durable, sync_directory
 from simulatte.execution.layout_files import _path, read_layout_file
 from simulatte.execution.schema import _plain, request_id
+from simulatte.execution.snapshot import _path as portable_path
 from simulatte.execution.store import _ACTIVE, INTERACTIVE, _read
 from simulatte.layout.identity import layout_hash
 
@@ -178,6 +179,12 @@ class ExperimentCommands:
             raise ValueError("overwrite must be a boolean")
         root = self.coordinator.project.root
         path = experiment_path(root, body["path"])
+        try:
+            portable_path(body["path"])
+        except ValueError:  # A scan would refuse the whole project while it holds this file.
+            raise ValueError(
+                'An experiment file needs a name for every system: without <>:"|?*[] and not reserved by Windows'
+            ) from None
         experiment = Experiment.from_dict(body["definition"])
         prepared = self._prepared()
         project = prepared.snapshot.source.project

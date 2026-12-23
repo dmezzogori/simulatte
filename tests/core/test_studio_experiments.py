@@ -277,6 +277,9 @@ def test_define_rejections_and_external_edits_notify(tmp_path, monkeypatch):
                     ".simulatte/store.experiment.json",
                     "./sweep.experiment.json",
                     "plant.py/inside.experiment.json",
+                    "night?.experiment.json",
+                    "a:b.experiment.json",
+                    "con.experiment.json",
                     7,
                 ):
                     rejected = socket.send("experiment.define", {"path": path, "definition": definition()})
