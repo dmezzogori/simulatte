@@ -56,6 +56,8 @@ class TestAvailableCapacity:
     def test_an_area_has_at_least_one_place(self, env: Environment, parking_node: NodeRef) -> None:
         with pytest.raises(ValueError, match='"capacity" must be > 0'):
             ParkingArea(env=env, name="P1", node=parking_node, capacity=0)
+        with pytest.raises(ValueError, match='"capacity" must be a whole number, got 0.5'):
+            ParkingArea(env=env, name="P1", node=parking_node, capacity=0.5)  # type: ignore[arg-type]
 
 
 class TestRepr:

@@ -53,6 +53,8 @@ class ParkingArea(OnNode, Entity, kind="parking_area"):
         self._node, self._pending_node = node_input(env, node, component="ParkingArea", parameter="node")
         if capacity <= 0:
             raise ValueError('"capacity" must be > 0.')
+        if capacity % 1:
+            raise ValueError(f'"capacity" must be a whole number, got {capacity!r}.')
         self._capacity = int(capacity)
         self._parked: list[AGV] = []
         self._reserved: list[AGV] = []

@@ -8,7 +8,8 @@ import pytest
 
 from simulatte import Environment, Layout, Trace, TraceRecorder
 from simulatte._wire import escape_key
-from simulatte.layout import LayoutBundle, Point, reresolve_presentation
+from simulatte.intralogistics import LayoutGraph, Node
+from simulatte.layout import Explicit, LayoutBundle, LayoutError, Point, reresolve_presentation
 from simulatte.server import Server
 from tests.layout.test_binding import line, vehicle
 
@@ -205,6 +206,24 @@ def test_known_bundle_materializes_path_addressed_large_geometry(default):
     decoded = LayoutBundle.from_dict(encoded)
     decoded.check()
     assert decoded == bundle
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        lambda data: data["targets"]["X"].update(graph_position=None),
+        lambda data: data["targets"]["X"].update(graph_position=7),
+        lambda data: data["auto"]["targets"]["X"].update(graph_position=[0.0, 0.0]),
+        lambda data: data["auto"]["derived_positions"].update(X=[2**60, 0.0, 0.0]),
+    ],
+)
+def test_a_damaged_position_in_a_saved_bundle_is_a_layout_error(damage):
+    env = Environment()
+    env.layout.set_network(Explicit(LayoutGraph([Node("X", 0, 0), Node("Y", 10, 0)], [])))
+    data = env.layout.prepare().bundle.to_dict()
+    damage(data)
+    with pytest.raises(LayoutError):
+        LayoutBundle.from_dict(data)
 
 
 def test_future_bundle_geometry_remains_opaque():

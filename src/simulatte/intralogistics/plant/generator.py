@@ -424,14 +424,14 @@ def _same(given: Any, computed: Decimal) -> bool:
         return False
 
 
-def _saved_problems(config: PlantConfig, composition: Profiles, specs: tuple[ProfileSpec, ...]) -> list[Problem]:
+def _saved_problems(config: PlantConfig, composition: Profiles, specs: Any) -> list[Problem]:
     """What is wrong with `specs`, the saved profiles of automatic mode: they are checked as ``validate`` checks manual
     ones (it reads profiles only in manual mode) and compared with their construction record, when there is one."""
     skus = [sku.id for sku in config.demand.skus] if isinstance(config.demand.skus, tuple) else None
     checker = _Validator(config, True)
     advanced = composition.concentration_mode == "advanced"
     checker.manual_profiles(specs, None if skus is None else set(skus), advanced=advanced)
-    if composition.construction is not None and skus is not None:
+    if composition.construction is not None and skus is not None and isinstance(specs, tuple):
         checker.problems += _construction_problems(composition, specs, composition.construction, skus)
     return checker.problems
 
@@ -456,10 +456,12 @@ def _profiles_problems(config: PlantConfig, composition: Profiles) -> list[Probl
                 "stale_construction",
             )
         )
-    if not isinstance(specs, tuple):
+    if specs is None:
         return problems
     if automatic:
         problems += _saved_problems(config, composition, specs)
+    if not isinstance(specs, tuple):
+        return problems
     if not (automatic and advanced):  # there _saved_problems has reported an absent alpha already
         for i, spec in enumerate(specs):
             if isinstance(spec, ProfileSpec) and spec.alpha is None:
