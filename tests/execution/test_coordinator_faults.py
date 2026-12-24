@@ -68,7 +68,6 @@ def coordinator(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     "failure,status",
     [
-        ("hello", "failed"),
         ("send", "lost"),
         ("eof", "lost"),
         ("heartbeat", "lost"),

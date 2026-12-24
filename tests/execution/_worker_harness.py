@@ -24,6 +24,7 @@ def terminal(channel, key):
     """The message that ends the attempt, and the bytes of the metadata before it, acknowledged as they came."""
     data = b""
     while (message := channel.receive(5)).type not in ("model_info", "result", "error", "cancelled"):
+        assert message.type in ("artifact_fragment", "heartbeat", "diagnostics"), message.type
         if message.type == "artifact_fragment":
             segment, offset = _plain(message.body["segment"]), message.body["fragment_offset"]
             complete = offset + len(message.payload) == segment["length"]

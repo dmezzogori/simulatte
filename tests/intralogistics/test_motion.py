@@ -112,7 +112,15 @@ def test_trapezoidal_motion_integrates_to_travel_time(
 
 
 def test_motion_has_the_scaled_values_of_travel_time() -> None:
-    profile = TrapezoidalProfile(2.0, 1.0, 1.0)
+    calls: list[str] = []
+    profile = TrapezoidalProfile(
+        2.0,
+        1.0,
+        1.0,
+        battery_degradation_fn=lambda level: calls.append("battery") or level,
+        load_speed_factor_fn=lambda weight: calls.append("load") or 1.0,
+    )
+    profile.travel_time(10.0, 0.0, 0.5)
     assert profile.motion(10.0, 0.0, 0.5) == {
         "curve": "trapezoidal",
         "v_max": 1.0,
@@ -120,6 +128,7 @@ def test_motion_has_the_scaled_values_of_travel_time() -> None:
         "decel": 1.0,
         "distance": 10.0,
     }
+    assert calls == ["battery", "load"] * 2  # once for each of the two methods
     assert profile.motion(10.0, 0.0, 1.0, 1.0)["v_max"] == 1.0  # under a speed limit
 
 

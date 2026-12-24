@@ -60,6 +60,11 @@ def test_noise_and_handshake_deadline_are_bounded():
         codec.feed(b"")
 
 
+def test_the_first_message_must_be_a_hello():
+    with pytest.raises(ValueError, match="must be hello"):
+        m.FrameCodec().feed(m.MAGIC + m.encode_message(envelope("heartbeat", time=1.0)))
+
+
 def test_oversize_truncation_unknown_version_and_sequence_fail():
     with pytest.raises(ValueError):
         m.FrameCodec().feed(m.MAGIC + struct.pack(">I", 2**32 - 1))

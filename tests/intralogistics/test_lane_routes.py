@@ -649,6 +649,7 @@ def test_the_junctions_of_a_row_are_its_lanes_junctions() -> None:
     for lane in lanes:
         for access in (lane.nodes[0], lane.nodes[-1]):
             assert travels.tail_junctions((access,)) == frozenset(lane.junctions)
+        assert {node.id for node in lane.junctions} == {f"SJ{lane.row}", f"EJ{lane.row}"}
     assert travels.tail_junctions((w.node("SB"),)) == frozenset()
 
 
