@@ -13,8 +13,9 @@ All notable changes to Simulatte are documented here.
 - `max_states` of `ShortestDistanceRouter` and `FastestRouter` bounds the searches a router keeps on each network, not
   those on all networks together. It changes no route. A router used in one environment keeps as many as before; one
   shared by several environments can keep up to that many for each.
-- The built-in routers keep and continue their searches also for a `TrafficView` of your own, since they read lengths
-  and speed limits from its `graph`.
+- The built-in routers keep and continue their searches also for a `TrafficView` of your own whose `graph` is one that a
+  layout built, such as `fleet.graph`, since they read lengths and speed limits from it. On any other graph each request
+  is searched afresh, as before.
 - `FreeFlowController` is a subclass of `TrafficController`.
 - Studio serves its WebSocket with uvicorn's `websockets-sansio` backend, so a start no longer prints the deprecation
   warning of the older one. The `studio` extra needs `uvicorn>=0.52.1`.
