@@ -32,7 +32,7 @@ from simulatte.intralogistics.events import (
     TrafficWaitStuck,
 )
 from simulatte.intralogistics.graph import Node
-from simulatte.intralogistics.lanes import live_lanes
+from simulatte.intralogistics.lanes import fixed_lanes
 from simulatte.intralogistics.network import Claim, ClaimItem, Corridor, Segment, TrafficNetwork, Zone
 from simulatte.intralogistics.traffic import (
     Blocker,
@@ -226,7 +226,7 @@ class ReservationController:
             zones=self._zones,
             derive_corridors=self._derive_corridors,
             hold_back_dead_ends=self._hold_back_dead_ends,
-            no_corridor=frozenset(live_lanes(self._env)) | named if self._derive_corridors else (),
+            no_corridor=frozenset(fixed_lanes(self._env)) | named if self._derive_corridors else (),
         )
         env = self._env
         for warning in network.warnings:

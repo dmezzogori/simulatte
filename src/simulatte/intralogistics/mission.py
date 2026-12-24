@@ -27,7 +27,7 @@ from simulatte.intralogistics.events import (
     MissionStateChanged,
     ServicePhase,
 )
-from simulatte.intralogistics.lanes import lane_route, live_lanes
+from simulatte.intralogistics.lanes import fixed_lanes, lane_route, live_lanes
 from simulatte.intralogistics.routing import RouteRequest
 from simulatte.intralogistics.travel import TravelExecutor, TravelOutcome
 
@@ -276,7 +276,7 @@ class MissionExecutor:
         (``ParkingArea.arrive``) holds it until it departs. The lanes of the environment's holders are resolved, and a
         vehicle that stands on a node of a lane raises ``ValueError`` naming it and the lane: it would have no side it
         entered by."""
-        lanes = self._lanes = live_lanes(self.env)
+        lanes = self._lanes = fixed_lanes(self.env)
         for agv in self.fleet.vehicles:
             node = agv.current_node
             lane = None if node is None else lanes.get(node)

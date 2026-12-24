@@ -57,7 +57,9 @@ answers:
 `operation` is `"pick_up"` or `"drop_off"`.
 
 A `Stand`, `Rack`, `StagingArea` or `Dock` is built before activation and raises `RuntimeError` after it. A
-`Truck` is not, since trucks arrive during a run. No holder's id may have the form `<kind>-<n>`, which is
+`Truck` is not, since trucks arrive during a run. A `StagingArea` built in an `env.on_activate` callback also raises
+`RuntimeError` when the callback is registered after the traffic controller or a fleet was built, since they read the
+rows once. No holder's id may have the form `<kind>-<n>`, which is
 reserved for generated ids.
 
 ## How a service runs

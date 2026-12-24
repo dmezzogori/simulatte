@@ -17,7 +17,7 @@ from dataclasses import dataclass, replace
 from itertools import pairwise
 from typing import TYPE_CHECKING, Literal, cast
 
-from simulatte.intralogistics.pallet import Holder
+from simulatte.intralogistics.pallet import Holder, _book
 from simulatte.layout.errors import LayoutError
 
 if TYPE_CHECKING:
@@ -84,6 +84,13 @@ def live_lanes(env: Environment) -> dict[Node, Lane]:
                 for node in lane.nodes:
                     found[node] = lane
     return found
+
+
+def fixed_lanes(env: Environment) -> dict[Node, Lane]:
+    """The :func:`live_lanes` of `env` for a reader that keeps them from activation on: a staging area that is built
+    afterwards is refused, since the reader would not know its rows."""
+    _book(env).lanes_fixed = True
+    return live_lanes(env)
 
 
 def _ids(nodes: Sequence[Node]) -> str:

@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.intralogistics.control import register_rules
 from simulatte.intralogistics.lanes import SIDES, Lane, Side, resolve_lanes
-from simulatte.intralogistics.pallet import POSITION_FIELDS, Holder, Operation, Position, PositionState
+from simulatte.intralogistics.pallet import POSITION_FIELDS, Holder, Operation, Position, PositionState, _book
 from simulatte.layout.auto import heading_of, outline_box, unit_vector
 from simulatte.layout.binding import ComponentKind, node_input, pending, register_kind
 from simulatte.layout.errors import LayoutError
@@ -86,7 +86,8 @@ class StagingArea(Holder, Entity, kind="staging_area"):
         label: Optional display label; defaults to the id.
 
     Raises:
-        RuntimeError: The environment is already activated.
+        RuntimeError: The environment is already activated, or the area is built in an activation callback that runs
+            after the traffic controller or a fleet has read the rows.
         LayoutError: The layout is prepared and a row is not a lane of the network.
     """
 
@@ -117,6 +118,11 @@ class StagingArea(Holder, Entity, kind="staging_area"):
     ) -> None:
         if env.activated:
             raise RuntimeError("StagingArea: a staging area is built before activation")
+        if _book(env).lanes_fixed:
+            raise RuntimeError(
+                f"StagingArea {name!r}: the traffic controller or a fleet has read the rows already; "
+                "build the area before activation, or in an activation callback registered before they are built"
+            )
         grid = tuple(tuple(row) for row in rows)
         if not grid:
             raise ValueError(f"StagingArea {name!r}: rows must have at least one row")
