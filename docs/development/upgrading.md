@@ -133,6 +133,10 @@ def work_for_a_parked_vehicle():
 env.at_settle(work_for_a_parked_vehicle)  # instead of env.bus.subscribe(..., (ParkingEntered,))
 ```
 
+- A holder class of your own, derived from `Holder`, must set `self.env` before it makes its positions.
+- A `StagingArea` built in an `env.on_activate` callback raises `RuntimeError` when the callback was registered after the
+  traffic controller or a fleet was built. Build the area before activation, or register the callback before you build
+  them.
 - A routing visits each server at most once: `ProductionJob` raises `ValueError` for one that repeats a server, also when a
   `Router` draws it from a list or a function of your own. Write two operations in a row on one server as one operation
   with the sum of their times. A job that returns to a server later is not supported, and nothing replaces it: the times,
