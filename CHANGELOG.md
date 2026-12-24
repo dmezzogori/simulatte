@@ -29,6 +29,10 @@ All notable changes to Simulatte are documented here.
 - While a managed run goes on, its trace is stored once in `.simulatte/staging`, not twice. The files there go when the run has
   ended; those of an interactive run, as in Studio, when the next one starts or the project is closed. They stayed until the
   project was next opened, about as large as all finished results together.
+- A coordinator and its workers are always the same version of Simulatte, so they no longer negotiate. The failure codes
+  `runtime_mismatch` and `worker_capabilities` of a remote replication are gone. A message that repeats a part of a result
+  ends the attempt as `failed`; it was ignored. The files of a running attempt are not forced to disk, since an attempt
+  does not outlive its coordinator; those of a published result are, as before.
 - `simulatte store prune` also shrinks the index file, `.simulatte/index.sqlite`, to its content. `experiment delete` leaves
   the file at its size, with free space that later results use.
 - `build_starvation_avoidance_system` releases one job when a server runs out of work: the oldest job of the pool that
@@ -42,7 +46,8 @@ All notable changes to Simulatte are documented here.
 
 - `validate_event` is in `simulatte.entities` instead of `simulatte.events` and takes the entity registry:
   `validate_event(event, env.entities)`.
-- `simulatte.digest.project_event_parts` needs `kinds`, the map from the id of each live entity to its kind.
+- `simulatte.digest.project_event_parts` needs `kinds`, the map from the id of each live entity to its kind. It,
+  `project_state` and `DigestAccumulator.feed_state` no longer take `presentation_of=None`: leave the argument out.
 - `simulatte.intralogistics.lanes.lane_route` takes `lanes`, a mapping from each node of a lane to its `Lane`, instead of
   `lane_nodes`, a set of nodes: pass `fleet.lanes`, which is new, instead of `fleet.executor.lane_nodes`. For
   staging areas without a fleet it is `{node: lane for lane in area.lanes() for node in lane.nodes}`.

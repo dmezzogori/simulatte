@@ -164,7 +164,8 @@ t = 1.71: 3 jobs on the shop floor
 ```
 
 The time-series collectors also plot their series, with methods such as `plot_wip()`, which need the `plot`
-extra. A recorded run keeps its scalars and its sampled series in the file: see
+extra. Each plot is a figure of its own: in a loop that saves many of them, close each with
+`matplotlib.pyplot.close()`. A recorded run keeps its scalars and its sampled series in the file: see
 [Record and replay a trace](traces.md).
 
 ## Write a collector
