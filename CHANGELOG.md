@@ -202,6 +202,10 @@ and the traces do not change. The upgrading note has a table of the replacements
 - A remote worker without uv, or without its copy of Simulatte, is always reported with the code `uv_missing` or
   `runtime_missing` and the message that says what to do. When the remote command ended very fast, the failure said only
   "Worker channel closed".
+- A run no longer fails when another program connects first to the local port that Simulatte opens for a moment to start a
+  model. Tools that look at every new port do so now and then. The attempt ended as `failed`, for example with "Expecting
+  value: line 1 column 1 (char 0)", and a replication was not tried again. A connection without the token of the start is
+  now closed.
 - The failure of a worker that ends at its start keeps the end of what the worker printed, as documented. That text could be
   missing or cut.
 - When `uv sync` fails on a remote worker, the failure keeps what uv printed. Text from ssh, such as the banner that many hosts

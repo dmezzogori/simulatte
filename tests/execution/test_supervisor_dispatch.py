@@ -137,23 +137,29 @@ def test_preparation_failure_is_fenced(monkeypatch):
     assert output[0][2]["key"] == KEY
 
 
-@pytest.mark.parametrize("noise", [b"", b"x" * 65])
-def test_child_private_channel_authentication_failure_cleans_process(monkeypatch, noise):
+@pytest.mark.parametrize("child", [True, False])
+@pytest.mark.parametrize("noise", [b"", b"x" * 65, b"GET / HTTP/1.1\r\n\r\n"])
+def test_only_the_child_that_sends_the_token_gets_the_private_channel(monkeypatch, noise, child):
+    """Another program that connects first is refused; when no child follows, the start fails and is cleaned up."""
     import io
     import socket
     import threading
 
-    closed = []
-    peers = []
-    threads = []
+    from simulatte.execution import process as process_module
+
+    closed, peers, threads, received = [], [], [], []
 
     def start(argv, *, env):
         def peer():
-            connection = socket.create_connection(("127.0.0.1", int(argv[-1])), timeout=2)
-            peers.append(connection)
-            connection.sendall(noise)
+            address = ("127.0.0.1", int(argv[-1]))
+            peers.append(socket.create_connection(address, timeout=2))
+            peers[0].sendall(noise)
             if not noise:
-                connection.shutdown(socket.SHUT_WR)
+                peers[0].shutdown(socket.SHUT_WR)
+            if child:
+                peers.append(socket.create_connection(address, timeout=5))
+                peers[1].sendall(env["SIMULATTE_CHILD_TOKEN"].encode() + b"\n")
+                received.append(peers[1].recv(4096))
 
         thread = threading.Thread(target=peer)
         thread.start()
@@ -161,13 +167,19 @@ def test_child_private_channel_authentication_failure_cleans_process(monkeypatch
         return SimpleNamespace(stdout=io.BytesIO(), stderr=io.BytesIO(), close=lambda: closed.append(True))
 
     monkeypatch.setattr(m.ContainedProcess, "start", start)
+    monkeypatch.setattr(process_module, "ACCEPT_TIMEOUT", 10.0 if child else 0.5)
     try:
-        with pytest.raises(ValueError, match="channel token|disconnected"):
-            m.ChildProcess(message("inspect", {"config": {}}))
+        if child:
+            m.ChildProcess(message("inspect", {"config": {}})).close()
+            threads[0].join(5)
+            assert b'"attempt_dir"' in received[0] and peers[0].recv(1) == b""
+        else:
+            with pytest.raises(TimeoutError, match="No connection"):
+                m.ChildProcess(message("inspect", {"config": {}}))
         assert closed == [True]
     finally:
         for thread in threads:
-            thread.join(2)
+            thread.join(5)
         for peer in peers:
             peer.close()
 

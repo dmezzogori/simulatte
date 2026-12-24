@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -109,6 +110,38 @@ def test_supervisor_hard_death_cleans_cpu_bound_child(tmp_path):
         if supervisor.poll() is None:
             supervisor.kill()
             supervisor.wait()
+
+
+def test_a_program_that_visits_the_new_port_first_is_not_taken_for_the_guardian(monkeypatch):
+    visitors, popen = [], subprocess.Popen
+
+    def visited(args, **options):
+        if "--guardian" in args:
+            visitors.extend(socket.create_connection(("127.0.0.1", int(args[-1]))) for _ in range(3))
+            visitors[0].sendall(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            visitors[1].close()  # and the third says nothing
+        return popen(args, **options)
+
+    monkeypatch.setattr(m.subprocess, "Popen", visited)
+    process = m.ContainedProcess.start([sys.executable, "-I", "-S", "-c", "print('ran')"])
+    try:
+        assert process.stdout.read().strip() == b"ran" and process.wait() == 0
+        assert visitors[2].recv(1) == b""  # its connection was closed
+    finally:
+        process.close()
+        for visitor in visitors:
+            visitor.close()
+
+
+def test_a_guardian_that_ends_at_once_is_reported_at_once(monkeypatch):
+    popen = subprocess.Popen
+    monkeypatch.setattr(
+        m.subprocess, "Popen", lambda args, **options: popen([sys.executable, "-I", "-S", "-c", ""], **options)
+    )
+    started = time.monotonic()
+    with pytest.raises(OSError):
+        m.ContainedProcess.start(["unused"])
+    assert time.monotonic() - started < 9
 
 
 def test_spawn_failure_refuses_execution_and_releases_guardian():
