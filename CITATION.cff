@@ -11,7 +11,7 @@ authors:
     given-names: "Nicola"
     orcid: "https://orcid.org/0009-0005-6716-6755"
 version: "0.21.0"
-date-released: "2026-12-24"
+date-released: "2026-12-25"
 license: "MIT"
 doi: "10.5281/zenodo.21027366"
 identifiers:
