@@ -29,6 +29,8 @@ All notable changes to Simulatte are documented here.
 - While a managed run goes on, its trace is stored once in `.simulatte/staging`, not twice. The files there go when the run has
   ended; those of an interactive run, as in Studio, when the next one starts or the project is closed. They stayed until the
   project was next opened, about as large as all finished results together.
+- `simulatte store prune` also shrinks the index file, `.simulatte/index.sqlite`, to its content. `experiment delete` leaves
+  the file at its size, with free space that later results use.
 - `build_starvation_avoidance_system` releases one job when a server runs out of work: the oldest job of the pool that
   starts on it. It released every such job at once. The results of this system change: in the default shop over 30 seeds
   it holds about 13 jobs on the floor instead of 24, with the same throughput, and the mean tardiness rises by about a

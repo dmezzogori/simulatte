@@ -673,6 +673,17 @@ def commit_result(store, revision):
     return key.attempt_id
 
 
+def test_prune_gives_the_free_space_of_the_index_back(tmp_path):
+    index = tmp_path / ".simulatte" / "index.sqlite"
+    with m.RunStore.open(index.parent) as store, store._transaction() as db:
+        db.execute("CREATE TABLE filler AS SELECT zeroblob(1048576) AS bytes")
+        db.execute("DROP TABLE filler")
+    for dry_run, kept in ((True, True), (False, False)):
+        with m.RunStore.open(index.parent) as store:
+            assert store.prune(dry_run=dry_run) == {"results": [], "snapshots": []}
+        assert (index.stat().st_size > 1048576) is kept
+
+
 def test_prune_removes_snapshots_referenced_by_no_request(tmp_path):
     root = tmp_path / ".simulatte"
     with m.RunStore.open(root) as store:

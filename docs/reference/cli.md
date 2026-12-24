@@ -191,8 +191,9 @@ simulatte store prune [--dry-run] [--project DIR] [--json]
 ```
 
 `prune` removes the results that no experiment, replay or open view refers to, except the 20 newest single
-runs, and the copies of project files that no request uses. `--dry-run` only counts them. It exits with 2
-when the project has no `.simulatte` directory.
+runs, and the copies of project files that no request uses. It also makes the index file,
+`.simulatte/index.sqlite`, as small as its content: `experiment delete` leaves the file at its size. `--dry-run`
+only counts the results and the copies. It exits with 2 when the project has no `.simulatte` directory.
 
 ## `simulatte workers`
 

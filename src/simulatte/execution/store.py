@@ -1086,7 +1086,8 @@ class RunStore:
             remove_tree(self.root / "results" / attempt)
 
     def prune(self, dry_run: bool = False) -> dict:
-        """Remove unreferenced results (see ``_unreferenced``) and snapshots referenced by no request.
+        """Remove unreferenced results (see ``_unreferenced``) and snapshots referenced by no request, and give the
+        free space of the index file back.
 
         Snapshot directories are kept when any stored request or captured preparation names
         them as source, inputs or trusted runtime. Only the exclusive owner may prune, and only without a
@@ -1116,6 +1117,10 @@ class RunStore:
             self._remove_results(attempts)
             for name in snapshots:
                 remove_tree(self.root / "snapshots" / name)
+            with self._mutex:  # VACUUM rewrites the file, and runs outside a transaction.
+                assert self._db is not None
+                if self._db.execute("PRAGMA freelist_count").fetchone()[0]:
+                    self._db.execute("VACUUM")
         return {"results": attempts, "snapshots": snapshots}
 
     def delete_experiment_run(self, run_id: str) -> dict:
