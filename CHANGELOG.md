@@ -180,6 +180,10 @@ and the traces do not change. The upgrading note has a table of the replacements
   `ReservationController` the stock rest slots move an idle vehicle off them. Vehicles rested there, and the next one waited
   until they made way. A rest slot of your own that leaves a vehicle there fails the run (`stay_on_service_node`), as at
   every other service node. A holder class of your own must set `self.env` before it makes its positions.
+- A `StagingArea` built in an `env.on_activate` callback that runs after the traffic controller or a fleet has read the rows
+  raises `RuntimeError`. The area was built, but the fleets did not know its rows: `fleet.executor.lanes` left them out, a
+  route could lead through a row, and a vehicle could start in one. Register the callback before you build the traffic
+  controller and the fleets, or build the area before activation.
 - `Runner.run` accepts an `extract_fn` that returns None. It raised `RuntimeError: Missing simulation result` after all
   runs had ended.
 - The SQLite log stores every warning of a trace recorder; the second one ended the run with `IntegrityError`. In the
@@ -193,6 +197,8 @@ and the traces do not change. The upgrading note has a table of the replacements
   "Worker channel closed".
 - The failure of a worker that ends at its start keeps the end of what the worker printed, as documented. That text could be
   missing or cut.
+- When `uv sync` fails on a remote worker, the failure keeps what uv printed. Text from ssh, such as the banner that many hosts
+  show at login, replaced it.
 - `simulatte experiment status`, `results`, `resume`, `cancel` and `delete` say that the store has no run with the given id.
   They printed only the id.
 - The utilization series of a `FleetTimeSeries` that is attached after the run has started is right: each point is the mean of
