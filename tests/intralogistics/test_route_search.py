@@ -668,6 +668,30 @@ def test_a_subclass_of_the_layout_graph_gives_the_oracles_routes(cls: type[Layou
             ask(router, view, origin, destination, agv=None)
 
 
+class Recording(LayoutGraph):
+    """A graph that records the nodes whose ``neighbors`` it is asked."""
+
+    asked: list[Node]
+
+    def neighbors(self, node: Node) -> list[Node]:
+        self.asked.append(node)
+        return super().neighbors(node)
+
+
+@pytest.mark.parametrize("kind", [None, "limits", "turn_time"])
+def test_a_request_reads_a_graph_that_no_layout_built_only_as_far_as_it_searches(kind: str | None) -> None:
+    """On a line of 30 nodes each request asks for the neighbours of the nodes before its destination, once each, and
+    of no node beyond: a near request does not pay for the size of the network."""
+    line = [Node(f"N{i:02}", float(i), 0.0) for i in range(30)]
+    graph = Recording(line, [Arc(u, v) for u, v in zip(line, line[1:])])
+    agv = None if kind is None else driver(kind_type(kind), heading=0.0)
+    for distance in (3, 7, 3):
+        graph.asked = []
+        route = FastestRouter().route(RouteRequest(agv, line[0], line[distance]), free_view(graph))
+        assert route is not None and route.nodes == tuple(line[: distance + 1])
+        assert graph.asked == line[:distance]
+
+
 # --- the conditions on the graph and the origin, directly ----------------------------------------------------------
 
 
