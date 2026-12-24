@@ -2,7 +2,7 @@
 
 All notable changes to Simulatte are documented here.
 
-## Unreleased
+## 0.21.0 — 2026-12-24
 
 ### Changed
 
