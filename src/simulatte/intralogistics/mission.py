@@ -244,8 +244,7 @@ class MissionExecutor:
     """Carries out the missions, moves without a pallet and charges of the vehicles of one fleet.
 
     Each :class:`~simulatte.intralogistics.fleet.Fleet` makes one, as ``fleet.executor``, for the fleet layer's own use:
-    use the commands and queries of the fleet and the view instead. Only :attr:`lanes` is for other code, which passes
-    it to :func:`~simulatte.intralogistics.lanes.lane_route`.
+    use the commands and queries of the fleet and the view instead.
 
     The fleet validates a command and the executor applies it, one activity at a time per vehicle, without a decision of
     its own. The rules are on the reference page https://simulatte.dev/intralogistics/reference/fleet-and-missions/.
@@ -423,7 +422,7 @@ class MissionExecutor:
         request = RouteRequest(agv, node, goal, 0.0, purpose=purpose)
         fleet = self.fleet
         view = fleet.traffic_controller.view
-        return lane_route(fleet.router, view, request, lane_nodes=self.lanes, tail=tail) is not None
+        return lane_route(fleet.router, view, request, lanes=self.lanes, tail=tail) is not None
 
     def waiting_to_charge(self, agv: AGV) -> bool:
         """Whether `agv` stands still in ``CHARGING_WAIT``: its request is queued at a full station, or its charge's

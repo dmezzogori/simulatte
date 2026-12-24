@@ -559,7 +559,7 @@ class View:
             head = tail = ()
             lanes = {}
         view = fleet.traffic_controller.view
-        return lane_route(fleet.router, view, request, lane_nodes=lanes, head=head, tail=tail)
+        return lane_route(fleet.router, view, request, lanes=lanes, head=head, tail=tail)
 
     # Facilities
 

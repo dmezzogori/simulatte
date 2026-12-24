@@ -636,7 +636,7 @@ class PlantView(View):
             self._distance_router,
             fleet.traffic_controller.view,
             request,
-            lane_nodes=lanes,
+            lanes=lanes,
             head=head,
             tail=tail,
         )

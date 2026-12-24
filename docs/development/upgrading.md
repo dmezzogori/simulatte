@@ -23,13 +23,13 @@ even when its code runs unchanged. Run your models again and record them again a
 - `simulatte.layout.finalize_layout` is gone: `env.layout.prepare()` returns the `ResolvedLayout`.
 - `simulatte.layout.binding.ComponentKind` no longer takes `placement`: leave it out of the registration of a kind.
   Give `relocate` and `outline` by name, since their position changed.
-- `simulatte.intralogistics.lanes.lane_route` takes the lane of each lane node, not a set of nodes: pass
-  `lane_nodes=fleet.executor.lanes` where you passed `fleet.executor.lane_nodes`. For staging areas without a fleet,
-  pass `{node: lane for lane in area.lanes() for node in lane.nodes}`.
+- `simulatte.intralogistics.lanes.lane_route` takes `lanes`, the lane of each lane node, instead of `lane_nodes`, a set
+  of nodes: pass `lanes=fleet.lanes` where you passed `lane_nodes=fleet.executor.lane_nodes`. For staging areas without
+  a fleet, pass `{node: lane for lane in area.lanes() for node in lane.nodes}`.
 - `simulatte.intralogistics.travel.TravelHost` is gone, and with it the attributes of `fleet.executor` that repeated
   the fleet's: read `fleet.graph`, `fleet.router`, `fleet.traffic_controller`, `fleet.lookahead_margin`,
   `fleet.parking_areas` and `fleet.service_nodes`.
-- `fleet.executor.lane_nodes` is gone: `fleet.executor.lanes` maps the same nodes to their lanes.
+- `fleet.executor.lane_nodes` is gone: `fleet.lanes` maps the same nodes to their lanes.
 - `ShortestDistanceRouter` has no `algorithm` argument and no A* search. Write `ShortestDistanceRouter()` for
   `ShortestDistanceRouter("dijkstra")` and for `ShortestDistanceRouter("astar")`. A model that used A* can take
   another route among routes of equal length.

@@ -330,7 +330,7 @@ def standard_target(
             if named and free - 1 < named:
                 continue
         request = RouteRequest(agv, origin, node, load_weight, purpose=purpose)
-        route = lane_route(router, view, request, lane_nodes=lanes, head=head)
+        route = lane_route(router, view, request, lanes=lanes, head=head)
         if route is None:
             continue
         if checked:
@@ -1060,7 +1060,7 @@ class _Trip:
         )
         head = host.head(agv) if origin == agv.current_node else ()
         tail = self.tail if destination == self.goal else ()
-        route = lane_route(fleet.router, self.controller.view, request, lane_nodes=host.lanes, head=head, tail=tail)
+        route = lane_route(fleet.router, self.controller.view, request, lanes=host.lanes, head=head, tail=tail)
         if route is not None:
             _check_route(fleet, route, origin, destination)
         return route

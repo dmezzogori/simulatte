@@ -229,7 +229,7 @@ def lane_route(
     view: TrafficView,
     request: RouteRequest,
     *,
-    lane_nodes: Mapping[Node, Lane],
+    lanes: Mapping[Node, Lane],
     head: tuple[Node, ...] = (),
     tail: tuple[Node, ...] = (),
 ) -> Route | None:
@@ -245,7 +245,7 @@ def lane_route(
         router: The router.
         view: The traffic view the router reads.
         request: The request; the route and its cost are the router's.
-        lane_nodes: The lane of every node of a lane: ``fleet.executor.lanes``, or
+        lanes: The lane of every node of a lane: ``fleet.lanes``, or
             ``{node: lane for lane in area.lanes() for node in lane.nodes}`` over the staging areas.
         head: The in-row path from ``request.origin`` to an access node, for a vehicle in a row, which leaves it by the
             side it entered.
@@ -263,31 +263,31 @@ def lane_route(
         raise ValueError(f"lane_route: the head {_ids(head)} does not start at the origin {origin.id}")
     if tail and tail[-1] != destination:
         raise ValueError(f"lane_route: the tail {_ids(tail)} does not end at the destination {destination.id}")
-    if not lane_nodes:
+    if not lanes:
         return router.route(request, view)
     if head and tail:
-        lane = lane_nodes.get(head[-1])
-        if lane is not None and lane is lane_nodes.get(tail[0]):
+        lane = lanes.get(head[-1])
+        if lane is not None and lane is lanes.get(tail[0]):
             return None
-    if origin in lane_nodes and not head and not (tail and tail[0] == origin):
+    if origin in lanes and not head and not (tail and tail[0] == origin):
         return None
-    if destination in lane_nodes and not tail:
+    if destination in lanes and not tail:
         return None
     route = router.route(request, view)  # as it is first: a router's kept searches answer only what avoids nothing
-    if route is not None and _shaped(route.nodes, lane_nodes, head, tail):
+    if route is not None and _shaped(route.nodes, lanes, head, tail):
         return route
-    avoid = request.avoid | set(lane_nodes).difference(head, tail)
+    avoid = request.avoid | set(lanes).difference(head, tail)
     route = router.route(replace(request, avoid=avoid), view)
-    if route is not None and _shaped(route.nodes, lane_nodes, head, tail):
+    if route is not None and _shaped(route.nodes, lanes, head, tail):
         return route
     return None
 
 
 def _shaped(
-    nodes: tuple[Node, ...], lane_nodes: Mapping[Node, Lane], head: tuple[Node, ...], tail: tuple[Node, ...]
+    nodes: tuple[Node, ...], lanes: Mapping[Node, Lane], head: tuple[Node, ...], tail: tuple[Node, ...]
 ) -> bool:
     """Whether `nodes` starts with `head`, ends with `tail` and has no other lane node."""
     first, last = len(head), len(nodes) - len(tail)
     if last < first or nodes[:first] != head or nodes[last:] != tail:
         return False
-    return not any(node in lane_nodes for node in nodes[first:last])
+    return not any(node in lanes for node in nodes[first:last])
