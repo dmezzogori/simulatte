@@ -1065,7 +1065,7 @@ class SlotActor:
                 diagnostics = getattr(self.worker, "diagnostics", None)
                 if self.kind == "uv" and diagnostics is not None:
                     tail = diagnostics.tail("stderr")[-4096:].decode("utf-8", errors="replace").strip()
-                    if tail:
+                    if tail and not details.get("stderr"):  # A failed uv sync has brought uv's own output.
                         details["stderr"] = tail  # The remote host's own words, bounded.
                 c._record_failure(key, status, details)
             # A receiver/preflight/protocol failure must contain the child before
