@@ -4,6 +4,8 @@ hold-back over its positions and its two access nodes."""
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -729,3 +731,28 @@ def test_a_staging_area_is_built_before_activation() -> None:
     with pytest.raises(RuntimeError, match="StagingArea: a staging area is built before activation"):
         StagingArea(env=env, name="late", rows=[[ref("P0_0")]], access=[(ref("SA0"), ref("EA0"))])
     assert world.area.rows == 3
+
+
+@pytest.mark.parametrize("controller", ["reservation", "free"])
+@pytest.mark.parametrize("late", [False, True])
+def test_a_staging_area_built_in_an_activation_callback_is_known_to_the_fleets_or_refused(
+    late: bool, controller: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The callback runs before the traffic controller and the fleets read the rows, or, `late`, after it."""
+    env = Environment()
+    builders: list[Callable[[], StagingArea]] = []
+
+    def postponed(**options: Any) -> None:
+        builders.append(partial(StagingArea, **options))
+        if not late:
+            env.on_activate(builders[0])
+
+    monkeypatch.setattr("tests.intralogistics.lane_support.StagingArea", postponed)
+    world = lane_world(env, controller=controller)
+    if late:
+        env.on_activate(builders[0])
+        with pytest.raises(RuntimeError, match="'AREA': the traffic controller or a fleet has read the rows"):
+            env.activate()
+    else:
+        env.activate()
+        assert [len(fleet.executor.lanes) for fleet in world.fleets.values()] == [18, 18]

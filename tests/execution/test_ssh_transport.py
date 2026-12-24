@@ -17,8 +17,10 @@ import pytest
 from simulatte.execution import coordinator as m
 from simulatte.execution import schema
 from simulatte.execution.bootstrap_remote import MAX_SCRIPT, bootstrap_script, probe_script, stage_script
+from simulatte.execution.diagnostics import Diagnostics
 from simulatte.execution.snapshot import ProjectSpec, freeze_runtime
 from simulatte.execution.ssh import BootstrapError, SshTransport
+from simulatte.execution.staging import RemoteStepError
 from simulatte.execution.store import INTERACTIVE
 from simulatte.execution.transport import FramedChannel
 from simulatte.execution.workers import WorkerSpec
@@ -449,6 +451,25 @@ def test_remote_jobs_need_uv_requests_a_live_transport_and_the_requested_environ
     monkeypatch.setattr(m, "provision", lambda *args, **kwargs: {"spec_hash": "7" * 64, "evidence_sha256": "8" * 64})
     with pytest.raises(ValueError, match="another environment"):
         actor._remote(job(uv))
+
+
+@pytest.mark.parametrize("output,kept", [("error: no wheel", "error: no wheel"), ("", "Authorized users only")])
+def test_the_output_of_uv_is_kept_when_ssh_has_printed_too(coordinator, monkeypatch, output, kept):
+    peer = Peer()
+    peer.diagnostics = Diagnostics()
+    peer.diagnostics.append("stderr", b"Authorized users only\n")  # the banner of the host
+
+    def remote(self, job):
+        self.worker = peer
+        raise RemoteStepError("provisioning_failed", {"message": "uv sync exited with 1", "stderr": output})
+
+    monkeypatch.setattr(m.SlotActor, "_remote", remote)
+    coordinator._add_workers([worker("w")])
+    uv = request(schema, runtime={**UV_SPEC, "trusted_runtime_hash": coordinator.runtime.content_hash})
+    key = coordinator._schedule(uv, coordinator.store.create_revision({}), None, {}, None, slot="w-1")
+    with pytest.raises(m.ExecutionFailure) as caught:
+        coordinator.wait(key, timeout=30)
+    assert caught.value.details["code"] == "provisioning_failed" and caught.value.details["stderr"] == kept
 
 
 def test_workers_are_added_once_and_never_to_a_closed_coordinator(coordinator, tmp_path):
