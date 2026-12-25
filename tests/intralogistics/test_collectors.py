@@ -658,6 +658,19 @@ def test_fleet_utilization_reads_the_vehicles_and_leaves_their_accounting_unchan
     assert run(True) == reference  # exactly, value by value
 
 
+def test_a_fleet_series_attached_late_knows_the_time_before() -> None:
+    env = Environment()
+    system = build_simple_system(env, n_agvs=1)
+    series = FleetTimeSeries(system.fleet)
+    env.run(until=2)
+    system.agvs[0].transition_to(AGVState.UNLOADED_TRAVEL)
+    env.run(until=6)
+    series.attach(env)
+    env.run(until=8)
+    system.agvs[0].transition_to(AGVState.IDLE)
+    assert series.fleet_utilization_ts == [(8, 0.75)]  # it travelled from 2 to 8
+
+
 def test_fleet_time_series_counts_direct_transitions() -> None:
     """An ``AGV.transition_to`` outside the fleet also changes the series; other fleets' vehicles do not."""
     env = Environment()

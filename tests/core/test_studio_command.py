@@ -53,6 +53,45 @@ def test_uvicorn_configuration_uses_bounded_backend_explicitly():
     assert not config.access_log and not config.reload and config.workers == 1
 
 
+def test_a_client_cannot_queue_messages_without_bound():
+    """While a message waits for the app the server reads no further, so the messages after it stay with the client."""
+    import asyncio
+
+    import uvicorn
+    from websockets.asyncio.client import connect
+
+    async def app(scope, receive, send):
+        if scope["type"] == "websocket":
+            await receive()
+            await send({"type": "websocket.accept"})
+            await asyncio.Event().wait()  # never takes a message
+
+    async def messages_taken():
+        config = server_config(app)
+        config.port, config.lifespan, config.timeout_graceful_shutdown = 0, "off", 1
+        server = uvicorn.Server(config)
+        serving = asyncio.create_task(server.serve())
+        for _ in range(1000):
+            if server.started:
+                break
+            await asyncio.sleep(0.01)
+        port = server.servers[0].sockets[0].getsockname()[1]
+        client = await connect(f"ws://127.0.0.1:{port}/ws", compression=None)
+        taken = 0
+        try:
+            while taken < 400:
+                await asyncio.wait_for(client.send(b"x" * (256 << 10)), 1)
+                taken += 1
+        except TimeoutError:
+            pass
+        client.transport.abort()
+        server.should_exit = True
+        await serving
+        return taken
+
+    assert asyncio.run(messages_taken()) < 200  # the buffers of the sockets hold a few MB, the messages are 100 MB
+
+
 @pytest.mark.parametrize("browser,opened", [(False, False), (True, False), (True, True)])
 def test_studio_serving_lifecycle_and_terminal_link(tmp_path, monkeypatch, capsys, browser, opened):
     import io

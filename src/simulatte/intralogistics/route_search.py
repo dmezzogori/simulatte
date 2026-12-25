@@ -22,7 +22,7 @@ from __future__ import annotations
 import math
 import weakref
 from array import array
-from collections import OrderedDict
+from collections import OrderedDict, defaultdict
 from heapq import heappop, heappush
 from typing import TYPE_CHECKING, Any, TypeVar
 
@@ -60,38 +60,64 @@ again."""
 
 
 class Index:
-    """What the searches read of `graph`: `nodes` and the nodes that can be reached from them, by position, their ids,
-    and the arcs that leave them, numbered in the order of ``graph.neighbors`` node by node: per node ``(number,
-    position of the target)``, and per number the positions of the source and the target, the length, the speed limit
-    and the direction. The number of an arc also stands for the state of the turning search at its target entered along
-    it. It holds no reference to the graph."""
+    """What the searches read of a graph: its nodes by position, their ids, and the arcs that leave them, numbered from
+    1 in the order of ``graph.neighbors``: per node ``(number, position of the target)``, and per number the positions
+    of the source and the target, the length, the speed limit and the direction (None until a turning search needs it).
+    The number of an arc also stands for the state of the turning search at its target entered along it, and 0 for its
+    state at the origin.
 
-    __slots__ = ("directions", "ids", "leaving", "lengths", "limits", "nodes", "positions", "sources", "targets")
+    A `complete` index has the arcs of all `nodes` from the start, and holds no reference to the graph. Any other starts
+    with `nodes` alone, and `leaving` is None for a node whose arcs are not read yet: a search that expands the node
+    calls :meth:`read`, so it reads no more of the graph than it reaches."""
 
-    def __init__(self, graph: LayoutGraph, nodes: Iterable[Node]) -> None:
+    __slots__ = (
+        "directions",
+        "graph",
+        "ids",
+        "leaving",
+        "lengths",
+        "limits",
+        "nodes",
+        "positions",
+        "sources",
+        "targets",
+    )
+
+    def __init__(self, graph: LayoutGraph, nodes: Iterable[Node], *, complete: bool) -> None:
         self.nodes = list(nodes)
-        self.positions = {node: position for position, node in enumerate(self.nodes)}
-        self.leaving: list[list[tuple[int, int]]] = []
-        self.sources: list[int] = []
-        self.targets: list[int] = []
-        self.lengths: list[float] = []
-        self.limits: list[float | None] = []
-        self.directions: list[float] = []
-        for source, node in enumerate(self.nodes):  # which grows meanwhile
-            numbered = []
-            for neighbor in graph.neighbors(node):
-                target = self.positions.setdefault(neighbor, len(self.nodes))
-                if target == len(self.nodes):
-                    self.nodes.append(neighbor)
-                numbered.append((len(self.targets), target))
-                arc = graph.arc_between(node, neighbor)
-                self.sources.append(source)
-                self.targets.append(target)
-                self.lengths.append(graph.length(node, neighbor))
-                self.limits.append(None if arc is None else arc.speed_limit)
-                self.directions.append(arc_direction(node, neighbor))
-            self.leaving.append(numbered)
         self.ids = [node.id for node in self.nodes]
+        self.positions = {node: position for position, node in enumerate(self.nodes)}
+        self.leaving: list[Any] = [None] * len(self.nodes)
+        self.sources, self.targets = [-1], [-1]
+        self.lengths = [0.0]
+        self.limits: list[float | None] = [None]
+        self.directions: list[Any] = [None]
+        self.graph: Any = graph  # None for a complete index
+        if complete:
+            for source in range(len(self.nodes)):
+                self.read(source)
+            self.graph = None
+
+    def read(self, source: int) -> list[tuple[int, int]]:
+        """Number the arcs that leave the node at `source`, give the nodes they reach a position, and return what
+        `leaving` then holds for `source`."""
+        graph, node, numbered = self.graph, self.nodes[source], []
+        exact = type(graph) is LayoutGraph  # any other may answer `neighbors`, `arc_between` and `length` as it likes
+        arcs = graph.outgoing(node) if exact else [(v, graph.arc_between(node, v)) for v in graph.neighbors(node)]
+        for neighbor, arc in arcs:
+            target = self.positions.setdefault(neighbor, len(self.nodes))
+            if target == len(self.nodes):
+                self.nodes.append(neighbor)
+                self.ids.append(neighbor.id)
+                self.leaving.append(None)
+            numbered.append((len(self.targets), target))
+            self.sources.append(source)
+            self.targets.append(target)
+            self.lengths.append(arc.length if exact else graph.length(node, neighbor))
+            self.limits.append(None if arc is None else arc.speed_limit)
+            self.directions.append(None)
+        self.leaving[source] = numbered
+        return numbered
 
 
 _INDEXES: weakref.WeakKeyDictionary[LayoutGraph, Index] = weakref.WeakKeyDictionary()
@@ -102,16 +128,16 @@ def index_of(graph: LayoutGraph, origin: Node) -> tuple[Index, bool]:
 
     A graph that a layout built is read-only: its index is made once, and a search from one of its own node objects,
     with which the paths of the search start, may be kept. Any other graph can change between two requests, and a
-    subclass may answer ``neighbors`` or ``length`` as it likes, so its index is made for the request, from `origin`;
-    so is that of an `origin` outside the graph, which reaches nothing."""
+    subclass may answer ``neighbors`` or ``length`` as it likes, so its index is made for the request, from `origin`,
+    and read as far as the search goes; so is that of an `origin` outside the graph, which reaches nothing."""
     if type(graph) is LayoutGraph and graph._layout_frozen:
         index = _INDEXES.get(graph)
         if index is None:
-            index = _INDEXES[graph] = Index(graph, graph.nodes)
+            index = _INDEXES[graph] = Index(graph, graph.nodes, complete=True)
         start = index.positions.get(origin)
         if start is not None:
             return index, index.nodes[start] is origin
-    return Index(graph, [origin]), False
+    return Index(graph, [origin], complete=False), False
 
 
 def _numbers(value: float, count: int, kept: bool) -> Any:
@@ -119,6 +145,12 @@ def _numbers(value: float, count: int, kept: bool) -> Any:
     and a list for any other, which leaves each number as it was computed. The limits of a vehicle can be numbers that
     are no floats, such as numpy scalars, and round differently; a search over those has no key, so it is never kept."""
     return array("d", [value]) * count if kept else [value] * count
+
+
+def _column(index: Index, full: Any, value: float) -> Any:
+    """`full`, which holds `value` for each node or arc of `index`; for an index that is not complete, which gets more
+    of them during the search, a mapping that holds `value` for every number."""
+    return full if index.graph is None else defaultdict(lambda: value)
 
 
 class _NodeSearch:
@@ -148,10 +180,10 @@ class _NodeSearch:
         self.origin = origin
         self._index = index
         self._allowed, self._penalty = allowed, penalty
-        self._best = _numbers(math.inf, size, kept)
+        self._best = _column(index, _numbers(math.inf, size, kept), math.inf)
         self._best[start] = 0.0
-        self._previous = array("i", [-1]) * size
-        self._popped = bytearray(size)
+        self._previous = _column(index, array("i", [-1]) * size, -1)
+        self._popped = _column(index, bytearray(size), 0)
         self._heap: list[tuple[float, str, int]] = [(0.0, origin.id, start)]
         self._pending = -1  # the last destination reached: popped, not yet expanded
 
@@ -178,7 +210,11 @@ class _NodeSearch:
         while True:
             if node >= 0:  # the node popped last (or the destination of the last request): expand it
                 cost = best[node]  # the best cost of a popped node is the cost at its pop
-                for arc, neighbor in leaving[node]:
+                arcs = leaving[node]
+                if arcs is None:
+                    arcs = index.read(node)
+                    target = index.positions.get(destination)  # which may be among the nodes just read
+                for arc, neighbor in arcs:
                     if filtered:
                         u, v = nodes[node], nodes[neighbor]
                         if allowed is not None and not allowed(u, v):
@@ -232,7 +268,7 @@ class LengthSearch(_NodeSearch):
         kept: bool = True,
     ) -> None:
         super().__init__(index, origin, allowed, penalty, kept=kept)
-        self._costs = _numbers(math.nan, len(index.nodes), kept)  # NaN: no cost computed yet
+        self._costs = _column(index, _numbers(math.nan, len(index.nodes), kept), math.nan)  # NaN: no cost computed yet
 
     def reach(self, destination: Node, cost_of: Callable[[tuple[Node, ...]], float]) -> Found:
         """The path of least summed arc length to `destination` and ``cost_of(path)``, or None when there is none; ties
@@ -283,11 +319,11 @@ class TurningSearch:
     turning model that enters the origin with `heading` (None: unknown): continued as far as each destination needs,
     with `allowed`, `penalty` and `kept` as for :class:`_NodeSearch` and `agv_type` as for :class:`TimedSearch`.
 
-    A state is the number of the arc that entered its node (the origin's state is the number after the last arc), so
-    the best cost, the predecessor and whether it was popped are kept per arc, and per node the first state popped
-    there. The time and the speed cap of a leg are kept once timed, and turns are priced by the timing of the request at
-    each expansion. So the search may be continued for a request only if its legs and turns are timed as those of the
-    request that started it (the router's key says when).
+    A state is the number of the arc that entered its node (0 for the origin's state), so the best cost, the predecessor
+    and whether it was popped are kept per arc, and per node the first state popped there. The time and the speed cap of
+    a leg are kept once timed, and turns are priced by the timing of the request at each expansion. So the search may be
+    continued for a request only if its legs and turns are timed as those of the request that started it (the router's
+    key says when).
     """
 
     __slots__ = (
@@ -320,21 +356,22 @@ class TurningSearch:
         *,
         kept: bool = True,
     ) -> None:
-        count = len(index.targets)  # the arcs; the origin's state is `count`
+        count = len(index.targets)  # the arcs, and the origin's state 0
         self.origin = origin
         self.heading = heading
         self.agv_type = agv_type
         self._index, self._start = index, index.positions[origin]
         self._allowed, self._penalty = allowed, penalty
-        self._best = _numbers(math.inf, count + 1, kept)
-        self._best[count] = 0.0
-        self._previous = array("i", [-1]) * (count + 1)
-        self._popped = bytearray(count + 1)
-        self._first = array("i", [-1]) * len(index.nodes)  # per node, the first state popped there
-        self._times = _numbers(0.0, count, kept)  # per arc, the time and the speed cap of the leg, once timed
-        self._caps = _numbers(0.0, count, kept)
-        self._timed = bytearray(count)
-        self._heap: list[tuple[float, str, str, int]] = [(0.0, origin.id, "", count)]
+        self._best = _column(index, _numbers(math.inf, count, kept), math.inf)
+        self._best[0] = 0.0
+        self._previous = _column(index, array("i", [-1]) * count, -1)
+        self._popped = _column(index, bytearray(count), 0)
+        self._first = _column(index, array("i", [-1]) * len(index.nodes), -1)  # per node, the first state popped there
+        # Per arc, the time and the speed cap of the leg, once timed.
+        self._times = _column(index, _numbers(0.0, count, kept), 0.0)
+        self._caps = _column(index, _numbers(0.0, count, kept), 0.0)
+        self._timed = _column(index, bytearray(count), 0)
+        self._heap: list[tuple[float, str, str, int]] = [(0.0, origin.id, "", 0)]
         self._pending = -1  # the state that reached the last destination: popped, not yet expanded
 
     def reach(self, destination: Node, timing: _Timing) -> Found:
@@ -352,18 +389,21 @@ class TurningSearch:
         allowed, penalty = self._allowed, self._penalty
         filtered = allowed is not None or penalty is not None
         time_of, turn = timing.time_of, timing.turn
-        count, start = len(targets), self._start
-        extra = 0.0
+        start, extra = self._start, 0.0
         # The rules this loop shares with `_NodeSearch._reached` are listed there (a fix to one belongs in the other).
         state, self._pending = self._pending, -1
         while True:
             if state >= 0:  # the state popped last (or the one that reached the last destination): expand it
                 cost = best[state]
-                if state == count:
+                if state == 0:
                     node, before, entering, cap_in = start, -1, self.heading, None
                 else:
                     node, before, entering, cap_in = targets[state], sources[state], directions[state], caps[state]
-                for arc, neighbor in leaving[node]:
+                arcs = leaving[node]
+                if arcs is None:
+                    arcs = index.read(node)
+                    target = index.positions.get(destination)  # which may be among the nodes just read
+                for arc, neighbor in arcs:
                     if neighbor == before:
                         continue  # no simple route goes back to the node it came from
                     if filtered:
@@ -376,6 +416,8 @@ class TurningSearch:
                                 continue
                     if not timed[arc]:
                         times[arc], caps[arc] = time_of(lengths[arc], limits[arc])
+                        if directions[arc] is None:
+                            directions[arc] = arc_direction(nodes[node], nodes[neighbor])
                         timed[arc] = 1
                     new_cost = cost + (turn(entering, directions[arc], cap_in, caps[arc]) + times[arc]) + extra
                     if new_cost < best[arc]:
@@ -389,7 +431,7 @@ class TurningSearch:
             else:
                 return None
             popped[state] = 1
-            node = start if state == count else targets[state]
+            node = start if state == 0 else targets[state]
             if first[node] < 0:
                 first[node] = state
                 if node == target:
@@ -400,7 +442,7 @@ class TurningSearch:
         """The walk to the popped `state` and its cost, cut and re-costed if it returns to a node."""
         index = self._index
         targets, reached, entered = index.targets, [], state
-        while entered != len(targets):
+        while entered > 0:
             reached.append(targets[entered])
             entered = self._previous[entered]
         reached.append(self._start)

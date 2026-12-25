@@ -18,12 +18,13 @@ from simulatte.intralogistics.traffic import FreeFlowController
 from simulatte.layout.binding import ComponentKind, graph_input, pending, readonly, register_kind
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from simulatte.environment import Environment
     from simulatte.intralogistics.agv import AGV
     from simulatte.intralogistics.coordinator import Coordinator
     from simulatte.intralogistics.graph import LayoutGraph, Node
+    from simulatte.intralogistics.lanes import Lane
     from simulatte.intralogistics.pallet import Pallet
     from simulatte.intralogistics.routing import Router
     from simulatte.intralogistics.traffic import TrafficController, TrafficCounter
@@ -235,9 +236,7 @@ class Fleet(Entity, kind="fleet"):
             raise LayoutError("AGV already belongs to a fleet or occurs twice")
         self.traffic_controller.register_fleet(self)
         self.executor = MissionExecutor(self)
-        """Carries out the fleet's missions, moves and charges; the fleet, the coordinator and the view use it. Its
-        ``lanes`` maps each node of a staging row to the row's :class:`~simulatte.intralogistics.lanes.Lane`: the
-        `lane_nodes` of :func:`~simulatte.intralogistics.lanes.lane_route`."""
+        """Carries out the fleet's missions, moves and charges; the fleet, the coordinator and the view use it."""
         self._traffic_counts: dict[TrafficCounter, int] = {"waits": 0, "stuck_waits": 0, "deadlocks": 0}
         self._service_nodes: frozenset[Node] = frozenset()
         self._book = _book(env)
@@ -274,6 +273,13 @@ class Fleet(Entity, kind="fleet"):
                 return nodes  # another initializer may still build a dock, which makes no position
             self._service_nodes, self._positions_seen = nodes, positions
         return self._service_nodes
+
+    @property
+    def lanes(self) -> Mapping[Node, Lane]:
+        """The row of each node of the environment's staging rows, access nodes included: the `lanes` of
+        :func:`~simulatte.intralogistics.lanes.lane_route`. They are fixed at activation; before, they are those of the
+        staging areas built so far."""
+        return self.executor.lanes
 
     def _find_service_nodes(self) -> frozenset[Node]:
         found = {station.node for station in self.charging_stations}
@@ -825,7 +831,7 @@ class Fleet(Entity, kind="fleet"):
             return False
         request = RouteRequest(agv, origin, destination, load_weight, purpose=purpose)
         view, lanes = self.traffic_controller.view, self.executor.lanes
-        return lane_route(self.router, view, request, lane_nodes=lanes, head=head, tail=tail) is not None
+        return lane_route(self.router, view, request, lanes=lanes, head=head, tail=tail) is not None
 
     def _check_routes(
         self,

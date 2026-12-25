@@ -17,7 +17,7 @@ from pathlib import Path
 from simulatte.execution.control import AttemptTimeout, Cancelled, Control
 from simulatte.execution.diagnostics import Diagnostics, Progress
 from simulatte.execution.durability import remove_tree
-from simulatte.execution.process import ContainedProcess
+from simulatte.execution.process import ContainedProcess, accept_peer
 from simulatte.execution.schema import _plain
 from simulatte.execution.transport import FramedChannel
 
@@ -55,8 +55,7 @@ class ChildProcess:
         self.progress.update(phase="inspecting" if command.type == "inspect" else "preparing")
         listener = socket.socket()
         listener.bind(("127.0.0.1", 0))
-        listener.listen(1)
-        listener.settimeout(10)
+        listener.listen(8)
         token = secrets.token_hex(32)
         body = command.body
         try:
@@ -84,16 +83,8 @@ class ChildProcess:
                 thread = threading.Thread(target=self._pump, args=(name, getattr(self.process, name)), daemon=True)
                 thread.start()
                 self.pumps.append(thread)
-            self.connection, _ = listener.accept()
+            self.connection, _, _ = accept_peer(listener, lambda line: secrets.compare_digest(line, token.encode()))
             self.connection.settimeout(10)
-            received = bytearray()
-            while len(received) < 65:
-                part = self.connection.recv(65 - len(received))
-                if not part:
-                    raise ValueError("Child disconnected before authentication")
-                received.extend(part)
-            if not secrets.compare_digest(bytes(received), token.encode() + b"\n"):
-                raise ValueError("Invalid child channel token")
             self.connection.sendall(struct.pack(">I", len(config)) + config)
             self.connection.settimeout(None)
             self.stream = self.connection.makefile("rwb", buffering=0)

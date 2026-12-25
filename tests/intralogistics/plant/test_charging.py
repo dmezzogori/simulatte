@@ -725,7 +725,7 @@ def test_no_travel_is_longer_than_the_bound_of_the_reserve(scenario: Callable[[]
     plant = build_plant(env, config, controller=named_controller(config), demand=builtin_demand(composer=composer))
     env.activate()
     fleet = plant.fleets["C"]
-    lanes, graph, view = fleet.executor.lanes, fleet.graph, fleet.traffic_controller.view
+    lanes, graph, view = fleet.lanes, fleet.graph, fleet.traffic_controller.view
     ends: list[tuple[tuple[Any, ...], tuple[Any, ...], Any]] = [
         ((), (), node) for node in graph.nodes if node not in lanes
     ]
@@ -744,7 +744,7 @@ def test_no_travel_is_longer_than_the_bound_of_the_reserve(scenario: Callable[[]
             if origin == destination:
                 continue
             route = lane_route(
-                fleet.router, view, RouteRequest(None, origin, destination), lane_nodes=lanes, head=head, tail=tail
+                fleet.router, view, RouteRequest(None, origin, destination), lanes=lanes, head=head, tail=tail
             )
             if route is not None:
                 composed += 1

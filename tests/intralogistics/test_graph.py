@@ -4,7 +4,10 @@ import math
 
 import pytest
 
+from simulatte.environment import Environment
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
+from simulatte.intralogistics.route_search import index_of
+from simulatte.layout import Explicit, Grid, Lanes, Lattice
 
 
 class TestNode:
@@ -343,3 +346,34 @@ class TestOutgoing:
         assert written.outgoing(unknown) == ()
         assert twin.neighbors(unknown) == []
         assert list(written._adjacency) == list(twin._adjacency) and unknown in written._adjacency
+
+    @pytest.mark.parametrize("kind", ["sealed", "explicit", "blocks", "lattice", "lanes"])
+    def test_every_reader_of_a_layout_built_graph_gives_the_same_arcs(self, kind: str) -> None:
+        """``neighbors`` and ``arc_between`` read one mapping, ``outgoing`` another, and the searches an index that is
+        made once: they agree arc by arc, for a graph sealed directly and for that of each kind of network."""
+        _, graph = self._built()
+        if kind != "sealed":
+            written = self._written()[1]
+            row = [{"id": "west", "position": [0, 1, 0]}, {"id": "east", "position": [4, 1, 0]}]
+            column = [{"id": "south", "position": [1, 0, 0]}, {"id": "north", "position": [1, 3, 0]}]
+            networks = {
+                "explicit": Explicit(written),
+                "blocks": Explicit(written, block_length=0.4),
+                "lattice": Lattice((0, 0, 3, 2), neighbors=8, direction="forward"),
+                "lanes": Lanes({"row": {"vertices": row, "speed_limit": 0.5}, "column": {"vertices": column}}),
+            }
+            env = Environment()
+            env.layout.set_grid(Grid(1, 1))
+            env.layout.set_network(networks[kind])
+            graph = env.layout.prepare().network.graph
+        index, _ = index_of(graph, graph.nodes[0])
+        assert graph._layout_frozen and index.nodes == list(graph.nodes) and any(index.leaving)
+        for node, leaving in zip(graph.nodes, index.leaving, strict=True):
+            targets = graph.neighbors(node)
+            assert [target for target, _ in graph.outgoing(node)] == targets
+            assert [index.nodes[position] for _, position in leaving] == targets
+            assert {target for target in graph.nodes if graph.arc_between(node, target) is not None} == set(targets)
+            for (number, _), (target, arc) in zip(leaving, graph.outgoing(node), strict=True):
+                assert arc is graph.arc_between(node, target) and (arc.source, arc.target) == (node, target)
+                assert index.lengths[number] == graph.length(node, target) == arc.length
+                assert index.limits[number] == arc.speed_limit

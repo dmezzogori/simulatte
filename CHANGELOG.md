@@ -2,7 +2,7 @@
 
 All notable changes to Simulatte are documented here.
 
-## Unreleased
+## 0.21.0 — 2026-12-25
 
 ### Changed
 
@@ -13,8 +13,9 @@ All notable changes to Simulatte are documented here.
 - `max_states` of `ShortestDistanceRouter` and `FastestRouter` bounds the searches a router keeps on each network, not
   those on all networks together. It changes no route. A router used in one environment keeps as many as before; one
   shared by several environments can keep up to that many for each.
-- The built-in routers keep and continue their searches also for a `TrafficView` of your own, since they read lengths
-  and speed limits from its `graph`.
+- The built-in routers keep and continue their searches also for a `TrafficView` of your own whose `graph` is one that a
+  layout built, such as `fleet.graph`, since they read lengths and speed limits from it. On any other graph each request
+  is searched afresh, as before.
 - `FreeFlowController` is a subclass of `TrafficController`.
 - Studio serves its WebSocket with uvicorn's `websockets-sansio` backend, so a start no longer prints the deprecation
   warning of the older one. The `studio` extra needs `uvicorn>=0.52.1`.
@@ -29,6 +30,10 @@ All notable changes to Simulatte are documented here.
 - While a managed run goes on, its trace is stored once in `.simulatte/staging`, not twice. The files there go when the run has
   ended; those of an interactive run, as in Studio, when the next one starts or the project is closed. They stayed until the
   project was next opened, about as large as all finished results together.
+- A coordinator and its workers are always the same version of Simulatte, so they no longer negotiate. The failure codes
+  `runtime_mismatch` and `worker_capabilities` of a remote replication are gone. A message that repeats a part of a result
+  ends the attempt as `failed`; it was ignored. The files of a running attempt are not forced to disk, since an attempt
+  does not outlive its coordinator; those of a published result are, as before.
 - `simulatte store prune` also shrinks the index file, `.simulatte/index.sqlite`, to its content. `experiment delete` leaves
   the file at its size, with free space that later results use.
 - `build_starvation_avoidance_system` releases one job when a server runs out of work: the oldest job of the pool that
@@ -42,9 +47,10 @@ All notable changes to Simulatte are documented here.
 
 - `validate_event` is in `simulatte.entities` instead of `simulatte.events` and takes the entity registry:
   `validate_event(event, env.entities)`.
-- `simulatte.digest.project_event_parts` needs `kinds`, the map from the id of each live entity to its kind.
-- `simulatte.intralogistics.lanes.lane_route` takes in `lane_nodes` a mapping from each node of a lane to its `Lane`,
-  where it took a set of nodes: pass `fleet.executor.lanes`, which is new, instead of `fleet.executor.lane_nodes`. For
+- `simulatte.digest.project_event_parts` needs `kinds`, the map from the id of each live entity to its kind. It,
+  `project_state` and `DigestAccumulator.feed_state` no longer take `presentation_of=None`: leave the argument out.
+- `simulatte.intralogistics.lanes.lane_route` takes `lanes`, a mapping from each node of a lane to its `Lane`, instead of
+  `lane_nodes`, a set of nodes: pass `fleet.lanes`, which is new, instead of `fleet.executor.lane_nodes`. For
   staging areas without a fleet it is `{node: lane for lane in area.lanes() for node in lane.nodes}`.
 - `simulatte.intralogistics.plant.size` takes the configuration alone, `size(base)`, and reads the demand and the
   targets from it. The pallet shares, needed when SKUs differ in production time, are an argument:
@@ -83,7 +89,7 @@ All notable changes to Simulatte are documented here.
   `lookahead_margin`, `parking_areas` and `service_nodes` that `fleet.executor` had for it are read from the fleet.
 - The argument `component` of `simulatte.intralogistics.travel.TravelExecutor`: messages are logged under the name of
   its host's class, as they were without it.
-- `MissionExecutor.lane_nodes`: the nodes are the keys of `MissionExecutor.lanes`.
+- `MissionExecutor.lane_nodes`: the nodes are the keys of `Fleet.lanes`.
 - The argument `algorithm` of `ShortestDistanceRouter` and its attribute, with the A* search (`algorithm="astar"`).
   The router searches with Dijkstra's algorithm, which was the default: it keeps its searches between requests and was
   much faster than A*, which kept none. Both find a route of least length; among routes of equal length they could
@@ -109,8 +115,7 @@ All notable changes to Simulatte are documented here.
 - `ShippingOrder.used`: a position whose pallet has left it again is `order.dropped(position)` with
   `position.pallet is None`.
 - `MissionExecutor` is no longer exported by `simulatte.intralogistics`. Each fleet makes its own, as `fleet.executor`,
-  which stays; the class is in `simulatte.intralogistics.mission`. Use the commands and queries of `Fleet`. The one part
-  that other code reads, `fleet.executor.lanes`, is described on the page of the fleet's commands.
+  which stays; the class is in `simulatte.intralogistics.mission`. Use the commands and queries of `Fleet`.
 - Messages of Studio's WebSocket that the browser never sent: `view.select` and with it the field `selected_view` of the
   state, `workers.get`, `layout.validate` and `layout.write`. The state has the workers in `workers`, and a layout is
   checked and saved with `PUT /api/layout/validate` and `PUT /api/layout`.
@@ -197,6 +202,10 @@ and the traces do not change. The upgrading note has a table of the replacements
 - A remote worker without uv, or without its copy of Simulatte, is always reported with the code `uv_missing` or
   `runtime_missing` and the message that says what to do. When the remote command ended very fast, the failure said only
   "Worker channel closed".
+- A run no longer fails when another program connects first to the local port that Simulatte opens for a moment to start a
+  model. Tools that look at every new port do so now and then. The attempt ended as `failed`, for example with "Expecting
+  value: line 1 column 1 (char 0)", and a replication was not tried again. A connection without the token of the start is
+  now closed.
 - The failure of a worker that ends at its start keeps the end of what the worker printed, as documented. That text could be
   missing or cut.
 - When `uv sync` fails on a remote worker, the failure keeps what uv printed. Text from ssh, such as the banner that many hosts

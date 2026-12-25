@@ -7,6 +7,9 @@ release and the complete tables of replacements.
 Results are not stable across versions: the numbers, digests and recordings of a model can change with a release
 even when its code runs unchanged. Run your models again and record them again after an upgrade.
 
+Results and recordings that an earlier version made can still be read. `simulatte run --reproduce` and
+`simulatte replay` refuse to run them again: both need the version of Simulatte that made them.
+
 ## Requirements
 
 - **Python 3.12** or later. Python 3.11 is no longer supported.
@@ -23,13 +26,13 @@ even when its code runs unchanged. Run your models again and record them again a
 - `simulatte.layout.finalize_layout` is gone: `env.layout.prepare()` returns the `ResolvedLayout`.
 - `simulatte.layout.binding.ComponentKind` no longer takes `placement`: leave it out of the registration of a kind.
   Give `relocate` and `outline` by name, since their position changed.
-- `simulatte.intralogistics.lanes.lane_route` takes the lane of each lane node, not a set of nodes: pass
-  `lane_nodes=fleet.executor.lanes` where you passed `fleet.executor.lane_nodes`. For staging areas without a fleet,
-  pass `{node: lane for lane in area.lanes() for node in lane.nodes}`.
+- `simulatte.intralogistics.lanes.lane_route` takes `lanes`, the lane of each lane node, instead of `lane_nodes`, a set
+  of nodes: pass `lanes=fleet.lanes` where you passed `lane_nodes=fleet.executor.lane_nodes`. For staging areas without
+  a fleet, pass `{node: lane for lane in area.lanes() for node in lane.nodes}`.
 - `simulatte.intralogistics.travel.TravelHost` is gone, and with it the attributes of `fleet.executor` that repeated
   the fleet's: read `fleet.graph`, `fleet.router`, `fleet.traffic_controller`, `fleet.lookahead_margin`,
   `fleet.parking_areas` and `fleet.service_nodes`.
-- `fleet.executor.lane_nodes` is gone: `fleet.executor.lanes` maps the same nodes to their lanes.
+- `fleet.executor.lane_nodes` is gone: `fleet.lanes` maps the same nodes to their lanes.
 - `ShortestDistanceRouter` has no `algorithm` argument and no A* search. Write `ShortestDistanceRouter()` for
   `ShortestDistanceRouter("dijkstra")` and for `ShortestDistanceRouter("astar")`. A model that used A* can take
   another route among routes of equal length.
@@ -66,8 +69,33 @@ even when its code runs unchanged. Run your models again and record them again a
 | `mono_probability(profiles, Q)` | `expected_summary(profiles, Q, skus).mono_share` |
 | `view.start_node(agv, pick_up=position)` | `view.node(agv, pick_up=position)` |
 | `view.releasable()` | `sorted((o for o in view.orders() if o.release <= view.now), key=lambda o: (o.appointment, o.sequence))` |
-| `view.commitment_states(order)`, `COMMITMENT_STATES`, `CommitmentState` | `view.commitment(pallet)` and `pallet.holder`, over `view.pallets()` |
+| `view.commitment_states(order)`, `COMMITMENT_STATES`, `CommitmentState` | the function `commitment_states` below |
 | `order.used(position)` | `order.dropped(position) and position.pallet is None` |
+
+  This function counts the pallets committed to an order by state, as the method did:
+
+```python
+from simulatte.intralogistics import Rack, StagingArea
+
+
+def commitment_states(view, order):
+    counts = dict.fromkeys(("in_rack", "to_staging", "in_staging", "to_truck", "delivered"), 0)
+    for pallet in view.pallets():
+        if view.commitment(pallet) is order:
+            holder = pallet.holder.holder
+            if isinstance(holder, Rack):
+                counts["in_rack"] += 1
+            elif isinstance(holder, StagingArea):
+                counts["in_staging"] += 1
+    for fleet in view.fleets():
+        for agv in fleet.vehicles:
+            if agv.pallet is not None and view.commitment(agv.pallet) is order:
+                from_staging = isinstance(agv.mission.origin.holder, StagingArea)
+                counts["to_truck" if from_staging else "to_staging"] += 1
+    skus = {sku.id: sku for sku, _ in order.composition}.values()
+    counts["delivered"] = sum(map(order.committed, skus)) - sum(counts.values())
+    return counts
+```
 
 - `PlantRules()` followed by `bind(coordinator)` is `PlantRules(coordinator)`.
 - `Controller.listens()` is gone. A controller of your own that overrides it can drop the method: the round asks each
@@ -80,7 +108,7 @@ even when its code runs unchanged. Run your models again and record them again a
 | Gone | Use |
 |---|---|
 | `workers.get` | the field `workers` of the state that `state.get` returns |
-| `layout.validate`, `layout.write` | `PUT /api/layout/validate`, `PUT /api/layout` |
+| `layout.validate`, `layout.write` | `PUT /api/layout/validate`, `PUT /api/layout`. After you have repaired a layout that kept the model from loading, send `project.rescan` with `{"retry": true}` |
 | `GET /api/experiments/<run>/results` | the message `comparison.get`, or `simulatte experiment results <run> --json` |
 | `view.select` | nothing: the state has the current view in `view` |
 
@@ -133,6 +161,10 @@ def work_for_a_parked_vehicle():
 env.at_settle(work_for_a_parked_vehicle)  # instead of env.bus.subscribe(..., (ParkingEntered,))
 ```
 
+- A holder class of your own, derived from `Holder`, must set `self.env` before it makes its positions.
+- A `StagingArea` built in an `env.on_activate` callback raises `RuntimeError` when the callback was registered after the
+  traffic controller or a fleet was built. Build the area before activation, or register the callback before you build
+  them.
 - A routing visits each server at most once: `ProductionJob` raises `ValueError` for one that repeats a server, also when a
   `Router` draws it from a list or a function of your own. Write two operations in a row on one server as one operation
   with the sum of their times. A job that returns to a server later is not supported, and nothing replaces it: the times,

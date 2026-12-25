@@ -755,4 +755,4 @@ def test_a_staging_area_built_in_an_activation_callback_is_known_to_the_fleets_o
             env.activate()
     else:
         env.activate()
-        assert [len(fleet.executor.lanes) for fleet in world.fleets.values()] == [18, 18]
+        assert [len(fleet.lanes) for fleet in world.fleets.values()] == [18, 18]

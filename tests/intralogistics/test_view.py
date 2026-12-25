@@ -430,7 +430,7 @@ def test_a_position_with_an_approach_and_no_lanes_costs_the_routers_route() -> N
     c = Coordinator(env=w.env, fleets=[w.fleet])
     w.env.activate()
     agv, position = w.agvs["vehicle-0"], w.holders["AP"].positions[0]
-    assert w.fleet.executor.lanes == {}
+    assert w.fleet.lanes == {}
     assert c.view.route_cost(agv, w.nodes["N1"], position) == c.view.route_cost(agv, w.nodes["N1"], w.nodes["N2"])
     assert c.view.route_cost(agv, position, w.nodes["N1"], loaded=True) == c.view.route_cost(
         agv, w.nodes["N2"], w.nodes["N1"]

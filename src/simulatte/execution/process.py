@@ -13,13 +13,57 @@ import json
 import os
 import queue
 import secrets
+import selectors
 import signal
 import socket
 import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
+
+ACCEPT_TIMEOUT = 10.0
+
+
+def accept_peer(
+    listener: socket.socket, expected: Callable[[bytes], bool], alive: Callable[[], bool] = lambda: True
+) -> tuple[socket.socket, bytes, bytearray]:
+    """The connection to `listener` whose first line is `expected`, that line, and the bytes after it.
+
+    Any program can connect to a new port of this machine, and some do at once, to see what serves it. Their connections
+    are closed, and one that sends nothing holds nobody up. Raises ``TimeoutError`` after 10 s, and ``OSError`` as soon
+    as the peer is no longer `alive`."""
+    deadline = time.monotonic() + ACCEPT_TIMEOUT
+    with selectors.DefaultSelector() as selector:
+        selector.register(listener, selectors.EVENT_READ)
+        try:
+            while (remaining := deadline - time.monotonic()) > 0:
+                ready = selector.select(min(remaining, 0.1))
+                if not ready and not alive():
+                    raise OSError("Process guardian lost")
+                for key, _ in ready:
+                    connection: socket.socket = key.fileobj  # ty: ignore[invalid-assignment]
+                    if connection is listener:
+                        selector.register(listener.accept()[0], selectors.EVENT_READ, bytearray())
+                        continue
+                    try:
+                        data = connection.recv(4096)
+                    except OSError:
+                        data = b""
+                    key.data.extend(data)
+                    line, newline, rest = key.data.partition(b"\n")
+                    if data and not newline and len(line) <= 8192:
+                        continue
+                    selector.unregister(connection)
+                    if newline and expected(bytes(line)):
+                        return connection, bytes(line), rest
+                    connection.close()
+            raise TimeoutError("No connection from the started process")
+        finally:
+            for key in list(selector.get_map().values()):
+                if key.fileobj is not listener:
+                    key.fileobj.close()  # ty: ignore[missing-attribute]
 
 
 class ContainedProcess:
@@ -42,8 +86,7 @@ class ContainedProcess:
             raise OSError("Supported process containment is unavailable on this platform")
         listener = socket.socket()
         listener.bind(("127.0.0.1", 0))
-        listener.listen(1)
-        listener.settimeout(10)
+        listener.listen(8)
         token = secrets.token_hex(32)
         guardian = None
         channel = None
@@ -73,11 +116,20 @@ class ContainedProcess:
                 raise ValueError("Process configuration exceeds limit")
             assert guardian.stdin is not None
             guardian.stdin.write(config)
-            channel, _ = listener.accept()
-            channel.settimeout(10)
+
+            def answers(line: bytes) -> bool:
+                try:
+                    message = json.loads(line)
+                except ValueError:
+                    return False
+                return isinstance(message, dict) and message.get("token") == token
+
+            process = guardian
+            channel, line, rest = accept_peer(listener, answers, lambda: process.poll() is None)
             instance = cls(guardian, channel, 0)
-            hello = instance._receive(10)
-            if hello.get("token") != token or hello.get("type") != "started":
+            instance._buffer = rest
+            hello = json.loads(line)
+            if hello.get("type") != "started":
                 raise OSError("Cannot launch contained child: " + str(hello.get("error", "invalid guardian")))
             if type(hello.get("pid")) is not int or hello["pid"] <= 1:
                 raise OSError("Cannot launch contained child: invalid child pid")

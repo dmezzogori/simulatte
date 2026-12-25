@@ -297,9 +297,9 @@ consecutive pair of row nodes not joined both ways; an access node without exact
 junction outside the area); not exactly one zone on the row, or of capacity other than 1, or without `hold_back`, or whose
 nodes are not exactly the row's (segments between consecutive row nodes may be members); a position joined to a node of
 another row or area; a junction that is a row node of another area. Positions, access nodes and junctions are service
-nodes. `simulatte.intralogistics.lanes.lane_route(router, view, request, *, lane_nodes, head=(), tail=())` composes a route
-with a row's path (internal to the fleet layer; every router call goes through it); `lane_nodes` maps each node of a lane
-to its `Lane` (`fleet.executor.lanes`).
+nodes. `simulatte.intralogistics.lanes.lane_route(router, view, request, *, lanes, head=(), tail=())` composes a route
+with a row's path (internal to the fleet layer; every router call goes through it); `lanes` maps each node of a lane
+to its `Lane` (`fleet.lanes`).
 
 ```python
 class Dock(Entity):  # kind "dock"; one truck at a time
@@ -670,7 +670,8 @@ class Fleet:
 
     def make_way(self, agv, target=None, *, concerned=()) -> bool: ...  # asks the coordinator; False without one
 
-    executor: MissionExecutor  # internal, of `simulatte.intralogistics.mission`; read only its `lanes`: node to `Lane`
+    lanes: Mapping[Node, Lane]  # property: the row of each node of a staging row; for `lane_route(lanes=)`
+    executor: MissionExecutor  # internal, of `simulatte.intralogistics.mission`
 
 
 SendPurpose = Literal["rest", "make_way", "charging"]
