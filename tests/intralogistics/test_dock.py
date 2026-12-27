@@ -228,7 +228,7 @@ def test_a_truck_with_a_battery_share_and_without() -> None:
 
 def test_a_profile_without_limits_is_asked_for_the_travel_time_of_half_the_bed() -> None:
     """A profile that is not a kinematic profile gives the phases through ``travel_time(length / 2, load_weight,
-    level)``, loaded and unloaded, at the share of the battery; ``service_time`` asks it at a full battery."""
+    level)``, loaded and unloaded, at the share of the battery."""
     w = DockWorld(profile=BedTimes())
     truck = w.truck()
     battery = w.agvs[0].battery
@@ -243,9 +243,9 @@ def test_a_profile_without_limits_is_asked_for_the_travel_time_of_half_the_bed()
     )
     assert w.profile.seen == [(6.0, 1.0, 0.25), (6.0, 0.0, 0.25)]
     w.profile.seen.clear()
-    assert truck.service_time(w.agvs[0].agv_type, truck.positions[0], "drop_off", load_weight=1.0) == 9.0
+    battery.level = battery.capacity
+    assert truck.service(truck.positions[0], pallet, w.agvs[0], "drop_off") == service
     assert w.profile.seen == [(6.0, 1.0, 1.0), (6.0, 0.0, 1.0)]
-    assert truck.service_time(w.agvs[0].agv_type, truck.positions[0], "drop_off") == 6.0  # unloaded both ways
 
 
 @pytest.mark.parametrize("speed", [0.0, -1.0, math.nan, math.inf])
@@ -256,9 +256,6 @@ def test_a_speed_that_is_not_positive_and_finite_raises_naming_the_type(speed: f
     assert pallet is not None
     with pytest.raises(ValueError, match="AGVType 'bed'"):
         truck.service(truck.positions[0], pallet, w.agvs[0], "drop_off")
-    with pytest.raises(ValueError, match="AGVType 'bed'"):
-        truck.service_time(w.agvs[0].agv_type, truck.positions[0], "drop_off", load_weight=1.0)
-    assert truck.service_time(w.agvs[0].agv_type, truck.positions[0], "drop_off") == 6.0  # unloaded both ways: fine
 
 
 @pytest.mark.parametrize("duration", [0.0, -1.0, math.nan, math.inf])
@@ -269,8 +266,6 @@ def test_a_travel_time_that_is_not_positive_and_finite_raises_naming_the_type(du
     assert pallet is not None
     with pytest.raises(ValueError, match="AGVType 'bed'"):
         truck.service(truck.positions[0], pallet, w.agvs[0], "drop_off")
-    with pytest.raises(ValueError, match="AGVType 'bed'"):
-        truck.service_time(w.agvs[0].agv_type, truck.positions[0], "drop_off")
 
 
 def test_a_pick_up_from_a_truck_is_refused() -> None:
@@ -292,8 +287,6 @@ def test_a_pick_up_from_a_truck_is_refused() -> None:
     assert position.exit_reserved_by is None
     with pytest.raises(ValueError, match="no_pick_up"):
         truck.service(position, pallet, agv, "pick_up")
-    with pytest.raises(ValueError, match="no_pick_up"):
-        truck.service_time(agv.agv_type, position, "pick_up")
 
 
 # --- arrival and departure ---------------------------------------------------------------------------------------

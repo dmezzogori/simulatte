@@ -286,8 +286,10 @@ class TestCustomConfiguration:
         default = build_simple_system(Environment())
         assert default.source.source == (SKU("A", 1.0, 0.1), SKU("B", 2.0, 0.2))
         assert default.source.capacity == 100
-        assert default.source.service_time(default.agvs[0].agv_type, default.source.positions[0], "pick_up") == 1.0
-        assert default.sink.service_time(default.agvs[0].agv_type, default.sink.positions[0], "drop_off") == 1.0
+        agv, pallet = default.agvs[0], default.source.positions[0].pallet
+        assert pallet is not None
+        assert default.source.service(default.source.positions[0], pallet, agv, "pick_up").extra == 1.0
+        assert default.sink.service(default.sink.positions[0], pallet, agv, "drop_off").extra == 1.0
 
     def test_custom_products_transfer_completes(self, env: Environment) -> None:
         """A transfer of a custom product completes successfully, and the default is the first product."""

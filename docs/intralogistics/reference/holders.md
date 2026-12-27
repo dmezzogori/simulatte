@@ -50,7 +50,6 @@ answers:
 | `check_reachable(position, agv, operation)` | the name of the rule that forbids the service now, or `None` |
 | `approach(position, operation)`, `lanes()` | the fixed path inside the holder to a position, and the holder's rows as `Lane` values; both empty unless the holder has rows |
 | `service(position, pallet, agv, operation)` | a `Service`, drawn once when the service starts |
-| `service_time(agv_type, position, operation, *, load_weight=0.0)` | the holder's own time, without drawing anything |
 | `service_lock(position)` | a `simpy.Resource` of capacity 1 for an exclusive service, or `None` |
 | `picked_up(position, pallet)`, `dropped_off(position, pallet)` | hooks called after the position changed |
 

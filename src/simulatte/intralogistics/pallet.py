@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     import simpy
 
     from simulatte.environment import Environment
-    from simulatte.intralogistics.agv import AGV, AGVType
+    from simulatte.intralogistics.agv import AGV
     from simulatte.intralogistics.coordinator import TransportRequest
     from simulatte.intralogistics.graph import Node
     from simulatte.intralogistics.mission import Mission
@@ -397,22 +397,6 @@ class Holder:
             The holder's own time for the service and its phases, added to the vehicle's base time.
         """
         return Service()
-
-    def service_time(
-        self, agv_type: AGVType, position: Position, operation: Operation, *, load_weight: float = 0.0
-    ) -> float:
-        """The holder's own time for a service at a full battery, without the vehicle's base time. It draws nothing.
-
-        Args:
-            agv_type: The type of the vehicle.
-            position: A position of the holder.
-            operation: ``"pick_up"`` or ``"drop_off"``.
-            load_weight: The weight the vehicle carries.
-
-        Returns:
-            The time; 0 for a holder with no time of its own.
-        """
-        return 0.0
 
     def service_lock(self, position: Position) -> simpy.Resource | None:
         """The exclusive lock of a service at `position`.

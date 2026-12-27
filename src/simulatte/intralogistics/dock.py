@@ -239,23 +239,6 @@ class Truck(Holder, Entity, kind="truck"):
             leave=Phase("travel_out", self._bed_time(agv_type, 0.0, level), half),
         )
 
-    def service_time(
-        self, agv_type: AGVType, position: Position, operation: Operation, *, load_weight: float = 0.0
-    ) -> float:
-        """The travel in with `load_weight` plus the travel out, at a full battery, without the vehicle's base time.
-
-        Args:
-            agv_type: The type of the vehicle.
-            position: A position of the truck.
-            operation: ``"pick_up"`` or ``"drop_off"``.
-            load_weight: The weight the vehicle carries in.
-
-        Returns:
-            The time.
-        """
-        self._drop_off_only(operation)
-        return self._bed_time(agv_type, load_weight, 1.0) + self._bed_time(agv_type, 0.0, 1.0)
-
     def service_lock(self, position: Position) -> simpy.Resource:
         """The truck's lock: one vehicle inside at a time.
 

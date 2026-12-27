@@ -88,7 +88,7 @@ def test_a_stand_is_a_service_node_with_the_base_time_only() -> None:
     assert stand.approach(stand.position, "pick_up") == ()
     service = stand.service(stand.position, pallet, line.agv, "pick_up")
     assert (service.extra, service.before, service.after, service.leave) == (0.0, None, None, None)
-    assert stand.service_time(line.agv.agv_type, stand.position, "drop_off") == 0.0
+    assert stand.service(stand.position, pallet, line.agv, "drop_off") == service
     assert stand.service_lock(stand.position) is None
 
 

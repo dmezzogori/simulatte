@@ -326,31 +326,6 @@ class Rack(Holder, Entity, kind="rack"):
             up, down = lift.up_unloaded, lift.down_loaded
         return Service(before=Phase("lift", height / up), after=Phase("descent", height / down))
 
-    def service_time(
-        self, agv_type: AGVType, position: Position, operation: Operation, *, load_weight: float = 0.0
-    ) -> float:
-        """The time of the lift and the descent of a service.
-
-        Args:
-            agv_type: The type of the vehicle.
-            position: A position of the holder.
-            operation: ``"pick_up"`` or ``"drop_off"``.
-            load_weight: The weight the vehicle carries.
-
-        Returns:
-            The time; 0 at height 0.
-
-        Raises:
-            ValueError: The slot is above the floor and the type cannot lift.
-        """
-        height = self.height(position)
-        if height == 0:
-            return 0.0
-        lift = self._lift(agv_type)
-        if operation == "drop_off":
-            return height / lift.up_loaded + height / lift.down_unloaded
-        return height / lift.up_unloaded + height / lift.down_loaded
-
     def service_lock(self, position: Position) -> simpy.Resource:
         """The lock of the vertical of `position`.
 

@@ -344,7 +344,7 @@ def test_the_defaults_of_a_holder(rig: Rig) -> None:
     assert holder.approach(position, "drop_off") == ()
     assert holder.lanes() == ()
     assert holder.check_reachable(position, rig.agv, "pick_up") is None
-    assert holder.service_time(rig.agv.agv_type, position, "drop_off", load_weight=3.0) == 0.0
+    assert holder.service(position, pallet, rig.agv, "drop_off") == Service()
     assert holder.service_nodes() == frozenset() and holder.free_positions() == () and holder.pallets() == ()
     assert holder.picked_up(position, pallet) is None and holder.dropped_off(position, pallet) is None
     assert position.state is PositionState.OCCUPIED  # the default hooks changed nothing
