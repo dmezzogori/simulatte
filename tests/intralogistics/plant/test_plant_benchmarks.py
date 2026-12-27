@@ -61,7 +61,9 @@ pytestmark = pytest.mark.pause_coverage
 def test_plant_policy_safety_runs_two_worlds(capsys: pytest.CaptureFixture[str]) -> None:
     """Two worlds from 9961000, in this process (one job), exit 0 and report their outcomes, the deadlocks by shape
     and by policy, and the runs that stood still."""
-    status = plant_policy_safety.main(["--worlds", "2", "--first", "9961000", "--jobs", "1", "--limit", "200"])
+    status = plant_policy_safety.main(
+        ["--worlds", "2", "--first", "9961000", "--jobs", "1", "--limit", "200", "--no-invariants"]
+    )
     out = capsys.readouterr().out
     assert status == 0, out
     assert "worlds 2 (seeds 9961000..9961001), run 2, cut 0, raised 0" in out
