@@ -231,7 +231,7 @@ DEAD = WorkerSpec("dead", "dead.invalid", 1, (), None, "~/cache", 600.0)
 
 
 def unreachable_remote(monkeypatch):
-    """Give remote runs a uv runtime without a lock, and a ``uv`` transport whose hello always fails.
+    """Give remote runs a uv runtime without a lock, and an SSH transport whose hello always fails.
 
     Patched before the coordinator exists: its configured workers' slots start with it.
     """
@@ -253,11 +253,11 @@ def unreachable_remote(monkeypatch):
     monkeypatch.setattr(preflight, "preflight", checked)
     hellos = []
 
-    def start(coordinator, spec, *, python=None):
+    def start(spec, *, runtime, python):
         hellos.append(time.monotonic())
         return Unreachable()
 
-    monkeypatch.setattr(m.Coordinator, "_ssh_transport", start)
+    monkeypatch.setattr(m.SshTransport, "start", start)
     return hellos
 
 

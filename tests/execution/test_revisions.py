@@ -114,7 +114,6 @@ def test_invalid_view_association_rolls_back_revision(tmp_path):
 
 
 def test_completed_inspection_cannot_be_used_as_a_committed_view(tmp_path):
-    from simulatte.execution.receipts import SegmentReceiver
     from tests.execution.test_inspection import inspection
     from tests.execution.test_receipts import descriptor
 
@@ -123,8 +122,7 @@ def test_completed_inspection_cannot_be_used_as_a_committed_view(tmp_path):
         key = store.assign_inspection(inspection(), revision)
         store.transition(key, "preparing")
         metadata = descriptor(b"metadata", stream="metadata/model-info")
-        SegmentReceiver(store, key).receive(metadata, 0, b"metadata")
-        store.complete_inspection(key, metadata)
+        store.complete_inspection(key, metadata, {})
         with pytest.raises(ValueError, match="indexed simulation result"):
             store.create_revision({}, expected=revision, view=(key, layout_bundle()))
         assert store.presentation_view() is None

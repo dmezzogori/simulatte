@@ -315,15 +315,9 @@ class ExperimentCommands:
         if worker is not None and type(worker) is not str:
             raise ValueError("worker must be a worker name")
         store = self.store
-        with store._transaction() as db:
-            # A replay's own request is the full form of its original: replaying it replays the original.
-            link = db.execute("SELECT original FROM replays WHERE request_id=?", (identity,)).fetchone()
-            original = identity if link is None else link[0]
-            committed = db.execute(
-                "SELECT 1 FROM results r JOIN attempts a ON a.id=r.attempt WHERE a.request_id=?", (original,)
-            ).fetchone()
+        original = store.replay_original(identity)
         replay = request_id(replace(store.request(original), level="full"))
-        if committed is None:
+        if store.first_result(original) is None:
             raise ValueError("No committed result to replay")
         outcome = {"ok": True, "request_id": replay, "original": original}
         with self._replaying_lock:

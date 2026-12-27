@@ -610,26 +610,11 @@ class RunStore:
                 raise ValueError("Stored inspection request identity mismatch")
             return request
 
-    def complete_inspection(self, key: AttemptKey, reference: dict, *, document: dict | None = None) -> None:
-        from simulatte.execution.receipts import validate_descriptor
-
-        reference = validate_descriptor(reference)
-        if reference["stream"] != "metadata/model-info" or reference["offset"] != 0:
-            raise ValueError("Invalid inspection metadata reference")
-        self.inspection_request(key.request_id)
-        if document is not None:
-            from simulatte.execution.references import read_document
-
-            read_document(document, "model-info")
+    def complete_inspection(self, key: AttemptKey, reference: dict, document: dict) -> None:
+        """End an inspection with its model metadata: the checked receipt ``reference`` and the ``document`` of it."""
         with self._transaction() as db:
-            row = self._require_active(db, key)
-            if row["status"] != "preparing":
+            if self._require_active(db, key)["status"] != "preparing":
                 raise ValueError("Inspection is not preparing")
-            receipt = db.execute(
-                "SELECT * FROM receipts WHERE attempt=? AND id=?", (key.attempt_id, reference["id"])
-            ).fetchone()
-            if receipt is None or any(receipt[name] != value for name, value in reference.items()):
-                raise ValueError("Inspection metadata receipt mismatch")
             details = {"kind": "inspection", "metadata": reference, "document": document}
             self._end_attempt(db, key.attempt_id, "succeeded", details)
 
@@ -663,6 +648,21 @@ class RunStore:
                 _mapping(_read(row["manifest"])),
                 _mapping(_read(row["fingerprint"])),
             )
+
+    def first_result(self, request_id: str) -> sqlite3.Row | None:
+        """The earliest committed attempt of a request, with its worker and the number and digest of its revision."""
+        with self._transaction() as db:
+            return db.execute(
+                "SELECT r.attempt,a.worker,v.number,v.digest FROM results r JOIN attempts a ON a.id=r.attempt "
+                "JOIN revisions v ON v.number=a.revision WHERE a.request_id=? ORDER BY r.created,r.attempt LIMIT 1",
+                (request_id,),
+            ).fetchone()
+
+    def replay_original(self, request_id: str) -> str:
+        """The request that a replay's own request, the full form of it, replays; any other request is its own."""
+        with self._transaction() as db:
+            row = db.execute("SELECT original FROM replays WHERE request_id=?", (request_id,)).fetchone()
+        return request_id if row is None else row[0]
 
     def committed_by_content(self, content: str) -> str | None:
         """The earliest committed attempt whose request has this content id."""
