@@ -1,10 +1,7 @@
-"""Determinism of the plant's runs and the lane checks on the reference plants.
+"""A plant without subscribers, and the lane checks on the reference plants.
 
-- Observers change nothing: the small reference plant (``sr01_config()``) with and without a trace recorder, the
-  plant's collectors attached in both, has the same digest, demand trace hash, decisions, KPIs and state of every named
-  random stream; with and without the collectors, the same digest, trace hash and stream states.
-- The digests of the small reference plant and of the transverse plant (``sr03a_config()``), each with its fixed
-  demand, are pinned, and equal in fresh processes with different ``PYTHONHASHSEED`` values.
+- Observers change nothing: the transverse plant (``sr03a_config()``) with no subscriber ends in the state of a run with
+  a trace recorder. ``test_named_scenarios.py`` compares digests, KPIs and decisions, and pins the digests.
 - The lane checks of ``PlantInvariants`` (those of ``LaneMonitor``, and the aisle check) hold on the small reference
   plant, the small plant with batteries (``sr02_config()``) and the transverse plant with the test policies, where the
   junctions have capacity 2, the profile is kinematic and the vehicles park; the waits for a row, the rows held
@@ -14,10 +11,6 @@
 
 from __future__ import annotations
 
-import json
-import os
-import subprocess
-import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -26,7 +19,7 @@ import pytest
 
 from simulatte.environment import Environment
 from simulatte.events import DomainEvent, RunFailed
-from simulatte.intralogistics.events import AgvRouted, DecisionApplied, TrafficWaitStarted
+from simulatte.intralogistics.events import AgvRouted, TrafficWaitStarted
 from simulatte.intralogistics.plant import Plant, build_plant, plant_environment
 from simulatte.intralogistics.plant.config import PlantConfig
 from simulatte.intralogistics.plant.events import OrderIssued, OrderLoaded, OrderStaged, TruckYardArrived
@@ -45,7 +38,6 @@ from tests.intralogistics.plant.support import (
     sr02_config,
     sr03a_config,
 )
-from tests.intralogistics.plant.test_sr01 import Recorded, run_sr01
 from tests.intralogistics.test_stock_slots import giving_up, reserving, source_pallets
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -59,13 +51,6 @@ PLANTS: dict[str, tuple[Callable[[], PlantConfig], Sequence[Any]]] = {
 }
 """The reference plants run here, each with its configuration and its fixed demand (:data:`SR01_ROWS` for the two
 small plants, :data:`SR03A_ROWS` for the transverse plant)."""
-
-DIGESTS = {
-    "sr01": "715ca712825ced6d8c15dd08bb087571071e30131a5433596921e356fc67781a",
-    "sr03a": "d47f43be99a24fb6b3c8b01811f885278b0e152c67f8ac624f25825ef47ea035",
-}
-"""The digests of the small reference plant and the transverse plant with ``test_controller`` (its aisle rule on) and
-their fixed demands, equal on every supported interpreter."""
 
 
 def streams(env: Environment) -> dict[str, Any]:
@@ -87,62 +72,7 @@ def ended(plant: Plant, steps: int) -> None:
     assert env.now == plant.horizon == 3600.0 and env.failure is None and steps < STEPS
 
 
-def bare_run(name: str) -> tuple[str, str, dict[str, Any]]:
-    """The plant `name` with the semantic digest as its only subscriber, to its horizon within :data:`STEPS`: its
-    digest, its demand trace's hash and its streams' states."""
-    plant = build(name)
-    env = plant.env
-    env.enable_digest()
-    ended(plant, checked_run(plant, steps=STEPS)())
-    digest = env.fingerprint().digest
-    assert digest is not None
-    return digest, plant.demand_trace.sha256, streams(env)
-
-
-def digests(names: Sequence[str]) -> dict[str, str]:
-    """The digests of :func:`bare_run` for `names`: what a fresh process prints."""
-    return {name: bare_run(name)[0] for name in names}
-
-
 # --- Observers change nothing -----------------------------------------------------------------------------------------
-
-
-def outcome(found: Recorded) -> tuple[str | None, str, dict[str, Any]]:
-    """A run's digest, demand trace hash and stream states."""
-    env = found.plant.env
-    return env.fingerprint().digest, found.plant.demand_trace.sha256, streams(env)
-
-
-def decisions(found: Recorded) -> list[tuple[float, str, str, tuple[str, ...]]]:
-    """Every decision the run applied: instant, slot, kind and subjects."""
-    return [(e.t, e.slot, e.decision, e.subjects) for e in found.events if isinstance(e, DecisionApplied)]
-
-
-def test_a_subscriber_changes_nothing(tmp_path: Path) -> None:
-    """The small reference plant with ``test_controller`` and its fixed demand, run three times to 3600 within a
-    cap of steps: with a full trace recorder and the plant's KPIs (``attach_kpis``), with the KPIs and the digest
-    alone, and with the digest as its only subscriber (no collector, no ``PlantInvariants``). The three have the same
-    digest, the pinned one, the same demand trace hash and the same state of every named stream; the first two apply
-    the same decisions and give the same KPIs, which the trace records with the digest."""
-    path = tmp_path / "sr01.simtrace"
-    traced = run_sr01(path, kpis=True)
-    plain = run_sr01(kpis=True, digest=True)
-    for found in (traced, plain):
-        ended(found.plant, found.steps)
-        assert found.invariants.checked == len(found.events) and not any(isinstance(e, RunFailed) for e in found.events)
-    reference = outcome(plain)
-    assert reference[0] == DIGESTS["sr01"]
-    assert reference[1].startswith("sha256:") and "plant.line_choice" in reference[2]
-    assert outcome(traced) == reference
-    assert bare_run("sr01") == reference
-
-    assert decisions(traced) == decisions(plain) and len(decisions(plain)) == 96
-    kpis = plain.plant.env.fingerprint().kpis
-    assert traced.plant.env.fingerprint().kpis == kpis
-    assert kpis["coordinator/orders_due_completed"] == 2.0 and kpis["coordinator/c_missions"] == 18.0
-    trace = Trace.open(path)
-    assert trace.fingerprint is not None
-    assert (trace.fingerprint.digest, trace.fingerprint.kpis) == (reference[0], kpis)
 
 
 def final_state(plant: Plant) -> dict[str, Any]:
@@ -179,34 +109,6 @@ def test_a_run_with_no_subscriber_records_what_a_traced_run_records(tmp_path: Pa
     assert trace.verify() is True
     end = trace.cursor_range
     assert end is not None and trace.state_at(end[1]) == reference["entities"]
-
-
-_HASH_SEED_SCRIPT = """
-import json, sys
-from tests.intralogistics.plant.test_determinism import digests
-print(json.dumps(digests(sys.argv[1:])))
-"""
-
-
-@pytest.mark.timeout(240)  # about 2 s with its two fresh processes; each is bounded by 50 s
-@pytest.mark.parametrize("name", sorted(DIGESTS))
-def test_the_digest_is_pinned_and_equal_across_hash_seeds(name: str) -> None:
-    """The digest of the small reference plant and of the transverse plant with ``test_controller`` and their fixed
-    demands, each run
-    in two fresh processes with ``PYTHONHASHSEED`` 0 and 1, bounded by a cap of steps and checked to reach 3600 with no
-    failure, equals the pinned one (the in-process runs of the tests beside this one find it too)."""
-    for hash_seed in ("0", "1"):
-        completed = subprocess.run(
-            [sys.executable, "-c", _HASH_SEED_SCRIPT, name],
-            cwd=ROOT,
-            env={**os.environ, "PYTHONHASHSEED": hash_seed},
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=50,  # under the suite's 60 s per test
-        )
-        assert completed.returncode == 0, completed.stderr
-        assert json.loads(completed.stdout.splitlines()[-1]) == {name: DIGESTS[name]}, hash_seed
 
 
 # --- the lane checks on the reference plants -------------------------------------------------------------------------
@@ -268,10 +170,9 @@ def test_the_lane_checks_hold_on_the_reference_plants(name: str) -> None:
     most one vehicle on a row's nodes, a position holding a pallet entered only to pick it up, no wait for a row on its
     access node or junction, a row left by the side it was entered) and the aisle check (at most one vehicle in an
     aisle zone): no violation. The counts of :class:`LaneCounts` and the orders complete by 3600 are pinned in
-    :data:`LANE_COUNTS`; with the invariants and the counts subscribed, the digests are the pinned ones."""
+    :data:`LANE_COUNTS`."""
     plant = build(name)
     env = plant.env
-    env.enable_digest()
     invariants = PlantInvariants(plant)
     assert invariants.lanes
     counts = LaneCounts.of(plant)
@@ -283,8 +184,6 @@ def test_the_lane_checks_hold_on_the_reference_plants(name: str) -> None:
     counts.close(float(env.now))
     found = counts.summary() | {"completed": sum(1 for order in plant.orders() if order.completed)}
     assert found == LANE_COUNTS[name]
-    if name in DIGESTS:
-        assert env.fingerprint().digest == DIGESTS[name]
 
 
 def test_the_lane_counts_find_moves_that_ended_where_they_started() -> None:
