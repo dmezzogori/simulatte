@@ -44,6 +44,8 @@ holder, of which the first free position will do. A request has `id` (`request-<
 
 - `request` raises `ValueError` for a pallet that is not at a position or already has an open request, and
   `TypeError` for a destination that is neither a position nor a holder.
+- `request` and `cancel` raise `RuntimeError`, with nothing changed, when a subscriber of the event bus calls them. To
+  act on an event, see [Commands after an event](fleet-and-missions.md#commands-after-an-event).
 - A request is closed by the `Assign` that names it, with the reason `assigned`, or by `cancel`, with the
   reason `cancelled`. The events are `request.opened` and `request.closed`.
 - A closed request stays closed, also when its mission is revoked.

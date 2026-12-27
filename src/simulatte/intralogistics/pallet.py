@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from simulatte._wire import FrozenMap, freeze
 from simulatte.entities import FieldSpec
 from simulatte.events import Deltas
-from simulatte.intralogistics.control import Trigger, raise_on
+from simulatte.intralogistics.control import Trigger, check_caller, raise_on
 from simulatte.intralogistics.events import (
     PalletCreated,
     PalletMoved,
@@ -543,12 +543,14 @@ def create_pallet(position: Position, sku: SKU, *, tags: Mapping[str, Any] | Non
         The new pallet.
 
     Raises:
+        RuntimeError: With nothing changed: a subscriber of the event bus made the call.
         ValueError: The position is not free.
     """
-    if position.state is not PositionState.FREE:
-        raise ValueError(f"position {position.id} is {position.state.value}, a pallet is created at a free position")
     holder = position.holder
     env = holder.env
+    check_caller(env, "create_pallet", "create a pallet")
+    if position.state is not PositionState.FREE:
+        raise ValueError(f"position {position.id} is {position.state.value}, a pallet is created at a free position")
     frozen_tags = freeze(dict(tags or {}))
     assert isinstance(frozen_tags, FrozenMap)
     book = _book(env)
@@ -584,6 +586,7 @@ def remove_pallet(pallet: Pallet) -> None:
         pallet: A pallet at a position.
 
     Raises:
+        RuntimeError: With nothing changed: a subscriber of the event bus made the call.
         ValueError: With nothing changed: the pallet is on a vehicle, was removed already, has an exit reservation (the
             mission that will take it must end first) or has an open transport request (cancel it first).
     """
@@ -591,14 +594,15 @@ def remove_pallet(pallet: Pallet) -> None:
     if not isinstance(position, Position):
         where = "removed already" if position is None else f"on {position.id}"
         raise ValueError(f"{pallet.id} is {where}: only a pallet at a position can be removed")
+    holder = position.holder
+    env = holder.env
+    check_caller(env, "remove_pallet", "remove a pallet")
     taker = position.exit_reserved_by
     if taker is not None:
         raise ValueError(f"{pallet.id} has an exit reservation of {taker.id} at {position.id}")
     request = pallet._request
     if request is not None:
         raise ValueError(f"{pallet.id} has the open request {request.id}: cancel it first")
-    holder = position.holder
-    env = holder.env
     position._pallet = None
     pallet._holder = None
     del _book(env).live[pallet.id]

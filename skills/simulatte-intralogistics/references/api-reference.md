@@ -136,6 +136,10 @@ class Position:  # id "<holder id>/<index>"; holds at most one pallet
 def create_pallet(position: Position, sku: SKU, *, tags: Mapping | None = None) -> Pallet: ...  # pallet.created
 def remove_pallet(pallet: Pallet) -> None: ...  # pallet.removed; ValueError: on a vehicle, exit reserved, open request
 def live_pallets(env) -> tuple[Pallet, ...]: ...  # creation order
+
+
+# create_pallet, remove_pallet, Truck(...), Truck.depart, Coordinator.request and Coordinator.cancel: RuntimeError, with
+# nothing changed, from a subscriber of env.bus: use env.at_settle(callback) instead.
 ```
 
 A position changes at the physical event: `pallet.moved` is emitted at the end of a service. Conservation holds after every

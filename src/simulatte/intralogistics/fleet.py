@@ -7,7 +7,7 @@ from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.events import Deltas
 from simulatte.intralogistics import control
 from simulatte.intralogistics.charging import ChargingStation
-from simulatte.intralogistics.control import InvalidDecision, Trigger
+from simulatte.intralogistics.control import InvalidDecision, Trigger, check_caller
 from simulatte.intralogistics.events import FleetAgvAdded, MissionConfirmed, MissionRevoked
 from simulatte.intralogistics.lanes import lane_route
 from simulatte.intralogistics.mission import Mission, MissionExecutor, MissionState
@@ -745,13 +745,8 @@ class Fleet(Entity, kind="fleet"):
 
     # Every command starts with _check_vehicle or _check_mission, and each of these starts with _check_caller.
     def _check_caller(self) -> None:
-        """Refuse a command that a subscriber gives. Its events could not be emitted while the bus delivers another, so
-        it would stop half applied as soon as anybody listened to them."""
-        if self.env.bus.delivering:
-            raise RuntimeError(
-                f"{self.id}: a subscriber only observes and cannot give a fleet command; give it from a callback of "
-                "env.at_settle, which runs at the end of the instant"
-            )
+        """Refuse a command that a subscriber gives."""
+        check_caller(self.env, self.id, "give a fleet command")
 
     def _check_vehicle(self, agv: AGV) -> None:
         self._check_caller()

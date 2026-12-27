@@ -52,7 +52,9 @@ every event. `subscription.cancel()` stops the deliveries.
 
 !!! warning "A subscriber only observes"
     A subscriber must not emit domain events, schedule SimPy events or draw random numbers from the environment:
-    attaching an observer never changes a run. Emitting a domain event from a subscriber raises an error.
+    attaching an observer never changes a run. Emitting a domain event from a subscriber raises an error, and so do
+    the calls that change an intralogistics model, such as a fleet's commands and `coordinator.request`. To act on an
+    event, see [Commands after an event](../intralogistics/reference/fleet-and-missions.md#commands-after-an-event).
     `Environment(debug=True)` also refuses a subscriber that schedules an event or draws a random number.
 
 ## Attach a collector

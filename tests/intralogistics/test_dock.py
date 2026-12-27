@@ -4,7 +4,7 @@ phases are the travel in along half the bed and the travel out."""
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 import pytest
@@ -20,6 +20,7 @@ from simulatte.intralogistics.coordinator import Coordinator, TransportRequest
 from simulatte.intralogistics.dock import Dock, Truck
 from simulatte.intralogistics.events import (
     AgvBatteryChanged,
+    AgvMoveStarted,
     MissionStateChanged,
     PalletMoved,
     PalletRemoved,
@@ -33,7 +34,14 @@ from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.kinematics import Kinematics
 from simulatte.intralogistics.metrics import FleetKPIs
 from simulatte.intralogistics.mission import Mission
-from simulatte.intralogistics.pallet import Phase, PositionState, Service
+from simulatte.intralogistics.pallet import (
+    Phase,
+    PositionState,
+    Service,
+    create_pallet,
+    live_pallets,
+    remove_pallet,
+)
 from simulatte.intralogistics.policies import NearestIdle
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.layout import Explicit, LayoutBundle, LayoutNotReady
@@ -597,3 +605,43 @@ def test_a_dock_is_built_before_activation_but_a_truck_may_arrive_later() -> Non
     with pytest.raises(RuntimeError, match="Dock: a dock is built before activation"):
         Dock(env=w.env, name="late", node=w.env.layout.node("N"))
     assert w.truck(capacity=1).dock is w.dock  # a truck is built during the run
+
+
+CHANGES: dict[str, Callable[[Any, Any], object]] = {
+    "request": lambda w, _: w.coordinator.request(w.source.positions[1].pallet, w.sink),
+    "cancel": lambda w, _: w.coordinator.cancel(w.coordinator.requests[0]),
+    "create_pallet": lambda w, _: create_pallet(w.sink.positions[0], SKU_A),
+    "remove_pallet": lambda w, _: remove_pallet(w.source.positions[1].pallet),
+    "truck": lambda w, _: w.truck(),
+    "depart": lambda w, truck: truck.depart(),
+}
+"""Each call that changes the model and is no command of a fleet; none breaks a rule where the test makes it."""
+
+
+@pytest.mark.parametrize("observed", [False, True], ids=["unheard", "recorded"])
+@pytest.mark.parametrize("change", CHANGES)
+def test_a_change_by_a_subscriber_is_refused_and_changes_nothing(change: str, observed: bool) -> None:
+    """Refused whether or not anybody listens to the events of the call; made again after the run, it succeeds."""
+    w = DockWorld(vehicles=3, controller=Watching(), observed=observed)
+    assert w.coordinator is not None and w.sink is not None
+    w.coordinator.request(w.source.pallets()[0], w.sink)
+    truck = w.truck() if change == "depart" else None
+
+    def state() -> tuple[Any, ...]:
+        return (w.env.entities.snapshot(), live_pallets(w.env), w.coordinator.requests, w.dock.truck)  # type: ignore[union-attr]
+
+    unchanged: list[bool] = []
+
+    def react(event: AgvMoveStarted) -> None:
+        before = state()
+        with pytest.raises(RuntimeError, match=r"a subscriber only observes.*env\.at_settle"):
+            CHANGES[change](w, truck)
+        unchanged.append(state() == before)
+
+    w.env.bus.subscribe(react, (AgvMoveStarted,))
+    w.drop(2, w.sink.positions[3])
+    w.env.run()
+    assert unchanged == [True]
+    before = state()
+    CHANGES[change](w, truck)
+    assert state() != before
