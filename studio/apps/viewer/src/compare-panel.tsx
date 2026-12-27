@@ -66,7 +66,7 @@ export function compareEntries(state: Pick<StudioState, 'results' | 'replays'> |
   return {entries, hidden};
 }
 
-export function ReplayBadge({verified, reason}: {verified: boolean | null | undefined; reason: string | null | undefined}) {
+function ReplayBadge({verified, reason}: {verified: boolean | null | undefined; reason: string | null | undefined}) {
   return verified ? <span className="badge replay-verified">verified replay</span>
     : <strong className="badge replay-unverified" title={reason ?? undefined}>unverified replay{reason ? `: ${reason}` : ''}</strong>;
 }

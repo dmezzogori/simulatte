@@ -17,7 +17,7 @@ export const YARD_MARGIN_SHARE = 1 / 2;
 /**
  * The camera that fits a projection on a canvas of `width` by `height` pixels, as `Scene.fit` sets it; null when
  * there is nothing to fit. On a map the placed glyphs drawn on it and the floor are fitted with a margin in pixels;
- * without one, the placed glyphs with a margin in metres. `custom` says whether a renderer is registered for a kind.
+ * without one, the placed glyphs with a margin in metres.
  * On a map with a yard the margin on a side is widened to hold the widest yard text in its first place beyond
  * the docks (`yardReach`), `YARD_EDGE_PX` clear of the edge, so that the fitted view cuts no text the yard shows at a
  * later frame; the widened margin is at most `YARD_MARGIN_SHARE` of the canvas, so a narrow canvas may cut the text but
@@ -27,10 +27,9 @@ export function fitCamera(
   projection: Projection,
   width: number,
   height: number,
-  custom: (kind: string) => boolean = () => false,
 ): MapCamera | null {
   const map = projection.map ?? null;
-  const glyphs = projection.glyphs.filter((g) => !g.unplaced && (!map || onMap(g, custom)));
+  const glyphs = projection.glyphs.filter((g) => !g.unplaced && (!map || onMap(g)));
   if (!glyphs.length && !map?.strips.length) return null;
   let minX = Infinity,
     maxX = -Infinity,
@@ -58,7 +57,7 @@ export function fitCamera(
   // On a map, symbols and their texts are a fixed number of pixels: the margin is in pixels. The docks' end lies
   // within the fitted bounds, so a margin as wide as the yard's text reaches past it holds the text.
   const margin = { left: FIT_MARGIN_PX, right: FIT_MARGIN_PX, top: FIT_MARGIN_PX, bottom: FIT_MARGIN_PX };
-  const docks = map.facilities.filter((f) => f.shape?.kind === "dock" && DRAWN.has(f.kind) && !custom(f.kind));
+  const docks = map.facilities.filter((f) => f.shape?.kind === "dock" && DRAWN.has(f.kind));
   const yard = yardReach(map, docks, new Map(map.nodes.map((n) => [n.id, n])));
   if (yard)
     for (const side of ["left", "right", "top", "bottom"] as const) {

@@ -14,7 +14,7 @@ import {
 import { Session, Playback, type PreparedFrame, type Position } from "@simulatte/playback";
 import { Scene, describe, overview, renderDetail } from "@simulatte/scene";
 import { createOverviewPanel, renderOverview, throttled } from "./overview-panel";
-export const format = (v: unknown): string =>
+const format = (v: unknown): string =>
   JSON.stringify(
     v,
     (_key, value: unknown) =>

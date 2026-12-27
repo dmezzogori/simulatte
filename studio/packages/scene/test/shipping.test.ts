@@ -420,8 +420,8 @@ describe("the yard on the map", () => {
       const projection = new Projector(frame.initialState ?? frame.state).project(frame);
       for (const [width, height] of CANVASES) {
         const estimated = fitCamera(projection, width, height);
-        expect(fit(projection, width, height, () => false, narrow), `${name} ${width} x ${height}`).toEqual(estimated);
-        expect(fit(projection, width, height, () => false, wide), `${name} ${width} x ${height}`).toEqual(estimated);
+        expect(fit(projection, width, height, narrow), `${name} ${width} x ${height}`).toEqual(estimated);
+        expect(fit(projection, width, height, wide), `${name} ${width} x ${height}`).toEqual(estimated);
       }
     }
   });

@@ -10,7 +10,7 @@ import { loadFrame } from "./fixtures";
  * truck, three fleets under a reservation controller. The map model holds them: a stand, a rack, a
  * staging area and a dock are items, and the truck is the shape of its dock. The map draws them as sprites (Tasks 64
  * and 65); the projection still lists a plain glyph for each, which the viewer uses only where no sprite is drawn
- * (a registered renderer, a trace without a map), and a truck, which is never placed, has none on the map.
+ * (a trace without a map), and a truck, which is never placed, has none on the map.
  */
 const NEW_KINDS = new Set(["stand", "rack", "staging_area", "dock", "truck"]);
 

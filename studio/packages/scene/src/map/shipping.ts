@@ -57,7 +57,7 @@ export interface Shipping {
 }
 
 /** The kinds of a coordinator: the generic one and a plant's (a plant recorded by an older version has a plain `coordinator`). */
-export const COORDINATORS: ReadonlySet<string> = new Set(["coordinator", "plant_coordinator"]);
+const COORDINATORS: ReadonlySet<string> = new Set(["coordinator", "plant_coordinator"]);
 
 /**
  * The ids of the frame's coordinators, in natural order: found once per frame by the projector and handed to

@@ -148,7 +148,7 @@ const plural = (n: number, one: string, many: string): string => `${n} ${n === 1
  * An open order's line: `<id> · <state> · appointment <t> s · <area>[ (freed)], <dock> · staged <s> / <q> · loaded
  * <l> / <q> · late` (or `on time`); a part that is not recorded is left out, the area and dock until it is assigned.
  */
-export function orderText(model: MapModel, o: OrderItem): string {
+function orderText(model: MapModel, o: OrderItem): string {
   const where = [
     ...(o.area !== null ? [`${nameOf(model, o.area)}${o.areaFreed ? " (freed)" : ""}`] : []),
     ...(o.dock !== null ? [nameOf(model, o.dock)] : []),

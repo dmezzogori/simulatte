@@ -357,7 +357,7 @@ export const staticGeneration = (model: MapModel): number => generations.get(mod
 export const SYMBOL_PX = { vehicle: 22, facility: 36, buffer: 20, stand: 12, line: 36, strip: 10 } as const;
 
 /** The most slots of a rack drawn one by one at true size; a larger rack keeps its grouped fill at every zoom. */
-export const RACK_STRIPES_MAX = 200_000;
+const RACK_STRIPES_MAX = 200_000;
 /**
  * The map draws the rack as a narrow band on each side of its aisle that has slots: its dimensions (`bay_width`,
  * `depth`, `aisle_width`) are recorded and it has a side. Otherwise it is drawn as its outline, filled as a whole.

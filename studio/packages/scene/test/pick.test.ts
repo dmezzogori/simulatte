@@ -96,16 +96,6 @@ describe("pickMap order and levels", () => {
     const m1 = screen(camera, map.nodes.find((n) => n.id === "M1")!);
     expect(pickMap(map, projection.glyphs, camera, m1.x, m1.y)).toBe("M1");
   });
-  it("leaves a kind with a registered renderer to its glyph", () => {
-    const projection = projectionOf("corridor-wait"),
-      map = mapOf(projection),
-      camera = cameraAt(8);
-    const agv = map.vehicles.find((v) => v.id === "AGV-1")!;
-    const centre = screen(camera, agv);
-    // the glyph is the 1.2 m footprint: 5 px along the heading is outside it
-    expect(pickMap(map, projection.glyphs, camera, centre.x + 5, centre.y, (kind) => kind === "agv")).toBeNull();
-    expect(pickMap(map, projection.glyphs, camera, centre.x + 3, centre.y, (kind) => kind === "agv")).toBe("AGV-1");
-  });
 });
 
 describe("nodes at true-size level", () => {
@@ -120,27 +110,19 @@ describe("nodes at true-size level", () => {
       expect(pickMap(map, projection.glyphs, camera, at.x + NODE_PX + 2, at.y), `${scale} px/m outside`).toBeNull();
     }
   });
-  it("keep a registered renderer's glyph test", () => {
-    const camera = cameraAt(100),
-      at = screen(camera, m1);
-    // the glyph is 0.15 m wide: 7 px is inside its half-width of 7.5 px at 100 px per metre
-    expect(pickMap(map, projection.glyphs, camera, at.x + 7, at.y, (kind) => kind === "node")).toBe("M1");
-  });
 });
 
 describe("what a map draws and picks", () => {
   const glyph = (kind: string): Glyph => ({ ...projectionOf("corridor-wait").glyphs[0]!, id: `a ${kind}`, kind });
-  it("leaves out orders, warehouses, fleets and the coordinator unless a renderer is registered for their kind", () => {
+  it("leaves out orders, warehouses, fleets and the coordinator", () => {
     expect(onMap(glyph("order"))).toBe(false);
     expect(onMap(glyph("warehouse"))).toBe(false);
     expect(onMap(glyph("conveyor"))).toBe(true);
     expect(onMap(glyph("fleet"))).toBe(false);
     expect(onMap(glyph("coordinator"))).toBe(false);
-    expect(onMap(glyph("coordinator"), (kind) => kind === "coordinator")).toBe(true);
     expect(onMap(glyph("plant_coordinator"))).toBe(false);
     expect(onMap(glyph("agv"))).toBe(true);
     expect(onMap(glyph("server"))).toBe(true);
-    expect(onMap(glyph("order"), (kind) => kind === "order")).toBe(true);
   });
   it("does not pick an order drawn under the pointer", () => {
     const projection = projectionOf("corridor-wait"),
@@ -149,11 +131,9 @@ describe("what a map draws and picks", () => {
     const far = { ...glyph("order"), id: "order-x", x: 45, y: 30, width: 4, depth: 4 };
     const at = screen(camera, far);
     expect(pickMap(map, [...projection.glyphs, far], camera, at.x, at.y)).toBeNull();
-    expect(pickMap(map, [...projection.glyphs, far], camera, at.x, at.y, (kind) => kind === "order")).toBe("order-x");
   });
   it("neither draws nor picks a truck: it is never placed, whatever kind of entity stands under the pointer", () => {
     expect(onMap(glyph("truck"))).toBe(false);
-    expect(onMap(glyph("truck"), (kind) => kind === "truck")).toBe(true);
     expect(onMap(glyph("stand"))).toBe(true);
     expect(onMap(glyph("rack"))).toBe(true);
     const projection = projectionOf("corridor-wait"),
@@ -162,7 +142,6 @@ describe("what a map draws and picks", () => {
     const truck = { ...glyph("truck"), id: "truck-x", x: 45, y: 30, width: 4, depth: 4 };
     const at = screen(camera, truck);
     expect(pickMap(map, [...projection.glyphs, truck], camera, at.x, at.y)).toBeNull();
-    expect(pickMap(map, [...projection.glyphs, truck], camera, at.x, at.y, (kind) => kind === "truck")).toBe("truck-x");
   });
   it("does not pick the coordinator: it has no placement, its glyph is in the unplaced row", () => {
     const projection = projectionOf("corridor-wait"),
@@ -172,7 +151,6 @@ describe("what a map draws and picks", () => {
     expect(coordinator).toMatchObject({ id: "coordinator-0", unplaced: true });
     const at = screen(camera, coordinator);
     expect(pickMap(map, projection.glyphs, camera, at.x, at.y)).toBeNull();
-    expect(pickMap(map, projection.glyphs, camera, at.x, at.y, (kind) => kind === "coordinator")).toBe("coordinator-0");
   });
 });
 

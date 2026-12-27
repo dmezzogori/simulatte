@@ -23,15 +23,9 @@ export class WireError extends Error {
   override readonly name = "WireError";
 }
 
-const HOSTILE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 
-/** Escape a map key for the wire (the writers do this; the reader only needs {@link unescapeKey}). */
-export function escapeKey(key: string): string {
-  return HOSTILE_KEYS.has(key) || key.startsWith("~") ? `~${key}` : key;
-}
-
-/** Invert {@link escapeKey}: strip one leading `~`. */
+/** Strip the one leading `~` that a writer adds to an escaped key. */
 export function unescapeKey(key: string): string {
   return key.startsWith("~") ? key.slice(1) : key;
 }

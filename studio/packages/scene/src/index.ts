@@ -15,7 +15,7 @@ import { drawFloor, drawGrid } from "./draw/floor";
 import { drawNode } from "./draw/node";
 import { PALETTE } from "./draw/palette";
 import { SCALE_BAR_TEXT, drawScaleBar } from "./draw/scale-bar";
-import { DRAWN, boundToSprite, drawBayLines, drawFacility, facilityBox, lineMark, type FacilityBox } from "./draw/facility";
+import { DRAWN, boundToSprite, drawBayLines, drawFacility, facilityBox, type FacilityBox } from "./draw/facility";
 import { MapLabelCache, onCanvas, textColour, vehicleLabels } from "./draw/map-labels";
 import { lineHeight } from "./draw/labels";
 import { fitCamera } from "./draw/fit";
@@ -32,78 +32,16 @@ import {
   type OverlayContext,
 } from "./draw/overlay";
 import { focusPoint, overlayFor, ownerOf, strongHolds } from "./map/overlay";
-export { Projector, equipment, type Projection, type Glyph } from "./project";
-export { motionProgress, motionSpeed } from "./motion";
-export {
-  detailAt,
-  floorMarksAt,
-  holderOf,
-  OUTLINED,
-  positionPoint,
-  staticGeneration,
-  SYMBOL_PX,
-  type Detail,
-  type DockShape,
-  type FacilityItem,
-  type FacilityKind,
-  type Fill,
-  type LineBatch,
-  type LineShape,
-  type MapModel,
-  type MissionRef,
-  type RackShape,
-  type Route,
-  type Shape,
-  type Shown,
-  type StagingShape,
-  type TrafficSummary,
-  type TruckItem,
-  type VehicleItem,
-  type Wait,
-  type WaitLine,
-} from "./map/model";
-export { overlayFor, type Overlay } from "./map/overlay";
-export {
-  overview,
-  type Overview,
-  type OverviewGroup,
-  type OverviewLine,
-  type OverviewList,
-  type OverviewOptions,
-} from "./map/overview";
-export { describe, type DetailLine } from "./map/describe";
-export {
-  orderAtDock,
-  orderBrief,
-  orderOfArea,
-  orderProgress,
-  ordersOfDock,
-  punctuality,
-  stageWords,
-  type OrderItem,
-  type Shipping,
-  type YardTruck,
-} from "./map/shipping";
+export { Projector, type Projection } from "./project";
+export { overview, type Overview, type OverviewLine, type OverviewList, type OverviewOptions } from "./map/overview";
+export { describe } from "./map/describe";
 export { renderDetail } from "./map/detail-view";
-// the map's legend: its entries, and its DOM, whose swatches the map's drawing functions draw on a 2D canvas
-export { legendSections, SWATCH_PX, type LegendEntry, type LegendSection, type Swatch, type SwatchLabel } from "./draw/legend";
-export { drawSwatch, renderLegend } from "./map/legend-view";
-export { CanvasPen, cssColour, type PenContext } from "./draw/canvas-pen";
-export { scaleBar } from "./draw/scale-bar";
-export { PALETTE } from "./draw/palette";
-// a truck and an empty dock as the map draws them, for a legend
-export { drawBracket, drawTruck, drawYardMark, YARD_MARK_PX } from "./draw/holders";
-export { lineMark };
+export { renderLegend } from "./map/legend-view";
 export interface Camera {
   x: number;
   y: number;
   scale: number;
 }
-export type TrustedRenderer = (
-  graphics: Graphics,
-  glyph: Glyph,
-  scale: number,
-) => void;
 export interface EditorPointer {
   phase: 'start' | 'move' | 'end' | 'cancel'; point: Point; id: string | null; shift: boolean;
 }
@@ -121,14 +59,6 @@ let liveScenes = 0;
 export const liveSceneCount = (): number => liveScenes;
 export class Scene {
   constructor() {liveScenes++;}
-  readonly #renderers = new Map<string, TrustedRenderer>();
-  /** Only application code can install a renderer; recording data never supplies executable code. */
-  registerRenderer(kind: string, renderer: TrustedRenderer): () => void {
-    this.#renderers.set(kind, renderer);
-    return () => {
-      if (this.#renderers.get(kind) === renderer) this.#renderers.delete(kind);
-    };
-  }
   readonly app = new Application();
   readonly #world = new Container();
   readonly #graphics = new Graphics();
@@ -385,12 +315,7 @@ export class Scene {
   }
   fit(): void {
     const camera = this.#projection
-      ? fitCamera(
-          this.#projection,
-          this.app.screen.width,
-          this.app.screen.height,
-          (kind) => this.#renderers.has(kind),
-        )
+      ? fitCamera(this.#projection, this.app.screen.width, this.app.screen.height)
       : null;
     if (!camera) return;
     this.#camera = camera;
@@ -466,7 +391,7 @@ export class Scene {
     const point = this.screenToWorld(x, y);
     const map = this.#projection?.map;
     if (map)
-      return pickMap(map, this.#projection!.glyphs, this.#camera, x, y, (kind) => this.#renderers.has(kind));
+      return pickMap(map, this.#projection!.glyphs, this.#camera, x, y);
     for (const g of [...(this.#projection?.glyphs ?? [])].reverse()) {
       const dx = point.x - g.x,
         dy = point.y - g.y,
@@ -618,10 +543,6 @@ export class Scene {
       }
     this.app.render();
   }
-  /** A glyph is drawn on a map unless its kind has no placement; a registered renderer still wins (`onMap`). */
-  #onMap(glyph: Glyph): boolean {
-    return onMap(glyph, (kind) => this.#renderers.has(kind));
-  }
   #drawScaleBar(scale: number): void {
     this.#scaleBar.visible = this.#layout;
     if (!this.#layout) return;
@@ -642,8 +563,7 @@ export class Scene {
       detail = detailAt(map, scale),
       marks = floorMarksAt(map, scale);
     // The facilities drawn as sprites, and among them the outlined kinds (rack, staging area, dock).
-    const custom = (kind: string): boolean => this.#renderers.has(kind);
-    const spriteFacilities = map.facilities.filter((f) => !custom(f.kind) && DRAWN.has(f.kind)),
+    const spriteFacilities = map.facilities.filter((f) => DRAWN.has(f.kind)),
       outlinedItems = spriteFacilities.filter((f) => OUTLINED.has(f.kind));
     // Static: the grid, the floor and the frames of the outlined kinds. `held` changes with the frame and is not part
     // of it. The frames enter the signature by the count of builds of the static geometry (`staticGeneration`), the
@@ -678,20 +598,18 @@ export class Scene {
         sy = y - p.y * scale;
       return sx >= -200 && sy >= -100 && sx <= width + 200 && sy <= height + 100;
     };
-    // Vehicles and facilities of the map model are drawn as sprites unless a renderer is registered for their kind;
-    // the others (a vehicle without a position, in the unplaced row, a facility of a kind without a sprite) keep their
-    // glyph. A part of another item (the stand of a production line) has no glyph of its own.
-    const spriteVehicles = custom("agv") ? [] : map.vehicles,
-      sprites = new Set([
-        ...spriteVehicles.map((v) => v.id),
-        ...spriteFacilities.map((f) => f.id),
-        ...map.parts.map((part) => part.id),
-      ]),
-      covered = boundToSprite(spriteFacilities);
-    const glyphs = projection.glyphs.filter((g) => this.#onMap(g) && !sprites.has(g.id) && onScreen(g));
+    // Vehicles and facilities of the map model are drawn as sprites; the others (a vehicle without a position, in the
+    // unplaced row, a facility of a kind without a sprite) keep their glyph. A part of another item (the stand of a
+    // production line) has no glyph of its own.
+    const sprites = new Set([
+      ...map.vehicles.map((v) => v.id),
+      ...spriteFacilities.map((f) => f.id),
+      ...map.parts.map((part) => part.id),
+    ]);
+    const covered = boundToSprite(spriteFacilities);
+    const glyphs = projection.glyphs.filter((g) => onMap(g) && !sprites.has(g.id) && onScreen(g));
     const facilities = glyphs.filter((g) => FACILITIES.has(g.kind)),
       vehicles = glyphs.filter((g) => g.kind === "agv"),
-      nodes = glyphs.filter((g) => g.kind === "node"),
       generic = glyphs.filter((g) => !FACILITIES.has(g.kind) && g.kind !== "agv" && g.kind !== "node");
     const dynamic = this.#graphics;
     dynamic.clear();
@@ -748,26 +666,16 @@ export class Scene {
       if (outlined.has(facility.id)) outlineBays(dynamic, facility, nodesById, scale, detail);
     }
     for (const port of projection.ports) dynamic.circle(port.x, port.y, 3 / scale).fill(PALETTE.port);
-    if (this.#renderers.has("node"))
-      for (const item of nodes) {
-        this.glyph(dynamic, item, scale);
-        label(item);
-      }
-    else
-      for (const node of map.nodes) {
-        const selected = node.id === this.#selected;
-        if ((detail !== "true" && !selected) || !onScreen(node)) continue;
-        // a node bound to a facility is drawn as its bay or inside it; its id stays
-        if (selected || !covered.has(node.id)) drawNode(dynamic, node, scale, selected);
-      }
+    for (const node of map.nodes) {
+      const selected = node.id === this.#selected;
+      if ((detail !== "true" && !selected) || !onScreen(node)) continue;
+      // a node bound to a facility is drawn as its bay or inside it; its id stays
+      if (selected || !covered.has(node.id)) drawNode(dynamic, node, scale, selected);
+    }
     // Facility names and counts and node ids yield to one another and to the facilities' boxes (`draw/map-labels.ts`):
     // placed over the whole map for this scale, kept while their inputs are unchanged, and drawn when on the canvas.
     if (this.labels) {
-      const labelled: readonly MapNode[] = this.#renderers.has("node")
-        ? []
-        : marks
-          ? map.nodes
-          : map.nodes.filter((node) => node.id === this.#selected);
+      const labelled: readonly MapNode[] = marks ? map.nodes : map.nodes.filter((node) => node.id === this.#selected);
       const texts = this.#mapLabels.place({
         map,
         scale,
@@ -810,7 +718,7 @@ export class Scene {
       this.glyph(dynamic, item, scale);
       label(item);
     }
-    for (const vehicle of spriteVehicles)
+    for (const vehicle of map.vehicles)
       if (onScreen(vehicleFrame(vehicle, scale, detail))) drawVehicle(dynamic, vehicle, scale, detail);
     // Vehicle labels are placed on every frame after the map's texts, against them, the facilities' boxes and one
     // another (`vehicleLabels`); the map's placement is not changed by them. A label keeps the place it held on the
@@ -822,7 +730,7 @@ export class Scene {
         this.#held = new Map();
         this.#heldDetail = detail;
       }
-      const labelled = spriteVehicles.filter((vehicle) => {
+      const labelled = map.vehicles.filter((vehicle) => {
         const frame = vehicleFrame(vehicle, scale, detail),
           sx = x + frame.x * scale,
           sy = y - frame.y * scale;
@@ -922,11 +830,6 @@ export class Scene {
       drawTrail(g, trail.from, trail.to, scale, TRAIL_ALPHA * Math.max(0, 1 - (this.#transferClock - trail.born) / trail.lifetime));
   }
   private glyph(g: Graphics, item: Glyph, scale: number): void {
-    const custom = this.#renderers.get(item.kind);
-    if (custom) {
-      custom(g, item, scale);
-      return;
-    }
     const c = Math.cos(item.rotation),
       s = Math.sin(item.rotation),
       corners = [

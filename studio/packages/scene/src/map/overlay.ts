@@ -44,7 +44,7 @@ function routeAhead(model: MapModel, vehicle: VehicleItem): Point[] {
  * The flow of a vehicle's mission: from `positionPoint` of its origin to that of its destination, each falling
  * back to the centre of its holder; null without a mission under way or when an end is on neither.
  */
-export function missionFlow(model: MapModel, vehicle: VehicleItem): readonly [Point, Point] | null {
+function missionFlow(model: MapModel, vehicle: VehicleItem): readonly [Point, Point] | null {
   const mission = vehicle.mission;
   if (!underWay(mission)) return null;
   const at = (position: string): Point | null => {
