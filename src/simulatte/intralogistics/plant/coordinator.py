@@ -173,8 +173,6 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         self._holding: dict[StagingArea, ShippingOrder | None] = dict.fromkeys(self._areas)
         self._docks: tuple[Dock, ...] = tuple(dict.fromkeys(self._areas.values()))
         self._queues: dict[Dock, list[ShippingOrder]] = {}
-        # the demand's order of each issued order whose truck is still to arrive, never shown
-        self._sources: dict[ShippingOrder, Order] = {}
         self._yard: list[ShippingOrder] = []  # the orders whose truck is in the yard, in arrival order
         self._trucks: dict[Truck, ShippingOrder] = {}  # each truck at a dock and its order
         self._assignments = 0  # the sequence number of the last area assignment
@@ -850,9 +848,8 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
             env.process(self._release_at(shipping))
         arrival = float(order.actual_arrival)
         if arrival < self.horizon:  # a truck arriving at or after the end of the run never arrives
-            self._sources[shipping] = order
             if arrival <= float(env.now):
-                self._arrive(shipping)
+                self._arrive(shipping, arrival)
             else:
                 env.process(self._arrive_at(shipping, arrival))
 
@@ -862,13 +859,13 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
 
     def _arrive_at(self, order: ShippingOrder, arrival: float) -> Generator[simpy.Event, Any, None]:
         yield from self._until(arrival)
-        self._arrive(order)
+        self._arrive(order, arrival)
 
-    def _arrive(self, order: ShippingOrder) -> None:
+    def _arrive(self, order: ShippingOrder, arrival: float) -> None:
         """The truck of `order` arrives in the yard now, at its actual arrival: the order's ``actual_arrival``
         becomes visible, ``truck.yard_arrived`` and ``TRUCK_IN_YARD``."""
         env = self.env
-        arrival = order._actual_arrival = float(self._sources.pop(order).actual_arrival)
+        order._actual_arrival = arrival
         self._yard.append(order)
         shown = self._shown_yard
         index = bisect.bisect(shown, (arrival, order.sequence), key=_yard_key)

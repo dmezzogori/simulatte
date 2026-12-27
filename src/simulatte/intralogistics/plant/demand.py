@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from simulatte.intralogistics.plant.config import TRUCK_CAPACITY
+from simulatte.intralogistics.plant.config import _is_count as _count
 
 if TYPE_CHECKING:
     import random
@@ -150,10 +151,6 @@ def _time(value: object) -> bool:
         return math.isfinite(value)
     except OverflowError:
         return False
-
-
-def _count(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def _profile(value: object) -> bool:
