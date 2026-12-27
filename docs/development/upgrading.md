@@ -19,7 +19,8 @@ Results and recordings that an earlier version made can still be read. `simulatt
 ## From 0.21
 
 - A subscriber of the event bus can no longer open or cancel a transport request (`coordinator.request`, `cancel`), create
-  or remove a pallet (`create_pallet`, `remove_pallet`), create a `Truck` or let it `depart`: the call raises
+  or remove a pallet (`create_pallet`, `remove_pallet`), create a `Truck` or let it `depart`, nor create a
+  `ProductionJob`, add it to the shop floor or change the pre-shop pool (`psp.add`, `remove`, `release`): the call raises
   `RuntimeError`. Make it from a callback of `env.at_settle`, which runs at the end of the same instant.
 - `Server` raises `ValueError` for a capacity that is not a whole number.
 - `config.origin(path)` of a `PlantConfig` answers `default` or `computed` for a part of a value with that origin, where

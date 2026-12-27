@@ -18,6 +18,8 @@ All notable changes to Simulatte are documented here.
   `RuntimeError`, with nothing changed, when a subscriber of the event bus calls them, as the commands of a fleet do.
   Before, such a call worked while nobody listened to its events; otherwise the run stopped with the model already
   changed. Make the call from a callback of `env.at_settle`.
+- `ProductionJob(...)`, `PreShopPool.add`, `remove` and `release`, and `ShopFloor.add` do the same. A job that a subscriber
+  released left the pool and never reached the shop floor when anybody listened, for example a digest.
 - `Server(capacity=1.5)` raises `ValueError`. It served two jobs at a time and recorded 1.5.
 - `PlantConfig.origin` answers `default` or `computed` for a part of a value with that origin; it answered `given`. A part
   that you set with `replace` is `given`, and the other parts keep their origin, so a configuration saved after such an
