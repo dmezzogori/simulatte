@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
@@ -25,6 +25,13 @@ it("uses the shared schema for geometry, atomic addresses, typed tombstones and 
     { schema_version: "1.0", grid: { dx: -1 } },
     JSON.parse('{"schema_version":"1.0","__proto__":{}}'),
   ]) expect(() => validateLayoutPatch(value)).toThrow();
+});
+
+const LAYOUTS = new URL("../../../../tests/fixtures/layout/", import.meta.url);
+it.each(readdirSync(LAYOUTS).filter((file) => file.endsWith(".json")))("agrees with the Python validator on %s", (file) => {
+  const validate = () => validateLayoutPatch(JSON.parse(readFileSync(new URL(file, LAYOUTS), "utf8")));
+  if (file.startsWith("valid-")) validate();
+  else expect(validate).toThrow("invalid layout schema value");
 });
 
 it("accepts the schema 1.1 traffic fields and still rejects unknown keys", () => {
