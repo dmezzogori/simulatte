@@ -234,10 +234,15 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
                 the server is added to the shopfloor's server list.
             name: Optional id of the server; defaults to ``server-<n>``.
             label: Optional display label; defaults to the id.
+
+        Raises:
+            ValueError: `capacity` is not a whole number of at least 1.
         """
         self.env = env
         self._arrival: ServerPriorityRequest | None = None  # request being constructed, set by its __init__
-        super().__init__(env, capacity)
+        if capacity % 1:
+            raise ValueError(f'"capacity" must be a whole number, got {capacity!r}.')
+        super().__init__(env, int(capacity))
         self.worked_time: float = 0
 
         self._queue_history: dict[int, float] = defaultdict(float)
