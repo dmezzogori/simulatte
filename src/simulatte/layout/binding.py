@@ -62,7 +62,7 @@ def graph_input(env: Environment, value: Any, *, component: str) -> tuple[Layout
     layout = env.layout
     layout._accept_reference(value, (GraphRef,))
     if layout._coordinator.state is PreparationState.FINALIZED:
-        return layout._graph_of(layout._coordinator.network), None
+        return layout._resolved_graph(), None
     return None, value
 
 

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from .auto import _BOUND_KINDS, AutoLayer, NetworkGeometry, TargetMetadata, auto_layout
 from .binding import _loaded, bind_components, registered
 from .bundle import ResolvedLayout, validate_file_eligibility
-from .dependencies import MISSING, DependencyClosure
+from .dependencies import MISSING
 from .errors import LayoutError, LayoutNotReady, sort_diagnostics
 from .io import load_layout, save_layout
 from .kinds import KINDS_1_2
@@ -311,7 +311,7 @@ class Layout:
         Returns:
             The handle; read it with ``ctx.physical(ref)`` in a stage or with :meth:`physical` after preparation.
         """
-        return self._coordinator.ref(*path)
+        return ValueRef(self, path)
 
     def node(self, node_id: str) -> NodeRef:
         """Return a handle of the node of an :class:`Explicit` network with this id.
@@ -369,7 +369,7 @@ class Layout:
         Returns:
             The handle.
         """
-        return self._coordinator.graph()
+        return GraphRef(self)
 
     def require_path(self, a: NodeRef | PortRef, b: NodeRef | PortRef) -> None:
         """Make preparation fail unless the network has a directed route from ``a`` to ``b``.
@@ -522,12 +522,12 @@ class Layout:
         self._coordinator.closure.bind(f"{entity_id}:{field}", {"address": ref.to_dict(), "endpoint": node.id})
         return node
 
-    def _build_network(self, values: ResolvedValues, closure: DependencyClosure) -> ResolvedNetwork:
-        network = resolve_network(values, closure, limits=self.limits)
+    def _build_network(self) -> ResolvedNetwork:
+        network = resolve_network(self._coordinator._network_values, self._coordinator.closure, limits=self.limits)
         self._canonical_nodes = {node.id: node for node in network.graph.nodes}
         return network
 
-    def _graph_of(self, network: ResolvedNetwork):
+    def _resolved_graph(self):
         if self._coordinator.values.at(("network",)).state != "present":
             if self._coordinator.state is PreparationState.FINALIZED:
                 raise LayoutError(
@@ -536,7 +536,7 @@ class Layout:
                     path=("network",),
                 )
             raise LayoutError("graph reference requires a declared network", code="missing-handle", path=("network",))
-        return network.graph
+        return self._coordinator.network.graph
 
     def _validate_node(self, node: Node | None) -> None:
         if node is None:
@@ -696,7 +696,7 @@ class Layout:
             or self._custom_managers
             or any(getattr(entity, "_pending_graph", None) is not None for entity in self.env.entities.live())
         ):
-            self._graph_of(coordinator.network)
+            self._resolved_graph()
         names = {spec.name for spec in coordinator._binders}
         if any(binder not in names for _, _, binder in self._custom_managers):
             raise LayoutError("custom resource owner requires its registered on_bind hook")

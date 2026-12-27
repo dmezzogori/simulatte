@@ -87,12 +87,6 @@ class PreparationCoordinator:
         targets = self.layout._targets() if final else self._targets
         return resolve_layers(self._code, self.file_layer, targets=targets, final=final)
 
-    def ref(self, *path: str) -> ValueRef:
-        return ValueRef(self.layout, tuple(path))
-
-    def graph(self) -> GraphRef:
-        return GraphRef(self.layout)
-
     def _mutable(self, *, registration: bool = False) -> None:
         allowed = (
             (PreparationState.DECLARING,) if registration else (PreparationState.DECLARING, PreparationState.RESOLVING)
@@ -302,15 +296,11 @@ class PreparationCoordinator:
             raise LayoutError(
                 "undeclared graph read", code="undeclared-physical-read", path=("network",), stage=context.spec.name
             )
-        if self.network is None:
-            raise LayoutNotReady(
-                "no declared/resolved network", code="missing-handle", path=("network",), stage=context.spec.name
-            )
-        return self.layout._graph_of(self.network)
+        return self.layout._resolved_graph()
 
     def read_node(self, context: BindContext, ref: NodeRef | PortRef) -> Any:
         self._owner(ref)
-        if self.graph() not in context.spec.reads:
+        if GraphRef(self.layout) not in context.spec.reads:
             raise LayoutError(
                 "node binding requires a declared graph read",
                 code="undeclared-physical-read",
@@ -357,7 +347,7 @@ class PreparationCoordinator:
         with self.closure.network_queries():
             self.closure.record(self._network_values, ("network",), kind="variant")
             self.closure.record(self._network_values, ("grid",), kind="presence")
-            self.network = self.layout._build_network(self._network_values, self.closure)
+            self.network = self.layout._build_network()
             self._check_failure()
 
     def prepare(self) -> Any:
