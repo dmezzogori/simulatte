@@ -384,7 +384,7 @@ export class Recording {
     records.sort((a, b) =>
       reverse ? compare(b.last, a.last) : compare(a.first, b.first),
     );
-    let result: TraceEvent[] = [];
+    const result: TraceEvent[] = [];
     for (const record of records) {
       query.signal?.throwIfAborted();
       if (result.length === limit) {
@@ -435,10 +435,6 @@ export class Recording {
           if (result.length > limit) result.pop();
         }
       }
-      result.sort(
-        (a, b) => (reverse ? -1 : 1) * compare([a.t, a.seq], [b.t, b.seq]),
-      );
-      result = result.slice(0, limit);
     }
     return Object.freeze(result);
   }
