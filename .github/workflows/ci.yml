@@ -32,8 +32,9 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
-    # The tests run on every core of the runner (`-n auto`).
-    timeout-minutes: 140
+    # The tests run on every core of the runner (`-n auto`). A lane takes up to about 30 minutes, set-up included, and
+    # one lane varies by up to 1.45 times between runs. The limit leaves twice that time.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

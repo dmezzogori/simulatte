@@ -16,7 +16,7 @@ jobs:
     name: Build and test package
     runs-on: ubuntu-latest
     # As test (3.14) in ci.yml: under coverage on CPython 3.14, on every core of the runner.
-    timeout-minutes: 140
+    timeout-minutes: 60
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
