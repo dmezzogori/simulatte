@@ -1006,6 +1006,7 @@ def _read_everything(path: Path) -> None:
 _DAMAGE = [(group, name) for group in ("open", "read") for name in CASES[group]]
 _MESSAGES = {
     "declaration_repeated": "duplicate KPI",
+    "display_of_a_scalar": "requires a series KPI",
     "display_undeclared": "undeclared",
     "display_repeated": "duplicate",
     "display_not_a_map": "requires interpolation and missing",

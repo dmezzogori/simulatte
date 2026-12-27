@@ -278,7 +278,7 @@ export class Recording {
             const rule = map(raw);
             if (
               Object.hasOwn(this.seriesDisplay, key) ||
-              !this.trace.kpiDeclarations[key] ||
+              !array(this.trace.kpiDeclarations[key]?.["kind"] ?? []).includes("series") ||
               Object.keys(rule).length !== 2 ||
               typeof rule["interpolation"] !== "string" ||
               !["previous", "linear", "none"].includes(rule["interpolation"]) ||

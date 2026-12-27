@@ -133,6 +133,7 @@ CASES: dict[str, dict[str, dict[str, Any]]] = {
         "declaration_number_ema_reset": _kpi(_declared(ema_reset=1)),
         "declaration_string_empty": _kpi(_declared(empty="zero")),
         "declaration_unknown_field": _kpi(_declared(extra="unknown")),
+        "display_of_a_scalar": _kpi({**_declared(kind=("scalar",)), **_display(RULES)}),
         "display_undeclared": _kpi(_display(RULES)),
         "display_repeated": _kpi({**_declared(), **_display(RULES)}, _display(RULES)),
         "display_not_a_map": _kpi({**_declared(), **_display(("linear", "hold"))}),
