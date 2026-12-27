@@ -20,6 +20,9 @@ HELLO_BUDGET = 10.0
 EXIT_GRACE = 5.0
 """Seconds a worker has to exit after shutdown and the end of its input, before it is killed."""
 
+STDERR_TIMEOUT = 5.0
+"""Seconds given to the last of a worker's stderr once its process has ended."""
+
 
 def envelope(kind, body, sequence, key: AttemptKey | None):
     return {
@@ -213,8 +216,16 @@ class _PipeTransport:
             raise self._closed_error() from error
 
     def _closed_error(self) -> OSError:
-        # The end of stdout can be seen before the last of stderr is read; a process that still lives keeps it open.
-        self._errors.join(timeout=1)
+        # The end of stdout can be seen before the last of stderr is read. A process that still lives keeps stderr open,
+        # and so can one that it started and that outlives it, so both waits have a limit.
+        import subprocess
+
+        try:
+            self.process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            pass
+        else:
+            self._errors.join(timeout=STDERR_TIMEOUT)
         detail = self.diagnostics.tail("stderr")[-4096:].decode("utf-8", errors="replace")
         return OSError("Worker channel closed: " + detail)
 
