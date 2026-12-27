@@ -101,6 +101,32 @@ it("sequential replay preserves earlier returned snapshots", async () => {
   expect(b["cell"]?.["value"]).toBe(2);
   expect(await replay.prepare([0, -1])).toEqual(initial.state);
 });
+it("a step forward gives the state and the error of a seek", async () => {
+  const { state } = initial;
+  const t = await openTrace(
+    buildTrace(initial, [
+      {
+        snapshot: state,
+        events: [
+          [0, 0, "tick", 1, {}, []],
+          [1, 1, "tick", 2, {}, [["set", "cell", "value", 1]]],
+          [2, 2, "tick", 3, {}, [["remove", "cell", "value", 9]]],
+        ],
+      },
+    ]),
+  );
+  const replay = t.replay();
+  await replay.prepare([1, 0]);
+  const stepped = await replay.prepare([2, 1]);
+  const sought = await t.replay().prepare([2, 1]);
+  expect(stepped).toEqual(sought);
+  for (const reached of [stepped, sought]) {
+    expect(Object.getPrototypeOf(reached)).toBeNull();
+    expect(Object.getPrototypeOf(reached["cell"])).toBeNull();
+  }
+  await expect(t.replay().prepare([3, 2])).rejects.toThrow(TraceCorrupted);
+  await expect(replay.prepare([3, 2])).rejects.toThrow(TraceCorrupted);
+});
 it("rejects malformed observer metadata and display rules", async () => {
   await expect(
     openRecording(

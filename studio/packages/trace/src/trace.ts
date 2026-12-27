@@ -435,16 +435,7 @@ export class Trace {
   private replayChunk(chunk: Chunk, at: Cursor): State {
     const state = copyState(chunk.snapshot);
     const events = chunk.events.slice(0, upperBound(chunk.cursors, at));
-    for (const event of events) {
-      try {
-        applyDeltas(state, event.deltas);
-      } catch (error) {
-        if (error instanceof DeltaError) {
-          throw new TraceCorrupted(`the deltas of event seq ${event.seq} do not apply to the replay state: ${error.message}`);
-        }
-        throw error;
-      }
-    }
+    for (const event of events) applyEvent(state, event);
     return state;
   }
 
@@ -828,6 +819,18 @@ function copyState(state: State): State {
   return copy as State;
 }
 
+/** Apply the deltas of `event` to `state`. Throws {@link TraceCorrupted} for deltas that do not fit it. */
+function applyEvent(state: State, event: TraceEvent): void {
+  try {
+    applyDeltas(state, event.deltas);
+  } catch (error) {
+    if (error instanceof DeltaError) {
+      throw new TraceCorrupted(`the deltas of event seq ${event.seq} do not apply to the replay state: ${error.message}`);
+    }
+    throw error;
+  }
+}
+
 export function compare(a: Cursor, b: Cursor): number {
   if (a[0] !== b[0]) return a[0] < b[0] ? -1 : 1;
   if (a[1] !== b[1]) return a[1] < b[1] ? -1 : 1;
@@ -943,17 +946,17 @@ export class Replay {
       if (chunk >= 0) { const events = await this.trace.chunkEvents(chunk, signal); while (offset < events.length && compare([events[offset]!.t,events[offset]!.seq],cursor) <= 0) offset++; }
     } else if (compare(cursor, this.#at) !== 0 && chunk >= 0) {
       const events = await this.trace.chunkEvents(chunk, signal);
-      state = { ...this.#state };
+      state = Object.assign(newMap(), this.#state) as State;
       const touched = new Set<string>();
       for (; offset < events.length; offset++) {
         const event = events[offset]!;
         if (compare([event.t, event.seq], cursor) > 0) break;
         for (const op of event.deltas) {
           const id = op[1] as string;
-          if (!touched.has(id) && Object.hasOwn(state, id)) state[id] = { ...state[id] };
+          if (!touched.has(id) && Object.hasOwn(state, id)) state[id] = copyMap(state[id]!);
           touched.add(id);
         }
-        applyDeltas(state, event.deltas);
+        applyEvent(state, event);
       }
     }
     signal?.throwIfAborted();
