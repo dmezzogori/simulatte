@@ -11,7 +11,6 @@ executor to apply them; the executor takes no decision of its own.
 
 from __future__ import annotations
 
-import weakref
 from collections import defaultdict
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
@@ -28,6 +27,7 @@ from simulatte.intralogistics.events import (
     ServicePhase,
 )
 from simulatte.intralogistics.lanes import fixed_lanes, lane_route, live_lanes
+from simulatte.intralogistics.pallet import _book
 from simulatte.intralogistics.routing import RouteRequest
 from simulatte.intralogistics.travel import TravelExecutor, TravelOutcome
 
@@ -36,7 +36,6 @@ if TYPE_CHECKING:
 
     from simpy.events import ProcessGenerator
 
-    from simulatte.environment import Environment
     from simulatte.intralogistics.agv import AGV
     from simulatte.intralogistics.charging import ChargingStation
     from simulatte.intralogistics.coordinator import TransportRequest
@@ -62,19 +61,6 @@ class MissionState(Enum):
     LEAVING = "leaving"
     CONCLUDED = "concluded"
     REVOKED = "revoked"
-
-
-_COUNTS: weakref.WeakKeyDictionary[Environment, list[int]] = weakref.WeakKeyDictionary()
-"""The next mission number of each environment."""
-
-
-def _next_id(env: Environment) -> str:
-    count = _COUNTS.get(env)
-    if count is None:
-        count = _COUNTS[env] = [0]
-    number = count[0]
-    count[0] = number + 1
-    return f"mission-{number}"
 
 
 class Mission:
@@ -123,7 +109,9 @@ class Mission:
         self, *, fleet: Fleet, agv: AGV, pallet: Pallet, origin: Position, destination: Position, after: Mission | None
     ) -> None:
         env = fleet.env
-        self.id = _next_id(env)
+        book = _book(env)
+        self.id = f"mission-{book.missions}"
+        book.missions += 1
         self.fleet = fleet
         self.agv = agv
         self.pallet = pallet

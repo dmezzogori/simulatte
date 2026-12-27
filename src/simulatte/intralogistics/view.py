@@ -17,10 +17,10 @@ from simulatte.intralogistics.lanes import lane_route
 from simulatte.intralogistics.pallet import Pallet, Position, PositionState, live_pallets
 from simulatte.intralogistics.routing import RouteRequest
 from simulatte.intralogistics.speed import KinematicProfile
-from simulatte.intralogistics.travel import estimate_arc_energy
+from simulatte.intralogistics.travel import _check_route, estimate_arc_energy
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable
     from enum import StrEnum
 
     from simulatte.intralogistics.agv import AGV
@@ -499,7 +499,7 @@ class View:
         path = route.nodes
         start = _node(origin)
         goal = _node(destination)
-        _check_estimated(fleet, path, start, goal)
+        _check_route(fleet, route, start, goal, identical=False)
         battery = agv.battery
         if battery is None:
             return 0.0
@@ -630,29 +630,6 @@ def _ready(fleet: Fleet, agv: AGV) -> bool:
 def _available(pallet: Pallet) -> bool:
     holder = pallet.holder
     return isinstance(holder, Position) and holder.exit_reserved_by is None and pallet.request is None
-
-
-def _check_estimated(fleet: Fleet, path: Sequence[Node], start: Node, goal: Node) -> None:
-    """Raise `ValueError`, naming the fleet's router, unless `path` is a simple path of the graph's arcs from `start`
-    to `goal`: the shape the energy estimate walks. Nodes are compared by equality, so a caller's node equal to the
-    graph's is accepted; a travel checks their identity when it follows a route (``travel._check_route``)."""
-    problem = None
-    if not path or path[0] != start:
-        problem = f"it does not start at {start.id}"
-    elif path[-1] != goal:
-        problem = f"it does not end at {goal.id}"
-    elif len(set(path)) != len(path):
-        problem = "it visits a node twice"
-    else:
-        graph = fleet.graph
-        for u, v in zip(path, path[1:], strict=False):
-            if graph.arc_between(u, v) is None:
-                problem = f"there is no arc from {u.id} to {v.id}"
-                break
-    if problem is not None:
-        raise ValueError(
-            f"{type(fleet.router).__name__} returned an invalid route from {start.id} to {goal.id}: {problem}"
-        )
 
 
 def _node(point: Node | Position) -> Node:

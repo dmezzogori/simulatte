@@ -521,19 +521,19 @@ class Holder:
 
 
 class _Book:
-    """The pallets of one environment: the next number, the live pallets in creation order, the number of positions
-    made to hold them, which grows with every holder built and so tells a fleet when to look for new ones, and whether
-    the lanes of the holders have been read for good.
+    """The pallets of one environment: the live pallets in creation order, the number of positions made to hold them,
+    which grows with every holder built and so tells a fleet when to look for new ones, and whether the lanes of the
+    holders have been read for good; and the next numbers of its pallets, missions and requests.
 
     The live pallets are held weakly: a pallet is kept alive by its position or its vehicle, and a strong reference here
     would chain the book to the environment that is its own key, so that the environment was never collected."""
 
-    __slots__ = ("lanes_fixed", "live", "next", "positions")
+    __slots__ = ("lanes_fixed", "live", "missions", "next", "positions", "requests")
 
     def __init__(self) -> None:
         self.lanes_fixed = False
         self.positions = 0
-        self.next = 0
+        self.next = self.missions = self.requests = 0
         self.live: weakref.WeakValueDictionary[str, Pallet] = weakref.WeakValueDictionary()
 
 
