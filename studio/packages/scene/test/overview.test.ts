@@ -1,15 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { PreparedFrame } from "@simulatte/playback";
-import { Projector } from "../src/project";
 import type { MapModel, VehicleItem } from "../src/map/model";
 import { overview, type OverviewOptions } from "../src/map/overview";
-import { loadFrame, loadFrozen } from "./fixtures";
+import { loadFrame, loadFrozen, mapOf } from "./fixtures";
 
-const mapOf = (name: string, frame: PreparedFrame = loadFrame(name)): MapModel => {
-  const map = new Projector(frame.initialState ?? frame.state).project(frame).map;
-  if (!map) throw new Error(`${name} has no map`);
-  return map;
-};
 const none: OverviewOptions = { filter: "", waitingOnly: false };
 const group = (model: MapModel, fleet = "tuggers", options = none) =>
   overview(model, options).vehicles.find((g) => g.fleet === fleet)!;
@@ -100,7 +93,7 @@ describe("other frames", () => {
   it("lists a buffer without a recorded capacity by its label alone", () => {
     const frame = loadFrame("corridor-wait");
     const state = { ...frame.state, East: { ...frame.state["East"]!, capacity: null } };
-    expect(overview(mapOf("corridor-wait", { ...frame, state }), none).facilities[0]!.text).toBe("East");
+    expect(overview(mapOf({ ...frame, state }), none).facilities[0]!.text).toBe("East");
   });
   it("lists the SKUs of a buffer in natural order", () => {
     expect(overview(mapOf("sprites"), none).facilities.find((l) => l.id === "Store")!.text).toBe(
@@ -108,7 +101,7 @@ describe("other frames", () => {
     );
   });
   it("writes the load of an older recording, and no mission; its warehouses are not facilities", () => {
-    const value = overview(mapOf("frozen", loadFrozen()), none);
+    const value = overview(mapOf(loadFrozen()), none);
     // the goal is the route's destination node: no facility of the map is bound to it
     expect(value.vehicles[0]!.lines.map((l) => l.text)).toEqual([
       "AGV-1 · loaded, 1 crate → E · waiting 6 s for AGV-2",
@@ -166,7 +159,7 @@ describe("names and keys", () => {
       "East-In": { ...frame.state["East-In"]!, label: "East dock" },
       "AGV-2": { ...frame.state["AGV-2"]!, label: "Tugger two" },
     };
-    const value = overview(mapOf("corridor-wait", { ...frame, state }), none);
+    const value = overview(mapOf({ ...frame, state }), none);
     expect(value.vehicles[0]!.lines[0]!.text).toBe("AGV-1 · loaded pallet-0 → East dock · waiting 6 s for Tugger two");
     expect(value.facilities.map((l) => l.text)).toContain("East dock · 0 / 50");
   });
@@ -185,7 +178,7 @@ describe("transport requests nobody has taken", () => {
   const withRequests = (requests: unknown, kind = "coordinator"): MapModel => {
     const frame = loadFrame("corridor-wait");
     const state = { ...frame.state, "coordinator-0": { $kind: kind, label: "coordinator", requests } };
-    return mapOf("corridor-wait", { ...frame, state });
+    return mapOf({ ...frame, state });
   };
   it("lists one line per open request, in natural order of id, beside the counts of the missions under way", () => {
     // three requests were opened and request-3 was taken: its mission is under way, so it is no longer recorded
@@ -209,8 +202,8 @@ describe("transport requests nobody has taken", () => {
   it("shows none for a frame without a coordinator, for an older recording, and for an entity of another kind", () => {
     const frame = loadFrame("corridor-wait");
     const state = Object.fromEntries(Object.entries(frame.state).filter(([, f]) => f["$kind"] !== "coordinator"));
-    expect(overview(mapOf("corridor-wait", { ...frame, state }), none).goods.requests).toEqual([]);
-    expect(overview(mapOf("frozen", loadFrozen()), none).goods.requests).toEqual([]);
+    expect(overview(mapOf({ ...frame, state }), none).goods.requests).toEqual([]);
+    expect(overview(mapOf(loadFrozen()), none).goods.requests).toEqual([]);
     expect(overview(withRequests(["request-1"], "fleet"), none).goods.requests).toEqual([]);
   });
   it("reads the requests of the fixtures that record some", () => {
@@ -222,7 +215,7 @@ describe("transport requests nobody has taken", () => {
 
 describe("the holders of warehouse-sprites", () => {
   const frame = loadFrame("warehouse-sprites");
-  const model = mapOf("warehouse-sprites", frame);
+  const model = mapOf(frame);
   const text = (id: string, state = frame.state) => overview(model, none, state).facilities.find((l) => l.id === id)!.text;
   it("writes a line for each new kind, in natural id order", () => {
     expect(text("R1")).toBe("R1 · 4 / 24 occupied · 1 reserved · 1 leaving");
@@ -247,7 +240,7 @@ describe("the holders of warehouse-sprites", () => {
   });
   it("leaves a truck's loaded count out when its fill is not known", () => {
     const state = { ...frame.state, T1: { ...frame.state["T1"]!, capacity: null } };
-    const changed = mapOf("warehouse-sprites", { ...frame, state });
+    const changed = mapOf({ ...frame, state });
     expect(overview(changed, none, state).facilities.find((l) => l.id === "D2")!.text).toBe("D2 · T1 · A9 inside");
   });
 });

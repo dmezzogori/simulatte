@@ -1,20 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { PreparedFrame } from "@simulatte/playback";
-import { Projector, type Projection } from "../src/project";
+import type { Projection } from "../src/project";
 import { onMap } from "../src/draw/pick";
 import { overview } from "../src/map/overview";
-import { loadFrame } from "./fixtures";
+import { loadFrame, projectionOf } from "./fixtures";
 
 /**
  * The frame of examples/intralogistics_components.py at 1340 s: a stand, a rack, a staging area and a dock with its
  * truck, three fleets under a reservation controller. The map model holds them: a stand, a rack, a
  * staging area and a dock are items, and the truck is the shape of its dock. The map draws them as sprites (Tasks 64
  * and 65); the projection still lists a plain glyph for each, which the viewer uses only where no sprite is drawn
- * (a registered renderer, a trace without a map), and a truck, which is never placed, has none on the map.
+ * (a trace without a map), and a truck, which is never placed, has none on the map.
  */
 const NEW_KINDS = new Set(["stand", "rack", "staging_area", "dock", "truck"]);
-
-const project = (frame: PreparedFrame): Projection => new Projector(frame.initialState ?? frame.state).project(frame);
 
 /** The frame without the entities of the new kinds, in the state and in the initial state. */
 const withoutNewKinds = (frame: PreparedFrame): PreparedFrame => {
@@ -25,7 +23,7 @@ const withoutNewKinds = (frame: PreparedFrame): PreparedFrame => {
 
 describe("components", () => {
   const frame = loadFrame("components");
-  const projection = project(frame);
+  const projection = projectionOf(frame);
   const map = projection.map;
 
   it("projects without error, with a map", () => {
@@ -62,7 +60,7 @@ describe("components", () => {
   });
 
   it("builds everything else as the same frame without the entities of the new kinds", () => {
-    const bare = project(withoutNewKinds(frame));
+    const bare = projectionOf(withoutNewKinds(frame));
     // the facilities of the other kinds, and the rest of the model: vehicles with their goals and labels, floor, traffic
     expect(map!.facilities.filter((f) => !NEW_KINDS.has(f.kind))).toEqual(bare.map!.facilities);
     expect({ ...map, facilities: [] }).toEqual({ ...bare.map, facilities: [] });

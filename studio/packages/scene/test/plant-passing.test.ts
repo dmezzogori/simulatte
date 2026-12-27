@@ -1,14 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { Projector } from "../src/project";
-import { loadFrame } from "./fixtures";
+import { mapOf, vehicle } from "./fixtures";
 
-const frame = loadFrame("plant-passing");
-const map = new Projector(frame.initialState ?? frame.state).project(frame).map!;
-const vehicle = (id: string) => map.vehicles.find((v) => v.id === id)!;
+const map = mapOf("plant-passing");
 
 describe("plant-passing", () => {
-  const up = vehicle("AB-3"),
-    down = vehicle("AB-2");
+  const up = vehicle(map, "AB-3"),
+    down = vehicle(map, "AB-2");
   it("has two vehicles under way in opposite directions on one arc of a backbone, which is two-lane", () => {
     expect([up.arc, down.arc]).toEqual([
       { from: "A:1", to: "A:2" },

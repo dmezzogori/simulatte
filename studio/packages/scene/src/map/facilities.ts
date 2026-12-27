@@ -41,7 +41,7 @@ const BOUND = /^(.*):(node|aisle|positions|access|input_bays|output_bays)(?:\/(0
  * field, with the node ids by index (a field without an index is index 0; the first binding of an index wins). The
  * rest of a key never holds a colon, so the id is all before the last one.
  */
-export function indexBindings(bindings: Fields): Map<string, FieldNodes> {
+function indexBindings(bindings: Fields): Map<string, FieldNodes> {
   const index = new Map<string, Map<string, Map<number, string>>>();
   for (const [key, value] of Object.entries(bindings)) {
     const match = BOUND.exec(key);

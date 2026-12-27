@@ -1,33 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { PreparedFrame } from "@simulatte/playback";
 import { Projector } from "../src/project";
-import { OUTLINED, positionPoint, type FacilityItem, type MapModel, type RackShape, type StagingShape } from "../src/map/model";
+import { OUTLINED, positionPoint, type RackShape, type StagingShape } from "../src/map/model";
 import { positionIndex } from "../src/map/fill";
 import { pickMap } from "../src/draw/pick";
 import { DRAWN } from "../src/draw/facility";
-import { loadFrame, loadFrozen } from "./fixtures";
+import { edit, facility, loadFrame, loadFrozen, mapOf, projectionOf } from "./fixtures";
 
-const projectFrame = (frame: PreparedFrame) => new Projector(frame.initialState ?? frame.state).project(frame);
-const mapOf = (frame: PreparedFrame): MapModel => {
-  const map = projectFrame(frame).map;
-  if (!map) throw new Error("no map");
-  return map;
-};
-const item = (map: MapModel, id: string): FacilityItem => {
-  const found = map.facilities.find((f) => f.id === id);
-  if (!found) throw new Error(`no facility ${id}`);
-  return found;
-};
 const close = (p: { x: number; y: number } | null, x: number, y: number) => {
   expect(p).not.toBeNull();
   expect(p!.x).toBeCloseTo(x, 9);
   expect(p!.y).toBeCloseTo(y, 9);
-};
-/** The frame with fields of one entity changed, or `undefined` to delete a field. */
-const edit = (frame: PreparedFrame, id: string, fields: Record<string, unknown>): PreparedFrame => {
-  const next = { ...frame.state[id]!, ...fields };
-  for (const [key, value] of Object.entries(fields)) if (value === undefined) delete next[key];
-  return { ...frame, state: { ...frame.state, [id]: next } };
 };
 const without = (frame: PreparedFrame, id: string): PreparedFrame => {
   const { [id]: _gone, ...rest } = frame.state;
@@ -57,7 +40,7 @@ describe("warehouse-sprites: the items", () => {
   });
 
   it("gives R1 its fill, its slots, its verticals and the vehicle serving one", () => {
-    const rack = item(map, "R1");
+    const rack = facility(map, "R1");
     expect(rack.fill).toMatchObject({ capacity: 24, occupied: 4, reserved: 1, leaving: 1 });
     expect(rack.fill!.skus).toEqual({ A: 3, B: 1 });
     expect(rack.stock).toBe(rack.fill!.skus);
@@ -92,7 +75,7 @@ describe("warehouse-sprites: the items", () => {
   });
 
   it("gives R2 one side, a rotation of a quarter turn, its count and its label as recorded", () => {
-    const rack = item(map, "R2");
+    const rack = facility(map, "R2");
     expect(rack.shape).toMatchObject({ kind: "rack", sides: ["left"], levels: [0], verticals: 3 });
     expect(rack.rotation).toBeCloseTo(Math.PI / 2, 12);
     expect(rack.count).toBe("0 / 3");
@@ -100,7 +83,7 @@ describe("warehouse-sprites: the items", () => {
   });
 
   it("gives SA1 its fill, its cells and the size of a cell", () => {
-    const area = item(map, "SA1");
+    const area = facility(map, "SA1");
     expect(area.fill).toMatchObject({ capacity: 6, occupied: 2, reserved: 1, leaving: 0 });
     expect(area.count).toBe("2 / 6");
     const shape = area.shape;
@@ -125,8 +108,8 @@ describe("warehouse-sprites: the items", () => {
   });
 
   it("gives a dock its truck, and none when it has none", () => {
-    expect(item(map, "D1")).toMatchObject({ count: "", fill: null, stock: null, shape: { kind: "dock", truck: null } });
-    const dock = item(map, "D2");
+    expect(facility(map, "D1")).toMatchObject({ count: "", fill: null, stock: null, shape: { kind: "dock", truck: null } });
+    const dock = facility(map, "D2");
     // no order is recorded: the count names the truck
     expect(dock).toMatchObject({ count: "T1 · 4 / 6", fill: null });
     const shape = dock.shape;
@@ -138,15 +121,15 @@ describe("warehouse-sprites: the items", () => {
   });
 
   it("gives the stands and the buffer their fill", () => {
-    expect(item(map, "S1").fill).toMatchObject({ capacity: 1, occupied: 1, reserved: 0 });
-    expect(item(map, "S1").stock).toEqual({ A: 1 });
-    expect(item(map, "S2").fill).toMatchObject({ occupied: 0, reserved: 1 });
-    expect(item(map, "S1").count).toBe("");
-    expect(item(map, "B1")).toMatchObject({ count: "3 / 5", stock: { A: 2, B: 1 } });
+    expect(facility(map, "S1").fill).toMatchObject({ capacity: 1, occupied: 1, reserved: 0 });
+    expect(facility(map, "S1").stock).toEqual({ A: 1 });
+    expect(facility(map, "S2").fill).toMatchObject({ occupied: 0, reserved: 1 });
+    expect(facility(map, "S1").count).toBe("");
+    expect(facility(map, "B1")).toMatchObject({ count: "3 / 5", stock: { A: 2, B: 1 } });
   });
 
   it("gives the lines their recorded state, batch and the fill of their stands", () => {
-    const line = (id: string) => item(map, id).shape as import("../src/map/model").LineShape;
+    const line = (id: string) => facility(map, id).shape as import("../src/map/model").LineShape;
     expect(line("L1")).toMatchObject({
       kind: "production_line",
       state: "producing",
@@ -160,7 +143,7 @@ describe("warehouse-sprites: the items", () => {
     expect(line("L2").output).toMatchObject({ occupied: 1 });
     expect(line("L2").output!.skus).toEqual({ B: 1 });
     expect(line("L3")).toMatchObject({ state: "free", batch: null, since: 0, until: null, stand: "L3s" });
-    expect(item(map, "L1")).toMatchObject({ count: "", fill: null, stock: null });
+    expect(facility(map, "L1")).toMatchObject({ count: "", fill: null, stock: null });
   });
 
   it("lists the stand of each line as part of it, and no stand of a line as an item", () => {
@@ -175,16 +158,16 @@ describe("warehouse-sprites: the items", () => {
   it("keeps a stand that no line names as a stand", () => {
     const orphan = mapOf(edit(frame, "L2", { stand: undefined }));
     expect(orphan.parts.map((p) => p.id)).toEqual(["L1s", "L3s"]);
-    expect(item(orphan, "L2s")).toMatchObject({ kind: "stand", fill: { occupied: 1 } });
-    expect(item(orphan, "L2").shape).toMatchObject({ stand: null, output: null });
+    expect(facility(orphan, "L2s")).toMatchObject({ kind: "stand", fill: { occupied: 1 } });
+    expect(facility(orphan, "L2").shape).toMatchObject({ stand: null, output: null });
   });
 
   it("skips the glyph of a part: the line is picked where its stand is", () => {
-    const glyphs = projectFrame(frame).glyphs.map((g) => g.id);
+    const glyphs = projectionOf(frame).glyphs.map((g) => g.id);
     expect(glyphs).toContain("L1s");
     const camera = { x: 0, y: 0, scale: 8 };
     // the stand L1s sits at (46, -1.5), under L1's box: nothing but the line is there, and the stand has no glyph to pick
-    expect(pickMap(map, projectFrame(frame).glyphs, camera, 46 * 8, 1.5 * 8)).toBe("L1");
+    expect(pickMap(map, projectionOf(frame).glyphs, camera, 46 * 8, 1.5 * 8)).toBe("L1");
   });
 });
 
@@ -193,12 +176,12 @@ describe("kinds of the map", () => {
     expect(DRAWN).toEqual(
       new Set(["buffer", "parking_area", "charging_station", "rack", "staging_area", "dock", "stand", "production_line"]),
     );
-    const glyphs = projectFrame(frame).glyphs;
+    const glyphs = projectionOf(frame).glyphs;
     // the top of R1's 5 by 5 m footprint, away from every vehicle, and SA1's (both are sprites now)
     expect(pickMap(map, glyphs, { x: 0, y: 0, scale: 8 }, 1.875 * 8, -2.2 * 8)).toBe("R1");
     expect(pickMap(map, glyphs, { x: 0, y: 0, scale: 8 }, 14.25 * 8, -1.1 * 8)).toBe("SA1");
     // a stand has its drawing too: its footprint is picked
-    const stand = item(map, "S1");
+    const stand = facility(map, "S1");
     expect(DRAWN.has(stand.kind)).toBe(true);
     expect(pickMap(map, glyphs, { x: 0, y: 0, scale: 30 }, stand.x * 30, -stand.y * 30)).toBe("S1");
   });
@@ -217,11 +200,11 @@ describe("warehouse-sprites: positionPoint", () => {
   });
   it("puts a staging position at its node, a truck position at its dock's centre, a stand and a buffer at theirs", () => {
     expect(positionPoint(map, "SA1/4")).toEqual({ x: 14.25, y: 0.75 });
-    const dock = item(map, "D2");
+    const dock = facility(map, "D2");
     expect(positionPoint(map, "T1/2")).toEqual({ x: dock.x, y: dock.y });
     expect(positionPoint(map, "T1/6")).toBeNull();
-    expect(positionPoint(map, "S1/0")).toEqual({ x: item(map, "S1").x, y: item(map, "S1").y });
-    expect(positionPoint(map, "B1/4")).toEqual({ x: item(map, "B1").x, y: item(map, "B1").y });
+    expect(positionPoint(map, "S1/0")).toEqual({ x: facility(map, "S1").x, y: facility(map, "S1").y });
+    expect(positionPoint(map, "B1/4")).toEqual({ x: facility(map, "B1").x, y: facility(map, "B1").y });
     expect(positionPoint(map, "B1/5")).toBeNull();
     // a line's stand is its output square, on the line's node
     expect(positionPoint(map, "L2s/0")).toEqual({ x: 52, y: 0 });
@@ -246,11 +229,11 @@ describe("positionIndex", () => {
 describe("recordings that are not as expected", () => {
   it("draws a dock whose truck left the frame, or that names one that is not there, as without a truck", () => {
     const gone = mapOf(without(frame, "T1"));
-    expect(item(gone, "D2")).toMatchObject({ count: "", shape: { truck: null } });
-    expect(item(mapOf(edit(frame, "D1", { truck: "ghost" })), "D1")).toMatchObject({ count: "", shape: { truck: null } });
+    expect(facility(gone, "D2")).toMatchObject({ count: "", shape: { truck: null } });
+    expect(facility(mapOf(edit(frame, "D1", { truck: "ghost" })), "D1")).toMatchObject({ count: "", shape: { truck: null } });
     // an entity of another kind is no truck
-    expect(item(mapOf(edit(frame, "D1", { truck: "R1" })), "D1").shape).toMatchObject({ truck: null });
-    expect(item(mapOf(edit(frame, "D1", { truck: "__proto__" })), "D1").shape).toMatchObject({ truck: null });
+    expect(facility(mapOf(edit(frame, "D1", { truck: "R1" })), "D1").shape).toMatchObject({ truck: null });
+    expect(facility(mapOf(edit(frame, "D1", { truck: "__proto__" })), "D1").shape).toMatchObject({ truck: null });
     expect(positionPoint(gone, "T1/0")).toBeNull();
   });
 
@@ -261,28 +244,28 @@ describe("recordings that are not as expected", () => {
     Object.defineProperty(pallets, "__proto__", { value: "P-y", enumerable: true });
     const reserved = { ...(rack["reserved"] as object), "R1/24": "m-1", "R2/1": "m-1" };
     const exits = { ...(rack["exits"] as object), "R1/99": "m-1", "R1/3": "m-1" };
-    const crowded = item(mapOf(edit(frame, "R1", { pallets, reserved, exits })), "R1");
-    const plain = item(map, "R1");
+    const crowded = facility(mapOf(edit(frame, "R1", { pallets, reserved, exits })), "R1");
+    const plain = facility(map, "R1");
     expect(crowded.fill).toEqual(plain.fill);
     expect(crowded.count).toBe("4 / 24");
   });
 
   it("draws a rack that does not record its geometry as an outline, and keeps its fill", () => {
-    const bare = item(mapOf(edit(frame, "R1", { bay_width: undefined, depth: undefined, aisle_width: undefined })), "R1");
+    const bare = facility(mapOf(edit(frame, "R1", { bay_width: undefined, depth: undefined, aisle_width: undefined })), "R1");
     expect(bare.shape).toMatchObject({ kind: "rack", bayWidth: null, depth: null, aisleWidth: null });
-    expect(bare.fill).toEqual(item(map, "R1").fill);
+    expect(bare.fill).toEqual(facility(map, "R1").fill);
     expect(bare.count).toBe("4 / 24");
     // a slot is then at the rack's centre
     const model = mapOf(edit(frame, "R1", { depth: undefined }));
-    expect(positionPoint(model, "R1/9")).toEqual({ x: item(model, "R1").x, y: item(model, "R1").y });
+    expect(positionPoint(model, "R1/9")).toEqual({ x: facility(model, "R1").x, y: facility(model, "R1").y });
     for (const bad of [0, -1, "1", Infinity, null])
-      expect(item(mapOf(edit(frame, "R1", { depth: bad })), "R1").shape).toMatchObject({ depth: null });
+      expect(facility(mapOf(edit(frame, "R1", { depth: bad })), "R1").shape).toMatchObject({ depth: null });
   });
 
   it("has no fill, and no count, for a capacity that is not a positive integer", () => {
     for (const capacity of [0, -3, 2.5, "5", null, undefined, Infinity, 1e12]) {
       const model = mapOf(edit(frame, "B1", { capacity }));
-      expect(item(model, "B1")).toMatchObject({ fill: null, stock: null, count: "" });
+      expect(facility(model, "B1")).toMatchObject({ fill: null, stock: null, count: "" });
     }
   });
 
@@ -290,13 +273,13 @@ describe("recordings that are not as expected", () => {
     const frozen = mapOf(loadFrozen());
     expect(frozen.facilities.every((f) => ["buffer", "parking_area", "charging_station"].includes(f.kind))).toBe(true);
     expect(frozen.parts).toEqual([]);
-    const sprites = mapOf(loadFrame("sprites"));
+    const sprites = mapOf("sprites");
     expect(sprites.facilities.every((f) => f.shape === null)).toBe(true);
     expect(sprites.parts).toEqual([]);
   });
 
   it("reads a production line that is not as recorded as unknown", () => {
-    const shape = (fields: Record<string, unknown>) => item(mapOf(edit(frame, "L1", fields)), "L1").shape as import("../src/map/model").LineShape;
+    const shape = (fields: Record<string, unknown>) => facility(mapOf(edit(frame, "L1", fields)), "L1").shape as import("../src/map/model").LineShape;
     expect(shape({ state: undefined }).state).toBe("");
     expect(shape({ state: "burning" }).state).toBe("burning");
     expect(shape({ batch: { id: "b-1", sku: "A" } }).batch).toBeNull();
@@ -323,19 +306,19 @@ describe("the geometry kept per layout", () => {
     const projector = new Projector(initial);
     const { R1a2: _a, SA1p11: _b, ...rest } = frame.state;
     const partial = projector.project({ ...frame, state: rest }).map!;
-    expect((item(partial, "R1").shape as RackShape).aisle[2]).toBeNull();
-    expect((item(partial, "SA1").shape as StagingShape).cells[4]).toBeNull();
+    expect((facility(partial, "R1").shape as RackShape).aisle[2]).toBeNull();
+    expect((facility(partial, "SA1").shape as StagingShape).cells[4]).toBeNull();
     const again = projector.project(frame).map!;
     const fresh = mapOf(frame);
     expect(again.facilities).toEqual(fresh.facilities);
-    expect((item(again, "R1").shape as RackShape).aisle[2]).toEqual({ x: 2.5, y: 0 });
+    expect((facility(again, "R1").shape as RackShape).aisle[2]).toEqual({ x: 2.5, y: 0 });
     expect(positionPoint(again, "R1/12")).toEqual(positionPoint(fresh, "R1/12"));
     expect(positionPoint(again, "SA1/4")).toEqual({ x: 14.25, y: 0.75 });
   });
 
   it("builds the aisle points and the cells from the layout, not from a frame", () => {
     const later = mapOf({ ...frame, time: 60 });
-    const shape = item(later, "R1").shape;
+    const shape = facility(later, "R1").shape;
     expect(shape).toMatchObject({ aisle: [{ x: 0, y: 0 }, { x: 1.25, y: 0 }, { x: 2.5, y: 0 }, { x: 3.75, y: 0 }] });
   });
 });
@@ -357,6 +340,6 @@ describe("the nodes a facility is bound to", () => {
       "B1:node/01": binding("Q4"),
     };
     const model = mapOf({ ...frame, layout: { ...layout, bindings } as PreparedFrame["layout"] });
-    expect(item(model, "B1").nodes).toEqual(["B1n", "Q2", "Q3", "Q1", "Q4"]);
+    expect(facility(model, "B1").nodes).toEqual(["B1n", "Q2", "Q3", "Q1", "Q4"]);
   });
 });

@@ -9,7 +9,6 @@
 
 export const MAGIC = "SIMTRACE";
 export const FORMAT_MAJOR = 1;
-export const FORMAT_MINOR = 3;
 export const PREAMBLE_SIZE = 12;
 export const FRAME_SIZE = 9;
 export const TRAILER_SIZE = 16;
@@ -200,7 +199,7 @@ const CRC_TABLE = (() => {
 })();
 
 /** CRC-32 (IEEE, as zlib's `crc32`) of `data`. */
-export function crc32(data: Uint8Array): number {
+function crc32(data: Uint8Array): number {
   let c = 0xffffffff;
   for (let i = 0; i < data.length; i++) c = (CRC_TABLE[(c ^ data[i]!) & 0xff]!) ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;

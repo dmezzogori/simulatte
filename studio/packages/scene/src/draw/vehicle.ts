@@ -8,7 +8,7 @@ import { PALETTE } from "./palette";
 export { MAP_LABEL_CHARS, clipLabel } from "../map/read";
 
 /** Pixels across a vehicle symbol: the mockup's proportions, 16 by 29, at `SYMBOL_PX.vehicle` long. */
-export const VEHICLE_SYMBOL_WIDTH = 12;
+const VEHICLE_SYMBOL_WIDTH = 12;
 /**
  * The text drawn beside a vehicle: its short label at symbol level, its one-line label at true size. Both are
  * clipped whole, as the line carries ids from the state (a goal, a blocker) as well as the label.
@@ -51,7 +51,7 @@ export function hitsVehicle(frame: VehicleFrame, point: Point): boolean {
 }
 
 /** The body colour of each shown state. */
-export const BODY: Record<Shown, number> = {
+const BODY: Record<Shown, number> = {
   stranded: PALETTE.stranded,
   waiting: PALETTE.waiting,
   moving: PALETTE.moving,
@@ -217,7 +217,7 @@ export function bolt(at: Point, height: number): number[] {
 }
 
 /** Dashes along a circle: `dash` long, `gap` apart, in metres; the caller strokes them. */
-export function dashedCircle(g: Graphics, centre: Point, radius: number, dash: number, gap: number): void {
+function dashedCircle(g: Graphics, centre: Point, radius: number, dash: number, gap: number): void {
   const count = Math.max(4, Math.round((2 * Math.PI * radius) / (dash + gap))),
     step = (2 * Math.PI) / count,
     on = (step * dash) / (dash + gap);

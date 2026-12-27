@@ -7,6 +7,7 @@ import { buildFloor } from "./map/floor";
 import { setStaticGeneration, type MapModel, type StaticMap } from "./map/model";
 import { buildVehicles, buildWaitLines, openRequests, summarizeTraffic, type VehiclePlace } from "./map/vehicles";
 import { coordinatorsOf, shippingOf } from "./map/shipping";
+import { object } from "./map/read";
 export interface Point {
   x: number;
   y: number;
@@ -34,10 +35,6 @@ export interface Projection {
   /** The map of the floor; null without a layout or a network, absent for editor projections. */
   map?: MapModel | null;
 }
-export const object = (v: unknown): Record<string, unknown> =>
-  v !== null && typeof v === "object" && !Array.isArray(v)
-    ? (v as Record<string, unknown>)
-    : {};
 const finite = (v: unknown, defaultValue = 0): number =>
   typeof v === "number" && Number.isFinite(v) ? v : defaultValue;
 const TRAFFIC_KINDS = ["segment", "zone"];

@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { PreparedFrame } from "@simulatte/playback";
+import type { FacilityItem, MapModel, VehicleItem } from "../src/map/model";
+import { Projector, type Projection } from "../src/project";
 
 /** The frame fixtures of the map, written by tests/fixtures/traces/generate_map_frames.py. */
 const DIRECTORY = new URL("../../../fixtures/map/", import.meta.url);
@@ -47,4 +49,36 @@ export function withPassing(frame: PreparedFrame, pairs: readonly (readonly [str
   for (const arc of layout.network.graph.arcs)
     if (pairs.some(([a, b]) => (arc.source === a && arc.target === b) || (arc.source === b && arc.target === a))) arc.passing = true;
   return { ...frame, layout: layout as unknown as PreparedFrame["layout"] };
+}
+
+/** The projection of a frame, or of the fixture of that name, by a projector of its own. */
+export function projectionOf(from: string | PreparedFrame): Projection {
+  const frame = typeof from === "string" ? loadFrame(from) : from;
+  return new Projector(frame.initialState ?? frame.state).project(frame);
+}
+
+/** The map of that projection; an error when it has none. */
+export function mapOf(from: string | PreparedFrame): MapModel {
+  const { map } = projectionOf(from);
+  if (!map) throw new Error("no map");
+  return map;
+}
+
+export function facility(map: MapModel, id: string): FacilityItem {
+  const found = map.facilities.find((f) => f.id === id);
+  if (!found) throw new Error(`no facility ${id}`);
+  return found;
+}
+
+export function vehicle(map: MapModel, id: string): VehicleItem {
+  const found = map.vehicles.find((v) => v.id === id);
+  if (!found) throw new Error(`no vehicle ${id}`);
+  return found;
+}
+
+/** The frame with fields of one entity changed; `undefined` deletes a field. */
+export function edit(frame: PreparedFrame, id: string, fields: Record<string, unknown>): PreparedFrame {
+  const next = { ...frame.state[id]!, ...fields };
+  for (const [key, value] of Object.entries(fields)) if (value === undefined) delete next[key];
+  return { ...frame, state: { ...frame.state, [id]: next } };
 }

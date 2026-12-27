@@ -167,8 +167,6 @@ export class Trace {
   }
   #initialManifest: Readonly<Dict> = Object.freeze(newMap());
   get manifest(): Readonly<Dict> { return Object.freeze({ ...this.header["manifest"] as Dict, ...this.#initialManifest }); }
-  get finalManifest(): unknown { return this.#footer?.["manifest"] ?? null; }
-  get fingerprint(): unknown { return this.#footer?.["fingerprint"] ?? null; }
   get activation(): Cursor | null { return this.#activation; }
   get endTime(): number | null {
     return this.#footer ? asCursor(this.#footer["cursor"])[0] : this.cursorRange?.[1][0] ?? null;
@@ -235,22 +233,24 @@ export class Trace {
       await this.checkKpis(head.stop, tailStart);
       this.#truncated = false;
     }
-    const footer = this.#footer;
-    if (footer !== null) {
-      malformed("footer", () => {
-        this.#outcome = string(field(footer, "outcome"), "outcome");
-        asCursor(field(footer, "cursor"));
-        field(footer, "manifest");
-        const fingerprint = mapOf(field(footer, "fingerprint"), "fingerprint");
-        mapOf(field(fingerprint, "kpis"), "kpis");
-        field(fingerprint, "digest");
-      });
-    }
+    if (this.#footer !== null) this.takeFooter(this.#footer);
     this.#execution = executionOf(this.#header as Readonly<Record<string, Wire>>, this.#initialExecution,
       this.#footer as Readonly<Record<string, Wire>> | null, this.#initial !== null);
     this.#firsts = this.index.map((info) => info.first);
     this.#chunkKeys = this.index.map(() => Symbol());
     Object.freeze(this.#kpiDeclarations);
+  }
+
+  /** Checks the fields of the footer and takes the outcome from it. */
+  private takeFooter(footer: Dict): void {
+    malformed("footer", () => {
+      this.#outcome = string(field(footer, "outcome"), "outcome");
+      asCursor(field(footer, "cursor"));
+      field(footer, "manifest");
+      const fingerprint = mapOf(field(footer, "fingerprint"), "fingerprint");
+      mapOf(field(fingerprint, "kpis"), "kpis");
+      field(fingerprint, "digest");
+    });
   }
 
   /** @internal A fully committed live boundary; validation publishes a fresh immutable view. */
@@ -294,14 +294,8 @@ export class Trace {
       if (!located || scan.stop + TRAILER_SIZE !== source.size ||
           !sameInfos(combined, arrayOf(field(scan.footer, "index")).map(chunkInfo)))
         throw new TraceCorrupted("Invalid committed live footer/index/trailer");
-      malformed("footer", () => {
-        trace.#outcome = string(field(scan.footer!, "outcome"), "outcome");
-        asCursor(field(scan.footer!, "cursor"));
-        field(scan.footer!, "manifest");
-        const fingerprint = mapOf(field(scan.footer!, "fingerprint"), "fingerprint");
-        mapOf(field(fingerprint, "kpis"), "kpis"); field(fingerprint, "digest");
-        arrayOf(field(scan.footer!, "epochs")).map(offset => integer(offset, "epoch offset"));
-      });
+      trace.takeFooter(scan.footer);
+      malformed("footer", () => arrayOf(field(scan.footer!, "epochs")).map(offset => integer(offset, "epoch offset")));
     } else if (scan.stop !== source.size) throw new TraceCorrupted("Incomplete committed live record");
     trace.#execution = executionOf(trace.#header as Readonly<Record<string, Wire>>, trace.#initialExecution,
       trace.#footer as Readonly<Record<string, Wire>> | null, trace.#initial !== null);

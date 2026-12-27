@@ -54,8 +54,7 @@ The Overview panel and the detail of a selection are built from the same model a
 scene. A figure that two views show, such as the seconds of a wait or the fill of a buffer, is computed once,
 in the model.
 
-A recording without a network has no map model, and the scene draws plain glyphs. `registerRenderer` overrides
-the drawing of a kind.
+A recording without a network has no map model, and the scene draws plain glyphs.
 
 ### Drawing
 

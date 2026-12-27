@@ -95,11 +95,11 @@ const YARD_GAP_PX = 6;
  * The yard's text: `yard · <n> trucks` (`1 truck`), the trucks waiting in it, 0 included, then
  * ` · <k> late` when `k` of them serve an order past its deadline (the Overview's word for it).
  */
-export const yardText = (waiting: number, late = 0): string =>
+const yardText = (waiting: number, late = 0): string =>
   `yard · ${waiting} ${waiting === 1 ? "truck" : "trucks"}${late > 0 ? ` · ${late} late` : ""}`;
 
 /** The most trucks, waiting and late, whose yard text the fit keeps room for: two digits each. */
-export const YARD_RESERVED_TRUCKS = 99;
+const YARD_RESERVED_TRUCKS = 99;
 
 /**
  * The yard's text the fit keeps room for (`yardReach`): `yardText` with `YARD_RESERVED_TRUCKS` trucks waiting and as
@@ -108,7 +108,7 @@ export const YARD_RESERVED_TRUCKS = 99;
  * than the text of the fit's frame does not cut it. It is made by `yardText`, so a change of the wording needs no
  * change here.
  */
-export const yardReserve = (shipping: Shipping): string =>
+const yardReserve = (shipping: Shipping): string =>
   yardText(
     Math.max(YARD_RESERVED_TRUCKS, shipping.yard.length),
     Math.max(YARD_RESERVED_TRUCKS, lateTrucks(shipping)),

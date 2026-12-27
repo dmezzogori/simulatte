@@ -1,6 +1,6 @@
 import notices from "../../../THIRD_PARTY_NOTICES.md?raw";
 import { openRecording } from "@simulatte/trace";
-import { Session, Playback } from "@simulatte/playback";
+import { Session, Playback, transport } from "@simulatte/playback";
 import { Scene, describe, renderDetail, renderLegend } from "@simulatte/scene";
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, text?: string) => {
   const e = document.createElement(tag);
@@ -163,21 +163,13 @@ async function start() {
   playback.subscribe((frame, status, failure) => {
     scene.setPlaying(status === "playing");
     if (failure) error.textContent = String(failure);
-    const playLabel = status === "playing" || status === "buffering" ? "Pause" : "Play";
+    const can = transport(recording, frame, status);
+    const playLabel = can.playing ? "Pause" : "Play";
     // Preserve the pressed text node across frames so WebKit delivers the click.
     if (play.textContent !== playLabel) play.textContent = playLabel;
-    play.disabled =
-      !frame ||
-      !recording.finiteRange ||
-      !Number.isFinite(frame.time) ||
-      status === "ended";
-    back.disabled =
-      !frame || frame.mode === "activation" || recording.trace.level !== "full";
-    next.disabled =
-      !recording.historyEnd ||
-      recording.trace.level !== "full" ||
-      (frame?.cursor?.[0] === recording.historyEnd[0] &&
-        frame?.cursor?.[1] === recording.historyEnd[1]);
+    play.disabled = !can.play;
+    back.disabled = !can.previous;
+    next.disabled = !can.next;
     if (frame) {
       diagnostics.textContent = frame.diagnostics.join(" · ");
       diagnostics.hidden = !frame.diagnostics.length;

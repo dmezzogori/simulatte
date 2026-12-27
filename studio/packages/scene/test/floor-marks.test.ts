@@ -1,15 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Graphics } from "pixi.js";
-import type { PreparedFrame } from "@simulatte/playback";
-import { Projector } from "../src/project";
-import { detailAt, floorMarksAt, type MapModel, type Strip } from "../src/map/model";
+import { detailAt, floorMarksAt, type Strip } from "../src/map/model";
 import { drawFloor } from "../src/draw/floor";
-import { loadFrame } from "./fixtures";
-
-const mapOf = (name: string): MapModel => {
-  const frame: PreparedFrame = loadFrame(name);
-  return new Projector(frame.initialState ?? frame.state).project(frame).map!;
-};
+import { mapOf } from "./fixtures";
 
 describe("the floor's reading aids", () => {
   it("begin at true size and with a metre as long as a vehicle symbol: 2 m vehicles are at true size from 11 px/m", () => {

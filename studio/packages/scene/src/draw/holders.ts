@@ -692,7 +692,7 @@ function fillStaging(g: Graphics, item: FacilityItem, shape: StagingShape, fill:
  * The truck of a dock as `drawTruck` draws it: `truckBox`, turned so that its x runs along the truck's length toward
  * its front, the dock's closed end (the side opposite the bracket's open one, where the yard lies).
  */
-export function truckFrame(item: FacilityItem, scale: number, nodes?: ReadonlyMap<string, MapNode>): Rect {
+function truckFrame(item: FacilityItem, scale: number, nodes?: ReadonlyMap<string, MapNode>): Rect {
   const box = truckBox(item),
     o = originOf(box);
   const open = dockBracket(item, nodeOf(item, nodes), tiny(item, scale) ? footprintBox(item, scale) : undefined).open;

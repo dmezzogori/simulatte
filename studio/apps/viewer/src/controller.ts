@@ -7,14 +7,13 @@ import {
   HttpSource,
   type RecordingView,
   type LayoutBundle,
-  compare,
   type Cursor,
   type TraceEvent,
 } from "@simulatte/trace";
-import { Session, Playback, type PreparedFrame, type Position } from "@simulatte/playback";
+import { Session, Playback, transport, type PreparedFrame, type Position } from "@simulatte/playback";
 import { Scene, describe, overview, renderDetail } from "@simulatte/scene";
 import { createOverviewPanel, renderOverview, throttled } from "./overview-panel";
-export const format = (v: unknown): string =>
+const format = (v: unknown): string =>
   JSON.stringify(
     v,
     (_key, value: unknown) =>
@@ -554,12 +553,8 @@ export class Controller {
     scene.setPlaying(status === "playing");
     this.status.textContent = status;
     this.status.title = frame?.diagnostics.join("\n") ?? "";
-    const current = frame?.cursor;
-    this.playButton.disabled =
-      !frame ||
-      !recording.finiteRange ||
-      !Number.isFinite(frame.time) ||
-      status === "ended";
+    const can = transport(recording, frame, status);
+    this.playButton.disabled = !can.play;
     const previous =
       this.playButton.parentElement?.querySelector<HTMLButtonElement>(
         '[aria-label="Previous event"]',
@@ -568,17 +563,9 @@ export class Controller {
       this.playButton.parentElement?.querySelector<HTMLButtonElement>(
         '[aria-label="Next event"]',
       );
-    if (previous)
-      previous.disabled =
-        recording.trace.level !== "full" ||
-        !frame ||
-        frame.mode === "activation";
-    if (next)
-      next.disabled =
-        recording.trace.level !== "full" ||
-        !recording.historyEnd ||
-        !!(current && compare(current, recording.historyEnd) >= 0);
-    const playLabel = status === "playing" || status === "buffering" ? "Pause" : "Play";
+    if (previous) previous.disabled = !can.previous;
+    if (next) next.disabled = !can.next;
+    const playLabel = can.playing ? "Pause" : "Play";
     // Preserve the pressed text node across frames so WebKit delivers the click.
     if (this.playButton.textContent !== playLabel) this.playButton.textContent = playLabel;
     if (error) this.onError?.(String(error));

@@ -25,14 +25,14 @@ export interface Obstacle extends Box {
 }
 
 /** A point a label may be centred on horizontally; `anchorY` 0 puts its top on `y`, 1 its bottom. */
-export interface Anchor {
+interface Anchor {
   x: number;
   y: number;
   anchorY: number;
 }
 
 /** Beside a label placed before: on its line, `gap` pixels right of it. Skipped when that label is hidden. */
-export interface Beside {
+interface Beside {
   beside: string;
   gap: number;
 }

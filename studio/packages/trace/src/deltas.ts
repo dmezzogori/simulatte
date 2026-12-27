@@ -21,12 +21,12 @@ export class DeltaError extends Error {
   override readonly name = "DeltaError";
 }
 
-/** Apply `deltas` in order to `state`. Throws {@link DeltaError} for an operation that does not fit the state. */
 /** The number of items of each operation, its name included. */
 const ARITY: Readonly<Record<string, number>> = Object.freeze(
   Object.assign(Object.create(null), { set: 4, insert: 5, remove: 4, move: 5, put: 5, delete: 4, create: 4, retire: 2 }),
 );
 
+/** Apply `deltas` in order to `state`. Throws {@link DeltaError} for an operation that does not fit the state. */
 export function applyDeltas(state: State, deltas: Iterable<Op>): void {
   for (const op of deltas) {
     const name = op[0];

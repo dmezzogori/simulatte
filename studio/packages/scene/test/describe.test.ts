@@ -1,16 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { PreparedFrame } from "@simulatte/playback";
-import { Projector } from "../src/project";
-import type { MapModel } from "../src/map/model";
 import { describe as describeEntity, type DetailLine } from "../src/map/describe";
 import { overview } from "../src/map/overview";
-import { loadFrame, loadFrozen } from "./fixtures";
+import { loadFrame, loadFrozen, mapOf } from "./fixtures";
 
-const mapOf = (frame: PreparedFrame): MapModel => {
-  const map = new Projector(frame.initialState ?? frame.state).project(frame).map;
-  if (!map) throw new Error("no map");
-  return map;
-};
 const detail = (name: string, id: string, frame: PreparedFrame = loadFrame(name)): readonly DetailLine[] | null =>
   describeEntity(mapOf(frame), frame.state, id);
 const texts = (lines: readonly DetailLine[] | null): string[] => (lines ?? []).map((l) => l.text);
@@ -261,7 +254,7 @@ describe("a size and a heading only when known", () => {
     expect(texts(describeEntity(none, frame.state, "AGV-3")).some((t) => /^(?:At|On|Heading|heading|speed)/.test(t))).toBe(false);
   });
   it("knows the heading from an arc under way or a recorded one", () => {
-    const model = mapOf(loadFrame("corridor-wait"));
+    const model = mapOf("corridor-wait");
     expect(model.vehicles.map((v) => v.headingKnown)).toEqual([true, true, true]);
     const bare = loadFrame("bare-layout");
     const state = structuredClone(bare.state);

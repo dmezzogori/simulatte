@@ -11,7 +11,7 @@ import { Scene } from "@simulatte/scene";
 import type { RecordingView, LayoutBundle } from "@simulatte/trace";
 import { frameSchedule } from "./index";
 import type { Destination, ExportFile } from "./sink";
-export const PNG_FRAME_LIMIT = 10000;
+const PNG_FRAME_LIMIT = 10000;
 export interface MediaOptions {
   start: number;
   end: number;

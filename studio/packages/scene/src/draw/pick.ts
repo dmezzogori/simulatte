@@ -12,9 +12,8 @@ import { hitsVehicle, vehicleFrame } from "./vehicle";
  */
 const UNPLACEABLE = new Set(["order", "warehouse", "fleet", "coordinator", "plant_coordinator", "truck"]);
 
-/** A glyph is drawn and picked on a map unless its kind has no placement; a registered renderer (`custom`) still wins. */
-export const onMap = (glyph: Glyph, custom: (kind: string) => boolean = () => false): boolean =>
-  !UNPLACEABLE.has(glyph.kind) || custom(glyph.kind);
+/** A glyph is drawn and picked on a map unless its kind has no placement. */
+export const onMap = (glyph: Glyph): boolean => !UNPLACEABLE.has(glyph.kind);
 
 /** The world's offset and scale on the canvas: a world point (x, y) is at (camera.x + x s, camera.y - y s). */
 export interface MapCamera {
@@ -40,7 +39,7 @@ const hitsGlyph = (g: Glyph, point: { x: number; y: number }): boolean => {
  * their docks), the small kinds, parking areas and charging stations, and last the outlined kinds (rack, staging area,
  * dock) by their boxes (a production line also by its output square), so that what stands on or in one is hit before it; then the other glyphs,
  * the last drawn first, without nodes at symbol level and without the kinds a map does not draw (`onMap`). A node is hit
- * within its drawn radius. A kind for which `custom` is true has a registered renderer: it is tested as its glyph.
+ * within its drawn radius.
  */
 export function pickMap(
   map: MapModel,
@@ -48,18 +47,15 @@ export function pickMap(
   camera: MapCamera,
   x: number,
   y: number,
-  custom: (kind: string) => boolean = () => false,
 ): string | null {
   const { scale } = camera,
     point = { x: (x - camera.x) / scale, y: -(y - camera.y) / scale },
     detail = detailAt(map, scale);
-  if (!custom("agv"))
-    for (const vehicle of [...map.vehicles].reverse())
-      if (hitsVehicle(vehicleFrame(vehicle, scale, detail), point)) return vehicle.id;
+  for (const vehicle of [...map.vehicles].reverse())
+    if (hitsVehicle(vehicleFrame(vehicle, scale, detail), point)) return vehicle.id;
   const nodes = new Map<string, MapNode>(map.nodes.map((n) => [n.id, n]));
   // a facility of a kind without a sprite is picked as its glyph, and a part of another item has no glyph to pick
-  const sprite = (f: FacilityItem): boolean => !custom(f.kind) && DRAWN.has(f.kind);
-  const sprites = map.facilities.filter(sprite);
+  const sprites = map.facilities.filter((f) => DRAWN.has(f.kind));
   for (const dock of [...sprites].reverse()) {
     const truck = dock.shape?.kind === "dock" ? dock.shape.truck : null;
     if (truck && hitsFacility(truckBox(dock), point)) return truck.id;
@@ -79,18 +75,17 @@ export function pickMap(
       else if (tier(facility) === level && hitsOutput(facility))
         return facility.id;
   const drawn = new Set<string>([
-    ...(custom("agv") ? [] : map.vehicles.map((v) => v.id)),
+    ...map.vehicles.map((v) => v.id),
     ...sprites.map((f) => f.id),
     ...map.parts.map((part) => part.id),
   ]);
   for (const glyph of [...glyphs].reverse()) {
-    if (drawn.has(glyph.id) || !onMap(glyph, custom)) continue;
-    if (glyph.kind === "node" && !custom("node")) {
+    if (drawn.has(glyph.id) || !onMap(glyph)) continue;
+    if (glyph.kind === "node") {
       // drawn as a circle of NODE_PX pixels, at true-size level only
       if (detail === "true" && Math.hypot(point.x - glyph.x, point.y - glyph.y) <= NODE_PX / scale) return glyph.id;
       continue;
     }
-    if (glyph.kind === "node" && detail === "symbol") continue;
     if (hitsGlyph(glyph, point)) return glyph.id;
   }
   return null;

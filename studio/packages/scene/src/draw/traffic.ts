@@ -8,7 +8,7 @@ import { ringPx, vehicleFrame } from "./vehicle";
 /** Pixels a held node's disc reaches beyond the half-width of its widest strip. */
 const NODE_REACH_PX = 2;
 /** Pixels of a wait line: its width, and its dashes and gaps. */
-export const WAIT_LINE_PX = 2;
+const WAIT_LINE_PX = 2;
 const DASH_PX = 5;
 const GAP_PX = 4;
 
