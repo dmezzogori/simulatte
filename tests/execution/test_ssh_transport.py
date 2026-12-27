@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from simulatte.execution import coordinator as m
-from simulatte.execution import schema
+from simulatte.execution import schema, transport
 from simulatte.execution.bootstrap_remote import MAX_SCRIPT, bootstrap_script, probe_script, stage_script
 from simulatte.execution.diagnostics import Diagnostics
 from simulatte.execution.snapshot import ProjectSpec, freeze_runtime
@@ -55,6 +55,13 @@ def home(tmp_path, monkeypatch):
     path.mkdir()
     monkeypatch.setenv("HOME", str(path))
     return path
+
+
+@pytest.fixture
+def short_budgets(monkeypatch):
+    """A silent worker is given up after 1 s, and killed 0.5 s after it was told to stop."""
+    monkeypatch.setattr(transport, "HELLO_BUDGET", 1.0)
+    monkeypatch.setattr(transport, "EXIT_GRACE", 0.5)
 
 
 def fake_uv(directory: Path) -> Path:
@@ -283,7 +290,7 @@ def test_stderr_flood_is_bounded(fake_ssh, home, runtime):  # noqa: F811
     assert transport.process.returncode is not None
 
 
-def test_noise_above_64_kib_before_magic_is_a_protocol_error(fake_ssh, home, runtime):  # noqa: F811
+def test_noise_above_64_kib_before_magic_is_a_protocol_error(fake_ssh, home, runtime, short_budgets):  # noqa: F811
     transport = SshTransport.start(worker("noise-overflow"), runtime=runtime, python=PYTHON)
     try:
         with pytest.raises(OSError, match="noise exceeds limit"):
@@ -317,7 +324,7 @@ def use_ssh(coordinator, host):
     return started
 
 
-def test_banner_then_hang_is_lost_and_slot_recovers(fake_ssh, home, coordinator):  # noqa: F811
+def test_banner_then_hang_is_lost_and_slot_recovers(fake_ssh, home, coordinator, short_budgets):  # noqa: F811
     started = use_ssh(coordinator, "banner-hang")
     revision = coordinator.store.create_revision({})
     began = time.monotonic()
@@ -325,7 +332,7 @@ def test_banner_then_hang_is_lost_and_slot_recovers(fake_ssh, home, coordinator)
     with pytest.raises(m.ExecutionFailure) as error:
         coordinator.wait(key, timeout=20)
     assert error.value.status == "lost"
-    assert time.monotonic() - began < 12
+    assert 1 <= time.monotonic() - began < 3
     wait_for(lambda: started[0].process.returncode is not None, timeout=10)
     # The same slot starts a fresh transport for the next assignment and completes a handshake.
     started = use_ssh(coordinator, "banner-hello")
@@ -513,6 +520,7 @@ def test_bootstrap_failures_on_uv_slots_are_classified_with_the_remote_stderr(
     fake_ssh,  # noqa: F811
     home,
     coordinator,
+    short_budgets,
     host,
     status,
     code,

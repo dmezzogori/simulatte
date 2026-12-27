@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from simulatte._wire import canonical_pack, freeze, unpack
+from simulatte.execution import transport
 from simulatte.execution.bootstrap_remote import RUNTIME_MISSING, UV_MISSING
 from simulatte.execution.durability import remove_tree
 from simulatte.execution.hashing import canonical_hash
@@ -951,10 +952,10 @@ class SlotActor:
                 raise
             self.python = python
             try:
-                self.worker.receive(10)  # Its hello.
+                self.worker.receive(transport.HELLO_BUDGET)  # Its hello.
             except BootstrapError:
                 raise
-            except OSError as error:  # Includes the 10 s pre-handshake budget (TimeoutError).
+            except OSError as error:  # Includes the budget of the hello (TimeoutError).
                 code = _exit_status(self.worker) if self.kind == "uv" else None
                 if code is not None and code != 255:
                     # The remote command ended before hello: a permanent bootstrap failure, not loss.

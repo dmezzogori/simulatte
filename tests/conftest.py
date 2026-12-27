@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import functools
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import pytest
 
@@ -57,6 +59,10 @@ def env() -> Environment:
     return Environment()
 
 
+CHECKED: set[tuple[str, str, str]] = set()
+"""The hashes of the bundles that `check_bundles` has checked in this process."""
+
+
 @pytest.fixture(autouse=True)
 def check_bundles(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Check every layout bundle the code builds, as the reader checks a saved one.
@@ -66,8 +72,9 @@ def check_bundles(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatc
     every layout the test prepared (built again, without caching it on the result), must pass the checks of
     ``LayoutBundle.from_dict`` (every field), be equal to the bundle read back, and carry the hashes of its data
     (``LayoutBundle.check``). The auto layer that preparation takes without checking it against the schema must hold
-    placements only and be the one a checked layer gives. Nothing is checked inside ``prepare()``, so an error that
-    moved from preparation to the first read fails the test that expects it at ``prepare()``. Tests that count what
+    placements only and be the one a checked layer gives. A bundle with the hashes of one checked before is built and
+    not checked again, since many tests prepare the same layout. Nothing is checked inside ``prepare()``, so an error
+    that moved from preparation to the first read fails the test that expects it at ``prepare()``. Tests that count what
     preparation builds opt out with ``@pytest.mark.unchecked_bundles``. A seeded sweep that prepares hundreds of layouts
     of one family, where the check of all of them costs more than the sweep, keeps the check on a fixed sample with
     ``@pytest.mark.sampled_bundles(every=n)``: the bundle read in the course of the test is still checked in full, and
@@ -91,6 +98,10 @@ def check_bundles(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatc
         assert set(resolved.auto.data) == {"schema_version", "placements"}
         assert FileLayer(resolved.auto.data).data == layers.auto_layer
         built = build(resolved)
+        hashes = (built.full_hash, built.physical_hash, built.layers_hash)
+        if hashes in CHECKED:
+            return built
+        CHECKED.add(hashes)
         read = module.LayoutBundle.from_dict(built.to_dict())
         assert read == built
         read.check()
@@ -106,3 +117,21 @@ def check_bundles(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatc
     yield
     for result in prepared[::every]:
         checked(result)
+
+
+@pytest.fixture(scope="session")
+def frozen_runtime(tmp_path_factory: pytest.TempPathFactory) -> Callable[[Path], object]:
+    """Freezes the runtime package once in the session, outside any project."""
+    from simulatte.execution.snapshot import freeze_runtime
+
+    folder = tmp_path_factory.mktemp("runtime")
+    return functools.cache(lambda package: freeze_runtime(package, folder))
+
+
+@pytest.fixture(autouse=True)
+def share_the_frozen_runtime(monkeypatch: pytest.MonkeyPatch, frozen_runtime: Callable[[Path], object]) -> None:
+    """The coordinators of the tests share one frozen copy of the package: each has a project of its own and would copy,
+    archive and check the package again."""
+    monkeypatch.setattr(
+        "simulatte.execution.coordinator.freeze_runtime", lambda package, project_root: frozen_runtime(package)
+    )
