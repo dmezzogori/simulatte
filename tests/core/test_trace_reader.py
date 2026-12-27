@@ -25,6 +25,7 @@ from simulatte.server import Server
 from simulatte.trace import ChunkLimits, RecordType, TraceRecorder
 from simulatte.trace.format import RECORD_HEADER, TRAILER, write_preamble, write_record
 from simulatte.trace.reader import Cursor, ReaderLimits, Trace, TraceCorrupted
+from tests.fixtures.traces.generate_malformed import CASES, MALFORMED, encoded, trace_bytes
 
 # ---------------------------------------------------------------------------------------------------------
 # Helpers
@@ -994,61 +995,6 @@ def test_user_cursors_beyond_the_integer_range_are_value_errors(tmp_path: Path) 
         trace.state_at((0.0, math.inf))  # ty: ignore[invalid-argument-type]
 
 
-_CELL_STATE: Any = {"cell": {"$kind": "cell", "value": 0, "values": ("a", "b"), "map": {"x": 1.0}}}
-
-
-def _records_trace(
-    tmp_path: Path,
-    name: str,
-    *,
-    initial: Any = None,
-    event: Any = None,
-    snapshot: Any = None,
-    entry_changes: Any = None,
-    footer_changes: Any = None,
-    kpis: tuple[Any, ...] = (),
-) -> Path:
-    """A complete hand-made trace with one chunk holding `event` for record-level damage."""
-    header: Any = {
-        "features": {"required": ["wire-v1", "deltas-v1", "chunks-zlib"]},
-        "level": "full",
-        "manifest": {},
-        "catalog": {},
-        "kinds": {},
-    }
-    if initial is None:
-        initial = {"state": _CELL_STATE, "cursor": (0.0, -1), "manifest": {}}
-    event = (0, 0, "test.record", 1.0, {}, ()) if event is None else event
-    snapshot = initial["state"] if snapshot is None else snapshot
-    cursor = (event[3], event[0])
-    body: Any = {"first": cursor, "last": cursor, "t_start": event[3], "t_end": event[3], "epoch": 0}
-    body.update(snapshot=snapshot, events=(event,))
-    out = io.BytesIO()
-    write_preamble(out)
-    write_record(out, RecordType.HEADER, pack(header))
-    write_record(out, RecordType.INITIAL, pack(cast(Any, initial)))
-    for record in kpis:
-        write_record(out, RecordType.KPI, pack(record))
-    offset = out.tell()
-    length = write_record(out, RecordType.CHUNK, zlib.compress(pack(body)))
-    entry: Any = {k: body[k] for k in ("first", "last", "t_start", "t_end", "epoch")}
-    entry.update(offset=offset, length=length, **(entry_changes or {}))
-    write_record(out, RecordType.INDEX, pack(entry))
-    footer: Any = {
-        "index": [entry],
-        "epochs": [12],
-        "outcome": "completed",
-        "cursor": cursor,
-        "manifest": None,
-        "fingerprint": {"digest": None, "kpis": {}},
-    }
-    footer.update(footer_changes or {})
-    at = out.tell()
-    write_record(out, RecordType.FOOTER, pack(footer))
-    out.write(TRAILER.pack(at, b"SIMTEND\0"))
-    return _write(tmp_path, name, out.getvalue())
-
-
 def _read_everything(path: Path) -> None:
     trace = Trace.open(path)
     trace.check()
@@ -1057,140 +1003,39 @@ def _read_everything(path: Path) -> None:
     trace.kpi_series()
 
 
-_NAN = float("nan")
-_NAN_TIMES: dict[str, dict[str, Any]] = {
-    "initial": {"initial": {"state": _CELL_STATE, "cursor": (_NAN, -1), "manifest": {}}},
-    "footer": {"footer_changes": {"cursor": (_NAN, 0)}},
-    "event": {"event": (0, 0, "test.record", _NAN, {}, ())},
-    "index_first": {"entry_changes": {"first": (_NAN, 0)}},
-    "index_t_start": {"entry_changes": {"t_start": _NAN}},
-    "kpi_sample": {"kpis": ({"samples": ((0, _NAN, "cell/kpi", 1.0),)},)},
+_DAMAGE = [(group, name) for group in ("open", "read") for name in CASES[group]]
+_MESSAGES = {
+    "declaration_repeated": "duplicate KPI",
+    "display_undeclared": "undeclared",
+    "display_repeated": "duplicate",
+    "display_not_a_map": "requires interpolation and missing",
+    "display_without_missing": "requires interpolation and missing",
+    "display_unknown_field": "requires interpolation and missing",
+    "display_unknown_interpolation": "invalid series interpolation",
+    "display_unknown_missing": "invalid series missing",
 }
 
 
-@pytest.mark.parametrize("where", sorted(_NAN_TIMES))
-def test_nan_cursor_times_are_corruption(tmp_path: Path, where: str) -> None:
-    """A NaN time in a cursor, an index entry, an event or a KPI sample is corruption in both readers
-    (``studio/packages/trace/test/records.test.ts``): a NaN footer time would hide a recorded event, and CPython
-    and PyPy order NaN event times differently."""
-    with pytest.raises(TraceCorrupted):
-        _read_everything(_records_trace(tmp_path, where, **_NAN_TIMES[where]))
+def test_shared_malformed_traces_up_to_date() -> None:
+    """The TypeScript reader reads the same traces from the file (``studio/packages/trace/test/records.test.ts``)."""
+    assert MALFORMED.read_text() == encoded(), "stale: regenerate with tests/fixtures/traces/generate_malformed.py"
+
+
+@pytest.mark.parametrize(("group", "name"), _DAMAGE)
+def test_malformed_records_are_corruption_in_both_readers(tmp_path: Path, group: str, name: str) -> None:
+    path = _write(tmp_path, name, trace_bytes(**CASES[group][name]))
+    if group == "read":
+        Trace.open(path)
+    with pytest.raises(TraceCorrupted, match=_MESSAGES.get(name)):
+        Trace.open(path) if group == "open" else _read_everything(path)
 
 
 def test_hand_made_record_trace_reads(tmp_path: Path) -> None:
-    kpi = {"samples": ((0, 1.0, "cell/kpi", _NAN),), "scalars": {"cell/x": 1.0}}
-    path = _records_trace(tmp_path, "fine", event=(0, 0, "test.record", 1.0, {}, (("set", "cell", "value", 7),)))
+    path = _write(tmp_path, "fine", trace_bytes(**CASES["accepted"]["well_formed"]))
     _read_everything(path)
-    assert Trace.open(path).state_at((1.0, 0))["cell"]["value"] == 7
-    with_kpis = Trace.open(_records_trace(tmp_path, "kpis", kpis=(kpi,)))
-    assert with_kpis.kpis() == {"cell/x": 1.0} and list(with_kpis.kpi_series()) == ["cell/kpi"]
-
-
-_MALFORMED_RECORDS: dict[str, dict[str, Any]] = {
-    "remove_on_string": {
-        "initial": {"state": {"cell": {"$kind": "cell", "values": "ab"}}, "cursor": (0.0, -1), "manifest": {}},
-        "event": (0, 0, "test.record", 1.0, {}, (("remove", "cell", "values", "a"),)),
-    },
-    "create_with_array_state": {"event": (0, 0, "test.record", 1.0, {}, (("create", "new", "cell", ()),))},
-    "create_with_number_kind": {"event": (0, 0, "test.record", 1.0, {}, (("create", "new", 42, {}),))},
-    "kpi_not_a_map": {"kpis": ((1, 2),)},
-    "kpi_scalars_not_a_map": {"kpis": ({"scalars": (1,)},)},
-    "kpi_samples_not_an_array": {"kpis": ({"samples": {"a": 1}},)},
-    "kpi_key_not_a_string": {"kpis": ({"samples": ((0, 1.0, 5, 1.0),)},)},
-    "kpi_value_not_a_number": {"kpis": ({"samples": ((0, 1.0, "cell/kpi", "1"),)},)},
-    "event_type_not_a_string": {"event": (0, 0, None, 1.0, {}, ())},
-    "event_ordinal_not_an_integer": {"event": (0, "0", "test.record", 1.0, {}, ())},
-    "event_deltas_not_an_array": {"event": (0, 0, "test.record", 1.0, {}, {"a": 1})},
-    "event_operation_not_an_array": {"event": (0, 0, "test.record", 1.0, {}, ("set",))},
-}
-
-
-@pytest.mark.parametrize("name", sorted(_MALFORMED_RECORDS))
-def test_malformed_records_are_corruption_in_both_readers(tmp_path: Path, name: str) -> None:
-    """``remove`` on a string field (which would turn "ab" into "b") and ``create`` with an empty array as state are
-    corruption, as in the TypeScript reader (``studio/packages/trace/test/records.test.ts``)."""
-    with pytest.raises(TraceCorrupted):
-        _read_everything(_records_trace(tmp_path, name, **_MALFORMED_RECORDS[name]))
-
-
-@pytest.mark.parametrize(
-    "changes",
-    [
-        {"name": "wrong"},
-        {"unit": 4},
-        {"kind": ()},
-        {"kind": {"scalar": None}},
-        {"kind": ("series", "series")},
-        {"cohort": "unknown"},
-        {"clip": "unknown"},
-        {"censoring": "unknown"},
-        {"ema_reset": 1},
-        {"empty": "zero"},
-        {"extra": "unknown"},
-    ],
-)
-def test_malformed_kpi_declarations(tmp_path: Path, changes: dict[str, Any]) -> None:
-    from dataclasses import asdict
-
-    from simulatte.kpi import KPI
-
-    declaration = {
-        k: v for k, v in asdict(KPI("x", unit="time")).items() if k not in ("interpolation", "missing")
-    } | changes
-    path = _records_trace(tmp_path, "bad-declaration", kpis=({"declarations": {"scope/x": declaration}},))
-    with pytest.raises(TraceCorrupted):
-        Trace.open(path)
-
-
-@pytest.mark.parametrize("value", [(), {"scope/x": ()}, {"scope/x": {}}])
-def test_invalid_kpi_declaration_container(tmp_path: Path, value: Any) -> None:
-    path = _records_trace(tmp_path, "bad-declarations", kpis=({"declarations": value},))
-    with pytest.raises(TraceCorrupted):
-        Trace.open(path)
-
-
-def test_duplicate_kpi_declarations(tmp_path: Path) -> None:
-    from dataclasses import asdict
-
-    from simulatte.kpi import KPI
-
-    declaration = asdict(KPI("x", unit="time", empty=0.0))
-    declaration.pop("interpolation")
-    declaration.pop("missing")
-    record = {"declarations": {"scope/x": declaration}}
-    path = _records_trace(tmp_path, "duplicate", kpis=(record, record))
-    with pytest.raises(TraceCorrupted, match="duplicate KPI"):
-        Trace.open(path)
-
-
-@pytest.mark.parametrize(
-    "rules,kind,declared,repeat,message",
-    [
-        ({"interpolation": "linear", "missing": "hold"}, "series", False, False, "undeclared"),
-        ({"interpolation": "linear", "missing": "hold"}, "series", True, True, "duplicate"),
-        (("linear", "hold"), "series", True, False, "requires interpolation and missing"),
-        ({"interpolation": "linear"}, "series", True, False, "requires interpolation and missing"),
-        ({"interpolation": "linear", "missing": "hold", "extra": True}, "series", True, False, "requires"),
-        ({"interpolation": "cubic", "missing": "hold"}, "series", True, False, "invalid series interpolation"),
-        ({"interpolation": "linear", "missing": "zero"}, "series", True, False, "invalid series missing"),
-        ({"interpolation": "linear", "missing": "hold"}, "scalar", True, False, "requires a series KPI"),
-    ],
-)
-def test_malformed_series_display_metadata(
-    tmp_path: Path, rules: Any, kind: Literal["scalar", "series"], declared: bool, repeat: bool, message: str
-) -> None:
-    from dataclasses import asdict
-
-    from simulatte.kpi import KPI
-
-    declaration = {
-        k: v for k, v in asdict(KPI("x", unit="time", kind=(kind,))).items() if k not in ("interpolation", "missing")
-    }
-    display = {"series_display": {"scope/x": rules}}
-    record = {**display, **({"declarations": {"scope/x": declaration}} if declared else {})}
-    path = _records_trace(tmp_path, "bad-display", kpis=(record, display) if repeat else (record,))
-    with pytest.raises(TraceCorrupted, match=message):
-        Trace.open(path)
+    trace = Trace.open(path)
+    assert trace.state_at((1.0, 0))["cell"]["value"] == 7
+    assert trace.kpis() == {"cell/x": 1.0} and list(trace.kpi_series()) == ["scope/x"]
 
 
 def test_cut_short_interior_record_rejected_by_indexed_kpi_scan(tmp_path: Path) -> None:
