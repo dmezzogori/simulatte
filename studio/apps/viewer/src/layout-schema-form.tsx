@@ -55,8 +55,9 @@ function matches(input: Rule, value: Json): boolean {
 interface Props {rule: Rule; value: Json; path: string; change(value: Json): void; invalid(path: string, invalid: boolean): void;}
 function NumberField({value, path, change, invalid, integer}: {value: Json; path: string; change(value: Json): void; invalid(path: string, invalid: boolean): void; integer: boolean}) {
   const [raw, setRaw] = useState(String(value));
-  useEffect(() => {setRaw(String(value)); invalid(path, false);}, [value, path]);
-  useEffect(() => () => invalid(path, false), [path]);
+  const [shown, setShown] = useState({value, path});
+  if (!Object.is(value, shown.value) || path !== shown.path) {setShown({value, path}); setRaw(String(value));}
+  useEffect(() => () => invalid(path, false), [value, path]);
   return <input aria-label={path} inputMode={integer ? 'numeric' : 'decimal'} value={raw} onChange={event => {
     const raw = event.target.value; setRaw(raw);
     const valid = (integer ? /^[+-]?[0-9]+$/ : /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/).test(raw) &&
@@ -66,7 +67,8 @@ function NumberField({value, path, change, invalid, integer}: {value: Json; path
 }
 function IdentifierField({path, value, change}: {path: string; value: string; change(value: string): void}) {
   const [raw, setRaw] = useState(value);
-  useEffect(() => setRaw(value), [value]);
+  const [shown, setShown] = useState(value);
+  if (value !== shown) {setShown(value); setRaw(value);}
   return <label>{path}<input value={raw} onChange={event => setRaw(event.target.value)} onBlur={() => {if (raw !== value) change(raw);}} /></label>;
 }
 function Reassign({name, names, change}: {name: string; names: string[]; change(name: string): void}) {

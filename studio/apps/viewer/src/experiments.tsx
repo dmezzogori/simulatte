@@ -103,7 +103,9 @@ function RunDetails({client, run, counts, live, filter, onOpen, onError}: {clien
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const request = useRef(0);
-  useEffect(() => setStatus(filter), [filter]);
+  // The run list can ask for another status while the details are open.
+  const [asked, setAsked] = useState(filter);
+  if (filter !== asked) {setAsked(filter); setStatus(filter);}
   useEffect(() => {
     const id = ++request.current; setBusy(true);
     void client.command('comparison.get', {run_id: run.run_id, level: options.level, bonferroni: options.bonferroni,

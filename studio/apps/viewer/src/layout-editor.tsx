@@ -40,11 +40,12 @@ export function LayoutEditor({client, state, status}: {client: StudioClient | nu
     void client.command('layout.get').then(async result => {
       if (!result.ok || !result.revision) throw new Error('Layout is not available');
       const document = await client.reference(result.layout as unknown as Reference, abort.signal) as LayoutDocument;
-      if (!abort.signal.aborted) setLoaded({document, revision: result.revision as unknown as Revision});
+      if (abort.signal.aborted) return;
+      setLoaded({document, revision: result.revision as unknown as Revision});
+      if (!document.valid) setRepair(document.raw ?? '');
     }).catch(error => {if (!abort.signal.aborted) setError(String(error));});
     return () => abort.abort();
   }, [client, revision?.number, status, busy]);
-  useEffect(() => {if (loaded && !loaded.document.valid) setRepair(loaded.document.raw ?? '');}, [loaded]);
   useEffect(() => {
     if (!loaded?.document.valid || !loaded.document.layer || applying.current) return;
     if (!draft) {setDraft(new LayoutDraft(loaded.document.layer, loaded.revision)); setPreview('');}
