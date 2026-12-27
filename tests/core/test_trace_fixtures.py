@@ -75,6 +75,19 @@ def test_generated_fixtures_canonically_up_to_date(tmp_path: Path) -> None:
         assert same, f"{expected} does not match {name}: regenerate with tests/fixtures/traces/generate.py"
 
 
+def test_viewer_fixtures_up_to_date(tmp_path: Path) -> None:
+    """``viewer.simtrace`` is what the current writer records, and the expected JSON of it and of the recording in
+    format 1.2, which stays as it is, is what the Python reader finds. The TypeScript reader is compared with the same
+    files (``studio/packages/trace/test/viewer.test.ts``)."""
+    subprocess.run([sys.executable, str(TRACES / "generate_viewer.py"), "--out", str(tmp_path)], check=True, timeout=60)
+    generate = _generate_module()
+    for name in ("viewer.expected.json", "viewer_1_2.expected.json"):
+        same = _text(tmp_path / name) == _text(TRACES / "viewer" / name)
+        assert same, f"{name} is stale: regenerate with tests/fixtures/traces/generate_viewer.py"
+    fresh, committed = (generate.canonical_content(d / "viewer.simtrace") for d in (tmp_path, TRACES / "viewer"))
+    assert fresh == committed, "viewer.simtrace is stale: regenerate with tests/fixtures/traces/generate_viewer.py"
+
+
 def test_generated_fixtures_use_explicit_seeds() -> None:
     generate = _generate_module()
     for name, seed in generate.SEEDS.items():
