@@ -1,10 +1,11 @@
 import { expect, it } from "vitest";
-import { openRecording, type Sample } from "@simulatte/trace";
+import { openRecording, type RecordingView, type Sample } from "@simulatte/trace";
 import { buildTrace } from "../../trace/test/build";
 import {
   kpiValue,
   Playback,
   Session,
+  transport,
   type Clock,
   type PreparedFrame,
 } from "../src/index";
@@ -115,6 +116,20 @@ it("steps every same-time event and freezes observer state at preceding domain e
   await p.step(-1);
   expect(p.frame?.state["cell"]?.["v"]).toBe(1);
   p.dispose();
+});
+it("enables the transport's buttons by the recording's level, the frame and the status", () => {
+  const recording = (level: string) =>
+    ({ trace: { level }, finiteRange: [0, 2], historyEnd: [2, 4] }) as unknown as RecordingView;
+  const frame = (mode: string, time: number, cursor: readonly [number, number]) =>
+    ({ mode, time, cursor }) as unknown as PreparedFrame;
+  const full = recording("full");
+  expect(transport(full, null, "buffering")).toEqual({ playing: true, play: false, previous: false, next: true });
+  expect(transport(full, frame("activation", 0, [0, -1]), "paused")).toEqual({ playing: false, play: true, previous: false, next: true });
+  expect(transport(full, frame("exact", 1, [1, 2]), "playing")).toEqual({ playing: true, play: true, previous: true, next: true });
+  for (const end of [[2, 4], [2, 5]] as const)
+    expect(transport(full, frame("exact", 2, end), "ended")).toEqual({ playing: false, play: false, previous: true, next: false });
+  expect(transport(full, frame("exact", Infinity, [1, 2]), "paused").play).toBe(false);
+  expect(transport(recording("kpi"), frame("continuous", 1, [1, 2]), "paused")).toEqual({ playing: false, play: true, previous: false, next: false });
 });
 it("late seek completion cannot replace a more recent frame", async () => {
   const pending: ((frame: PreparedFrame) => void)[] = [];

@@ -492,6 +492,17 @@ const browserClock: Clock = {
   cancel: (id) => cancelAnimationFrame(id),
   now: () => performance.now(),
 };
+/** Which transport buttons work at a frame, and whether the play button pauses. */
+export function transport(recording: RecordingView, frame: PreparedFrame | null, status: string) {
+  const full = recording.trace.level === "full",
+    end = recording.historyEnd;
+  return {
+    playing: status === "playing" || status === "buffering",
+    play: !!frame && !!recording.finiteRange && Number.isFinite(frame.time) && status !== "ended",
+    previous: full && !!frame && frame.mode !== "activation",
+    next: full && !!end && !(frame?.cursor && compare(frame.cursor, end) >= 0),
+  };
+}
 /** One clock owns advancement; consumers receive atomic, immutable frames. Manual sessions have no clock. */
 export class Playback {
   #frame: PreparedFrame | null = null;
