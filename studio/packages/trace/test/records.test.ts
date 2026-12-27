@@ -12,7 +12,7 @@ const bytes = (base64: string) => Uint8Array.from(Buffer.from(base64, "base64"))
 
 describe("the traces of malformed.json, which the Python tests read too", () => {
   it.each(Object.entries(open))("refused when opened: %s", async (name, base64) => {
-    const opened = name.startsWith("display_") ? openRecording(bytes(base64)) : openTrace(bytes(base64));
+    const opened = /^(display|samples|scalar)_/.test(name) ? openRecording(bytes(base64)) : openTrace(bytes(base64));
     await expect(opened).rejects.toThrow(TraceCorrupted);
   });
 

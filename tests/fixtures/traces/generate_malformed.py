@@ -108,6 +108,11 @@ CASES: dict[str, dict[str, dict[str, Any]]] = {
         "nan_sample_time": _kpi({"samples": ((0, NAN, "cell/kpi", 1.0),)}),
         "kpi_not_a_map": _kpi((1, 2)),
         "kpi_scalars_not_a_map": _kpi({"scalars": (1,)}),
+        "scalar_not_a_number": _kpi({"scalars": {"cell/x": "1"}}),
+        "samples_out_of_order": _kpi({"samples": ((1, 1.0, "cell/kpi", 1.0), (0, 1.0, "cell/kpi", 2.0))}),
+        "samples_out_of_order_across_records": _kpi(
+            {"samples": ((0, 1.0, "cell/kpi", 1.0),)}, {"samples": ((0, 1.0, "cell/kpi", 2.0),)}
+        ),
         "kpi_samples_not_an_array": _kpi({"samples": {"a": 1}}),
         "kpi_key_not_a_string": _kpi({"samples": ((0, 1.0, 5, 1.0),)}),
         "kpi_value_not_a_number": _kpi({"samples": ((0, 1.0, "cell/kpi", "1"),)}),

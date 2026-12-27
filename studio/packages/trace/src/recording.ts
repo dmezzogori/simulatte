@@ -129,9 +129,10 @@ export class Recording {
   readonly seriesDisplay: Record<string, SeriesDisplay> = Object.create(
     null,
   ) as Record<string, SeriesDisplay>;
-  readonly #seriesKeys = new Set<string>();
+  /** The cursor of the last sample of each series. */
+  readonly #lastSamples = new Map<string, Cursor>();
   get seriesKeys(): readonly string[] {
-    return Object.freeze([...this.#seriesKeys]);
+    return Object.freeze([...this.#lastSamples.keys()]);
   }
   #records: RecordIndex[] = [];
   #kpis: KpiIndex[] = [];
@@ -191,7 +192,7 @@ export class Recording {
       Object.assign(this.kinds, previous.kinds);
       Object.assign(this.scalars, previous.scalars);
       Object.assign(this.seriesDisplay, previous.seriesDisplay);
-      previous.#seriesKeys.forEach(key => this.#seriesKeys.add(key));
+      previous.#lastSamples.forEach((at, key) => this.#lastSamples.set(key, at));
       this.#records = [...previous.#records];
       this.#kpis = [...previous.#kpis];
       this.#finite = previous.#finite && [...previous.#finite];
@@ -294,8 +295,13 @@ export class Recording {
           const samples = array(body["samples"] ?? []).map(sample);
           if (samples.length) {
             const keys = new Set(samples.map((s) => s.key));
-            keys.forEach((key) => this.#seriesKeys.add(key));
-            samples.forEach((s) => this.time(s.cursor[0]));
+            for (const s of samples) {
+              const before = this.#lastSamples.get(s.key);
+              if (before && compare(before, s.cursor) >= 0)
+                throw new TraceCorrupted("Nonmonotone KPI samples");
+              this.#lastSamples.set(s.key, s.cursor);
+              this.time(s.cursor[0]);
+            }
             this.#kpis.push({
               offset: pos,
               first: samples[0]!.cursor,
@@ -462,18 +468,13 @@ export class Recording {
   }
   /** Samples streamed one bounded wire record at a time. Consumers must not retain an unbounded history. */
   async *samples(key: string, signal?: AbortSignal): AsyncGenerator<Sample> {
-    let previous: Cursor | null = null;
     for (const index of this.#kpis)
       if (index.keys.has(key)) {
         signal?.throwIfAborted();
         const body = await this.body(index.offset, signal);
         for (const raw of array(body?.["samples"])) {
           const s = sample(raw);
-          if (s.key !== key) continue;
-          if (previous && compare(previous, s.cursor) >= 0)
-            throw new TraceCorrupted("Nonmonotone KPI samples");
-          previous = s.cursor;
-          yield s;
+          if (s.key === key) yield s;
         }
       }
   }
