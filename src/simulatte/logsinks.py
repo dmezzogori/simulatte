@@ -318,7 +318,7 @@ class JsonSink(_StreamSink):
         event: LogEvent | DomainEvent, kind: str, type_name: str, level: str, message: str, component: str | None
     ) -> dict[str, Any]:
         return {
-            "sim_time": wire_float(event.t),
+            "sim_time": event.t if isinstance(event.t, int | float) else wire_float(event.t),
             "sim_time_formatted": _format_sim_time(wire_float(event.t)),
             "wall_time": datetime.now(UTC).isoformat(),
             "seq": event.seq,

@@ -220,6 +220,17 @@ def test_json_sink_writes_a_fraction_time_as_a_number() -> None:
     env.close()
 
 
+def test_json_sink_writes_an_integer_time_as_an_integer() -> None:
+    stream = io.StringIO()
+    env = Environment()
+    JsonSink(stream).attach(env)
+    env.timeout(5)
+    env.run()
+    env.info("log")
+    assert '"sim_time": 5,' in stream.getvalue()
+    env.close()
+
+
 def test_debug_renders_domain_events() -> None:
     text, lines = io.StringIO(), io.StringIO()
     env = Environment(log_level="DEBUG")
