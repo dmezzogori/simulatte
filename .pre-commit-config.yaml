@@ -1,17 +1,17 @@
 repos:
-- repo: https://github.com/astral-sh/ruff-pre-commit
-  # Ruff version.
-  rev: v0.15.12
-  hooks:
-    # Run the linter.
-    - id: ruff-check
-      types_or: [ python, pyi ]
-      args: [ --fix ]
-    # Run the formatter.
-    - id: ruff-format
-      types_or: [ python, pyi, jupyter ]
 - repo: local
   hooks:
+    # Ruff is the one of uv.lock, as in CI.
+    - id: ruff-check
+      name: ruff check
+      entry: uv run --all-extras ruff check --force-exclude --fix
+      language: system
+      types_or: [python, pyi]
+    - id: ruff-format
+      name: ruff format
+      entry: uv run --all-extras ruff format --force-exclude
+      language: system
+      types_or: [python, pyi, jupyter]
     - id: ty
       name: ty check
       entry: uv run --all-extras ty check
@@ -20,7 +20,7 @@ repos:
       pass_filenames: false
     - id: pytest
       name: pytest
-      # The whole suite under the coverage floor, one pytest-xdist worker per core. CI runs it serially.
+      # The whole suite under the coverage floor, one pytest-xdist worker per core, as in CI.
       entry: uv run --all-extras pytest -n auto
       language: system
       types: [python]
