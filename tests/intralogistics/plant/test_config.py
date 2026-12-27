@@ -623,6 +623,44 @@ def test_replace_records_the_origin_and_forgets_those_below_it() -> None:
     assert below.replace("network.parking_capacity.B", 2).origin("network.parking_capacity.A") == "default"
 
 
+def test_a_part_has_the_origin_of_the_value_around_it_until_it_is_given() -> None:
+    config = sr01_config().replace("demand.skus", (SkuRecord("a", "A"), SkuRecord("b")), origin="computed")
+    assert config.origin("demand.skus.0.id") == config.origin("demand.skus.1") == "computed"
+    assert config.origin("demand") == "given"
+
+    edited = config.replace("demand.skus.0.id", "mine")
+    assert edited.origins == {"demand.skus.0.sku_class": "computed", "demand.skus.1": "computed"}
+    assert (
+        edited.origin("demand.skus.0.id") == edited.origin("demand.skus.0") == edited.origin("demand.skus") == "given"
+    )
+    assert edited.origin("demand.skus.1.id") == "computed"
+    assert PlantConfig.from_json(edited.to_json()) == edited
+
+    # A part keeps an entry of its own when a value around it loses its entry.
+    nested = config.replace("demand.skus.1.id", "c", origin="default")
+    assert nested.origin("demand.skus.1.id") == "default" and nested.origin("demand.skus.1") == "computed"
+    assert nested.replace("demand.skus.0", SkuRecord("d")).origins == {
+        "demand.skus.1.id": "default",
+        "demand.skus.1": "computed",
+    }
+
+
+def test_a_value_given_inside_a_default_is_kept_when_the_defaults_are_filled_again() -> None:
+    config = sr01_config().with_overrides({"demand.skus": None, "demand.sku_count": 3}).with_defaults()
+    edited = config.replace("demand.skus.0.id", "mine")
+    assert [sku.id for sku in edited.with_defaults().get("demand.skus")] == ["mine", "2", "3"]
+    assert edited.origin("demand.skus.0.id") == "given" and edited.origin("demand.skus.1") == "default"
+
+
+def test_a_part_whose_key_has_a_dot_gets_no_entry() -> None:
+    """No path names it, so a file with such an entry could not be read."""
+    composition = CustomComposer("mine", "1", {"x": 1, "y": 2, "sku.7": 3})
+    config = sr01_config().replace("demand.composition", composition, origin="computed")
+    edited = config.replace("demand.composition.parameters.x", 5)
+    assert edited.origin("demand.composition.parameters.y") == "computed"
+    assert PlantConfig.from_json(edited.to_json()) == edited
+
+
 def test_with_overrides_accepts_dotted_and_double_underscore_names() -> None:
     config = sr01_config()
     underscore = config.with_overrides({"fleets__N_A": 2})

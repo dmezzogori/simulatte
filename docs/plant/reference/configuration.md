@@ -78,9 +78,14 @@ Each value has an origin, kept in `config.origins`:
 
 | Origin | The value was |
 |---|---|
-| `given` | set by you; also the answer for a path with no entry, a field that was never set included |
+| `given` | set by you; also the answer for a field that was never set |
 | `default` | filled by `with_defaults()` |
 | `computed` | filled by the [sizer](sizing.md) or by [`prepare_demand`](profiles.md#automatic-profiles) |
+
+An entry of `config.origins` holds for the value at its path and for every part of it: after `prepare_demand`, the
+entry `computed` of `demand.composition.profiles` holds for `demand.composition.profiles.0.alpha` too. A part with an
+entry of its own has that origin. When you set a part with `replace`, it is `given`, and the other parts keep the
+origin they had: each gets an entry of its own in place of the one of the whole.
 
 `origin(path)` answers `given` for an absent field too, so read `config.get(path)` with it: a `given` origin with
 a value of `None` means the field is absent.
@@ -467,7 +472,7 @@ write the same bytes.
 | a mapping by fleet or by class | an object with the keys `A`, `B` and `C` |
 | a SKU | `{"id": ...}`, with `"class"` for its `sku_class` and `pallet_production_time` when given |
 | `demand.composition` | an object with `"type": "profiles"` and the fields of [`Profiles`](#composition-by-profiles), or `"type": "custom"` and `identity`, `version` and `parameters` |
-| `origins` | an object of path to `"default"` or `"computed"`; a path whose origin is `given` has no entry |
+| `origins` | an object of path to `"default"` or `"computed"`; a path whose origin is `given` has no entry, and neither has a value around it |
 
 **Reading.** Numbers are read from their text, never through a float. `ValueError` is raised for a schema or a
 version that is not this one, for an unknown key anywhere, for an `origins` entry whose path names nothing, and
