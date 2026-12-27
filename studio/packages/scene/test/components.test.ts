@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { PreparedFrame } from "@simulatte/playback";
-import { Projector, type Projection } from "../src/project";
+import type { Projection } from "../src/project";
 import { onMap } from "../src/draw/pick";
 import { overview } from "../src/map/overview";
-import { loadFrame } from "./fixtures";
+import { loadFrame, projectionOf } from "./fixtures";
 
 /**
  * The frame of examples/intralogistics_components.py at 1340 s: a stand, a rack, a staging area and a dock with its
@@ -14,8 +14,6 @@ import { loadFrame } from "./fixtures";
  */
 const NEW_KINDS = new Set(["stand", "rack", "staging_area", "dock", "truck"]);
 
-const project = (frame: PreparedFrame): Projection => new Projector(frame.initialState ?? frame.state).project(frame);
-
 /** The frame without the entities of the new kinds, in the state and in the initial state. */
 const withoutNewKinds = (frame: PreparedFrame): PreparedFrame => {
   const drop = (state: PreparedFrame["state"]) =>
@@ -25,7 +23,7 @@ const withoutNewKinds = (frame: PreparedFrame): PreparedFrame => {
 
 describe("components", () => {
   const frame = loadFrame("components");
-  const projection = project(frame);
+  const projection = projectionOf(frame);
   const map = projection.map;
 
   it("projects without error, with a map", () => {
@@ -62,7 +60,7 @@ describe("components", () => {
   });
 
   it("builds everything else as the same frame without the entities of the new kinds", () => {
-    const bare = project(withoutNewKinds(frame));
+    const bare = projectionOf(withoutNewKinds(frame));
     // the facilities of the other kinds, and the rest of the model: vehicles with their goals and labels, floor, traffic
     expect(map!.facilities.filter((f) => !NEW_KINDS.has(f.kind))).toEqual(bare.map!.facilities);
     expect({ ...map, facilities: [] }).toEqual({ ...bare.map, facilities: [] });

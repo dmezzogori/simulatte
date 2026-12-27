@@ -3,11 +3,11 @@ import { describe, expect, it } from "vitest";
 import { Session, type PreparedFrame } from "@simulatte/playback";
 import { openRecording } from "@simulatte/trace";
 import { Projector } from "../src/project";
-import type { DockShape, FacilityKind, LineShape, MapModel } from "../src/map/model";
+import type { DockShape, FacilityKind, LineShape } from "../src/map/model";
 import { overview } from "../src/map/overview";
 import { describe as describeEntity } from "../src/map/describe";
 import { cellsAlong, mergeFactor } from "../src/draw/holders";
-import { loadFrame } from "./fixtures";
+import { loadFrame, mapOf } from "./fixtures";
 
 /**
  * The frame of examples/plant_warehouse.py (the small reference plant) with seed 19 at 1912 s, the first whole second at which the line is
@@ -25,9 +25,6 @@ const FACILITY_KINDS = new Set<string>([
   "parking_area",
   "charging_station",
 ] satisfies FacilityKind[]);
-
-const mapOf = (frame: PreparedFrame, projector = new Projector(frame.initialState ?? frame.state)): MapModel =>
-  projector.project(frame).map!;
 
 /** The placements of the frame's layout, by entity id. */
 const placements = (frame: PreparedFrame): Record<string, unknown> =>
@@ -101,7 +98,7 @@ describe("plant", () => {
     const components = loadFrame("components");
     const used = new Projector(frame.initialState ?? frame.state);
     used.project(components);
-    expect(mapOf(frame, used)).toEqual(mapOf(frame));
+    expect(used.project(frame).map).toEqual(mapOf(frame));
   });
 
   it("places each facility within its footprint's reach of each node it is bound to", () => {

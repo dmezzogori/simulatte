@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { PreparedFrame } from "@simulatte/playback";
-import { Projector, type Projection } from "../src/project";
 import type { MapModel } from "../src/map/model";
 import { onMap, pickMap } from "../src/draw/pick";
 import { NODE_PX } from "../src/draw/node";
@@ -10,16 +9,8 @@ import { overlayFor } from "../src/map/overlay";
 import { holderOf, type FacilityItem } from "../src/map/model";
 import { PALETTE } from "../src/draw/palette";
 import type { Glyph } from "../src/project";
-import { loadFrame, withPassing } from "./fixtures";
+import { loadFrame, mapOf, projectionOf, withPassing } from "./fixtures";
 
-const projectionOf = (name: string): Projection => {
-  const frame: PreparedFrame = loadFrame(name);
-  return new Projector(frame.initialState ?? frame.state).project(frame);
-};
-const mapOf = (projection: Projection): MapModel => {
-  if (!projection.map) throw new Error("no map");
-  return projection.map;
-};
 /** The camera of a 1200 x 500 canvas centred on (45, 0) at `scale` pixels per metre. */
 const cameraAt = (scale: number) => ({ x: 600 - 45 * scale, y: 250, scale });
 const screen = (camera: { x: number; y: number; scale: number }, p: { x: number; y: number }) => ({
@@ -29,7 +20,7 @@ const screen = (camera: { x: number; y: number; scale: number }, p: { x: number;
 
 describe("pickMap at symbol level", () => {
   const projection = projectionOf("corridor-wait"),
-    map = mapOf(projection),
+    map = projection.map!,
     camera = cameraAt(8);
   const pick = (x: number, y: number) => pickMap(map, projection.glyphs, camera, x, y);
   const agv = map.vehicles.find((v) => v.id === "AGV-1")!;
@@ -73,14 +64,14 @@ describe("pickMap at symbol level", () => {
 describe("pickMap order and levels", () => {
   it("tests vehicles before facilities", () => {
     const projection = projectionOf("corridor-idle"),
-      map = mapOf(projection),
+      map = projection.map!,
       camera = cameraAt(8);
     const s = screen(camera, map.nodes.find((n) => n.id === "S")!);
     expect(pickMap(map, projection.glyphs, camera, s.x, s.y)).toBe("AGV-2");
   });
   it("includes the fan-out offset of a vehicle", () => {
     const projection = projectionOf("advanced-charging"),
-      map = mapOf(projection),
+      map = projection.map!,
       camera = cameraAt(8);
     const park = screen(camera, map.nodes.find((n) => n.id === "PARK")!);
     expect(pickMap(map, projection.glyphs, camera, park.x - 24, park.y)).toBe("AGV-2");
@@ -88,7 +79,7 @@ describe("pickMap order and levels", () => {
   });
   it("uses the footprint at true-size level, and nodes are picked there", () => {
     const projection = projectionOf("corridor-wait"),
-      map = mapOf(projection),
+      map = projection.map!,
       camera = cameraAt(30);
     const agv = screen(camera, map.vehicles.find((v) => v.id === "AGV-1")!);
     expect(pickMap(map, projection.glyphs, camera, agv.x + 15, agv.y)).toBe("AGV-1");
@@ -100,7 +91,7 @@ describe("pickMap order and levels", () => {
 
 describe("nodes at true-size level", () => {
   const projection = projectionOf("corridor-wait"),
-    map = mapOf(projection);
+    map = projection.map!;
   const m1 = map.nodes.find((n) => n.id === "M1")!;
   it("are hit within their drawn radius, however far the scale zooms", () => {
     for (const scale of [20, 100]) {
@@ -126,7 +117,7 @@ describe("what a map draws and picks", () => {
   });
   it("does not pick an order drawn under the pointer", () => {
     const projection = projectionOf("corridor-wait"),
-      map = mapOf(projection),
+      map = projection.map!,
       camera = cameraAt(8);
     const far = { ...glyph("order"), id: "order-x", x: 45, y: 30, width: 4, depth: 4 };
     const at = screen(camera, far);
@@ -137,7 +128,7 @@ describe("what a map draws and picks", () => {
     expect(onMap(glyph("stand"))).toBe(true);
     expect(onMap(glyph("rack"))).toBe(true);
     const projection = projectionOf("corridor-wait"),
-      map = mapOf(projection),
+      map = projection.map!,
       camera = cameraAt(8);
     const truck = { ...glyph("truck"), id: "truck-x", x: 45, y: 30, width: 4, depth: 4 };
     const at = screen(camera, truck);
@@ -145,7 +136,7 @@ describe("what a map draws and picks", () => {
   });
   it("does not pick the coordinator: it has no placement, its glyph is in the unplaced row", () => {
     const projection = projectionOf("corridor-wait"),
-      map = mapOf(projection),
+      map = projection.map!,
       camera = cameraAt(8);
     const coordinator = projection.glyphs.find((g) => g.kind === "coordinator")!;
     expect(coordinator).toMatchObject({ id: "coordinator-0", unplaced: true });
@@ -155,7 +146,7 @@ describe("what a map draws and picks", () => {
 });
 
 describe("a buffer drawn as a small footprint", () => {
-  const map = mapOf(projectionOf("sprites"));
+  const map = mapOf("sprites");
   const nodes = new Map(map.nodes.map((n) => [n.id, n]));
   const store = map.facilities.find((f) => f.id === "Store")!;
   const n9 = nodes.get("n9")!;
@@ -188,7 +179,7 @@ describe("a buffer drawn as a small footprint", () => {
 });
 
 describe("a parking symbol grows for the vehicles at rest on its node only", () => {
-  const map = mapOf(projectionOf("corridor-wait"));
+  const map = mapOf("corridor-wait");
   const nodes = new Map(map.nodes.map((n) => [n.id, n]));
   const siding = map.facilities.find((f) => f.id === "Siding")!;
   const s = nodes.get("S")!;
@@ -215,7 +206,7 @@ describe("a parking symbol grows for the vehicles at rest on its node only", () 
 });
 
 describe("the texts of the buffers of one node", () => {
-  const map = mapOf(projectionOf("corridor-wait"));
+  const map = mapOf("corridor-wait");
   const nodes = new Map(map.nodes.map((n) => [n.id, n]));
   const labels = (model: MapModel, id: string) => {
     const facility = model.facilities.find((f) => f.id === id)!;
@@ -250,7 +241,7 @@ const inside = (box: { x: number; y: number; hw: number; hh: number }, p: { x: n
   Math.abs(p.x - box.x) < box.hw && Math.abs(p.y - box.y) < box.hh;
 
 describe("the flow of a mission", () => {
-  const map = mapOf(projectionOf("corridor-wait"));
+  const map = mapOf("corridor-wait");
   const nodes = new Map(map.nodes.map((n) => [n.id, n]));
   it.each([4, 8, 16])("ends its arrow on the box of the destination's buffer at %d px per metre, on no other", (scale) => {
     const boxes = new Map(map.facilities.map((f) => [f.id, facilityBox(f, map, nodes, scale, "symbol")]));
@@ -268,7 +259,7 @@ describe("the flow of a mission", () => {
 
 describe("the flow of a mission on warehouse-sprites", () => {
   const frame = loadFrame("warehouse-sprites");
-  const model = (edited: PreparedFrame = frame) => mapOf(new Projector(edited.initialState ?? edited.state).project(edited));
+  const model = (edited: PreparedFrame = frame) => mapOf(edited);
   const pathOf = (map: MapModel, id: string, scale: number) => {
     const nodes = new Map(map.nodes.map((n) => [n.id, n]));
     const boxes = new Map(map.facilities.map((f) => [f.id, facilityBox(f, map, nodes, scale, "symbol")]));
@@ -296,7 +287,7 @@ describe("the flow of a mission on warehouse-sprites", () => {
 });
 
 describe("a row of buffers on one node", () => {
-  const map = mapOf(projectionOf("corridor-wait"));
+  const map = mapOf("corridor-wait");
   const nodes = new Map(map.nodes.map((n) => [n.id, n]));
   const e = nodes.get("E")!;
   const base = map.facilities.find((f) => f.id === "East")!;
@@ -347,7 +338,7 @@ describe("the pallet colour", () => {
 
 describe("the holders drawn to scale (pick order)", () => {
   const projection = projectionOf("warehouse-sprites"),
-    map = mapOf(projection);
+    map = projection.map!;
   const at = (scale: number) => ({ x: 600 - 29 * scale, y: 250 + 3 * scale, scale });
   const pickAt = (scale: number, p: { x: number; y: number }) => {
     const camera = at(scale),
@@ -385,7 +376,7 @@ describe("the holders drawn to scale (pick order)", () => {
 
 describe("stands and production lines (pick)", () => {
   const projection = projectionOf("warehouse-sprites"),
-    map = mapOf(projection),
+    map = projection.map!,
     nodes = new Map(map.nodes.map((n) => [n.id, n]));
   const pickAt = (scale: number, p: { x: number; y: number }) => {
     const c = cameraAt(scale),
@@ -420,8 +411,8 @@ describe("stands and production lines (pick)", () => {
 
 describe("pickMap with vehicles in the lanes of a passing strip", () => {
   const frame = withPassing(loadFrame("corridor-wait"), [["C", "D"]]);
-  const projection = new Projector(frame.initialState ?? frame.state).project(frame),
-    map = mapOf(projection),
+  const projection = projectionOf(frame),
+    map = projection.map!,
     camera = cameraAt(40);
   const agv = map.vehicles.find((v) => v.id === "AGV-1")!;
 

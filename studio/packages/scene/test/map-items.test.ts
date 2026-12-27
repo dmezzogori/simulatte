@@ -4,34 +4,18 @@ import { Projector } from "../src/project";
 import { motionSpeed } from "../src/motion";
 import { expandHolds, focusPoint, overlayFor, strongHolds } from "../src/map/overlay";
 import { describe as describeEntity } from "../src/map/describe";
-import { holderOf, nameOf, positionPoint, routeIndex, type MapModel, type Shown, type VehicleItem } from "../src/map/model";
+import { holderOf, nameOf, positionPoint, routeIndex, type MapModel, type Shown } from "../src/map/model";
 import { onMap, pickMap } from "../src/draw/pick";
 import { drawWaitLine } from "../src/draw/traffic";
 import { vehicleFrame } from "../src/draw/vehicle";
 import type { Graphics } from "pixi.js";
-import { loadFrame, loadFrozen, withPassing } from "./fixtures";
+import { edit, facility, loadFrame, loadFrozen, mapOf, projectionOf, vehicle, withPassing } from "./fixtures";
 
-const projectFrame = (frame: PreparedFrame) => new Projector(frame.initialState ?? frame.state).project(frame);
-const mapOf = (name: string, frame: PreparedFrame = loadFrame(name)): MapModel => {
-  const map = projectFrame(frame).map;
-  if (!map) throw new Error(`${name} has no map`);
-  return map;
-};
-const vehicle = (map: MapModel, id: string): VehicleItem => {
-  const found = map.vehicles.find((v) => v.id === id);
-  if (!found) throw new Error(`no vehicle ${id}`);
-  return found;
-};
-const facility = (map: MapModel, id: string) => map.facilities.find((f) => f.id === id)!;
 /** The frame without one entity, in the state and in the initial state. */
 const without = (frame: PreparedFrame, id: string): PreparedFrame => {
   const drop = (state: PreparedFrame["state"]) => Object.fromEntries(Object.entries(state).filter(([key]) => key !== id));
   return { ...frame, state: drop(frame.state), initialState: frame.initialState ? drop(frame.initialState) : null };
 };
-const edit = (frame: PreparedFrame, id: string, fields: Record<string, unknown>): PreparedFrame => ({
-  ...frame,
-  state: { ...frame.state, [id]: { ...frame.state[id]!, ...fields } },
-});
 
 const HOLDS_AGV1 = ["C", "C~M1", "corridor:M1"];
 const HOLDS_IDLE_AGV1 = ["E_N", "E~E_N"];
@@ -144,7 +128,7 @@ describe("the eight vehicle states and the names of older recordings", () => {
     ["WAITING_UNLOAD", "working", "unloading"],
     ["TRAVELING_EMPTY", "resting", "stopped"],
   ])("shows AGV-3 at rest in %s as %s, doing %s", (state, shown, doing) => {
-    const map = mapOf("bare-layout", edit(frame, "AGV-3", { state, route: null, mission: null }));
+    const map = mapOf(edit(frame, "AGV-3", { state, route: null, mission: null }));
     expect(vehicle(map, "AGV-3")).toMatchObject({ shown, doing, state });
   });
 });
@@ -191,13 +175,13 @@ describe("sprites", () => {
     const renamed = edit(edit(frame, "AGV-1", { label: "Forklift" }), "AGV-2", { label: "Forklift" });
     const named = { ...renamed, state: { ...renamed.state } };
     named.state["Tug"] = { ...frame.state["AGV-3"]!, label: "Forklift" };
-    const items = mapOf("corridor-wait", { ...named, initialState: { ...(frame.initialState ?? frame.state), Tug: named.state["Tug"]! } });
+    const items = mapOf({ ...named, initialState: { ...(frame.initialState ?? frame.state), Tug: named.state["Tug"]! } });
     expect(vehicle(items, "AGV-1").short).toBe("1");
     expect(vehicle(items, "Tug").short).toBe("");
   });
   it("falls back to the id for an empty label and to unknown for a missing state", () => {
     const frame = edit(edit(loadFrame("corridor-wait"), "AGV-3", { label: "" }), "AGV-2", { state: undefined, motion: null });
-    const map = mapOf("corridor-wait", frame);
+    const map = mapOf(frame);
     expect(vehicle(map, "AGV-3").label).toBe("AGV-3");
     expect(vehicle(map, "AGV-2")).toMatchObject({ shown: "unknown", doing: "unknown", state: "" });
   });
@@ -230,7 +214,7 @@ describe("sprites", () => {
     expect(vehicle(map, "A3")).toMatchObject({ loaded: true, pallet: "pallet-9", goal: "Dock", line: "A3 · to Dock" });
   });
   it("leaves the conveyor to the glyphs", () => {
-    const projection = projectFrame(loadFrame("sprites"));
+    const projection = projectionOf("sprites");
     expect(projection.glyphs.some((g) => g.id === "Belt")).toBe(true);
     const m = projection.map!;
     const listed = [...m.vehicles, ...m.facilities].map((item) => item.id);
@@ -255,17 +239,17 @@ describe("rules the fixtures do not exercise", () => {
   const frame = loadFrame("corridor-wait");
   it("shows a vehicle with a wait and a motion as waiting", () => {
     const moving = frame.state["AGV-2"]!["motion"];
-    const map = mapOf("corridor-wait", edit(frame, "AGV-1", { motion: moving }));
+    const map = mapOf(edit(frame, "AGV-1", { motion: moving }));
     expect(vehicle(map, "AGV-1").shown).toBe("waiting");
   });
   it("draws the wait line to the first blocker that is in the frame", () => {
     const wait = { ...(frame.state["AGV-1"]!["wait"] as object), blockers: ["ghost", "AGV-2"] };
-    const map = mapOf("corridor-wait", edit(frame, "AGV-1", { wait }));
+    const map = mapOf(edit(frame, "AGV-1", { wait }));
     expect(map.waitLines.map((l) => [l.agv, l.blocker])).toEqual([["AGV-1", "AGV-2"]]);
     expect(vehicle(map, "AGV-1").doing).toBe("waiting 6 s for ghost");
   });
   it("takes the heading of a moving vehicle from its arc, not from the record", () => {
-    const map = mapOf("corridor-wait", edit(frame, "AGV-2", { heading: 1 }));
+    const map = mapOf(edit(frame, "AGV-2", { heading: 1 }));
     expect(vehicle(map, "AGV-2").heading).toBeCloseTo(Math.PI, 9);
   });
   it("has an empty load for a null record", () => {
@@ -281,8 +265,8 @@ describe("rules the fixtures do not exercise", () => {
       },
     };
     // by its mission: the holder of its destination; without one, by its route: the first facility bound to its node
-    expect(vehicle(mapOf("corridor-wait", facilityLabelled), "AGV-1").goal).toBe("East dock");
-    expect(vehicle(mapOf("corridor-wait", edit(facilityLabelled, "AGV-1", { mission: null })), "AGV-1").goal).toBe(
+    expect(vehicle(mapOf(facilityLabelled), "AGV-1").goal).toBe("East dock");
+    expect(vehicle(mapOf(edit(facilityLabelled, "AGV-1", { mission: null })), "AGV-1").goal).toBe(
       "East source",
     );
   });
@@ -290,13 +274,13 @@ describe("rules the fixtures do not exercise", () => {
     const idle = mapOf("corridor-idle");
     expect(vehicle(idle, "AGV-1").holds).toEqual(HOLDS_IDLE_AGV1);
     const twice = edit(loadFrame("corridor-wait"), "C", { reserved_by: ["AGV-1", "AGV-1"] });
-    expect(vehicle(mapOf("corridor-wait", twice), "AGV-1").holds).toEqual(HOLDS_AGV1);
+    expect(vehicle(mapOf(twice), "AGV-1").holds).toEqual(HOLDS_AGV1);
   });
   it("treats a non-finite time as 0 and never shows negative seconds", () => {
-    const nan = mapOf("corridor-wait", { ...frame, time: Number.NaN });
+    const nan = mapOf({ ...frame, time: Number.NaN });
     expect(nan.traffic.longestWait).toBe(0);
     expect(vehicle(nan, "AGV-1").doing).toBe("waiting 0 s for AGV-2");
-    const early = mapOf("corridor-wait", { ...frame, time: 100 });
+    const early = mapOf({ ...frame, time: 100 });
     expect(early.traffic.longestWait).toBe(0);
     expect(vehicle(early, "AGV-1").doing).toBe("waiting 0 s for AGV-2");
   });
@@ -306,7 +290,7 @@ describe("missions that are over", () => {
   const frame = loadFrame("corridor-wait");
   it.each(["concluded", "revoked"])("draw no flow when %s", (state) => {
     const mission = { ...(frame.state["AGV-1"]!["mission"] as object), state };
-    const map = mapOf("corridor-wait", edit(frame, "AGV-1", { mission }));
+    const map = mapOf(edit(frame, "AGV-1", { mission }));
     expect(overlayFor(map, "AGV-1")!.flow).toBeNull();
     // a mission that is over gives no goal: the route rule applies
     expect(vehicle(map, "AGV-1").goal).toBe("East");
@@ -332,7 +316,7 @@ describe("bare-layout", () => {
 
 describe("items that are not in the frame", () => {
   it("draws no wait line for a blocker that is gone, and still names it", () => {
-    const map = mapOf("corridor-wait", without(loadFrame("corridor-wait"), "AGV-2"));
+    const map = mapOf(without(loadFrame("corridor-wait"), "AGV-2"));
     expect(map.waitLines).toEqual([]);
     expect(vehicle(map, "AGV-1").doing).toBe("waiting 6 s for AGV-2");
     expect(map.traffic.waiting).toBe(1);
@@ -340,7 +324,7 @@ describe("items that are not in the frame", () => {
   it("skips a route node the layout does not know", () => {
     const frame = loadFrame("corridor-wait");
     const route = { ...(frame.state["AGV-1"]!["route"] as object), nodes: ["W", "nowhere", "J1", "M1", "C", "D", "E"] };
-    const map = mapOf("corridor-wait", edit(frame, "AGV-1", { route }));
+    const map = mapOf(edit(frame, "AGV-1", { route }));
     const overlay = overlayFor(map, "AGV-1")!;
     const nodeAt = (id: string) => map.nodes.find((n) => n.id === id)!;
     expect(overlay.route[0]).toEqual({ x: 35, y: 0 });
@@ -350,11 +334,11 @@ describe("items that are not in the frame", () => {
   it("shows the node id as the goal when no facility is bound to it", () => {
     const frame = loadFrame("corridor-wait");
     const route = { ...(frame.state["AGV-1"]!["route"] as object), destination: "M1" };
-    expect(vehicle(mapOf("corridor-wait", edit(frame, "AGV-1", { route, mission: null })), "AGV-1").goal).toBe("M1");
+    expect(vehicle(mapOf(edit(frame, "AGV-1", { route, mission: null })), "AGV-1").goal).toBe("M1");
   });
   it("names the holder of a mission's position by its id when it is not in the frame", () => {
     const frame = without(loadFrame("corridor-wait"), "East-In");
-    const map = mapOf("corridor-wait", frame);
+    const map = mapOf(frame);
     expect(vehicle(map, "AGV-1").goal).toBe("East-In");
     // an end on neither a position nor a holder of the map: no flow
     expect(overlayFor(map, "AGV-1")!.flow).toBeNull();
@@ -391,7 +375,7 @@ describe("overlayFor on corridor-wait", () => {
   it("falls back to the holder's centre for a position that is not one of a buffer of the map", () => {
     const frame = loadFrame("corridor-wait");
     const mission = { ...(frame.state["AGV-1"]!["mission"] as object), origin: "West/x", destination: "Siding/0" };
-    const flow = overlayFor(mapOf("corridor-wait", edit(frame, "AGV-1", { mission })), "AGV-1")!.flow;
+    const flow = overlayFor(mapOf(edit(frame, "AGV-1", { mission })), "AGV-1")!.flow;
     expect(flow).toEqual([{ x: at("West").x, y: at("West").y }, { x: at("Siding").x, y: at("Siding").y }]);
   });
   it("relates a facility to the vehicles bound for it", () => {
@@ -426,7 +410,7 @@ describe("expandHolds", () => {
       ...frame,
       state: { ...frame.state, ["__proto__"]: { $kind: "zone", members: ["M1"], reserved_by: [] } },
     };
-    const model = mapOf("corridor-wait", odd);
+    const model = mapOf(odd);
     expect(Object.hasOwn(model.zones, "__proto__")).toBe(true);
     expect([...expandHolds(model, ["__proto__"])]).toEqual(["M1"]);
   });
@@ -459,11 +443,11 @@ describe("the route ahead", () => {
     expect(route).toEqual([{ x: 35, y: 0 }, ...ids.map((id) => ({ x: map.nodes.find((n) => n.id === id)!.x, y: map.nodes.find((n) => n.id === id)!.y }))]);
   });
   it("is empty for a vehicle on a node that is not in its route", () => {
-    const map = mapOf("corridor-wait", edit(frame, "AGV-1", { node: "S" }));
+    const map = mapOf(edit(frame, "AGV-1", { node: "S" }));
     expect(overlayFor(map, "AGV-1")!.route).toEqual([]);
   });
   it("is empty for a vehicle at the end of its route", () => {
-    const map = mapOf("corridor-wait", edit(frame, "AGV-1", { node: "E" }));
+    const map = mapOf(edit(frame, "AGV-1", { node: "E" }));
     expect(overlayFor(map, "AGV-1")!.route).toEqual([]);
   });
 });
@@ -480,7 +464,7 @@ describe("a crowd", () => {
       state[`AGV-${i}`] = agv;
       initial[`AGV-${i}`] = agv;
     }
-    const map = mapOf("corridor-idle", { ...frame, state, initialState: initial });
+    const map = mapOf({ ...frame, state, initialState: initial });
     expect(map.vehicles).toHaveLength(100);
     expect(map.vehicles.slice(0, 3).map((v) => v.id)).toEqual(["AGV-1", "AGV-2", "AGV-3"]);
     expect(new Set(map.vehicles.map((v) => v.offset.x)).size).toBe(100);
@@ -537,7 +521,7 @@ describe("one source for names, waits, route positions and stock", () => {
   const frame = loadFrame("corridor-wait");
   const relabelled = edit(edit(frame, "East", { label: "East dock" }), "AGV-2", { label: "Tugger two" });
   it("names a vehicle or a facility by its label, anything else by its id", () => {
-    const map = mapOf("corridor-wait", relabelled);
+    const map = mapOf(relabelled);
     expect(nameOf(map, "AGV-2")).toBe("Tugger two");
     expect(nameOf(map, "East")).toBe("East dock");
     expect(nameOf(map, "AGV-1")).toBe("AGV-1");
@@ -545,7 +529,7 @@ describe("one source for names, waits, route positions and stock", () => {
     expect(nameOf(map, "constructor")).toBe("constructor");
   });
   it("names the blocker of a wait by its label", () => {
-    const agv = vehicle(mapOf("corridor-wait", relabelled), "AGV-1");
+    const agv = vehicle(mapOf(relabelled), "AGV-1");
     expect(agv.doing).toBe("waiting 6 s for Tugger two");
     expect(agv.line).toBe("AGV-1 · waiting 6 s for Tugger two");
     expect(agv.wait!.blockers).toEqual(["AGV-2"]);
@@ -555,11 +539,11 @@ describe("one source for names, waits, route positions and stock", () => {
     expect(vehicle(map, "AGV-1").waited).toBe(6);
     expect(vehicle(map, "AGV-2").waited).toBeNull();
     expect(map.traffic.longestWait).toBe(6);
-    expect(mapOf("corridor-wait", { ...frame, time: 100 }).traffic.longestWait).toBe(0);
+    expect(mapOf({ ...frame, time: 100 }).traffic.longestWait).toBe(0);
   });
   it("leaves a wait without since unknown: no seconds, and no invented since", () => {
     const { since: _since, ...rest } = frame.state["AGV-1"]!["wait"] as Record<string, unknown>;
-    const map = mapOf("corridor-wait", edit(frame, "AGV-1", { wait: rest }));
+    const map = mapOf(edit(frame, "AGV-1", { wait: rest }));
     const agv = vehicle(map, "AGV-1");
     expect(agv.wait!.since).toBeNull();
     expect(agv.waited).toBeNull();
@@ -570,7 +554,7 @@ describe("one source for names, waits, route positions and stock", () => {
     const odd = JSON.parse('{"__proto__": 3, "constructor": 2, "crate": 1}') as Record<string, number>;
     const skus = JSON.parse('{"East/0": "__proto__", "East/1": "constructor", "East/2": "constructor", "East/3": "crate"}');
     const pallets = { "East/0": "p-0", "East/1": "p-1", "East/2": "p-2", "East/3": "p-3" };
-    const map = mapOf("corridor-wait", edit(edit(frame, "AGV-1", { load: odd }), "East", { pallets, skus }));
+    const map = mapOf(edit(edit(frame, "AGV-1", { load: odd }), "East", { pallets, skus }));
     const load = vehicle(map, "AGV-1").load;
     expect(Object.keys(load).sort()).toEqual(["__proto__", "constructor", "crate"]);
     expect(load["constructor"]).toBe(2);
@@ -584,7 +568,7 @@ describe("one source for names, waits, route positions and stock", () => {
     const map = mapOf("corridor-wait");
     expect(facility(map, "East").stock).toEqual({ crate: 50 });
     expect(facility(map, "Siding")).toMatchObject({ stock: null, fill: null });
-    const unrecorded = facility(mapOf("corridor-wait", edit(frame, "East", { capacity: null })), "East");
+    const unrecorded = facility(mapOf(edit(frame, "East", { capacity: null })), "East");
     expect(unrecorded).toMatchObject({ stock: null, fill: null, count: "" });
   });
 });
@@ -623,7 +607,7 @@ describe("routeIndex", () => {
 function frame0Moving(route: object): MapModel {
   const frame = loadFrame("corridor-wait");
   const motion = { ...(frame.state["AGV-2"]!["motion"] as object), from: "D", to: "C" };
-  return mapOf("corridor-wait", edit(frame, "AGV-2", { route, motion, node: "D" }));
+  return mapOf(edit(frame, "AGV-2", { route, motion, node: "D" }));
 }
 
 describe("focusPoint with a scale", () => {
@@ -693,14 +677,14 @@ describe("the fill of a buffer", () => {
       Store: "p-s",
     };
     const skus = { "Store/0": "bolts", "Store/4": "nuts", "Store/x": "bolts", "Store/5": "bolts" };
-    const store = facility(mapOf("sprites", edit(frame, "Store", { pallets, skus })), "Store");
+    const store = facility(mapOf(edit(frame, "Store", { pallets, skus })), "Store");
     expect(store).toMatchObject({ count: "2 / 5", fill: { occupied: 2, capacity: 5 }, stock: { bolts: 1, nuts: 1 } });
   });
 });
 
 describe("a frame recorded by an older version", () => {
   const frame = loadFrozen();
-  const projection = projectFrame(frame);
+  const projection = projectionOf(frame);
   const map = projection.map!;
   it("projects with warehouse and order entities in its state, and shows neither", () => {
     const kinds = new Set(Object.values(frame.state).map((f) => f["$kind"]));
@@ -755,15 +739,15 @@ describe("the selection on warehouse-sprites", () => {
   });
   it("leaves out a mission that is over", () => {
     const over = edit(frame, "A12", { mission: { ...(frame.state["A12"]!["mission"] as object), state: "concluded" } });
-    expect(overlayFor(mapOf("warehouse-sprites", over), "R1")!.related).toEqual(["A10", "A11"]);
+    expect(overlayFor(mapOf(over), "R1")!.related).toEqual(["A10", "A11"]);
   });
   it("relates the stand of a line as its line, with the vehicles bound for its node", () => {
     const route = { destination: "L2n", nodes: ["Q4", "L2n"], reason: "travel" };
-    const bound = mapOf("warehouse-sprites", edit(frame, "A16", { route }));
+    const bound = mapOf(edit(frame, "A16", { route }));
     expect(overlayFor(bound, "L2")!.related).toEqual(["A16"]);
     expect(overlayFor(bound, "L2s")!.related).toEqual(["A16"]);
     const taken = edit(frame, "A16", { mission: { id: "m-8", pallet: "P-20", origin: "L2s/0", destination: "B1/4", state: "picking_up" } });
-    expect(overlayFor(mapOf("warehouse-sprites", taken), "L2")!.related).toEqual(["A16"]);
+    expect(overlayFor(mapOf(taken), "L2")!.related).toEqual(["A16"]);
   });
   it("centres a truck on its dock and the stand of a line on its line", () => {
     const dock = facility(map, "D2");
@@ -780,7 +764,7 @@ describe("vehicles in the lanes of a passing strip", () => {
     ["C", "D"],
     ["D", "M2"],
   ]);
-  const map = mapOf("corridor-wait", frame);
+  const map = mapOf(frame);
   const half = map.laneWidth / 2;
   const agv1 = vehicle(map, "AGV-1"),
     agv2 = vehicle(map, "AGV-2");

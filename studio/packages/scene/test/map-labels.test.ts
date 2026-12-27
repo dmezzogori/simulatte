@@ -18,7 +18,7 @@ import {
 import { vehicleFrame } from "../src/draw/vehicle";
 import { OUTLINE_REACH_PX } from "../src/draw/overlay";
 import type { MapCamera } from "../src/draw/pick";
-import { loadFrame } from "./fixtures";
+import { loadFrame, projectionOf } from "./fixtures";
 
 /** The canvas of the render harness (`studio/harness`). */
 const W = 1200,
@@ -40,7 +40,7 @@ interface View {
  */
 function labelsOf(name: string, view: View = {}) {
   const frame = loadFrame(name);
-  const projection = new Projector(frame.initialState ?? frame.state).project(frame);
+  const projection = projectionOf(frame);
   const map = projection.map!;
   const fit = fitCamera(projection, W, H)!;
   let camera: MapCamera = fit;

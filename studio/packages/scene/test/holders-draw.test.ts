@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Graphics } from "pixi.js";
 import type { PreparedFrame } from "@simulatte/playback";
-import { Projector, type Point } from "../src/project";
+import type { Point } from "../src/project";
 import { BAY_PX } from "../src/draw/facility";
-import type { DockShape, FacilityItem, LineShape, MapModel, RackShape } from "../src/map/model";
+import type { DockShape, FacilityItem, LineShape, RackShape } from "../src/map/model";
 import { boundToSprite, drawBayLines, drawSmall, facilityBox, hitsFacility, lineMark, outputBox } from "../src/draw/facility";
 import {
   CELL_MIN_PX,
@@ -22,18 +22,8 @@ import {
   truckBox,
 } from "../src/draw/holders";
 import { PALETTE } from "../src/draw/palette";
-import { loadFrame } from "./fixtures";
+import { facility, loadFrame, mapOf } from "./fixtures";
 
-const mapOf = (frame: PreparedFrame): MapModel => {
-  const map = new Projector(frame.initialState ?? frame.state).project(frame).map;
-  if (!map) throw new Error("no map");
-  return map;
-};
-const item = (map: MapModel, id: string): FacilityItem => {
-  const found = map.facilities.find((f) => f.id === id);
-  if (!found) throw new Error(`no facility ${id}`);
-  return found;
-};
 
 /** A stand-in for a Graphics that records the shapes of each path and how it was painted. */
 interface Painted {
@@ -102,12 +92,12 @@ const close = (p: Point, x: number, y: number) => {
   expect(p.y).toBeCloseTo(y, 9);
 };
 
-const map = mapOf(loadFrame("warehouse-sprites"));
-const R1 = item(map, "R1"),
-  R2 = item(map, "R2"),
-  SA1 = item(map, "SA1"),
-  D1 = item(map, "D1"),
-  D2 = item(map, "D2");
+const map = mapOf("warehouse-sprites");
+const R1 = facility(map, "R1"),
+  R2 = facility(map, "R2"),
+  SA1 = facility(map, "SA1"),
+  D1 = facility(map, "D1"),
+  D2 = facility(map, "D2");
 const rack = (i: FacilityItem): RackShape => i.shape as RackShape;
 
 describe("the bands of a rack", () => {
@@ -516,7 +506,7 @@ describe("the fill, drawn each frame", () => {
     const loaded = (f: PreparedFrame): number => {
       const plant = mapOf(f);
       const r = new Recorder();
-      drawOutlinedFill(graphics(r), item(plant, "dock-D0"), 30, "true", new Map(plant.nodes.map((n) => [n.id, n])));
+      drawOutlinedFill(graphics(r), facility(plant, "dock-D0"), 30, "true", new Map(plant.nodes.map((n) => [n.id, n])));
       const body = bounds(r.filled(PALETTE.truck)[0]!),
         bar = r.filled(PALETTE.pallet)[0];
       if (!bar) return 0;
@@ -611,11 +601,11 @@ describe("the fill, drawn each frame", () => {
 
 describe("stands and production lines as small footprints", () => {
   const nodes = new Map(map.nodes.map((n) => [n.id, n]));
-  const S1 = item(map, "S1"),
-    S2 = item(map, "S2"),
-    L1 = item(map, "L1"),
-    L2 = item(map, "L2"),
-    L3 = item(map, "L3");
+  const S1 = facility(map, "S1"),
+    S2 = facility(map, "S2"),
+    L1 = facility(map, "L1"),
+    L2 = facility(map, "L2"),
+    L3 = facility(map, "L3");
   const drawn = (f: FacilityItem, scale: number, detail: "symbol" | "true") => {
     const r = new Recorder();
     drawSmall(graphics(r), f, facilityBox(f, map, nodes, scale, detail), nodes, scale, detail);

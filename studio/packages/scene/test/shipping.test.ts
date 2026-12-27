@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PreparedFrame } from "@simulatte/playback";
 import { Projector } from "../src/project";
-import { detailAt, floorMarksAt, type MapModel } from "../src/map/model";
+import { detailAt, floorMarksAt } from "../src/map/model";
 import { PALETTE } from "../src/draw/palette";
 import { describe as describeEntity, type DetailLine } from "../src/map/describe";
 import { overview } from "../src/map/overview";
@@ -22,13 +22,12 @@ import {
 } from "../src/draw/map-labels";
 import { footprintBox } from "../src/draw/holders";
 import type { MapCamera } from "../src/draw/pick";
-import { loadFrame, loadFrozen } from "./fixtures";
+import { loadFrame, loadFrozen, mapOf, projectionOf } from "./fixtures";
 
 // The plant's yard and open orders. `plant-yard` is the small reference plant at 2480 s: orders 2 and 3 wait in the yard
 // since 1401 and 1500, order 1's truck is at dock-D0 with 4 of its 5 pallets, orders 1 and 2 are past their deadlines
 // (2400, 2401) and order 3 is not (3000), area-0.0 was freed by order 1 and holds order 3, area-0.1 holds order 2.
 
-const mapOf = (frame: PreparedFrame): MapModel => new Projector(frame.initialState ?? frame.state).project(frame).map!;
 const none = { filter: "", waitingOnly: false };
 const texts = (lines: readonly DetailLine[] | null): string[] => (lines ?? []).map((l) => l.text);
 
@@ -42,7 +41,7 @@ function withoutShipping(): PreparedFrame {
 
 describe("the model's yard and orders", () => {
   it("reads the yard in its order, with each truck's wait, and the open orders with their lateness", () => {
-    const shipping = mapOf(loadFrame("plant-yard")).shipping!;
+    const shipping = mapOf("plant-yard").shipping!;
     // both trucks are past their order's appointment (1801 and 2400), which is no lateness: only order-2's truck is late,
     // its deadline (2401) being past; order-3's deadline is 3000
     expect(shipping.yard).toEqual([
@@ -122,7 +121,7 @@ describe("the model's yard and orders", () => {
   });
 
   it("names the order at a dock, the orders of its areas and the order an area holds", () => {
-    const map = mapOf(loadFrame("plant-yard"));
+    const map = mapOf("plant-yard");
     expect(orderAtDock(map, "dock-D0")!.id).toBe("order-1");
     expect(ordersOfDock(map, "dock-D0").map((o) => o.id)).toEqual(["order-1", "order-2", "order-3"]);
     expect(orderOfArea(map, "area-0.0")!.id).toBe("order-3");
@@ -132,15 +131,15 @@ describe("the model's yard and orders", () => {
 
   it("is null for a recording without a yard and orders, and for a model without a plant", () => {
     expect(mapOf(withoutShipping()).shipping).toBeNull();
-    expect(mapOf(loadFrame("corridor-wait")).shipping).toBeNull();
+    expect(mapOf("corridor-wait").shipping).toBeNull();
     expect(mapOf(loadFrozen()).shipping).toBeNull();
-    expect(mapOf(loadFrame("components")).shipping).toBeNull();
+    expect(mapOf("components").shipping).toBeNull();
     const map = mapOf(withoutShipping());
     expect([orderAtDock(map, "dock-D0"), orderOfArea(map, "area-0.0"), ordersOfDock(map, "dock-D0")]).toEqual([null, null, []]);
   });
 
   it("gives the plant at 1912 s an empty yard and three orders on time", () => {
-    const shipping = mapOf(loadFrame("plant")).shipping!;
+    const shipping = mapOf("plant").shipping!;
     expect(shipping.yard).toEqual([]);
     expect(shipping.orders.map((o) => [o.id, o.state, o.late])).toEqual([
       ["order-1", "at_dock", false],
@@ -152,7 +151,7 @@ describe("the model's yard and orders", () => {
 
 describe("the Overview's Yard and Orders", () => {
   it("lists the waiting trucks and the open orders of plant-yard", () => {
-    const panel = overview(mapOf(loadFrame("plant-yard")), none);
+    const panel = overview(mapOf("plant-yard"), none);
     expect(panel.shipping!.yard).toEqual({
       text: "2 trucks waiting (1 late)",
       lines: [
@@ -197,14 +196,14 @@ describe("the Overview's Yard and Orders", () => {
   });
 
   it("caps both lists as the vehicle groups are capped", () => {
-    const panel = overview(mapOf(loadFrame("plant-yard")), { ...none, cap: 1 });
+    const panel = overview(mapOf("plant-yard"), { ...none, cap: 1 });
     expect([panel.shipping!.yard.lines.length, panel.shipping!.yard.hidden]).toEqual([1, 1]);
     expect([panel.shipping!.orders.lines.map((l) => l.id), panel.shipping!.orders.hidden]).toEqual([["order-1"], 2]);
   });
 
   it("has no Yard and no Orders for a recording without them", () => {
     expect(overview(mapOf(withoutShipping()), none).shipping).toBeNull();
-    expect(overview(mapOf(loadFrame("corridor-wait")), none).shipping).toBeNull();
+    expect(overview(mapOf("corridor-wait"), none).shipping).toBeNull();
     expect(overview(mapOf(loadFrozen()), none).shipping).toBeNull();
   });
 });
@@ -308,13 +307,12 @@ function placed(
   frame: PreparedFrame,
   view: { scale?: number; x?: number; y?: number; width?: number; height?: number; fittedAt?: PreparedFrame } = {},
 ) {
-  const project = (f: PreparedFrame) => new Projector(f.initialState ?? f.state).project(f);
-  const projection = project(frame);
+  const projection = projectionOf(frame);
   const map = projection.map!;
   const W = view.width ?? 1200,
     H = view.height ?? 500;
   // the camera of the fit, made at `fittedAt` when the view was fitted at another frame and then sought to this one
-  const fit = fitCamera(view.fittedAt ? project(view.fittedAt) : projection, W, H)!;
+  const fit = fitCamera(view.fittedAt ? projectionOf(view.fittedAt) : projection, W, H)!;
   let camera: MapCamera = fit;
   if (view.scale !== undefined) {
     const x = view.x ?? (W / 2 - fit.x) / fit.scale,
@@ -391,7 +389,7 @@ describe("the yard on the map", () => {
     for (const name of ["plant", "plant-yard"])
       for (const width of [200, 234, 640]) {
         const frame = loadFrame(name);
-        const projection = new Projector(frame.initialState ?? frame.state).project(frame);
+        const projection = projectionOf(frame);
         const camera = fitCamera(projection, width, 500)!;
         const xs = projection.map!.strips.flatMap((s) => [s.a.x, s.b.x]);
         const left = camera.x + Math.min(...xs) * camera.scale,
@@ -402,9 +400,8 @@ describe("the yard on the map", () => {
         expect(right, `${name} ${width}`).toBeLessThan(width);
       }
     // the same plant recorded without a yard has none: its fit keeps the margin of 64 px and a larger scale
-    const project = (f: PreparedFrame) => new Projector(f.initialState ?? f.state).project(f);
-    expect(fitCamera(project(loadFrame("plant")), 1200, 500)!.scale).toBeLessThan(
-      fitCamera(project(withoutShipping()), 1200, 500)!.scale,
+    expect(fitCamera(projectionOf("plant"), 1200, 500)!.scale).toBeLessThan(
+      fitCamera(projectionOf(withoutShipping()), 1200, 500)!.scale,
     );
   });
 
@@ -417,7 +414,7 @@ describe("the yard on the map", () => {
       wide: Measure = (content, bold, size) => 1.25 * estimateWidth(content, bold, size);
     for (const name of ["plant", "plant-yard"]) {
       const frame = loadFrame(name);
-      const projection = new Projector(frame.initialState ?? frame.state).project(frame);
+      const projection = projectionOf(frame);
       for (const [width, height] of CANVASES) {
         const estimated = fitCamera(projection, width, height);
         expect(fit(projection, width, height, narrow), `${name} ${width} x ${height}`).toEqual(estimated);
@@ -467,7 +464,7 @@ describe("the yard on the map", () => {
   });
 
   it("goes beyond the closed end of a dock that faces another way: above a dock turned upright", () => {
-    const dock = mapOf(loadFrame("plant-yard")).facilities.find((f) => f.id === "dock-D0")!;
+    const dock = mapOf("plant-yard").facilities.find((f) => f.id === "dock-D0")!;
     const upright = { ...dock, rotation: Math.PI / 2 };
     // without its node the bracket is open at the start of its length: the closed end is at the top
     const [first] = yardCandidates([{ item: upright, box: footprintBox(upright, 10) }], new Map(), 10, 80, 14);

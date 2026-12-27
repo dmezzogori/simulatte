@@ -5,7 +5,7 @@ import { openRecording, type Cursor, type TraceEvent } from "@simulatte/trace";
 import { Projector } from "../src/project";
 import { staticGeneration, type Fill, type MapModel } from "../src/map/model";
 import { HolderFills } from "../src/map/fill";
-import { loadFrame } from "./fixtures";
+import { edit, loadFrame } from "./fixtures";
 
 const frame = loadFrame("warehouse-sprites");
 const initial = frame.initialState ?? frame.state;
@@ -17,10 +17,6 @@ const mapOf = (projector: Projector, from: PreparedFrame): MapModel => {
 /** What the frame holds that has a fill: B1, R1, R2, SA1, S1, S2, the truck T1 and the stands L1s to L3s. */
 const FILLS = 10;
 const fillOf = (map: MapModel, id: string): Fill => map.facilities.find((f) => f.id === id)!.fill!;
-const edit = (from: PreparedFrame, id: string, fields: Record<string, unknown>): PreparedFrame => ({
-  ...from,
-  state: { ...from.state, [id]: { ...from.state[id]!, ...fields } },
-});
 
 describe("the fill cache of a Projector", () => {
   it("computes each fill once for a frame, however many times it is projected", () => {

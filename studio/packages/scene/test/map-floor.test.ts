@@ -1,17 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { PreparedFrame } from "@simulatte/playback";
 import { Projector } from "../src/project";
-import { SYMBOL_PX, detailAt, type MapModel } from "../src/map/model";
+import { SYMBOL_PX, detailAt } from "../src/map/model";
 import { buildFloor } from "../src/map/floor";
-import { loadFrame } from "./fixtures";
+import { loadFrame, mapOf, projectionOf } from "./fixtures";
 
-const project = (name: string, frame: PreparedFrame = loadFrame(name)) =>
-  new Projector(frame.initialState ?? frame.state).project(frame);
-const mapOf = (name: string): MapModel => {
-  const map = project(name).map;
-  if (!map) throw new Error(`${name} has no map`);
-  return map;
-};
 const ONE_WAY = ["J1~W_N", "W~W_N", "W~W_S", "J1~W_S", "E_S~J2", "E~E_S", "E~E_N", "E_N~J2"];
 const TWO_WAY = ["J1~M1", "C~M1", "C~D", "D~M2", "J2~M2", "C~S", "D~S"];
 
@@ -69,7 +62,7 @@ it("uses 1 m and 22 px/m with no vehicle in the state", () => {
   const strip = (state: PreparedFrame["state"]) =>
     Object.fromEntries(Object.entries(state).filter(([, v]) => v["$kind"] !== "agv"));
   const bare = { ...frame, state: strip(frame.state), initialState: strip(frame.initialState!) };
-  const map = project("corridor-wait", bare).map!;
+  const map = projectionOf(bare).map!;
   expect(map.laneWidth).toBe(1);
   expect(map.threshold).toBe(22);
 });
@@ -106,13 +99,13 @@ describe("held resources", () => {
     const frame = loadFrame("corridor-wait");
     const zone = { ...frame.state["corridor:M1"]!, members: ["M1", 3, null, "C~M1"] };
     const odd = { ...frame, state: { ...frame.state, "corridor:M1": zone, "corridor:M2": { $kind: "zone" } } };
-    expect(project("corridor-wait", odd).map!.zones).toEqual({ "corridor:M1": ["M1", "C~M1"], "corridor:M2": [] });
+    expect(projectionOf(odd).map!.zones).toEqual({ "corridor:M1": ["M1", "C~M1"], "corridor:M2": [] });
   });
 });
 
 describe("a frame without a map", () => {
   it.each(["production", "no-layout"])("%s has none", (name) => {
-    expect(project(name).map ?? null).toBeNull();
+    expect(projectionOf(name).map ?? null).toBeNull();
   });
 });
 
@@ -127,8 +120,8 @@ describe("the static part of the map model", () => {
     const second: PreparedFrame = { ...loadFrame("corridor-idle"), layout: first.layout };
     const shared = new Projector(first.initialState ?? first.state);
     const models = [first, second, first].map((frame) => shared.project(frame).map);
-    expect(models[0]).toEqual(project("corridor-wait", first).map);
-    expect(models[1]).toEqual(project("corridor-idle", second).map);
+    expect(models[0]).toEqual(projectionOf(first).map);
+    expect(models[1]).toEqual(projectionOf(second).map);
     expect(models[2]).toEqual(models[0]);
     expect(models[1]!.strips.filter((s) => s.held).map((s) => s.id)).not.toEqual(
       models[0]!.strips.filter((s) => s.held).map((s) => s.id),
