@@ -49,8 +49,9 @@ from simulatte.intralogistics.plant.sizing import size
 from tests.intralogistics.plant.support import PlantInvariants, checked_run
 from tests.intralogistics.plant.test_network import random_config
 
-SEEDS = range(9960000, 9960040)
-"""The legality worlds of the suite; the benchmark runs 9961000 onward."""
+SEEDS = range(9960000, 9960012)
+"""The legality worlds of the suite, which draw every name of every slot. ``benchmarks/plant_policy_safety.py`` runs a
+thousand others, from 9961000: run it after a change of a policy or of the decision round."""
 
 HORIZON = 14400.0
 """Four simulated hours."""

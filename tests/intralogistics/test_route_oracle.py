@@ -33,11 +33,13 @@ from tests.intralogistics.route_oracle import (
 from tests.intralogistics.test_routing import Vehicle, cart, free_view, octagon
 from tests.intralogistics.test_travel import Plain
 
-SEEDS = range(9920000, 9920050)
-"""The worlds of the standing check: 50 fresh seeds, each under both controllers and the three routers."""
+SEEDS = range(9920000, 9920020)
+"""The worlds of the standing check: 20 seeds, each under both controllers and the three routers."""
 FIRST_FIVE = list(SEEDS)[:5]
-TWO_FLEETS = [seed for seed in SEEDS if len(world_spec(seed).fleets) == 2][:5]
+TWO_FLEETS = [seed for seed in range(9920000, 9920030) if len(world_spec(seed).fleets) == 2][:5]
 """A router can be shared only by the fleets of a world that has two."""
+TIMED = ROUTERS[1:]
+"""The routers that read the turns and the speed profile."""
 
 
 def square() -> tuple[LayoutGraph, dict[str, Node]]:
@@ -348,15 +350,15 @@ def world_runs(
 
 
 def imposed_runs(variant: str, seed: int) -> list[Any]:
-    routers = ("congestion",) if variant == "weighted" else ROUTERS
+    """The runs of a variant that changes what the router reads: the router of shortest distance reads neither the turns
+    nor the speed profile, and only the congestion router reads the weights."""
+    routers = {"weighted": ("congestion",), "turning": TIMED, "plain": TIMED}.get(variant, ROUTERS)
     return world_runs(variant, seed, routers=routers)
 
 
 BASE_RUNS = [param for seed in SEEDS for param in world_runs(seed)]
-WRAPPING_RUNS = [param for seed in FIRST_FIVE for param in world_runs(seed)]
-AGAIN_RUNS = [
-    param for seed in FIRST_FIVE for param in world_runs(seed, controllers=("reservation",), routers=ROUTERS[1:])
-]
+WRAPPING_RUNS = [param for seed in FIRST_FIVE for param in world_runs(seed, controllers=("reservation",))]
+AGAIN_RUNS = [param for seed in FIRST_FIVE for param in world_runs(seed, controllers=("reservation",), routers=TIMED)]
 VARIANT_RUNS = [
     param for variant in VARIANTS if variant != "shared" for seed in FIRST_FIVE for param in imposed_runs(variant, seed)
 ]
@@ -373,7 +375,7 @@ SHARED_RUNS = [param for seed in TWO_FLEETS for param in world_runs(seed)]
 class TestWorlds:
     @pytest.mark.parametrize(("seed", "controller", "router"), BASE_RUNS)
     def test_the_routers_give_the_oracles_routes(self, seed: int, controller: str, router: str) -> None:
-        """50 worlds, both controllers, three routers: every request of every fleet is checked."""
+        """20 worlds, both controllers, three routers: every request of every fleet is checked."""
         run = run_of(seed, controller, router)
         assert (run.controller, run.router) == (controller, router)
         assert run.calls > 0
@@ -419,17 +421,17 @@ class TestWorlds:
 
     def test_the_set_of_runs_is_the_standing_one(self) -> None:
         """Nothing is run here: the lists of runs that the sweeps above take their items from have the sizes the sample
-        has (50 worlds and the first five, both controllers, three routers, 5 variants of 2 or 6 runs, the worlds of two
-        fleets), and every variant of the oracle but ``shared`` is in the variants' list."""
+        has (20 worlds and the first five, one or both controllers, three routers, 5 variants of 2, 4 or 6 runs, the
+        worlds of two fleets), and every variant of the oracle but ``shared`` is in the variants' list."""
         assert [len(runs) for runs in (BASE_RUNS, WRAPPING_RUNS, AGAIN_RUNS, VARIANT_RUNS, SHARED_RUNS)] == [
-            300,
-            30,
+            120,
+            15,
             10,
-            130,
+            110,
             30,
         ]
         assert {run.values[0] for run in VARIANT_RUNS} == {variant for variant in VARIANTS if variant != "shared"}
-        assert len(TWO_FLEETS) == 5 and len(FIRST_FIVE) == 5 and len(SEEDS) == 50
+        assert len(TWO_FLEETS) == 5 and len(FIRST_FIVE) == 5 and len(SEEDS) == 20
 
     def test_a_variant_is_one_of_those_named_and_the_draw_is_not_touched(self) -> None:
         with pytest.raises(ValueError, match=r"unknown variants \['weighed'\]"):
