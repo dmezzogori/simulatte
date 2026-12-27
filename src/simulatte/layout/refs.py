@@ -114,6 +114,7 @@ _PHYSICAL = frozenset(
         "z",
         "nodes",
         "neighbors",
+        "outgoing",
         "arc_between",
         "length",
         "path_length",
