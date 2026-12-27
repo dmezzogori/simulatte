@@ -149,7 +149,8 @@ class ServerPriorityRequest(PriorityRequest):
         Args:
             resource: The server being requested.
             job: The job requesting server access.
-            preempt: If True, this request can preempt lower-priority jobs.
+            preempt: A tie-break only: among requests of equal priority and entry time, those with True are granted
+                first. A job in process is never interrupted.
         """
         self.server = resource
         self.job = job
@@ -336,7 +337,8 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
 
         Args:
             job: The job requesting server access.
-            preempt: If True, this request can preempt lower-priority jobs.
+            preempt: A tie-break only: among requests of equal priority and entry time, those with True are granted
+                first. A job in process is never interrupted.
 
         Returns:
             A ServerPriorityRequest to be yielded and used as a context manager.
