@@ -48,6 +48,7 @@ __all__ = [
     "pack",
     "prepared",
     "prepared_op",
+    "thaw",
     "unescape_key",
     "unpack",
     "wire_equal",
@@ -140,6 +141,15 @@ def freeze(value: Any) -> Wire:
     if isinstance(items, tuple):
         return tuple(freeze(item) for item in items)
     return _canonical_map({_check_key(k): freeze(v) for k, v in items})
+
+
+def thaw(value: Any) -> Any:
+    """Frozen data as new plain containers: a ``dict`` for each mapping and a list for each tuple."""
+    if isinstance(value, Mapping):
+        return {key: thaw(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return [thaw(item) for item in value]
+    return value
 
 
 def frozen_map(data: dict[str, Wire]) -> FrozenMap:
