@@ -237,6 +237,9 @@ the pool:
 | `psp.release(job)` | takes the job out and adds it to the shop floor |
 | `psp.remove(job=job)` | takes the job out without releasing it; with no argument, the oldest job |
 
+A subscriber of the event bus cannot make these two calls, nor `psp.add` and `shopfloor.add`: they raise `RuntimeError`.
+See [A subscriber only observes](../observe/events-and-kpis.md#listen-to-events).
+
 `simulatte.policies.starvation_avoidance.starvation_avoidance` is a ready function for `psp.on_arrival`: it
 releases the arriving job when its first machine is idle.
 

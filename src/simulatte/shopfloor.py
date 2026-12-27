@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Protocol, runtime_checkable
 
 from simulatte._wire import FrozenMap, freeze, wire_float
 from simulatte.entities import Entity, FieldSpec, StateSchema
-from simulatte.environment import Environment
+from simulatte.environment import Environment, check_caller
 from simulatte.events import Deltas, DomainEvent, event_type
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -556,12 +556,16 @@ class ShopFloor(Entity, kind="shopfloor"):
             job: The production job to release onto the shop floor.
                 The job's routing must contain valid server references.
 
+        Raises:
+            RuntimeError: With nothing changed: a subscriber of the event bus made the call.
+
         Note:
             This method modifies the job's psp_exit_at timestamp and spawns
             an async process. The job will begin queuing at its first server
             immediately after this call.
         """
         env = self.env
+        check_caller(env, self.id, "add a job")
         jobs = self.jobs
         jobs[job] = None
         before = dict(self.wip) if env.wants(ShopFloorEntered) else None

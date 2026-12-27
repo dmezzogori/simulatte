@@ -21,8 +21,9 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from simulatte._wire import FrozenMap, freeze
 from simulatte.entities import FieldSpec
+from simulatte.environment import check_caller
 from simulatte.events import Deltas
-from simulatte.intralogistics.control import Trigger, check_caller, raise_on
+from simulatte.intralogistics.control import Trigger, raise_on
 from simulatte.intralogistics.events import (
     PalletCreated,
     PalletMoved,

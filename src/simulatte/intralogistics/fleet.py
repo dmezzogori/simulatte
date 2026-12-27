@@ -4,10 +4,11 @@ import math
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 
 from simulatte.entities import Entity, FieldSpec, StateSchema
+from simulatte.environment import check_caller
 from simulatte.events import Deltas
 from simulatte.intralogistics import control
 from simulatte.intralogistics.charging import ChargingStation
-from simulatte.intralogistics.control import InvalidDecision, Trigger, check_caller
+from simulatte.intralogistics.control import InvalidDecision, Trigger
 from simulatte.intralogistics.events import FleetAgvAdded, MissionConfirmed, MissionRevoked
 from simulatte.intralogistics.lanes import lane_route
 from simulatte.intralogistics.mission import Mission, MissionExecutor, MissionState

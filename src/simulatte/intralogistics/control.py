@@ -372,17 +372,6 @@ def _register_coordinator(env: Environment, coordinator: Coordinator) -> None:
     _COORDINATORS[env] = weakref.ref(coordinator)
 
 
-def check_caller(env: Environment, caller: str, action: str) -> None:
-    """Refuse a change of the model that a subscriber makes, whoever listens. Its events could not be emitted while the
-    bus delivers another, so it would stop half applied as soon as anybody listened to them. The commands of a fleet
-    and the calls by which a model changes its pallets, trucks and requests start with this check."""
-    if env.bus.delivering:
-        raise RuntimeError(
-            f"{caller}: a subscriber only observes and cannot {action}; do it from a callback of env.at_settle, which "
-            "runs at the end of the instant"
-        )
-
-
 def raise_on(env: Environment, trigger: StrEnum, subject: object | None = None) -> None:
     """Raise `trigger` with `subject` on the coordinator of `env`; nothing without one. The positions and the pallets
     raise their triggers this way (``PALLET_CREATED``, ``POSITION_FREED``, ``POSITION_FILLED``)."""

@@ -289,6 +289,7 @@ Pure container — no built-in release logic. Release policies are external.
 - `psp.add(job)` — add job, triggers `psp.new_job` event
 - `psp.remove(job=None, *, reason="removed")` — remove specific job or FIFO (oldest); `reason` (`released`, `postponed`, `removed`) is recorded in the `psp.exited` event
 - `psp.release(job)` — remove from PSP and add to shopfloor
+- these three, `shopfloor.add` and `ProductionJob(...)` raise `RuntimeError` when a subscriber of `env.bus` calls them; use `env.at_settle`
 - `psp.jobs_starting_at(server) -> list[ProductionJob]` — jobs whose routing starts at server
 - `psp.on_arrival(callback)` — callback `(job, psp) -> None`, fires synchronously on add
 - `len(psp)`, `psp.empty`, `job in psp`, `psp[index]`

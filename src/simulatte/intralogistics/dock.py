@@ -15,8 +15,9 @@ import simpy
 
 from simulatte._wire import wire_float
 from simulatte.entities import Entity, FieldSpec, StateSchema
+from simulatte.environment import check_caller
 from simulatte.events import Deltas
-from simulatte.intralogistics.control import Trigger, check_caller, raise_on, register_rules
+from simulatte.intralogistics.control import Trigger, raise_on, register_rules
 from simulatte.intralogistics.events import TruckArrived, TruckDeparted
 from simulatte.intralogistics.pallet import POSITION_FIELDS, Holder, Operation, Phase, Position, Service, remove_pallet
 from simulatte.intralogistics.speed import KinematicProfile

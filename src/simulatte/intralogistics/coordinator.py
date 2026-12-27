@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, NoReturn
 
 from simulatte._wire import freeze
 from simulatte.entities import Entity, FieldSpec, StateSchema
-from simulatte.environment import deferrable
+from simulatte.environment import check_caller, deferrable
 from simulatte.events import Deltas
 from simulatte.failures import Diagnosis, fail
 from simulatte.intralogistics import travel
@@ -34,7 +34,6 @@ from simulatte.intralogistics.control import (
     Trigger,
     Wait,
     _register_coordinator,
-    check_caller,
     coordinator_of,
 )
 from simulatte.intralogistics.events import DecisionApplied, RequestClosed, RequestOpened

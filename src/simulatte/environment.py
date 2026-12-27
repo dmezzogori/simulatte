@@ -990,6 +990,17 @@ _P = ParamSpec("_P")
 _R = TypeVar("_R")
 
 
+def check_caller(env: Environment, caller: str, action: str) -> None:
+    """Refuse a change of the model that a subscriber makes, whoever listens. Its events could not be emitted while the
+    bus delivers another, so it would stop half applied as soon as anybody listened to them. The calls by which a model
+    changes its jobs, pallets, trucks and requests start with this check, and so do the commands of a fleet."""
+    if env.bus.delivering:
+        raise RuntimeError(
+            f"{caller}: a subscriber only observes and cannot {action}; do it from a callback of env.at_settle, which "
+            "runs at the end of the instant"
+        )
+
+
 def deferrable(method: Callable[Concatenate[_S, _P], _R]) -> Callable[Concatenate[_S, _P], _R | None]:
     """Make a component command deferrable until its environment (``self.env``) activates.
 
