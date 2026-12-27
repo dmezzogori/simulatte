@@ -470,13 +470,7 @@ def test_initial_invalid_layout_can_be_repaired_with_exact_backup(tmp_path):
     try:
         with TestClient(server.app, base_url=server.origin) as client:
             headers = auth(server, client)
-            deadline = time.monotonic() + 20
-            while True:
-                state = client.get("/api/state", headers=headers).json()
-                if state["startup"]["phase"] == "error":
-                    break
-                assert time.monotonic() < deadline
-                time.sleep(0.02)
+            state = wait_state(client, headers, lambda value: value["startup"]["phase"] == "error")
             assert state["inputs"] is None and not state["results"]
             with client.websocket_connect(
                 server.origin.replace("http:", "ws:") + "/ws", headers={"Origin": server.origin}

@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import threading
-import time
 
 import pytest
 
 from simulatte.execution import spool as m
 from simulatte.execution.control import Cancelled, Control
+from tests.waiting import until
 
 
 def sink_for(spool):
@@ -18,10 +18,7 @@ def sink_for(spool):
 
 
 def blocked(spool):
-    deadline = time.monotonic() + 2
-    while not spool.stats()["backpressure"] and time.monotonic() < deadline:
-        time.sleep(0.005)
-    assert spool.stats()["backpressure"]
+    until(lambda: spool.stats()["backpressure"], timeout=2)
 
 
 def test_commits_are_immutable_and_a_segment_is_acknowledged_once(tmp_path):

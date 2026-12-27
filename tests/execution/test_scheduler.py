@@ -16,6 +16,7 @@ from simulatte.execution.store import StaleAttempt, _blob, _read
 from simulatte.execution.workers import WorkerSpec
 from simulatte.experiments import load_experiment
 from tests.execution.test_coordinator import MODEL, make_request, project
+from tests.waiting import until
 
 # n == 0 raises inside the simulation, n == 1 never finishes, delay slows a replication down.
 SLOW = MODEL.replace("    n: int = 2\n", "    n: int = 2\n    delay: float = 0.0\n").replace(
@@ -43,13 +44,6 @@ def write_experiment(root, name="sweep", **changes):
     path = root / f"{name}.experiment.json"
     path.write_text(json.dumps(data))
     return path
-
-
-def until(predicate, timeout=20):
-    deadline = time.monotonic() + timeout
-    while not predicate():
-        assert time.monotonic() < deadline, "condition not reached"
-        time.sleep(0.02)
 
 
 def attempts(store, *, prefix="local-"):

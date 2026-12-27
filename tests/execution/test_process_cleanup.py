@@ -12,6 +12,7 @@ import time
 import pytest
 
 from simulatte.execution import process as m
+from tests.waiting import until
 
 
 def alive(pid):
@@ -20,10 +21,7 @@ def alive(pid):
 
 
 def gone(*pids):
-    deadline = time.monotonic() + 5
-    while any(alive(pid) for pid in pids) and time.monotonic() < deadline:
-        time.sleep(0.02)
-    assert not any(alive(pid) for pid in pids)
+    until(lambda: not any(alive(pid) for pid in pids), timeout=5)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX group/guardian integration")
@@ -39,9 +37,7 @@ def test_ordinary_descendants_reaped_on_exit_or_cancel(tmp_path, parent_exit):
     )
     process = m.ContainedProcess.start([sys.executable, "-I", "-S", "-c", script])
     try:
-        deadline = time.monotonic() + 5
-        while not pid_file.exists() and time.monotonic() < deadline:
-            time.sleep(0.02)
+        until(pid_file.exists, timeout=5)
         pids = [int(pid) for pid in pid_file.read_text().split()]
         if not parent_exit:
             process.terminate()
@@ -99,9 +95,7 @@ def test_supervisor_hard_death_cleans_cpu_bound_child(tmp_path):
     )
     supervisor = subprocess.Popen([sys.executable, "-c", script])
     try:
-        deadline = time.monotonic() + 5
-        while not pid_file.exists() and time.monotonic() < deadline:
-            time.sleep(0.02)
+        until(pid_file.exists, timeout=5)
         pid = int(pid_file.read_text())
         supervisor.kill()
         supervisor.wait(timeout=5)

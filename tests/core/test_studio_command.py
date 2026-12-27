@@ -11,6 +11,7 @@ pytest.importorskip("starlette")
 
 from simulatte.execution.command import add_arguments
 from simulatte.studio.command import configure, server_config
+from tests.waiting import until_async
 
 
 def arguments(*values):
@@ -71,10 +72,7 @@ def test_a_client_cannot_queue_messages_without_bound():
         config.port, config.lifespan, config.timeout_graceful_shutdown = 0, "off", 1
         server = uvicorn.Server(config)
         serving = asyncio.create_task(server.serve())
-        for _ in range(1000):
-            if server.started:
-                break
-            await asyncio.sleep(0.01)
+        await until_async(lambda: server.started, timeout=10)
         port = server.servers[0].sockets[0].getsockname()[1]
         client = await connect(f"ws://127.0.0.1:{port}/ws", compression=None)
         taken = 0

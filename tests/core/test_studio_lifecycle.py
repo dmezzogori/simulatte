@@ -12,12 +12,7 @@ from simulatte.execution.coordinator import Coordinator
 from simulatte.studio.lifecycle import ProjectSession
 from simulatte.studio.watcher import ProjectWatcher
 from tests.execution.test_coordinator import MODEL, project
-
-
-async def wait_until(predicate):
-    async with asyncio.timeout(20):
-        while not predicate():
-            await asyncio.sleep(0.02)
+from tests.waiting import until_async
 
 
 def test_invalid_initial_source_recovers_without_restarting_server(tmp_path):
@@ -27,11 +22,11 @@ def test_invalid_initial_source_recovers_without_restarting_server(tmp_path):
             session = ProjectSession(coordinator, watcher=ProjectWatcher(spec, interval=0.1), timeout=10)
             task = asyncio.create_task(session.run())
             try:
-                await wait_until(lambda: session.status["phase"] == "error")
+                await until_async(lambda: session.status["phase"] == "error")
                 assert coordinator.inputs.state is None
                 (spec.root / "plant.py").write_text(MODEL)
-                await wait_until(lambda: session.status["phase"] == "ready")
-                await wait_until(lambda: bool(list((spec.root / ".simulatte/results").glob("*/run.simtrace"))))
+                await until_async(lambda: session.status["phase"] == "ready")
+                await until_async(lambda: bool(list((spec.root / ".simulatte/results").glob("*/run.simtrace"))))
                 assert coordinator.inputs.state.request.parameters["n"] == 2
             finally:
                 session.close()
@@ -49,9 +44,9 @@ def test_missing_declared_input_is_watched_after_initial_inspection(tmp_path):
             session = ProjectSession(coordinator, watcher=watcher, timeout=10)
             task = asyncio.create_task(session.run())
             try:
-                await wait_until(lambda: session.status["phase"] == "error" and watcher.inputs == ("input.txt",))
+                await until_async(lambda: session.status["phase"] == "error" and watcher.inputs == ("input.txt",))
                 (spec.root / "input.txt").write_text("8")
-                await wait_until(lambda: session.status["phase"] == "ready")
+                await until_async(lambda: session.status["phase"] == "ready")
                 assert coordinator.inputs.state.request is not None
             finally:
                 session.close()
@@ -67,9 +62,9 @@ def test_source_edit_cancels_hung_initial_inspection(tmp_path):
             session = ProjectSession(coordinator, watcher=ProjectWatcher(spec, interval=0.1), timeout=15)
             task = asyncio.create_task(session.run())
             try:
-                await wait_until(lambda: coordinator._actors["interactive"].current is not None)
+                await until_async(lambda: coordinator._actors["interactive"].current is not None)
                 (spec.root / "plant.py").write_text(MODEL)
-                await wait_until(lambda: session.status["phase"] == "ready")
+                await until_async(lambda: session.status["phase"] == "ready")
                 assert coordinator.inputs.state is not None
             finally:
                 session.close()
@@ -85,7 +80,7 @@ def test_required_parameters_open_without_auto_run(tmp_path):
             session = ProjectSession(coordinator, watcher=ProjectWatcher(spec, interval=0.1), timeout=10)
             task = asyncio.create_task(session.run())
             try:
-                await wait_until(lambda: session.status["phase"] == "ready")
+                await until_async(lambda: session.status["phase"] == "ready")
                 assert "n" in coordinator.inputs.state.issues
                 assert coordinator.inputs.state.request is None
                 assert not list((spec.root / ".simulatte/results").glob("*/run.simtrace"))
@@ -186,12 +181,12 @@ def test_session_adopts_bound_inputs_and_rejects_duplicate_run(tmp_path):
             session._discovered_inputs()
             task = asyncio.create_task(session.run())
             try:
-                await wait_until(lambda: session.status["phase"] == "ready")
+                await until_async(lambda: session.status["phase"] == "ready")
                 with pytest.raises(RuntimeError, match="already running"):
                     await session.run()
                 # Route a real layout observation through the adopted monitor.
                 (spec.root / "layout.json").write_text("{")
-                await wait_until(lambda: "layout" in coordinator.inputs.state.issues)
+                await until_async(lambda: "layout" in coordinator.inputs.state.issues)
             finally:
                 session.close()
                 await task
@@ -205,7 +200,7 @@ def test_close_contains_active_initial_inspection(tmp_path):
         with Coordinator(spec) as coordinator:
             session = ProjectSession(coordinator, watcher=ProjectWatcher(spec, interval=0.1))
             task = asyncio.create_task(session.run())
-            await wait_until(lambda: coordinator._actors["interactive"].current is not None)
+            await until_async(lambda: coordinator._actors["interactive"].current is not None)
             key = coordinator._actors["interactive"].current.key
             session.close()
             await task

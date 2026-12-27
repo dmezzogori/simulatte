@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 from dataclasses import asdict
 
 import pytest
@@ -13,19 +12,13 @@ from simulatte.execution.protocol import MAX_FRAGMENT
 from simulatte.execution.receipts import SegmentReceiver
 from simulatte.execution.spool import Spool
 from tests.execution.test_receipts import setup
+from tests.waiting import until
 
 
 def segment(spool, data):
     reservation = spool.reserve(len(data))
     reservation.write(data)
     return spool.commit(reservation, stream="trace", offset=0)
-
-
-def until(predicate):
-    end = time.monotonic() + 3
-    while not predicate() and time.monotonic() < end:
-        time.sleep(0.005)
-    assert predicate()
 
 
 def test_fragment_credit_transfers_segment_larger_than_window(tmp_path):
@@ -65,7 +58,7 @@ def test_full_window_waits_for_credit_and_cancel_needs_no_ack(tmp_path):
     sent = []
     sender = m.SegmentSender(spool, lambda kind, body, **kw: sent.append(body), window=2 * MAX_FRAGMENT)
     sender.start()
-    until(lambda: sender.stats()["in_flight"] == 2 * MAX_FRAGMENT)
+    until(lambda: sender.stats()["in_flight"] == 2 * MAX_FRAGMENT, timeout=3)
     assert len(sent) == 2 and original.path.exists()
     spool.control.cancel()
     with pytest.raises(Cancelled):
@@ -79,7 +72,7 @@ def test_wrong_or_out_of_order_ack_does_not_release_credit(tmp_path):
     original = segment(spool, b"x" * (3 * MAX_FRAGMENT))
     sender = m.SegmentSender(spool, lambda *a, **k: None, window=2 * MAX_FRAGMENT)
     sender.start()
-    until(lambda: sender.stats()["in_flight"] == 2 * MAX_FRAGMENT)
+    until(lambda: sender.stats()["in_flight"] == 2 * MAX_FRAGMENT, timeout=3)
     ack = {
         "id": original.id,
         "offset": 0,
@@ -95,7 +88,7 @@ def test_wrong_or_out_of_order_ack_does_not_release_credit(tmp_path):
         sender.ack(ack)
         with pytest.raises(ValueError):
             sender.ack(ack)
-        until(lambda: sender.stats()["in_flight"] == 2 * MAX_FRAGMENT)
+        until(lambda: sender.stats()["in_flight"] == 2 * MAX_FRAGMENT, timeout=3)
     finally:
         spool.control.cancel()
         with pytest.raises(Cancelled):
@@ -139,11 +132,11 @@ def test_partial_credit_keeps_full_spool_alive_without_reclaim(tmp_path):
     sent = []
     sender = m.SegmentSender(spool, lambda kind, body, **kw: sent.append(body), window=MAX_FRAGMENT)
     sender.start()
-    until(lambda: len(sent) == 1)
+    until(lambda: len(sent) == 1, timeout=3)
     reservations = []
     waiting = threading.Thread(target=lambda: reservations.append(spool.reserve(1)))
     waiting.start()
-    until(lambda: spool.stats()["backpressure"])
+    until(lambda: spool.stats()["backpressure"], timeout=3)
     try:
         for index, tick in enumerate((59, 118, 177)):
             clock[0] = tick
@@ -157,7 +150,7 @@ def test_partial_credit_keeps_full_spool_alive_without_reclaim(tmp_path):
                 }
             )
             if index < 2:
-                until(lambda: len(sent) == index + 2)
+                until(lambda: len(sent) == index + 2, timeout=3)
                 assert spool.stats()["files"] == 1 and spool.stats()["bytes"] == 3 * MAX_FRAGMENT
                 assert waiting.is_alive()
         waiting.join(2)

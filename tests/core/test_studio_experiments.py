@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import sqlite3
 import threading
@@ -25,6 +26,7 @@ from simulatte.studio.watcher import ProjectWatcher
 from simulatte.studio.websocket import ConnectionHub, Peer
 from tests.core.test_studio_live import auth, wait_state
 from tests.execution.test_coordinator import MODEL
+from tests.waiting import until, until_async
 
 # MODEL plus a `cell/count` KPI (scalar and series, two samples per run) and a `delay` parameter.
 KPI_MODEL = (
@@ -482,25 +484,18 @@ def test_duplicate_replay_start_returns_the_running_replay(tmp_path, monkeypatch
             before = attempts()
             first = server.experiments("replay.start", body)
             replay = first["request_id"]
-            deadline = time.monotonic() + 20
-            while time.monotonic() < deadline:
-                try:
-                    if coordinator.store.replay(replay)["status"] == "running":
-                        break
-                except KeyError:
-                    pass
-                time.sleep(0.02)
-            assert coordinator.store.replay(replay)["status"] == "running"
+
+            def running():
+                with contextlib.suppress(KeyError):  # no row yet
+                    return coordinator.store.replay(replay)["status"] == "running"
+
+            until(running)
             second = server.experiments("replay.start", body)
             # Another command owner has no in-flight entry; the running replay row still guards it.
             third = studio_experiments.ExperimentCommands(coordinator)("replay.start", {"request_id": replay})
             assert first == second == third == {"ok": True, "request_id": replay, "original": original["request_id"]}
             release.set()
-            deadline = time.monotonic() + 20
-            while time.monotonic() < deadline and (
-                coordinator.store.replay(replay)["status"] == "running" or server.experiments._replaying
-            ):
-                time.sleep(0.02)
+            until(lambda: coordinator.store.replay(replay)["status"] != "running" and not server.experiments._replaying)
             assert coordinator.store.replay(replay)["status"] == "succeeded"
             assert not server.experiments._replaying
             with coordinator.store._transaction() as db:
@@ -653,10 +648,7 @@ def test_large_experiment_progress_keeps_pump_alive_and_coalesces_per_run(monkey
         pumping = asyncio.create_task(server._pump())
         try:
             # Wait for the whole event batch so the outbox can coalesce repeated runs.
-            for _ in range(100):
-                if peer.outbox.count == 3 or pumping.done():
-                    break
-                await asyncio.sleep(0.01)
+            await until_async(lambda: peer.outbox.count == 3 or pumping.done(), timeout=1)
             assert not pumping.done()
             messages = [json.loads(await peer.outbox.get()) for _ in range(peer.outbox.count)]
             assert [item["type"] for item in messages] == [

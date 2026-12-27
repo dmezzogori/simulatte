@@ -9,6 +9,7 @@ import pytest
 from simulatte.execution.coordinator import Coordinator, ExecutionFailure
 from simulatte.execution.store import RevisionConflict
 from tests.execution.test_coordinator import project
+from tests.waiting import until
 
 MODEL = """from dataclasses import dataclass
 from pathlib import Path
@@ -101,7 +102,6 @@ def test_preview_refuses_invalid_forms_and_closed_owner(tmp_path):
 @pytest.mark.parametrize("action", ["revision", "shutdown", "timeout"])
 def test_blocked_preview_fences_changes_and_cleans_worker(tmp_path, action, monkeypatch):
     import threading
-    import time
 
     marker = tmp_path / "entered"
     expire = threading.Event()
@@ -137,9 +137,7 @@ def test_blocked_preview_fences_changes_and_cleans_worker(tmp_path, action, monk
 
         thread = threading.Thread(target=preview)
         thread.start()
-        deadline = time.monotonic() + 20
-        while not marker.exists() and time.monotonic() < deadline and thread.is_alive():
-            time.sleep(0.02)
+        until(lambda: marker.exists() or not thread.is_alive())
         assert marker.exists()
         child_pids = [int(pid) for pid in marker.read_text().split(",")]
         with pytest.raises(RuntimeError, match="already running"):
