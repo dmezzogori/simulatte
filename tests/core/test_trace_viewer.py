@@ -59,7 +59,7 @@ def test_observer_history_keeps_domain_replay_unchanged(tmp_path: Path) -> None:
     assert [event.type for event in trace.events()] == ["test.viewer.domain"]
     assert [event.type for event in trace.observer_events()] == ["test.viewer.observer", "log"]
     assert [event.payload["value"] for event in trace.observer_events(prelude=True)] == [-1]
-    history = list(trace.inspect_events())
+    history = sorted([*trace.events(), *trace.observer_events()], key=lambda event: (event.t, event.seq))
     assert [event.seq for event in history] == sorted(event.seq for event in history)
     assert len(history) == 3
     assert trace.cursor_range is not None

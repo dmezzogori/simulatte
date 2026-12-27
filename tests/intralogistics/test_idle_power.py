@@ -29,6 +29,7 @@ from simulatte.intralogistics.events import (
     AgvBatteryChanged,
     AgvMoveEnded,
     AgvMoveStarted,
+    ChargingEnded,
     ChargingStarted,
     TrafficWaitEnded,
     TrafficWaitStarted,
@@ -309,7 +310,7 @@ def test_a_recharge_outside_the_charging_state_does_not_drain_while_it_charges_b
 
 def mission_world(
     power: float,
-) -> tuple[Environment, FullReplay, Coordinator, AGV, Callable[[], TransportRequest], ChargingStation]:
+) -> tuple[Environment, FullReplay, Coordinator, AGV, Callable[[], TransportRequest]]:
     """``WH_A_OUT - CORRIDOR - WH_B_IN`` with a charging station on ``WH_B_IN``; the vehicle unloads for 20. The pallet
     of the source is for the sink, asked for by calling the function returned; the coordinator charges at 0.2."""
     env = Environment(debug=True)
@@ -343,11 +344,11 @@ def mission_world(
         assert pallet is not None
         return coordinator.request(pallet, sink)
 
-    return env, replay, coordinator, agv, ask, charger
+    return env, replay, coordinator, agv, ask
 
 
 def test_a_mission_with_idle_waits_and_a_charge_replays_the_battery_at_every_event() -> None:
-    env, replay, coordinator, agv, ask, charger = mission_world(1.0)
+    env, replay, coordinator, agv, ask = mission_world(1.0)
     opened: list[TransportRequest] = []
 
     def later() -> ProcessGenerator:
@@ -361,19 +362,19 @@ def test_a_mission_with_idle_waits_and_a_charge_replays_the_battery_at_every_eve
     # The idle time before the mission, the pick and the load wait, the unload wait: all accounted as they are read.
     changed = battery_changes(replay, "AGV-1")
     assert changed[0] == (14.0, 36.0)  # 10 idle, the pick (1) and the load (3), found at the energy check
-    assert len(replay.of(ChargingStarted)) == 1
-    assert charger.total_recharges == 1 and agv.battery.level == 100.0
+    assert len(replay.of(ChargingStarted)) == len(replay.of(ChargingEnded)) == 1
+    assert agv.battery.level == 100.0
     assert agv.state is AGVState.IDLE
 
 
 def test_the_low_battery_check_after_a_mission_finds_the_level_the_unload_wait_drained() -> None:
     """After delivery the level, as last accounted, is above the threshold; the 21 spent putting and unloading took it
     below. The charging slot reads the level now, so the vehicle charges."""
-    env, replay, coordinator, agv, ask, charger = mission_world(1.0)
+    env, replay, coordinator, agv, ask = mission_world(1.0)
     request = ask()
     env.run()
     started = replay.of(ChargingStarted)
-    assert len(started) == 1 and charger.total_recharges == 1
+    assert len(started) == len(replay.of(ChargingEnded)) == 1
     assert request.mission is not None
     delivered = request.mission.concluded_at
     assert delivered is not None
@@ -385,14 +386,14 @@ def test_the_low_battery_check_after_a_mission_finds_the_level_the_unload_wait_d
 def test_the_vehicle_shows_the_level_now_without_accounting_it() -> None:
     """Idle at 1 per second for 12: the level now is 38 of 100 while the level as last accounted stays 50, and nothing
     is emitted (a read is an observer)."""
-    env, replay, coordinator, agv, ask, charger = mission_world(1.0)
+    env, replay, coordinator, agv, ask = mission_world(1.0)
     env.run(until=12.0)
     assert agv.battery_level_now() == 38.0 and coordinator.view.level(agv) == 38.0
     assert agv.battery.level == 50.0 and not replay.of(AgvBatteryChanged)
 
 
 def test_the_same_mission_without_idle_power_does_not_charge() -> None:
-    env, replay, coordinator, agv, ask, charger = mission_world(0.0)
+    env, replay, coordinator, agv, ask = mission_world(0.0)
     request = ask()
     env.run()
     assert request.mission is not None and request.mission.state is MissionState.CONCLUDED

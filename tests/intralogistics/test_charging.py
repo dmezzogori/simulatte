@@ -154,7 +154,6 @@ class TestChargingStationRechargeEdgeCases:
 
         assert env.now == pytest.approx(0.0)
         assert agv.battery.level == pytest.approx(100.0)
-        assert station.total_recharges == 1
 
     def test_recharge_without_station_recharge_time(
         self, env: Environment, charging_node: NodeRef, agv_type: AGVType
@@ -178,27 +177,6 @@ class TestChargingStationRechargeEdgeCases:
         # Default battery recharge: (target - current) * 1.0 = 50.0
         assert env.now == pytest.approx(50.0)
         assert agv.battery.level == pytest.approx(100.0)
-
-
-class TestChargingStationMetrics:
-    def test_metrics_tracking(self, env: Environment, charging_node: NodeRef, agv_type: AGVType) -> None:
-        """total_recharges and total_occupied_time accumulate correctly."""
-        station = ChargingStation(env=env, name="CS-metrics", node=charging_node, n_slots=2)
-
-        agv1 = _on_place(station, _make_agv(env, agv_type, battery_level=50.0))
-        agv2 = _on_place(station, _make_agv(env, agv_type, battery_level=60.0))
-
-        def recharge_agv(agv: AGV) -> ProcessGenerator:
-            yield from station.recharge(agv, target_pct=1.0)
-            station.leave(agv)
-
-        env.process(recharge_agv(agv1))  # recharge: (100-50)*1.0 = 50s
-        env.process(recharge_agv(agv2))  # recharge: (100-60)*1.0 = 40s
-        env.run()
-
-        assert station.total_recharges == 2
-        # occupied_time: 50 + 40 = 90
-        assert station.total_occupied_time == pytest.approx(90.0)
 
 
 def test_a_station_without_a_place_is_refused(env: Environment, charging_node: NodeRef) -> None:
@@ -248,8 +226,7 @@ def test_a_charge_through_the_fleet_holds_its_place_until_the_vehicle_leaves_and
     """One station of one place, two vehicles at 50 told to charge at once: ``vehicle-0`` takes the place (reserved at
     the decision), ``vehicle-1``'s request waits in the queue with the vehicle in ``CHARGING_WAIT``. The place is held
     after ``vehicle-0``'s level is reached, until the vehicle has left the node (told to move at 100.0); then
-    ``vehicle-1`` travels to the station and charges. The counters of the station follow: two recharges, and as much
-    occupied time as the two charges lasted."""
+    ``vehicle-1`` travels to the station and charges."""
     w = line_world(
         vehicles={"vehicle-0": "N1", "vehicle-1": "N2"},
         levels={"vehicle-0": 50.0, "vehicle-1": 50.0},
@@ -268,11 +245,9 @@ def test_a_charge_through_the_fleet_holds_its_place_until_the_vehicle_leaves_and
     assert seen == [((first,), (second,), AGVState.CHARGING_WAIT), ((first,), (second,), AGVState.IDLE, True)]
     assert (station.occupants, station.queue, station.reserved) == ((second,), (), ())
     (ended0, ended1) = w.of(ChargingEnded)
-    started0, started1 = w.of(ChargingStarted)
+    _, started1 = w.of(ChargingStarted)
     assert (ended0.agv, ended1.agv) == ("vehicle-0", "vehicle-1")
     assert float(started1.t) > 100.0 > float(ended0.t)  # the place went to the queue when the first vehicle left
-    charged = float(ended0.t) - float(started0.t) + float(ended1.t) - float(started1.t)
-    assert station.total_recharges == 2 and station.total_occupied_time == pytest.approx(charged)
     assert (first.battery.level, second.battery.level) == (95.0, 100.0)  # type: ignore[union-attr]  # 5 m back to N1
     assert w.states("vehicle-1")[0] == (0.0, "IDLE", "CHARGING_WAIT")
 

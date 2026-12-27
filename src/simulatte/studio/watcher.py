@@ -16,7 +16,6 @@ from itertools import chain
 from pathlib import Path
 
 from simulatte.execution.hashing import canonical_hash
-from simulatte.execution.schema import _hash
 from simulatte.execution.snapshot import (
     _RESERVED,
     Entry,
@@ -145,15 +144,6 @@ class ProjectWatcher:
                 self._last, self._error = baseline, None
             self._generation += 1
             self._watch_stop.set()
-
-    def acknowledge_layout(self, content_hash):
-        """Suppress our own completed save; simultaneous source changes still count."""
-        if content_hash is not None:
-            _hash(content_hash)
-        with self._lock:
-            self._generation += 1
-            if self._last is not None:
-                self._last = replace(self._last, layout_hash=content_hash)
 
     def scan(self):
         # Discover again: include globs, excludes and local import roots can change

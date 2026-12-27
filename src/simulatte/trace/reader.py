@@ -14,7 +14,6 @@ cursor is at or before the given one; the activation cursor ``(t_activation, -1)
 
 from __future__ import annotations
 
-import heapq
 import os
 import zlib
 from bisect import bisect_right
@@ -657,14 +656,6 @@ class Trace:
                         if prelude != seen_initial:
                             yield from events
                 pos = next_pos
-
-    def inspect_events(self) -> Iterator[TraceEvent]:
-        """The domain events and the observer events merged in order, without duplicating KPI samples.
-
-        Yields:
-            The events.
-        """
-        return heapq.merge(self.events(), self.observer_events(), key=lambda event: (event.t, event.seq))
 
     def kpis(self) -> dict[str, float]:
         """The KPI scalars recorded in the trace.

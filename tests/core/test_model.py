@@ -18,7 +18,6 @@ from simulatte.model import (
     construct_parameters,
     get_model_spec,
     model,
-    parameter_schema,
     parse_parameters,
     validate_parameters,
 )
@@ -50,7 +49,7 @@ def test_decorator_preserves_identity_and_direct_call():
     assert spec.params is P
     with pytest.raises(FrozenInstanceError):
         spec.horizon = 4
-    assert parse_parameters(parameter_schema(spec), {}) == {"count": 3}
+    assert parse_parameters(spec.schema, {}) == {"count": 3}
 
 
 def test_typed_cli_values_and_defaults():
@@ -68,7 +67,7 @@ def test_typed_cli_values_and_defaults():
         frozen=True,
     )
     spec = get_model_spec(model(params=P, horizon=5)(lambda env, layout, params: None))
-    schema = parameter_schema(spec)
+    schema = spec.schema
     values = parse_parameters(schema, {"required": "日本語", "flag": "true", "rate": "1", "policy": "SLOW"})
     assert values == {
         "required": "日本語",
@@ -115,14 +114,14 @@ def test_invalid_cli_values(values):
         ],
         frozen=True,
     )
-    schema = parameter_schema(get_model_spec(model(params=P, horizon=5)(lambda env, layout, params: None)))
+    schema = get_model_spec(model(params=P, horizon=5)(lambda env, layout, params: None)).schema
     with pytest.raises(ValueError):
         parse_parameters(schema, values)
 
 
 def test_required_duplicates_bool_int_bounds_and_signed_zero():
     P = make_dataclass("P", [("n", int), ("x", float, 0.0)], frozen=True)
-    schema = parameter_schema(get_model_spec(model(params=P, horizon=5)(lambda env, layout, params: None)))
+    schema = get_model_spec(model(params=P, horizon=5)(lambda env, layout, params: None)).schema
     for raw in [{}, {"n": str(2**53)}, [("n", "1"), ("n", "2")]]:
         with pytest.raises(ValueError):
             parse_parameters(schema, raw)
@@ -273,18 +272,18 @@ def test_metadata_rejects_invalid_declarations_and_accepts_typed_stops():
     Q = make_dataclass("Q", [("x", "UnknownType")], frozen=True)
     with pytest.raises(ValueError):
         model(params=Q, horizon=1)(lambda: None)
-    schema = parameter_schema(get_model_spec(model(params=P, horizon=1)(lambda: None)))
+    schema = get_model_spec(model(params=P, horizon=1)(lambda: None)).schema
     with pytest.raises(ValueError):
         validate_parameters(schema, {"unknown": 1})
     with pytest.raises(ValueError):
         parse_parameters(schema, {"x": 1})
     Q = make_dataclass("Q", [("x", float, 1.0)], frozen=True)
-    schema = parameter_schema(get_model_spec(model(params=Q, horizon=1)(lambda: None)))
+    schema = get_model_spec(model(params=Q, horizon=1)(lambda: None)).schema
     with pytest.raises(ValueError):
         parse_parameters(schema, {"x": "1_000"})
     with pytest.raises(ValueError):
         parse_parameters(schema, {"x": "nonsense"})
     Q = make_dataclass("Q", [("x", str, "x")], frozen=True)
-    schema = parameter_schema(get_model_spec(model(params=Q, horizon=1)(lambda: None)))
+    schema = get_model_spec(model(params=Q, horizon=1)(lambda: None)).schema
     with pytest.raises(ValueError):
         validate_parameters(schema, {"x": "a" * 65537})

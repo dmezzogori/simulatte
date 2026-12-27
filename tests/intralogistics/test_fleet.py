@@ -560,9 +560,12 @@ def test_a_vehicle_critical_at_its_destination_delivers_then_charges() -> None:
     )
     m.request("WH-O", "WH-D")
     env.run()
-    log = [e.type_name for e in m.replay.events if e.type_name in ("mission.concluded", "charging.started")]
-    assert log == ["mission.concluded", "charging.started"]
-    assert m.stations["CS"].total_recharges == 1
+    log = [
+        e.type_name
+        for e in m.replay.events
+        if e.type_name in ("mission.concluded", "charging.started", "charging.ended")
+    ]
+    assert log == ["mission.concluded", "charging.started", "charging.ended"]
 
 
 def test_a_charge_beyond_the_battery_fails_the_run() -> None:

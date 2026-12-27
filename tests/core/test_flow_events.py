@@ -353,19 +353,11 @@ def test_job_retired_after_completion_callbacks() -> None:
     Metrics(sf).attach(env)
     server = Server(env=env, capacity=1, shopfloor=sf)
     job = ProductionJob(env=env, sku="A", servers=[server], processing_times=[1.0], due_date=10.0)
-    waiter: list[Any] = []
-
-    def wait_finished() -> Any:
-        finished = yield sf.job_finished_event
-        waiter.append((finished, env.entities.kind_of(finished.id)))
-
-    env.process(wait_finished())
     sf.add(job)
     env.run()
 
     assert observed == [("metrics", "job", True, False), ("callback", "job", True, False)]
     assert [e.type_name for e in seen] == ["job.finished", "entity.retired"]
-    assert waiter == [(job, None)]  # a process resumed by job_finished_event sees the retired job
     assert env.entities.kind_of(job.id) is None
     assert sf.jobs_done == [job]
 

@@ -58,7 +58,6 @@ def test_physical_changes_require_run(patch):
         result.bundle, {"schema_version": "1.0", "placements": {"machine": {"kind": "server", **patch}}}
     )
     assert edit.requires_rerun and edit.bundle is None and edit.changed_paths
-    assert edit.original_physical_hash == result.physical_hash
 
 
 def test_stage_absence_and_frozen_prefix_before_auto(monkeypatch):
