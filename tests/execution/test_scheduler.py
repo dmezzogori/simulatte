@@ -25,8 +25,9 @@ SLOW = MODEL.replace("    n: int = 2\n", "    n: int = 2\n    delay: float = 0.0
     "        time.sleep(params.delay)\n"
     "        if params.n == 0:\n"
     "            raise RuntimeError('model failure')\n"
-    "        if params.n == 1:\n"
-    "            while True: pass\n",
+    "        while params.n == 1:\n"
+    "            time.sleep(0.005)\n"
+    "            yield env.timeout(0)\n",
 )
 
 

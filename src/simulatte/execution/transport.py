@@ -14,6 +14,12 @@ from collections import deque
 from simulatte.execution.protocol import DATA_TYPES, MAGIC, FrameCodec, Message, encode_message
 from simulatte.execution.schema import AttemptKey
 
+HELLO_BUDGET = 10.0
+"""Seconds a started worker has to say hello."""
+
+EXIT_GRACE = 5.0
+"""Seconds a worker has to exit after shutdown and the end of its input, before it is killed."""
+
 
 def envelope(kind, body, sequence, key: AttemptKey | None):
     return {
@@ -195,7 +201,8 @@ class _PipeTransport:
         self.channel.send(kind, body, **kwargs)
 
     def receive(self, timeout=5):
-        remaining = (5 if self.channel.handshake_complete else 10) - (time.monotonic() - self.channel.last_heartbeat)
+        budget = 5 if self.channel.handshake_complete else HELLO_BUDGET
+        remaining = budget - (time.monotonic() - self.channel.last_heartbeat)
         if remaining <= 0:
             raise TimeoutError("Worker heartbeat lost")
         try:
@@ -212,7 +219,7 @@ class _PipeTransport:
         return OSError("Worker channel closed: " + detail)
 
     def _stop(self):
-        """Reap a process that did not exit within 5 s of shutdown and stdin EOF."""
+        """Reap a process that did not exit within ``EXIT_GRACE`` of shutdown and stdin EOF."""
         import subprocess
 
         self.process.kill()
@@ -235,7 +242,7 @@ class _PipeTransport:
                 pass
             self.process.stdin.close()
             try:
-                self.process.wait(timeout=5)
+                self.process.wait(timeout=EXIT_GRACE)
             except subprocess.TimeoutExpired:
                 self._stop()
         finally:

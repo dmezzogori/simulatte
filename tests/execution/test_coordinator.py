@@ -60,6 +60,15 @@ def make_request(coordinator, prepared, **options):
     return request
 
 
+def test_a_coordinator_freezes_the_runtime_into_its_own_project(tmp_path, monkeypatch):
+    spec, asked = project(tmp_path), []
+    shared = m.freeze_runtime
+    monkeypatch.setattr(m, "freeze_runtime", lambda package, root: asked.append(root) or shared(package, root))
+    with m.Coordinator(spec):
+        pass
+    assert asked == [spec.root]
+
+
 def test_prepare_rejects_stale_revision_before_capture_or_child(tmp_path, monkeypatch):
     with m.Coordinator(project(tmp_path)) as coordinator:
         old = coordinator.store.create_revision({"source": "old"})
@@ -172,10 +181,10 @@ def until_running(coordinator, key):
 def test_cancellation_and_supersession_cannot_publish_old_attempt(tmp_path, replacement):
     import time
 
-    model = MODEL.replace(
+    model = MODEL.replace("import simulatte\n", "import time\nimport simulatte\n", 1).replace(
         "        yield env.timeout(1)",
-        "        yield env.timeout(0)\n        if params.n == 1:\n"
-        "            while True: pass\n        yield env.timeout(1)",
+        "        yield env.timeout(0)\n        while params.n == 1:\n"
+        "            time.sleep(0.005)\n            yield env.timeout(0)\n        yield env.timeout(1)",
     )
     spec = project(tmp_path, model)
     started = None

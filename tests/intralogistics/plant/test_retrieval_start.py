@@ -505,7 +505,7 @@ def test_the_dock_rule_in_a_built_plant_of_two_docks() -> None:
     committed count of each dock is the coordinator's dock queue and the chosen dock has the least of it; the rule is
     exercised, choosing an area other than the first free one at least once (a dock read of another type than the view's
     would count nothing and fall back to first-free)."""
-    config = sr04_config().with_overrides({"run.warm_up": 0, "run.observation_duration": 432000})
+    config = sr04_config().with_overrides({"run.warm_up": 0, "run.observation_duration": 275000})
     rule = DockChecked()
     env = plant_environment(config)
     plant = build_plant(

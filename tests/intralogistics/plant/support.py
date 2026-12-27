@@ -76,7 +76,7 @@ from simulatte.intralogistics.plant.scenarios import sr04_config as sr04_config
 from simulatte.intralogistics.plant.sizing import size
 from simulatte.intralogistics.routing import ShortestDistanceRouter
 from simulatte.intralogistics.traffic_policy import WaitOnly
-from tests.intralogistics.pallet_support import PalletInvariants
+from tests.intralogistics.pallet_support import MOVES_NO_PALLET, PalletInvariants
 from tests.intralogistics.plant.named import SR01_POLICIES as SR01_POLICIES
 from tests.intralogistics.plant.named import AsFirstWorded as AsFirstWorded
 from tests.intralogistics.plant.named import named_controller as named_controller
@@ -477,7 +477,8 @@ class _Row:
 
 class PlantInvariants:
     """The plant's invariants, checked after every domain event (``checked`` counts them); a violation raises
-    ``AssertionError`` out of the emitting call, so out of ``env.run()``.
+    ``AssertionError`` out of the emitting call, so out of ``env.run()``. Conservation, docks and commitment are not
+    checked again after an event that moves no pallet (``MOVES_NO_PALLET``).
 
     - The generic layer's :class:`PalletInvariants` (subscribed alongside).
     - The state durations of every vehicle sum to the time observed, and agree with those accounted from the
@@ -616,9 +617,10 @@ class PlantInvariants:
                 self._resolve()
             self._lanes(event)
         self._durations(now)
-        self._conservation()
-        self._docks()
-        self._commitment()
+        if not event.type_name.startswith(MOVES_NO_PALLET):
+            self._conservation()
+            self._docks()
+            self._commitment()
         self.checked += 1
 
     def _durations(self, now: float) -> None:

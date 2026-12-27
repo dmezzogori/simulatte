@@ -174,7 +174,8 @@ def test_the_time_of_one_meeting_on_short_arcs() -> None:
 
 @pytest.mark.parametrize("arc", [0.2, 0.8, 2.8, 5.6, 10.0, 20.0, 40.0])
 def test_the_cost_does_not_grow_with_the_arc(arc: float) -> None:
-    assert 4.0 <= sum(added(arc, 80.0)) <= 9.0
+    length = max(20.0, 2 * arc)  # of the road: enough for the meeting, without hundreds of short arcs
+    assert 4.0 <= sum(added(arc, length)) <= 9.0
 
 
 def test_a_profile_without_limits_is_slowed_too() -> None:

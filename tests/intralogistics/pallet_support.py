@@ -24,6 +24,10 @@ from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.layout import Explicit
 from tests.intralogistics.traffic_support import FullReplay, Observed
 
+MOVES_NO_PALLET = ("agv.move_", "agv.routed", "agv.battery_changed", "traffic.")
+"""Prefixes of the events of vehicles on their way, which change no pallet, position or reservation: the invariants do
+not walk over every position again after one of them. They are most of the events of a run."""
+
 OVER = {"concluded", "revoked"}
 """The states of a mission that ended: a reservation it owns would be orphaned."""
 
@@ -37,11 +41,11 @@ class FakeMission:
 
 
 class PalletInvariants:
-    """Asserts, after every domain event, that each live pallet is at exactly one position or on exactly one vehicle
-    (``agv.pallet``), that the holder of each pallet agrees with the place that holds it, that a position holds at most
-    one pallet, and that every reservation, entry or exit, has a live owner: a :class:`Mission` neither concluded nor
-    revoked of a live fleet of the environment, or a :class:`FakeMission` that is not over in the tests of positions
-    alone. ``checked`` counts the events checked."""
+    """Asserts, after every domain event but those of :data:`MOVES_NO_PALLET`, that each live pallet is at exactly one
+    position or on exactly one vehicle (``agv.pallet``), that the holder of each pallet agrees with the place that holds
+    it, that a position holds at most one pallet, and that every reservation, entry or exit, has a live owner: a
+    :class:`Mission` neither concluded nor revoked of a live fleet of the environment, or a :class:`FakeMission` that is
+    not over in the tests of positions alone. ``checked`` counts the events seen."""
 
     def __init__(self, env: Environment) -> None:
         self.env = env
@@ -49,6 +53,9 @@ class PalletInvariants:
         env.bus.subscribe(self, "*")
 
     def __call__(self, event: DomainEvent) -> None:
+        self.checked += 1
+        if event.type_name.startswith(MOVES_NO_PALLET):
+            return
         env = self.env
         located: Counter[str] = Counter()
         live = env.entities.live()
@@ -67,7 +74,6 @@ class PalletInvariants:
         assert [pallet.id for pallet in pallets] == sorted(
             (pallet.id for pallet in pallets), key=lambda text: int(text.rsplit("-", 1)[1])
         ), "creation order"
-        self.checked += 1
 
     @staticmethod
     def _position(position: Position, located: Counter[str], fleets: set[int], event: Any) -> None:

@@ -95,13 +95,19 @@ def path_to(search: LengthSearch, graph: LayoutGraph, destination: Node) -> tupl
     return None if found is None else found[0]
 
 
+def sampled(seeds: range) -> list[Any]:
+    """The seeds of a sweep over drawn graphs, with the check of the layout bundle on the first twenty only: it costs
+    more than the sweep, and the bundles are of one family."""
+    return [*seeds[:20], *(pytest.param(seed, marks=pytest.mark.unchecked_bundles) for seed in seeds[20:])]
+
+
 # --- a continued search gives the path the oracle's search gives ---------------------------------------------
 
 
 # A sweep over many worlds' graphs whose lines the other tests of this file cover: without coverage tracing
 # (`pause_coverage`, see `tests/conftest.py`), which costs five times its time on the interpreters before 3.14.
 @pytest.mark.pause_coverage
-@pytest.mark.parametrize("seed", WORLD_SEEDS)
+@pytest.mark.parametrize("seed", sampled(WORLD_SEEDS))
 def test_a_continued_search_gives_the_oracles_path_in_any_order_of_destinations(seed: int) -> None:
     """From every origin, every node is asked in a random order (each as itself and then as an equal copy), in the
     order of increasing distance (a node outside the graph last) and of decreasing distance (the nodes without a
@@ -1096,7 +1102,7 @@ def by_cost(expected: dict[Node, Route | None], nodes: list[Node]) -> tuple[list
 # A sweep over many worlds' graphs whose lines the other tests of this file cover: without coverage tracing
 # (`pause_coverage`, see `tests/conftest.py`), which costs five times its time on the interpreters before 3.14.
 @pytest.mark.pause_coverage
-@pytest.mark.parametrize("seed", TIMED_WORLD_SEEDS)
+@pytest.mark.parametrize("seed", sampled(TIMED_WORLD_SEEDS))
 def test_a_continued_search_by_time_gives_the_oracles_route_in_any_order(seed: int) -> None:
     """Six vehicle types (:data:`KINDS`), each from three origins with a heading, a load and a battery level drawn.
     Every node and a node outside the graph are asked of one router per order, the requests of all eighteen
@@ -2102,7 +2108,7 @@ def sweep_kept_costs(graph: LayoutGraph, origins: list[Node], rng: random.Random
 # A sweep over many worlds' graphs whose lines the other tests of this file cover: without coverage tracing
 # (`pause_coverage`, see `tests/conftest.py`), which costs five times its time on the interpreters before 3.14.
 @pytest.mark.pause_coverage
-@pytest.mark.parametrize("seed", WORLD_SEEDS)
+@pytest.mark.parametrize("seed", sampled(WORLD_SEEDS))
 def test_a_kept_cost_is_the_oracles_however_often_and_in_whatever_order_it_is_asked(seed: int) -> None:
     graph = world_graph(seed)
     rng = random.Random(seed)

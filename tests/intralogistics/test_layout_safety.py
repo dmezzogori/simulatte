@@ -7,6 +7,7 @@ remove the bound."""
 from __future__ import annotations
 
 import dataclasses
+import functools
 import importlib.util
 import signal
 import time
@@ -26,6 +27,13 @@ layout_safety = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(layout_safety)
 
 ONE_WORLD = ["--worlds", "1", "--first", "5", "--jobs", "1"]
+
+
+@functools.cache
+def record_of(spec, *, router, controller):
+    """The record of a run, made once: the tests that change a field of a record do not depend on what the world does
+    in its run."""
+    return random_worlds.run_world(spec, router=router, controller=controller)
 
 
 def test_clean_runs_exit_zero_and_are_counted(capsys):
@@ -106,10 +114,8 @@ def test_a_run_cut_by_the_wall_clock_limit_is_a_failure_not_a_pass(monkeypatch, 
 
 
 def test_a_violation_exits_one_and_names_its_run(monkeypatch, capsys):
-    real = random_worlds.run_world
-
     def violating(spec, **options):
-        return dataclasses.replace(real(spec, **options), violations=((1.0, "seeded", "x"),))
+        return dataclasses.replace(record_of(spec, **options), violations=((1.0, "seeded", "x"),))
 
     monkeypatch.setattr(layout_safety, "run_world", violating)
     assert layout_safety.main(ONE_WORLD) == 1
@@ -119,10 +125,9 @@ def test_a_violation_exits_one_and_names_its_run(monkeypatch, capsys):
 
 def _failing(monkeypatch, kind):
     """Every run of the script fails with `kind` at 1.0."""
-    real = random_worlds.run_world
 
     def failing(spec, **options):
-        return dataclasses.replace(real(spec, **options), failure=(kind, 1.0), quiescent=False)
+        return dataclasses.replace(record_of(spec, **options), failure=(kind, 1.0), quiescent=False)
 
     monkeypatch.setattr(layout_safety, "run_world", failing)
 

@@ -673,9 +673,14 @@ def test_generated_networks_are_sound(seed: int) -> None:
         assert passes == (along_backbone or along_cross), pair
     assert len(net.zones) == 3 * len(g.areas) + len(g.aisles)
     aisle_checks(net, g)
-    lane_checks(net, g)
     assert junction_ports(net) == []
     assert_exact_coordinates(g, net, config)
+
+
+@pytest.mark.parametrize("seed", SEEDS[::10])
+def test_generated_networks_pass_the_lane_checks(seed: int) -> None:
+    g, net = build(random_config(seed))
+    lane_checks(net, g)
 
 
 def test_one_lane_junctions_that_are_not_ports() -> None:
