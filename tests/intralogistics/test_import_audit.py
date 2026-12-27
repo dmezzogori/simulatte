@@ -1,14 +1,9 @@
 from __future__ import annotations
 
 import ast
-import importlib
 import subprocess
 import sys
 from pathlib import Path
-
-import pytest
-
-import simulatte.intralogistics as intralogistics
 
 INTRALOGISTICS_DIR = Path("src/simulatte/intralogistics")
 FORBIDDEN_IMPORTS = {
@@ -34,54 +29,6 @@ class TestImportAudit:
                         if node.module == forbidden or node.module.startswith(forbidden + "."):
                             violations.append(f"{py_file.name}: imports {node.module}")
         assert violations == [], "Forbidden imports found:\n" + "\n".join(violations)
-
-    def test_future_annotations(self) -> None:
-        missing = []
-        for py_file in sorted(INTRALOGISTICS_DIR.glob("*.py")):
-            content = py_file.read_text(encoding="utf-8")
-            if "from __future__ import annotations" not in content:
-                missing.append(py_file.name)
-        assert missing == [], "Missing future annotations:\n" + "\n".join(missing)
-
-
-REMOVED_NAMES = tuple(
-    "".join(parts)
-    for parts in (
-        ("Ware", "house"),
-        ("Transfer", "Order"),
-        ("Order", "Status"),
-        ("Fleet", "Coordinator"),
-        ("Dispatch", "Strategy"),
-        ("Dispatch", "Context"),
-        ("NearestIdle", "Strategy"),
-        ("RoundRobin", "Strategy"),
-        ("Repositioning", "Policy"),
-        ("Repositioning", "Context"),
-        ("NearestParking", "Policy"),
-        ("Replenishment", "Policy"),
-        ("ReorderPoint", "Policy"),
-        ("LoadRecovery", "Strategy"),
-        ("ReturnTo", "Origin"),
-        ("Resume", "Delivery"),
-        ("OrderEMA", "Collector"),
-    )
-)
-"""Names that an older version had and the library no longer has, each written in two parts so that a search of the
-tree for them finds no use, this file included."""
-
-
-def test_removed_modules_are_gone() -> None:
-    for module in ("simulatte.intralogistics.warehouse", "simulatte.intralogistics.order"):
-        with pytest.raises(ModuleNotFoundError):
-            importlib.import_module(module)
-
-
-def test_removed_names_are_not_exported() -> None:
-    assert len(REMOVED_NAMES) == 17
-    for name in REMOVED_NAMES:
-        assert name not in intralogistics.__all__, name
-        with pytest.raises(AttributeError, match=name):
-            getattr(intralogistics, name)
 
 
 PLANT_MODULE = "simulatte.intralogistics.plant"

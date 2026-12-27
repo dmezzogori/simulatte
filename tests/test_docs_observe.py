@@ -1,7 +1,8 @@
 """The pages of "Observe and experiment", the event catalogue and the command-line reference.
 
-Every program that a page shows with its output is run and the two are compared; the event catalogue is compared with
-the registered event types and the command-line reference with the parser's options, so that none is missing.
+The programs without a Run button are run and compared with the output their page shows; the event catalogue is
+compared with the registered event types and the command-line reference with the parser's options, so that none is
+missing.
 """
 
 from __future__ import annotations
@@ -23,30 +24,11 @@ OBSERVE = DOCS / "observe"
 
 # A `python` block, with or without a Run button, followed by the `text` block of its output.
 SHOWN = re.compile(r"```python( \{ \.run \})?\n((?:(?!```).)*?)\n```\n\n```text\n(.*?\n)```", re.DOTALL)
-RUN_BLOCK = re.compile(r"```python \{ \.run \}\n(.*?)\n```", re.DOTALL)
 
 
 def shown_blocks(page: Path) -> list[tuple[bool, str, str]]:
     """The blocks of `page` that show their output: whether it has a Run button, the code and the output."""
     return [(bool(run), code, output) for run, code, output in SHOWN.findall(page.read_text(encoding="utf-8"))]
-
-
-# Pages whose programs run in the browser: every Run block shows its output, and prints it.
-RUN_BLOCKS = {"events-and-kpis.md": 4, "kpi-reference.md": 1, "reproducibility.md": 4, "logging.md": 1}
-
-
-@pytest.mark.parametrize("name", RUN_BLOCKS)
-def test_the_run_blocks_print_the_output_they_show(name: str, capsys: pytest.CaptureFixture[str]) -> None:
-    page = OBSERVE / name
-    count = RUN_BLOCKS[name]
-    assert len(RUN_BLOCK.findall(page.read_text(encoding="utf-8"))) == count, f"{name}: expected {count} run blocks"
-    blocks = [(code, output) for run, code, output in shown_blocks(page) if run]
-    assert len(blocks) == count, f"{name}: every run block shows its output"
-    for index, (code, output) in enumerate(blocks):
-        exec(compile(code, f"{name}:block-{index + 1}", "exec"), {"__name__": "__main__"})
-        assert_same_output(
-            capsys.readouterr().out, output, f"{name}: block {index + 1} no longer prints what the page shows"
-        )
 
 
 # Pages whose complete program writes a trace: a plain block, run as a script in a directory of its own.

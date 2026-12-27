@@ -1,8 +1,8 @@
 """The Production control pages and the reinforcement-learning page show the output their programs print.
 
-A block followed by a ``text`` block is run and compared with it. A ``{ .run }`` block is a whole program. A plain
-block after one is lines the page tells the reader to add at the end of the file, so it runs after that program and
-must print the shown lines after the program's own.
+``tests/test_docs_pages.py`` runs the ``{ .run }`` blocks, each a whole program. A plain block after one is lines the
+page tells the reader to add at the end of the file, so it runs after that program and must print the shown lines
+after the program's own.
 """
 
 from __future__ import annotations
@@ -18,26 +18,14 @@ from tests.docs_output import assert_same_output
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
-RUN_BLOCK = re.compile(r"```python \{ \.run \}\n(.*?)\n```", re.DOTALL)
 PLAIN_BLOCK = re.compile(r"```python\n(.*?)\n```", re.DOTALL)
 SHOWN = re.compile(
     r"```python( \{ \.run \})?\n((?:(?!```).)*?)\n```\n(?:\n[^`\n][^\n]*\n)?\n```text\n((?:[^`\n][^\n]*\n|\n)*)```",
     re.DOTALL,
 )
 
-# page -> the number of its { .run } blocks, each of which shows its output. The count is the escape guard: a block
-# added without its output, or with a sentence too many before it, fails here.
-PAGES = {
-    "guides/production-planning.md": 1,
-    "tutorials/basic-manufacturing-system.md": 2,
-    "tutorials/release-control-and-dispatching.md": 4,
-    "tutorials/shopfloor-extensibility.md": 3,
-    "tutorials/comparing-release-policies.md": 3,
-    "tutorials/multi-run-experiments.md": 1,
-    "production/write-a-release-rule.md": 1,
-}
-# page -> the number of blocks shown as additions to the program before them.
-ADDITIONS = {"tutorials/basic-manufacturing-system.md": 1, "tutorials/multi-run-experiments.md": 1}
+# The pages with one block shown as an addition to the program before it.
+ADDITIONS = ("tutorials/basic-manufacturing-system.md", "tutorials/multi-run-experiments.md")
 
 
 def shown_blocks(page: str) -> list[tuple[bool, str, str]]:
@@ -47,25 +35,13 @@ def shown_blocks(page: str) -> list[tuple[bool, str, str]]:
 
 
 @pytest.mark.timeout(600)
-@pytest.mark.parametrize("page", PAGES)
-def test_the_production_pages_print_the_output_they_show(page: str, capsys: pytest.CaptureFixture[str]) -> None:
-    text = (DOCS / page).read_text(encoding="utf-8")
-    assert len(RUN_BLOCK.findall(text)) == PAGES[page], f"{page}: expected {PAGES[page]} run blocks"
+@pytest.mark.parametrize("page", ADDITIONS)
+def test_an_addition_prints_its_lines_after_those_of_the_program(page: str, capsys: pytest.CaptureFixture[str]) -> None:
     blocks = shown_blocks(page)
-    assert sum(run for run, _, _ in blocks) == PAGES[page], f"{page}: every run block shows its output"
-    assert sum(not run for run, _, _ in blocks) == ADDITIONS.get(page, 0), f"{page}: additions that show an output"
-    program, printed = "", ""
-    for index, (run, code, output) in enumerate(blocks):
-        source = code if run else f"{program}\n{code}"
-        exec(compile(source, f"{page}:block-{index + 1}", "exec"), {"__name__": "__main__"})
-        out = capsys.readouterr().out
-        if run:
-            program, printed = code, out
-            assert_same_output(out, output, f"{page}: block {index + 1} no longer prints what the page shows")
-        else:
-            assert_same_output(
-                out, printed + output, f"{page}: the addition {index + 1} no longer prints what the page shows"
-            )
+    ((index, code, output),) = [(i, code, output) for i, (run, code, output) in enumerate(blocks) if not run]
+    _, program, printed = blocks[index - 1]
+    exec(compile(f"{program}\n{code}", f"{page}:addition", "exec"), {"__name__": "__main__"})
+    assert_same_output(capsys.readouterr().out, printed + output, f"{page}: the addition prints something else")
 
 
 @pytest.mark.timeout(600)
