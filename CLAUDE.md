@@ -13,9 +13,9 @@ on SimPy. It needs Python 3.12 or later and `simpy>=4.1.2`. Every API is unstabl
 uv sync --dev --all-extras
 uv run --all-extras pre-commit install
 
-# Tests: serial, as CI runs them, or on every core, as the pre-commit hook does
-uv run --all-extras pytest
+# Tests: on every core, as CI and the pre-commit hook run them, or serially
 uv run --all-extras pytest -n auto
+uv run --all-extras pytest
 
 # Lint, format, types
 uv run --all-extras ruff check src tests
@@ -181,10 +181,10 @@ are built from the same model.
 Workflows are in `.github/workflows/`.
 
 - **ci.yml**
-    - `test`: CPython 3.12 to 3.15, the whole suite, serially. Lint, format, types and the lockfile check run on
-      3.14. Coverage and its floor are measured on 3.14 and 3.15 (3.14 uploads to Codecov); 3.12 and 3.13 run with
-      `--no-cov`, because the line tracer is two to three times slower there. Limit: 140 minutes; the test step
-      takes up to about 90.
+    - `test`: CPython 3.12 to 3.15, the whole suite on every core of the runner. Lint, format, types and the
+      lockfile check run on 3.14. Coverage and its floor are measured on 3.14 and 3.15 (3.14 uploads to Codecov);
+      3.12 and 3.13 run with `--no-cov`, because the line tracer is two to three times slower there. Limit: 60
+      minutes; a lane takes up to about 30.
     - `test-pypy`: PyPy 3.12 on `tests/core`, `execution`, `intralogistics` and `layout`. Limit: 120 minutes.
     - `execution-native`: macOS and Windows; the execution, statistics, experiment and Studio tests, a two-slot
       local experiment through the command line, and on Windows the check that `workers check` reports SSH workers
@@ -216,8 +216,7 @@ them, in this order, and report each result.
     - Run `publish.yml` by hand on the release branch (`gh workflow run publish.yml --ref <release-branch>`, then
       `gh run watch`). Its `build-and-test` job is not a lane of `ci.yml`: it runs the whole suite under coverage
       on the interpreter of `.python-version`, then lint, the Studio assets and the build. A manual run is the only
-      way to see it fail before the tag. Check that it ends well inside its limit of 140 minutes; the test step
-      takes 70 to 90.
+      way to see it fail before the tag. Check that it ends well inside its limit of 60 minutes.
     - `specs/` and `plans/` are removed (see below).
 2. **Merge**: with every check green on the release pull request, squash-merge it. The pull request's title and
    body become the commit on `main`. The push deploys the site through `docs.yml`: check that run.

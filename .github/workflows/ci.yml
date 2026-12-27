@@ -32,11 +32,9 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
-    # The slowest lane is test (3.14), which runs under coverage: up to 93 minutes in CI, set-up included, of which
-    # the test step is about 90. The other test lanes take 49 to 91 minutes, and one lane varies by up to 1.45 times
-    # between runs. The limit is the slowest lane times 1.45 (135 minutes), rounded up: 140 minutes. No lane uses
-    # xdist: three tests of tests/execution fail intermittently under it on 3.12 and 3.13.
-    timeout-minutes: 140
+    # The tests run on every core of the runner (`-n auto`). A lane takes up to about 30 minutes, set-up included, and
+    # one lane varies by up to 1.45 times between runs. The limit leaves twice that time.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -82,7 +80,7 @@ jobs:
       # they would measure what 3.14 measures and uploads. They run every test, without coverage.
       - name: Run tests
         run: >-
-          uv run --python ${{ matrix.python-version }} --all-extras pytest
+          uv run --python ${{ matrix.python-version }} --all-extras pytest -n auto
           ${{ contains(fromJSON('["3.12", "3.13"]'), matrix.python-version) && '--no-cov' || '' }}
 
       - name: Upload coverage to Codecov

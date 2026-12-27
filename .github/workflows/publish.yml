@@ -15,9 +15,8 @@ jobs:
   build-and-test:
     name: Build and test package
     runs-on: ubuntu-latest
-    # As test (3.14) in ci.yml: serial under coverage on CPython 3.14, up to 93 minutes, and a lane varies by up to
-    # 1.45 times between runs (135 minutes). The limit is 140 minutes.
-    timeout-minutes: 140
+    # As test (3.14) in ci.yml: under coverage on CPython 3.14, on every core of the runner.
+    timeout-minutes: 60
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -40,7 +39,7 @@ jobs:
         run: uv sync --all-groups --all-extras --frozen
 
       - name: Run tests
-        run: uv run --all-extras pytest
+        run: uv run --all-extras pytest -n auto
 
       - name: Run linting
         run: uv run --all-extras ruff check

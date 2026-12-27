@@ -79,7 +79,7 @@ gh run watch
 ```
 
 A manual run publishes nothing. Its `build-and-test` job is not a lane of `ci.yml`, and this is the only way to see
-it fail before the tag. Check that it ends well inside its limit of 140 minutes.
+it fail before the tag. Check that it ends well inside its limit of 60 minutes.
 
 ### Step 5: Merge
 

@@ -18,7 +18,7 @@ also covers building Studio and the wheel.
     ```
 
     The hooks run Ruff, `ty` and, when a Python file is staged, the whole test suite on every core
-    (`uv run --all-extras pytest -n auto`). Plain `uv run --all-extras pytest` runs it serially, as CI does, and
+    (`uv run --all-extras pytest -n auto`), as CI does. Plain `uv run --all-extras pytest` runs it serially and
     takes several times longer.
 
 4. **Open a pull request** against `main` that says what changed and why.
