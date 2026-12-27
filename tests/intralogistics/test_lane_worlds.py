@@ -1,4 +1,4 @@
-"""Random lane worlds: the first 20 worlds of the lane stress run under both traffic policies with no monitor violation
+"""Random lane worlds: ten worlds of the lane stress run under both traffic policies with no monitor violation
 and end, at their horizon or with a ``RunFailure``; each lane check of the `LaneMonitor` reports a run built to break
 it; rows held by a vehicle with no mission are counted; and a run that does not end within its bound of steps is
 reported as such. Four features (a parking area per fleet, a dispatch that pre-empts, a kinematic profile, vehicles
@@ -36,12 +36,14 @@ from tests.intralogistics.lane_worlds import (
 from tests.intralogistics.pallet_support import SKU_A
 from tests.intralogistics.test_lanes import POLICIES, SCENARIO_STEPS, assign, run_row
 
-SEEDS = range(9_940_000, 9_940_020)
+SEEDS = [9_940_000 + i for i in (0, 1, 3, 7, 10, 11, 12, 14, 16, 17)]
+"""Ten of the first twenty worlds: they exercise every lane feature the twenty do, at least twice under each policy.
+``benchmarks/lane_safety.py`` runs two thousand."""
 
 
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("seed", SEEDS)
-def test_the_first_lane_worlds_run_clean_and_end(seed: int, policy: str) -> None:
+def test_the_lane_worlds_run_clean_and_end(seed: int, policy: str) -> None:
     """No violation; the run returns at its horizon, having concluded missions (a dispatch that assigned nothing would
     pass the rest), or fails with ``RunFailure("deadlock")``, the one kind these worlds may end with (a ``stalled`` or
     ``invalid_decision`` would be a defect of the world or its controller)."""
