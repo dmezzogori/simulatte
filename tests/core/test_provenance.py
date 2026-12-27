@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import platform
 from collections.abc import Iterable
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -96,6 +97,19 @@ def test_manifest_complete_rules() -> None:
     done = run(managed)
     assert done.complete
     assert done.final is not None and done.final["opaque_sampler_owners"] == ()
+
+
+def test_the_text_unavailable_in_a_parameter_or_the_time_unit_leaves_the_manifest_complete() -> None:
+    env = Environment(seed=1, provenance=FULL, time_unit=UNAVAILABLE, parameters={"mode": UNAVAILABLE})
+    env.run(until=5)
+    assert env.manifest().complete
+
+
+@pytest.mark.parametrize("missing", ["model", "source", "inputs", "dependencies"])
+def test_one_missing_hash_makes_the_manifest_incomplete(missing: str) -> None:
+    env = Environment(seed=1, provenance=replace(FULL, **{missing: UNAVAILABLE}))
+    env.run(until=5)
+    assert not env.manifest().complete
 
 
 def test_run_stopped_by_event_is_incomplete() -> None:
