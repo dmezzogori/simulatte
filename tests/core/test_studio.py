@@ -244,7 +244,7 @@ def test_serve_lifetime(viewer, monkeypatch, capsys, no_browser, opened, tty):
 
     monkeypatch.setattr(server.uvicorn, "Server", Runner)
     server.serve(str(existing.path), no_browser=no_browser)
-    assert calls[0][1]["access_log"] is False
+    assert calls[0][1]["access_log"] is calls[0][1]["proxy_headers"] is False
     output = capsys.readouterr().out
     assert "Ctrl-C" in output
     assert ("/bootstrap?token=" in output) == (no_browser or tty)

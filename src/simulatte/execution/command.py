@@ -96,6 +96,23 @@ def _close(coordinator, code, envelope):
     return code, envelope
 
 
+def _project(args):
+    """The project of ``args.model``, a path with an optional ``:name``, and the reference to the model in it."""
+    # Split only the optional suffix after .py, preserving Windows drive letters.
+    path, separator, name = args.model.rpartition(":")
+    selected = bool(separator and path.endswith(".py"))
+    spec = discover_project(path if selected else args.model, args.project, layout=args.layout)
+    return spec, spec.model + (":" + name if selected else "")
+
+
+def _named_values(items):
+    """The name and the text of each ``NAME=VALUE``."""
+    pairs = [item.partition("=") for item in items]
+    if any(not separator for _, separator, _ in pairs):
+        raise ValueError("Parameters use NAME=VALUE")
+    return [(name, value) for name, _, value in pairs]
+
+
 def run(args):
     coordinator = key = None
     reproducing = False
@@ -122,21 +139,11 @@ def run(args):
             coordinator = Coordinator.from_store(Path(args.project or "."), args.reproduce)
             result = coordinator.reproduce(args.reproduce, timeout=args.timeout)
         else:
-            # Split only the optional suffix after .py, preserving Windows drive letters.
-            path, separator, name = args.model.rpartition(":")
-            selected = bool(separator and path.endswith(".py"))
-            spec = discover_project(path if selected else args.model, args.project, layout=args.layout)
-            reference = spec.model + (":" + name if selected else "")
+            spec, reference = _project(args)
             coordinator = Coordinator(spec, reference=reference)
             prepared = coordinator.prepare(timeout=args.timeout)
             model = next(item for item in prepared.metadata["models"] if item["name"] == prepared.metadata["selected"])
-            raw = []
-            for item in args.param:
-                name, separator, value = item.partition("=")
-                if not separator:
-                    raise ValueError("Parameters use NAME=VALUE")
-                raw.append((name, value))
-            parameters = parse_parameters(ParameterSchema.from_dict(model["parameters"]), raw)
+            parameters = parse_parameters(ParameterSchema.from_dict(model["parameters"]), _named_values(args.param))
             state = coordinator.inputs.bind(prepared)
             state = coordinator.inputs.apply(
                 state.revision,

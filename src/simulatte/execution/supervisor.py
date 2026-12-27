@@ -426,11 +426,8 @@ class Supervisor:
                 if provisioning is not None:
                     provisioning.join(5)
             try:
-                self.channel.send("bye", {})
                 self.channel.drain(0.2)
             except (OSError, TimeoutError, BufferError):
                 pass
             self.channel.close()
             thread.join(timeout=0.2)
-        if self.attempt_dir is not None:
-            self.attempt_dir.cleanup()

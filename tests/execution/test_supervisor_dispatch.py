@@ -231,7 +231,7 @@ def test_supervisor_transport_failure_cleans_child_even_when_reporting_fails(mon
             heartbeat_seen.set()
             if broken_output:
                 raise BufferError("blocked")
-        if broken_output and kind in ("error", "bye"):
+        if broken_output and kind == "error":
             raise OSError("closed")
 
     def receive(timeout):
