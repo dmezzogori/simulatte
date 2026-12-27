@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import ast
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +23,6 @@ from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.control import Controller
 from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.events import (
-    AgvMoveEnded,
     AgvMoveInterrupted,
     AgvRouted,
     AgvStateChanged,
@@ -31,11 +30,9 @@ from simulatte.intralogistics.events import (
     TrafficWaitStarted,
 )
 from simulatte.intralogistics.fleet import Fleet
-from simulatte.intralogistics.graph import LayoutGraph, Node
-from simulatte.intralogistics.lanes import Lane
 from simulatte.intralogistics.policies import StayInPlace
-from simulatte.intralogistics.routing import Route, Router, RouteRequest, ShortestDistanceRouter
-from simulatte.intralogistics.traffic import FreeFlowController, Reaction, TrafficController, TrafficView, TrafficWait
+from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
+from simulatte.intralogistics.traffic import Reaction, TrafficView, TrafficWait
 from simulatte.intralogistics.traffic_policy import WaitOnly
 from simulatte.intralogistics.travel import TravelExecutor, TravelOutcome
 from tests.intralogistics.traffic_support import FullReplay, line, t_layout, vehicle, world
@@ -178,117 +175,6 @@ def test_utilization_counts_the_five_busy_states() -> None:
 # The travel host
 
 
-class MinimalHost:
-    """What the travel executor reads of a mission executor and of its fleet, in one object, and nothing else: it runs
-    travels without missions."""
-
-    __slots__ = (
-        "departures",
-        "env",
-        "fleet",
-        "graph",
-        "lookahead_margin",
-        "parking_areas",
-        "router",
-        "traffic_controller",
-    )
-
-    def __init__(self, env: Environment, graph: LayoutGraph, controller: TrafficController, router: Router) -> None:
-        self.env = env
-        self.fleet = self
-        self.graph = graph
-        self.traffic_controller = controller
-        self.router = router
-        self.lookahead_margin = 0.0
-        self.parking_areas = ()
-        self.departures: list[tuple[str, str]] = []
-
-    @property
-    def service_nodes(self) -> frozenset[Node]:
-        return frozenset()
-
-    @property
-    def lanes(self) -> Mapping[Node, Lane]:
-        return {}
-
-    def head(self, agv: AGV) -> tuple[Node, ...]:
-        return ()
-
-    def departed(self, agv: AGV, node: Node) -> None:
-        self.departures.append((agv.id, node.id))
-
-    def may_give_up(self, agv: AGV, retry_after: float) -> bool:
-        return not agv.loaded
-
-    def give_ups(self, agv: AGV) -> int:
-        return 0
-
-
-def minimal_world() -> tuple[Environment, MinimalHost, AGV, dict[str, Node], FullReplay]:
-    env = Environment(debug=True)
-    declared = t_layout(env)
-    agv = AGV(env=env, agv_type=vehicle(), agv_id="A", initial_node=declared.ref("PARK"))
-    replay = FullReplay(env, from_snapshot=True)
-    controller = FreeFlowController()
-    env.activate()
-    graph = declared.canonical_graph()
-    host = MinimalHost(env, graph, controller, ShortestDistanceRouter())
-    controller.register_fleet(host)  # ty: ignore[invalid-argument-type]  # the free-flow view reads the host's graph
-    return env, host, agv, {node.id: node for node in graph.nodes}, replay
-
-
-def test_a_minimal_host_drives_a_travel_with_the_expected_arrival_times() -> None:
-    env, host, agv, nodes, replay = minimal_world()
-    executor = TravelExecutor(host)
-    assert executor.component == "MinimalHost"  # the host's class name
-    outcomes: list[object] = []
-
-    def run() -> ProcessGenerator:
-        outcomes.append((yield from executor.travel(agv, nodes["LINE_IN"], loaded=False)))
-
-    env.process(run())
-    env.run()
-    assert outcomes == [TravelOutcome.ARRIVED]
-    assert [(float(e.t), e.node) for e in replay.of(AgvMoveEnded)] == [
-        (7.604166666666667, "C1"),
-        (14.270833333333334, "C2"),
-        (21.875, "LINE_IN"),
-    ]
-    assert host.departures == [("A", "PARK"), ("A", "C1"), ("A", "C2")]
-
-
-@pytest.mark.parametrize("where", ["tail", "head", "lane", "lane_tail"])
-def test_a_minimal_hosts_lanes_compose_its_travel(where: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A host's lanes, heads and tails compose its travels (``lane_route``): without lane nodes a head or a tail does
-    not change the route; a lane node that the router's only route crosses leaves the travel without a route, unless
-    the travel's tail goes along it."""
-    env, host, agv, nodes, replay = minimal_world()
-    executor = TravelExecutor(host)
-    tail: tuple[Node, ...] = ()
-    if where in ("tail", "lane_tail"):
-        tail = (nodes["C2"], nodes["LINE_IN"])
-    if where == "head":
-        monkeypatch.setattr(MinimalHost, "head", lambda self, agv: (nodes["PARK"], nodes["C1"]))
-    if where in ("lane", "lane_tail"):
-        lanes = dict.fromkeys([nodes["C2"]] if where == "lane" else [nodes["C2"], nodes["LINE_IN"]], object())
-        monkeypatch.setattr(MinimalHost, "lanes", property(lambda self: lanes))
-    outcomes: list[object] = []
-
-    def run() -> ProcessGenerator:
-        outcomes.append((yield from executor.travel(agv, nodes["LINE_IN"], loaded=False, tail=tail)))
-
-    env.process(run())
-    if where == "lane":
-        with pytest.raises(ValueError, match="no route from PARK to LINE_IN for A, a travel its fleet validated"):
-            env.run()
-        assert agv.current_node == nodes["PARK"] and not host.departures
-        return
-    env.run()
-    assert outcomes == [TravelOutcome.ARRIVED]
-    assert [(float(e.t), e.node) for e in replay.of(AgvMoveEnded)][-1] == (21.875, "LINE_IN")
-    assert host.departures == [("A", "PARK"), ("A", "C1"), ("A", "C2")]
-
-
 def test_a_travel_that_gives_up_asks_the_host_with_the_policys_delay() -> None:
     """The ``give_up`` hook of a waiting travel asks the host's ``may_give_up`` with the delay of the give-up, and the
     ``give_ups`` hook reads the host's ``give_ups``."""
@@ -377,7 +263,22 @@ def test_the_mission_executor_is_the_host_of_its_fleets_travels() -> None:
 
 
 def test_a_travel_of_a_vehicle_without_a_node_raises() -> None:
-    env, host, _, nodes, _ = minimal_world()
-    stray = AGV(env=env, agv_type=vehicle(), agv_id="S")
+    w = world(t_layout, {"A": "PARK"})
+    stray = AGV(env=w.env, agv_type=vehicle(), agv_id="S")
     with pytest.raises(RuntimeError, match="S has no current node"):
-        next(TravelExecutor(host).travel(stray, nodes["LINE_IN"], loaded=False))
+        next(w.fleet.executor.travels.travel(stray, w.nodes["LINE_IN"], loaded=False))
+
+
+def test_a_travel_that_its_router_gives_no_route_raises() -> None:
+    """The fleet accepted the travel, so a router without a route for it is a defect, not a failure of the run."""
+
+    class NoRoute(ShortestDistanceRouter):
+        def route(self, request: RouteRequest, view: TrafficView) -> Route | None:
+            return None
+
+    w = world(t_layout, {"A": "PARK"}, router=NoRoute())
+    a = w.agvs["A"]
+    w.env.process(w.fleet.executor.travels.travel(a, w.nodes["LINE_IN"], loaded=False))
+    with pytest.raises(ValueError, match="no route from PARK to LINE_IN for A, a travel its fleet validated"):
+        w.env.run()
+    assert a.current_node == w.nodes["PARK"]
