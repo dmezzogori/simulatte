@@ -7,7 +7,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECKER_PATH = ROOT / "scripts" / "check_docs_internal.py"
-LOWER = "lower the ceilings with `uv run python scripts/check_docs_internal.py --update`"
 
 
 def _checker_module():
@@ -46,34 +45,6 @@ def test_long_paragraphs_count_prose_only() -> None:
     assert _checker_module().long_paragraphs(text, limit=10) == [(3, 14)]
 
 
-def test_ceilings_are_only_lowered() -> None:
-    lowered = _checker_module().lowered({"a.md": 2, "b.md": 9, "new.md": 4}, {"a.md": 5, "b.md": 3, "c.md": 1})
-    assert lowered == {"a.md": 2, "b.md": 3}
-
-
-def test_pages_stay_under_their_ceilings() -> None:
-    checker = _checker_module()
-    problems = checker.over(checker.docs_counts(), checker.load()["docs"])
+def test_pages_and_docstrings_have_no_internal_reference_and_no_long_paragraph() -> None:
+    problems = _checker_module().problems()
     assert not problems, "\n".join(problems)
-
-
-def test_docstrings_stay_under_their_ceilings() -> None:
-    checker = _checker_module()
-    problems = checker.over(checker.docstring_counts(), checker.load()["docstrings"])
-    assert not problems, "\n".join(problems)
-
-
-def test_ceilings_are_the_present_counts() -> None:
-    checker = _checker_module()
-    data = checker.load()
-    assert checker.lowered(checker.docs_counts(), data["docs"]) == data["docs"], LOWER
-    assert checker.lowered(checker.docstring_counts(), data["docstrings"]) == data["docstrings"], LOWER
-
-
-def test_migrated_pages_have_no_reference_and_no_long_paragraph() -> None:
-    checker = _checker_module()
-    data = checker.load()
-    for page in data["migrated"]:
-        assert page not in data["docs"], f"{page} is migrated and still has a ceiling"
-        long = checker.long_paragraphs((checker.DOCS / page).read_text(encoding="utf-8"))
-        assert not long, f"{page}: paragraphs over {checker.PARAGRAPH_WORD_LIMIT} words at {long}"

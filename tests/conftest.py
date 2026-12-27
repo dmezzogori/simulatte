@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import os
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -10,6 +11,8 @@ from pathlib import Path
 import pytest
 
 from simulatte.environment import Environment
+
+os.environ.setdefault("MPLBACKEND", "Agg")  # A program that shows a plot opens no window and does not wait.
 
 
 def pytest_configure(config: pytest.Config) -> None:

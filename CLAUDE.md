@@ -258,9 +258,9 @@ messages, benchmarks, CI files and the site:
 - Names that are part of behaviour stay: values a test or a user's code compares, option values, fixture file
   names, and what a trace or a store records.
 
-`scripts/check_docs_internal.py` counts the shapes it can tell from ordinary names, under `docs/` and in the
-docstrings of `src/simulatte`; `tests/test_docs_internal.py` holds the counts under the ceilings of
-`tests/docs_internal_ceilings.json`. The check is a floor: it does not see a bare "the design" or a seed list.
+`scripts/check_docs_internal.py` finds the shapes it can tell from ordinary names, under `docs/` and in the
+docstrings of `src/simulatte`; `tests/test_docs_internal.py` fails on any. The check is a floor: it does not see a
+bare "the design" or a seed list.
 
 ## Documentation
 
@@ -273,11 +273,11 @@ Before any work under `docs/`, on the docstring of a public name or on the READM
 load the `simulatte-docs` skill (`.claude/skills/simulatte-docs/SKILL.md`) and follow it. It holds the reader, the
 page types, what never goes on the site, the site map and the checks.
 
-The pages are held by tests: `tests/test_docs_run_blocks.py`, `test_docs_production.py`, `test_docs_observe.py`,
-`test_docs_links.py` and `test_docs_internal.py`, with `tests/layout/test_acceptance.py` and
-`tests/intralogistics/plant/test_guide.py`. They run the `{ .run }` blocks, compare shown output with real output
-and embedded scripts with their files in `examples/`. A script under `examples/` that a page shows is part of the
-site.
+The pages are held by tests: `tests/test_docs_pages.py` runs every `{ .run }` block and compares its output with the
+one shown; `test_docs_run_blocks.py`, `test_docs_production.py`, `test_docs_observe.py` and
+`tests/intralogistics/plant/test_guide.py` run the other programs and compare embedded scripts with their files in
+`examples/`; `test_docs_links.py` and `test_docs_internal.py` check links and wording. A script under `examples/`
+that a page shows is part of the site.
 
 The two skills under `skills/` are installed by users and follow the same rules as the site. When a feature they
 describe changes, change them with it.

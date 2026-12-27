@@ -96,12 +96,11 @@ rule with at most one figure and name the script under `benchmarks/` that reprod
 ## Code examples
 
 - A block that claims to run is run before you commit. A complete program is a `{ .run }` block when it runs under
-  Pyodide and stays under `tests/test_docs_run_blocks.py`; a script in `examples/` that a page shows is embedded
-  whole and compared by that test.
+  Pyodide; a script in `examples/` that a page shows is embedded whole and compared by
+  `tests/test_docs_run_blocks.py`.
 - An example is the smallest program that shows its point, has a seed, and prints something. Show the output in
-  a `text` block straight after the code, copied from a real run. Where the output is deterministic, a test in
-  `tests/test_docs_run_blocks.py` compares the block with what the program prints (see the tests of the home page
-  and the quickstart); a figure that can differ in its last digit across platforms is printed rounded.
+  a `text` block straight after the code, copied from a real run. `tests/test_docs_pages.py` compares it with what
+  the program prints; a figure that can differ in its last digit across platforms is printed rounded.
 - A block that cannot run in the browser (it writes a file, starts a thread) is a plain block, followed by one
   sentence that says it has no Run button and why. That sentence is the only caveat of its kind the page needs.
 - A page shows a few examples, not a script library. A long script goes in `examples/` and gets a page of its own.
@@ -167,12 +166,11 @@ for a design goes in a comment beside the code, in plain words, not in the docst
 
 ## Tests of the pages
 
-Each section's pages are held by tests: `tests/test_docs_run_blocks.py` (entry pages, intralogistics, plant),
-`tests/test_docs_production.py`, `tests/test_docs_observe.py`, `tests/layout/test_acceptance.py` (the layout
-examples), `tests/intralogistics/plant/test_guide.py` (the plant how-tos' projects). They run every `{ .run }`
-block and compare it with the output shown, run the plain programs as scripts, and compare embedded scripts with
-their files. A new page with a program is added to its section's table there; a page that moves takes its tests
-with it. The event catalogue and the command-line page are compared with the code by `tests/test_docs_observe.py`.
+`tests/test_docs_pages.py` finds every `{ .run }` block, runs it and compares it with the output shown: a new page
+needs no entry there. The plain programs and the embedded scripts have tests of their own in
+`tests/test_docs_run_blocks.py` (entry pages, intralogistics, plant), `tests/test_docs_production.py`,
+`tests/test_docs_observe.py` and `tests/intralogistics/plant/test_guide.py` (the plant how-tos' projects): a page
+that gains one gets a test, and a page that moves takes its tests with it. The event catalogue and the command-line page are compared with the code by `tests/test_docs_observe.py`.
 
 ## Moving and splitting pages
 
@@ -208,16 +206,9 @@ option value, the file name of a fixture, and anything a trace or a store record
 
 ## The checks
 
-Counts of internal references are held under ceilings in `tests/docs_internal_ceilings.json`: one per page under
-`docs/`, and one per package (directory) for the docstrings under `src/simulatte`. A page or package that is not
-listed has a ceiling of 0, so a new page starts clean. The ceilings only go down. The upgrading note is the one page not counted: it maps old values to new ones, so it shows the old.
-
-A new page is added to `"migrated"` in that file (redirect stubs too), keeping the list sorted: it then has no
-ceiling and no paragraph over the limit. After removing references, lower the ceilings:
-
-```bash
-uv run python scripts/check_docs_internal.py --update
-```
+`scripts/check_docs_internal.py` lists the internal references under `docs/` and in the docstrings under
+`src/simulatte`, and the paragraphs over the limit; `tests/test_docs_internal.py` fails on any. The upgrading note is
+the one page whose references are not counted: it maps old values to new ones, so it shows the old.
 
 Before you report:
 
@@ -225,7 +216,7 @@ Before you report:
 uv run --all-extras ruff format --check
 uv run --all-extras zensical build
 uv run --all-extras python scripts/check_docs_links.py
-uv run --all-extras pytest tests/test_docs_links.py tests/test_docs_internal.py tests/test_docs_run_blocks.py --no-cov
+uv run --all-extras pytest tests/test_docs_links.py tests/test_docs_internal.py tests/test_docs_pages.py tests/test_docs_run_blocks.py --no-cov
 ```
 
 Then open your pages in the built site (`uv run --all-extras zensical serve`) and look at them: admonitions,

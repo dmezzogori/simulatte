@@ -1,21 +1,16 @@
 # scripts/check_docs_internal.py
-"""Count internal references in the site's sources and docstrings, and long paragraphs in migrated pages.
+"""Find internal references in the site's sources and docstrings, and long paragraphs in its pages.
 
 An internal reference is a code of the development files (a scenario, rule, decision or work-item id, a section
-sign) or a path into ``specs/`` or ``plans/``. A reader of the site cannot follow one. The counts are held under
-ceilings in ``tests/docs_internal_ceilings.json``: one per page under ``docs/``, one per package for the docstrings
-under ``src/simulatte``. A page or package that is not listed has a ceiling of 0.
+sign) or a path into ``specs/`` or ``plans/``. A reader of the site cannot follow one, so no page under ``docs/`` and
+no docstring under ``src/simulatte`` may hold any.
 
-    uv run python scripts/check_docs_internal.py            # report what is over its ceiling
-    uv run python scripts/check_docs_internal.py --update   # lower the ceilings to the present counts
-
-``--update`` only lowers: it never adds an entry or raises one, and it removes an entry that reaches 0.
+    uv run python scripts/check_docs_internal.py
 """
 
 from __future__ import annotations
 
 import ast
-import json
 import re
 import sys
 from pathlib import Path
@@ -23,9 +18,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 SRC = ROOT / "src" / "simulatte"
-CEILINGS = ROOT / "tests" / "docs_internal_ceilings.json"
 
-# The most words a paragraph of a migrated page may have.
+# The most words a paragraph of a page may have.
 PARAGRAPH_WORD_LIMIT = 120
 
 _START = r"(?<![A-Za-z0-9_])"
@@ -86,41 +80,6 @@ def docstrings(source: str) -> list[str]:
 NOT_COUNTED = {"development/upgrading.md"}
 
 
-def docs_counts() -> dict[str, int]:
-    """The count of each page under ``docs/`` that has any, by its path from ``docs/``."""
-    counts = {
-        p.relative_to(DOCS).as_posix(): count(p.read_text(encoding="utf-8"))
-        for p in DOCS.rglob("*.md")
-        if p.relative_to(DOCS).as_posix() not in NOT_COUNTED
-    }
-    return {page: n for page, n in sorted(counts.items()) if n}
-
-
-def docstring_counts() -> dict[str, int]:
-    """The count of each package under ``src/simulatte`` that has any, by its path from ``src/``."""
-    counts: dict[str, int] = {}
-    for path in SRC.rglob("*.py"):
-        package = path.parent.relative_to(SRC.parent).as_posix()
-        n = sum(count(d) for d in docstrings(path.read_text(encoding="utf-8")))
-        counts[package] = counts.get(package, 0) + n
-    return {package: n for package, n in sorted(counts.items()) if n}
-
-
-def over(counts: dict[str, int], ceilings: dict[str, int]) -> list[str]:
-    """One line for each entry of `counts` above its ceiling (0 when it has none)."""
-    return [
-        f"{name}: {n} internal references, ceiling {ceilings.get(name, 0)}"
-        for name, n in counts.items()
-        if n > ceilings.get(name, 0)
-    ]
-
-
-def lowered(counts: dict[str, int], ceilings: dict[str, int]) -> dict[str, int]:
-    """`ceilings` with each entry lowered to its count; an entry at 0 is dropped and none is added or raised."""
-    result = {name: min(ceiling, counts.get(name, 0)) for name, ceiling in ceilings.items()}
-    return {name: ceiling for name, ceiling in sorted(result.items()) if ceiling}
-
-
 def long_paragraphs(text: str, limit: int = PARAGRAPH_WORD_LIMIT) -> list[tuple[int, int]]:
     """The (line, words) of each paragraph of a Markdown `text` with more than `limit` words.
 
@@ -154,27 +113,21 @@ def long_paragraphs(text: str, limit: int = PARAGRAPH_WORD_LIMIT) -> list[tuple[
     return found
 
 
-def load() -> dict:
-    return json.loads(CEILINGS.read_text(encoding="utf-8"))
-
-
-def main(argv: list[str]) -> int:
-    data = load()
-    docs, strings = docs_counts(), docstring_counts()
-    problems = over(docs, data["docs"]) + over(strings, data["docstrings"])
-    for page in data["migrated"]:
-        text = (DOCS / page).read_text(encoding="utf-8")
-        problems += [f"{page}:{line}: paragraph of {n} words" for line, n in long_paragraphs(text)]
-    if problems:
-        print("\n".join(problems))
-        return 1
-    if "--update" in argv:
-        data["docs"] = lowered(docs, data["docs"])
-        data["docstrings"] = lowered(strings, data["docstrings"])
-        CEILINGS.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    print(f"OK: {sum(docs.values())} internal references under docs/, {sum(strings.values())} in docstrings.")
-    return 0
+def problems() -> list[str]:
+    """One line for each page or module with internal references, and for each paragraph over the limit."""
+    found: list[str] = []
+    for path in sorted(DOCS.rglob("*.md")):
+        page, text = path.relative_to(DOCS).as_posix(), path.read_text(encoding="utf-8")
+        if page not in NOT_COUNTED and (n := count(text)):
+            found.append(f"{page}: {n} internal references")
+        found += [f"{page}:{line}: paragraph of {words} words" for line, words in long_paragraphs(text)]
+    for path in sorted(SRC.rglob("*.py")):
+        if n := sum(count(d) for d in docstrings(path.read_text(encoding="utf-8"))):
+            found.append(f"{path.relative_to(SRC.parent).as_posix()}: {n} internal references in docstrings")
+    return found
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    lines = problems()
+    print("\n".join(lines) or "OK: no internal reference and no long paragraph.")
+    sys.exit(bool(lines))

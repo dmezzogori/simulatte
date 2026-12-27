@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -42,16 +41,6 @@ def test_run_blocks_match_example_files() -> None:
 def test_pairs_cover_all_gallery_scripts() -> None:
     scripts = sorted(p.name for p in EXAMPLES.glob("gallery_*.py"))
     assert sorted(PAIRS.values()) == scripts
-
-
-GALLERY_OUTPUT = re.compile(r"## Output\n\n```text\n(.*?\n)```", re.DOTALL)
-
-
-@pytest.mark.parametrize("doc_name", PAIRS)
-def test_the_gallery_pages_show_the_output_of_their_scripts(doc_name: str, capsys: pytest.CaptureFixture[str]) -> None:
-    (shown,) = GALLERY_OUTPUT.findall((DOCS / doc_name).read_text(encoding="utf-8"))
-    runpy.run_path(str(EXAMPLES / PAIRS[doc_name]), run_name="__main__")
-    assert_same_output(capsys.readouterr().out, shown, f"{doc_name} no longer shows what {PAIRS[doc_name]} prints")
 
 
 # The plant overview's first plant is `examples/plant_mini.py`, written as a plain `python` block: the script records a
@@ -206,66 +195,17 @@ def test_the_realistic_plant_prints_the_sizers_warnings_in_full(capsys: pytest.C
     assert "the nominal utilisation of" in line and line.endswith("the configuration is not changed")
 
 
-# The entry path: the home page and the Quickstart. Every block that prints is followed by a `text` block with its
-# output, and the two are compared, so the pages cannot show an output that the code no longer gives.
+# tests/test_docs_pages.py runs the blocks with a Run button. The programs below have none, because they write a file.
 HOME = ROOT / "docs" / "index.md"
 QUICKSTART = ROOT / "docs" / "introduction" / "quickstart.md"
 SHOWN = re.compile(
     r"```python( \{ \.run \})?\n((?:(?!```).)*?)\n```\n(?:\n[^`\n][^\n]*\n)?\n```text\n(.*?\n)```", re.DOTALL
 )
-ENTRY_RUN_BLOCKS = {HOME: 1, QUICKSTART: 3}
 
 
 def shown_blocks(page: Path) -> list[tuple[bool, str, str]]:
     """The blocks of `page` that show their output: whether it has a Run button, the code and the output."""
     return [(bool(run), code, output) for run, code, output in SHOWN.findall(page.read_text(encoding="utf-8"))]
-
-
-@pytest.mark.parametrize("page", ENTRY_RUN_BLOCKS, ids=lambda page: page.name)
-def test_the_entry_pages_run_blocks_print_the_output_they_show(page: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    count = ENTRY_RUN_BLOCKS[page]
-    assert len(RUN_BLOCK.findall(page.read_text(encoding="utf-8"))) == count, (
-        f"{page.name}: expected {count} run blocks"
-    )
-    blocks = [(code, output) for run, code, output in shown_blocks(page) if run]
-    assert len(blocks) == count, f"{page.name}: every run block shows its output"
-    for index, (code, output) in enumerate(blocks):
-        exec(compile(code, f"{page.name}:block-{index + 1}", "exec"), {"__name__": "__main__"})
-        assert_same_output(
-            capsys.readouterr().out, output, f"{page.name}: block {index + 1} no longer prints what the page shows"
-        )
-
-
-# The intralogistics explanation, how-to and reference pages: every block that shows its output prints it, with a Run
-# button or without one, and every run block shows its output. The counts are the escape guard.
-INTRALOGISTICS = ROOT / "docs" / "intralogistics"
-INTRALOGISTICS_REFERENCE_RUN_BLOCKS = {
-    "explanation/decision-round.md": 1,
-    "explanation/layouts.md": 1,
-    "explanation/pallets-holders-missions.md": 1,
-    "explanation/traffic.md": 1,
-    "how-to/declare-a-network.md": 4,
-    "reference/decisions-and-rules.md": 1,
-    "reference/fleet-and-missions.md": 3,
-    "reference/holders.md": 1,
-    "reference/layout-files.md": 3,
-    "reference/network-declarations.md": 1,
-}
-
-
-@pytest.mark.parametrize("name", INTRALOGISTICS_REFERENCE_RUN_BLOCKS)
-def test_the_intralogistics_reference_blocks_print_the_output_they_show(
-    name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    page = INTRALOGISTICS / name
-    count = INTRALOGISTICS_REFERENCE_RUN_BLOCKS[name]
-    assert len(RUN_BLOCK.findall(page.read_text(encoding="utf-8"))) == count, f"{name}: expected {count} run blocks"
-    blocks = shown_blocks(page)
-    assert sum(run for run, _, _ in blocks) == count, f"{name}: every run block shows its output"
-    for index, (_, code, output) in enumerate(blocks):
-        exec(compile(code, f"{name}:block-{index + 1}", "exec"), {"__name__": "__main__"})
-        assert capsys.readouterr().out == output, f"{name}: block {index + 1} no longer prints what the page shows"
 
 
 def test_the_quickstarts_recording_step_runs_and_writes_its_trace(tmp_path: Path) -> None:
@@ -290,8 +230,7 @@ def test_the_citations_give_the_version_of_the_release() -> None:
         assert re.findall(r"version = \{([^}]+)\}", page.read_text(encoding="utf-8")) == [version], page.name
 
 
-# The plant's example pages that run in the browser: each has one { .run } block, equal to its script. The script of
-# the first prints nothing that depends on a draw, so its page's output is compared too.
+# The plant's example pages that run in the browser: each has one { .run } block, equal to its script.
 PLANT_EXAMPLES = {
     "plant-warehouse.md": "plant_warehouse.py",
     "plant-reference.md": "plant_reference.py",
@@ -305,37 +244,6 @@ def test_the_plant_example_pages_show_their_scripts(page: str) -> None:
     assert len(blocks) == 1, f"{page}: expected one run block, found {len(blocks)}"
     script = (EXAMPLES / PLANT_EXAMPLES[page]).read_text(encoding="utf-8")
     assert blocks[0].strip("\n") == script.strip("\n"), f"{page}: the block has drifted from {PLANT_EXAMPLES[page]}"
-
-
-def test_the_plant_warehouse_example_page_shows_the_scripts_output() -> None:
-    page = (PLANT / "examples" / "plant-warehouse.md").read_text(encoding="utf-8")
-    done = subprocess.run(
-        [sys.executable, str(EXAMPLES / "plant_warehouse.py")], capture_output=True, text=True, check=True, timeout=300
-    )
-    assert f"```text\n{done.stdout}```" in page, "the page shows the output of the script"
-
-
-# The plant tutorial and the plant how-tos: every { .run } block is a complete program followed by the output it
-# prints, and the two are compared, as for the entry pages. The counts are the escape guard.
-PLANT_RUN_BLOCKS = {
-    PLANT / "tutorial.md": 4,
-    PLANT / "how-to" / "write-a-decision-slot.md": 1,
-    PLANT / "how-to" / "size-a-plant.md": 1,
-    PLANT / "how-to" / "batteries-and-charging.md": 1,
-    PLANT / "how-to" / "detect-a-standstill.md": 1,
-}
-
-
-@pytest.mark.timeout(300)
-@pytest.mark.parametrize("page", PLANT_RUN_BLOCKS, ids=lambda page: page.name)
-def test_the_plant_pages_run_blocks_print_the_output_they_show(page: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    count = PLANT_RUN_BLOCKS[page]
-    assert len(RUN_BLOCK.findall(page.read_text(encoding="utf-8"))) == count, f"{page.name}: expected {count} blocks"
-    blocks = [(code, output) for run, code, output in shown_blocks(page) if run]
-    assert len(blocks) == count, f"{page.name}: every run block shows its output"
-    for index, (code, output) in enumerate(blocks):
-        exec(compile(code, f"{page.name}:block-{index + 1}", "exec"), {"__name__": "__main__"})
-        assert capsys.readouterr().out == output, f"{page.name}: block {index + 1} no longer prints what the page shows"
 
 
 def test_the_plant_tutorials_added_lines_are_lines_of_the_program_that_follows() -> None:
@@ -424,86 +332,7 @@ def test_the_plant_tutorials_experiment_runs_and_separates_the_two_policies(tmp_
     assert orders.state == "degenerate" and orders.mean == 0
 
 
-# The plant's reference pages: every { .run } block executes and prints what the `text` block after it shows. The
-# outputs hold no draw that a platform can move in the digits printed. The counts are the escape guard.
-PLANT_REFERENCE = ROOT / "docs" / "plant" / "reference"
-PLANT_REFERENCE_BLOCKS = {
-    "configuration.md": 1,
-    "sizing.md": 1,
-    "geometry.md": 1,
-    "view.md": 1,
-    "policies.md": 1,
-    "profiles.md": 1,
-    "demand.md": 2,
-    "failures.md": 1,
-    "recorded-state.md": 1,
-}
-RUN_BLOCK_WITH_OUTPUT = re.compile(r"```python \{ \.run \}\n(.*?)\n```\n\n```text\n(.*?)\n```", re.DOTALL)
-
-
-@pytest.mark.parametrize("name", sorted(PLANT_REFERENCE_BLOCKS))
-def test_the_run_blocks_of_the_plant_reference_print_what_the_page_shows(
-    name: str, capsys: pytest.CaptureFixture[str]
-) -> None:
-    page = (PLANT_REFERENCE / name).read_text(encoding="utf-8")
-    assert len(RUN_BLOCK.findall(page)) == PLANT_REFERENCE_BLOCKS[name], f"{name}: the number of run blocks changed"
-    blocks = RUN_BLOCK_WITH_OUTPUT.findall(page)
-    assert len(blocks) == PLANT_REFERENCE_BLOCKS[name], f"{name}: a run block has no `text` block after it"
-    for index, (block, shown) in enumerate(blocks):
-        exec(compile(block, f"{name}:block-{index + 1}", "exec"), {"__name__": "__main__"})
-        assert capsys.readouterr().out.rstrip("\n") == shown, f"{name}: block {index + 1} prints something else"
-
-
-def test_no_other_plant_reference_page_has_a_run_block() -> None:
-    for page in sorted(PLANT_REFERENCE.glob("*.md")):
-        if page.name not in PLANT_REFERENCE_BLOCKS:
-            assert not RUN_BLOCK.findall(page.read_text(encoding="utf-8")), f"{page.name}: add it to the table"
-
-
-# The intralogistics overview, tutorial and how-tos. A block that prints is followed by a `text` block with its output,
-# and the two are compared. The count of each page is its blocks with a Run button; a page's blocks without one write
-# a file, so they run as scripts in a directory of their own.
 INTRALOGISTICS = ROOT / "docs" / "intralogistics"
-INTRALOGISTICS_RUN_BLOCKS = {
-    "index.md": 1,
-    "tutorial/network-and-buffers.md": 1,
-    "tutorial/fleet-and-dispatch.md": 1,
-    "tutorial/parking-and-rest.md": 1,
-    "tutorial/your-own-dispatch-slot.md": 1,
-    "tutorial/charging.md": 1,
-    "tutorial/traffic-control.md": 1,
-    "tutorial/kpis-and-recording.md": 0,
-    "how-to/write-a-decision-slot.md": 1,
-    "how-to/add-charging.md": 1,
-    "how-to/enable-traffic-control.md": 1,
-    "how-to/choose-a-router.md": 1,
-    "how-to/read-fleet-and-traffic-kpis.md": 1,
-    "how-to/diagnose-a-run-failure.md": 1,
-    "how-to/use-the-holders.md": 1,
-}
-
-
-@pytest.mark.parametrize("name", INTRALOGISTICS_RUN_BLOCKS)
-def test_the_intralogistics_pages_blocks_print_the_output_they_show(
-    name: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    page = INTRALOGISTICS / name
-    count = INTRALOGISTICS_RUN_BLOCKS[name]
-    assert len(RUN_BLOCK.findall(page.read_text(encoding="utf-8"))) == count, f"{name}: expected {count} run blocks"
-    shown = shown_blocks(page)
-    assert len([code for run, code, _ in shown if run]) == count, f"{name}: every run block shows its output"
-    assert shown, f"{name}: no block shows its output"
-    for index, (run, code, output) in enumerate(shown):
-        if run:
-            exec(compile(code, f"{name}:block-{index + 1}", "exec"), {"__name__": "__main__"})
-            printed = capsys.readouterr().out
-        else:
-            (tmp_path / "program.py").write_text(code + "\n", encoding="utf-8")
-            done = subprocess.run(
-                [sys.executable, "program.py"], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=300
-            )
-            printed = done.stdout
-        assert printed == output, f"{name}: block {index + 1} no longer prints what the page shows"
 
 
 def test_the_tutorials_run_without_a_charging_slot_fails_as_the_page_shows(capsys: pytest.CaptureFixture[str]) -> None:
@@ -521,17 +350,29 @@ def test_the_tutorials_run_without_a_charging_slot_fails_as_the_page_shows(capsy
 def test_the_tutorials_last_step_records_a_trace_that_verifies(tmp_path: Path) -> None:
     from simulatte.trace import Trace
 
-    ((run, code, _),) = shown_blocks(INTRALOGISTICS / "tutorial" / "kpis-and-recording.md")
+    ((run, code, output),) = shown_blocks(INTRALOGISTICS / "tutorial" / "kpis-and-recording.md")
     assert not run and 'TraceRecorder(env, "agv.simtrace")' in code
     (tmp_path / "agv.py").write_text(code + "\n", encoding="utf-8")
-    subprocess.run([sys.executable, "agv.py"], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=300)
+    done = subprocess.run(
+        [sys.executable, "agv.py"], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=300
+    )
+    assert_same_output(done.stdout, output, "the page shows the script's output")
     recorded = Trace.open(tmp_path / "agv.simtrace")
     recorded.check()
     assert recorded.verify()
 
 
-# The intralogistics example pages: each embeds its script whole in its one { .run } block and shows what the script
-# prints. A script that plots is run with `main(plot=False)`.
+def test_the_layout_files_page_saves_and_loads_a_bundle(capsys: pytest.CaptureFixture[str]) -> None:
+    ((code, output),) = [
+        (code, output)
+        for run, code, output in shown_blocks(INTRALOGISTICS / "reference" / "layout-files.md")
+        if not run
+    ]
+    exec(compile(code, "layout-files.md:without-a-run-button", "exec"), {"__name__": "__main__"})
+    assert_same_output(capsys.readouterr().out, output, "the page shows the program's output")
+
+
+# The intralogistics example pages: each embeds its script whole in its one { .run } block.
 INTRALOGISTICS_EXAMPLES = {
     "simple.md": "intralogistics_simple.py",
     "intermediate.md": "intralogistics_intermediate.py",
@@ -542,17 +383,10 @@ INTRALOGISTICS_EXAMPLES = {
 
 
 @pytest.mark.parametrize("name", INTRALOGISTICS_EXAMPLES)
-def test_the_intralogistics_example_pages_embed_their_script_and_show_its_output(
-    name: str, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_the_intralogistics_example_pages_embed_their_script(name: str) -> None:
     page = (INTRALOGISTICS / "examples" / name).read_text(encoding="utf-8")
     script = (EXAMPLES / INTRALOGISTICS_EXAMPLES[name]).read_text(encoding="utf-8")
     (block,) = RUN_BLOCK.findall(page)
     assert block.strip("\n") == script.strip("\n"), (
         f"{name}: the block has drifted from {INTRALOGISTICS_EXAMPLES[name]}"
     )
-    # The block is the script, so the script's file is run: its dataclasses need a module that `runpy` registers.
-    main = runpy.run_path(str(EXAMPLES / INTRALOGISTICS_EXAMPLES[name]))["main"]
-    main(plot=False) if "plot: bool" in block else main()
-    printed = capsys.readouterr().out
-    assert f"## The output\n\n```text\n{printed}```" in page, f"{name}: the page does not show what the script prints"
