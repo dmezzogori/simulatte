@@ -406,9 +406,12 @@ def test_the_view_is_the_plants() -> None:
     assert view.level_height(plant.racks[0].slot(0, 0, "right", 1)) == 1.7
     with pytest.raises(ValueError, match="not a slot"):
         view.level_height(plant.areas[0].position(0, 0))
+    shared = plant_with(sr03a_config().replace("run.seed", SEED + 6))
     with pytest.raises(ValueError, match="role"):
         view.fleet_of("D")  # type: ignore[arg-type]
-    shared = plant_with(sr03a_config().replace("run.seed", SEED + 6))
+    for owner in (shared, shared.coordinator.view):
+        with pytest.raises(ValueError, match="role"):  # the key of the shared fleet, not a role
+            owner.fleet_of("AB")  # type: ignore[arg-type]
     assert shared.coordinator.fleet_of("A") is shared.coordinator.fleet_of("B") is shared.fleets["AB"]
 
 
