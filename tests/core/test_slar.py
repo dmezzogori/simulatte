@@ -182,38 +182,32 @@ def test_slar_negative_pst_release() -> None:
     assert urgent_job not in list(psp.jobs)
 
 
-def test_slar_no_release_when_urgent_job_in_queue() -> None:
-    """Covers the branch where the queued mix contains at least one urgent job.
+@pytest.mark.parametrize("policy", [Slar, partial(SlarLimit, wl_norm=10.0)], ids=["slar", "slar_limit"])
+def test_no_release_when_urgent_job_in_queue(policy: Callable[..., Slar]) -> None:
+    """An urgent job of the pool stays there while an urgent job is queued.
 
-    When a queued job is already urgent and the queue length is >= 2, SLAR
-    skips both the urgent-in-PSP branch (priority will dispatch the queued
-    urgent next) and the drain-safety-net branch. No release happens.
+    The priority rule dispatches the queued one next, so no insertion is needed; with two jobs in the queue the
+    drain-safety-net does not release either.
     """
     env = Environment()
     sf = ShopFloor(env=env)
     server = Server(env=env, capacity=1, shopfloor=sf)
     psp = PreShopPool(env=env, shopfloor=sf)
-    Slar(shopfloor=sf, psp=psp, router=Mock(), allowance_factor=2)
+    policy(shopfloor=sf, psp=psp, router=Mock(), allowance_factor=2)
 
-    # Processing job, slow, non-urgent due date
-    job_proc = ProductionJob(env=env, sku="A", servers=[server], processing_times=[2.0], due_date=1000.0)
-    # Two queued jobs: one urgent (past due), one non-urgent
-    job_urgent_q = ProductionJob(env=env, sku="A", servers=[server], processing_times=[1.0], due_date=-10.0)
-    job_normal_q = ProductionJob(env=env, sku="A", servers=[server], processing_times=[1.0], due_date=1000.0)
-    sf.add(job_proc)
-    sf.add(job_urgent_q)
-    sf.add(job_normal_q)
+    # A slow job in process, then an urgent (past due) and a non-urgent job in the queue.
+    for processing_time, due_date in ((2.0, 1000.0), (1.0, -10.0), (1.0, 1000.0)):
+        sf.add(ProductionJob(env=env, sku="A", servers=[server], processing_times=[processing_time], due_date=due_date))
 
     # Advance env so server is busy when psp.add fires on_arrival(starvation_avoidance).
     env.run(until=0.01)
 
-    # PSP candidate (non-urgent) that would be picked if any SLAR branch triggered
-    psp_candidate = ProductionJob(env=env, sku="A", servers=[server], processing_times=[1.0], due_date=1000.0)
+    # An urgent PSP candidate, which the urgent insertion would release.
+    psp_candidate = ProductionJob(env=env, sku="A", servers=[server], processing_times=[0.5], due_date=-5.0)
     psp.add(psp_candidate)
 
-    # Run past completion of job_proc at t=2. Queue at trigger moment has 2 jobs,
-    # one urgent -> urgent-insertion skipped, drain-safety-net skipped (len != 1).
-    env.run(until=3)
+    # Run past the completion at t=2, when the queue has 2 jobs, one of them urgent.
+    env.run(until=2.5)
 
     assert psp_candidate in list(psp.jobs)
 

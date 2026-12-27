@@ -318,7 +318,7 @@ class JsonSink(_StreamSink):
         event: LogEvent | DomainEvent, kind: str, type_name: str, level: str, message: str, component: str | None
     ) -> dict[str, Any]:
         return {
-            "sim_time": event.t,
+            "sim_time": event.t if isinstance(event.t, int | float) else wire_float(event.t),
             "sim_time_formatted": _format_sim_time(wire_float(event.t)),
             "wall_time": datetime.now(UTC).isoformat(),
             "seq": event.seq,
@@ -417,12 +417,14 @@ class SQLiteSink(LogSink):
         extra = _dumps(dict(event.extra))
         # Every diagnostic has sequence -1, and the key of the table needs one of its own for each row.
         seq = event.seq if event.seq >= 0 else next(self._diagnostics)
-        row = (self._env_id, seq, event.t, "log", event.type_name, event.level, event.component, event.message)
+        t = wire_float(event.t)
+        row = (self._env_id, seq, t, "log", event.type_name, event.level, event.component, event.message)
         self._insert((*row, extra))
 
     def _write_domain(self, event: DomainEvent) -> None:
         data = _dumps(_payload(event))
-        row = (self._env_id, event.seq, event.t, "domain", event.type_name, "DEBUG", _namespace(event), _render(event))
+        t = wire_float(event.t)
+        row = (self._env_id, event.seq, t, "domain", event.type_name, "DEBUG", _namespace(event), _render(event))
         self._insert((*row, data))
 
     def _require_open(self) -> sqlite3.Connection:

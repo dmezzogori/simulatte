@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -75,6 +76,17 @@ def test_query_with_limit_and_offset(tmp_path: Path) -> None:
     assert _messages(db.query(limit=3)) == ["M0", "M1", "M2"]
     assert _messages(db.query(limit=3, offset=5)) == ["M5", "M6", "M7"]
     assert _messages(db.query(offset=8)) == ["M8", "M9"]
+    env.close()
+
+
+def test_a_fraction_time_is_stored_as_a_number(tmp_path: Path) -> None:
+    env = Environment(log_level="DEBUG", log_db_path=tmp_path / "test.db")
+    env.timeout(Fraction(1, 4))
+    env.run()
+    env.info("log")
+    ShopFloor(env=env).add(ProductionJob(env=env, sku="A", servers=[], processing_times=[], due_date=1.0))
+    rows = env.log_db.execute_sql("SELECT DISTINCT kind, t FROM events ORDER BY kind")
+    assert [tuple(row) for row in rows] == [("domain", 0.25), ("log", 0.25)]
     env.close()
 
 

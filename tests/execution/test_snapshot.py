@@ -124,6 +124,22 @@ def test_internal_symlink_is_materialized_and_tamper_detected(tmp_path):
         m.materialize(snapshot, tmp_path / ".simulatte/other")
 
 
+def test_failed_materialization_raises_its_error_and_removes_the_read_only_tree(tmp_path, monkeypatch):
+    snapshot = m.capture_inputs(m.capture_source(m.discover_project(project(tmp_path))), ("data/cal.csv",))
+    destination = tmp_path / ".simulatte/attempt"
+    chmod = m.Path.chmod
+
+    def failing(path, mode, **kwargs):
+        if path == destination and mode == 0o555:  # The last step: the directories below are read-only by now.
+            raise OSError("disk went away")
+        chmod(path, mode, **kwargs)
+
+    monkeypatch.setattr(m.Path, "chmod", failing)
+    with pytest.raises(OSError, match="disk went away"):
+        m.materialize(snapshot, destination)
+    assert not destination.exists()
+
+
 def test_limits_and_layout_input_conflict(tmp_path):
     model = project(tmp_path)
     spec = m.discover_project(model)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import random
 
+import pytest
 from simpy.resources.resource import Request
 
 from simulatte.environment import Environment
@@ -53,6 +54,17 @@ class TestServer:
 
         assert repr(server) == "Server(id='server-0')"
         assert not hasattr(server, "_idx")
+
+    def test_capacity_is_a_whole_number(self) -> None:
+        """A capacity with a fraction is refused; a whole float is kept as an int, as the state records it."""
+        env = Environment()
+        for capacity in (0.5, 1.5, float("inf")):
+            with pytest.raises(ValueError, match="whole number"):
+                Server(env=env, capacity=capacity)  # ty: ignore[invalid-argument-type]
+        with pytest.raises(ValueError, match="> 0"):
+            Server(env=env, capacity=0)
+        server = Server(env=env, capacity=2.0)  # ty: ignore[invalid-argument-type]
+        assert type(server.snapshot()["capacity"]) is int and server.capacity == 2
 
     def test_average_queue_length_at_t0(self) -> None:
         """average_queue_length should return 0.0 at t=0."""

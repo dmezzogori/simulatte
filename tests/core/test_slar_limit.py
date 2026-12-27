@@ -97,50 +97,6 @@ def test_slar_limit_constructs_when_all_servers_have_norms() -> None:
     )
 
 
-# ---------- Branch 2 urgent-in-queue guard ----------
-
-
-def test_slar_limit_urgent_insertion_skipped_when_urgent_job_in_queue() -> None:
-    """The urgent-insertion branch returns without releasing when the queue already
-    contains an urgent job.
-
-    Mirrors test_slar_no_release_when_urgent_job_in_queue from test_slar.py.
-    When at least one queued job has a negative PST, priority dispatches it next
-    so no PSP release is needed.
-    """
-    env, sf, psp = _make_corrected_system()
-    server = Server(env=env, capacity=1, shopfloor=sf)
-    SlarLimit(
-        shopfloor=sf,
-        psp=psp,
-        router=Mock(),
-        wl_norm={server: 10.0},
-        allowance_factor=2,
-    )
-
-    # Processing job (slow, non-urgent)
-    job_proc = ProductionJob(env=env, sku="A", servers=[server], processing_times=[2.0], due_date=1000.0)
-    # Two queued jobs: one urgent (negative PST), one non-urgent
-    job_urgent_q = ProductionJob(env=env, sku="A", servers=[server], processing_times=[1.0], due_date=-10.0)
-    job_normal_q = ProductionJob(env=env, sku="A", servers=[server], processing_times=[1.0], due_date=1000.0)
-    sf.add(job_proc)
-    sf.add(job_urgent_q)
-    sf.add(job_normal_q)
-
-    # Advance env so server is busy when psp.add fires on_arrival(starvation_avoidance).
-    env.run(until=0.01)
-
-    # PSP candidate that would be urgent (negative PST) — released only if branch fires.
-    psp_candidate = ProductionJob(env=env, sku="A", servers=[server], processing_times=[0.5], due_date=-5.0)
-    psp.add(psp_candidate)
-
-    # Run past job_proc completion at t=2. Queue then has 2 jobs (one urgent) →
-    # urgent-insertion guard returns False; no PSP release.
-    env.run(until=3)
-
-    assert psp_candidate in list(psp.jobs)
-
-
 # ---------- High-norm equivalence with SLAR ----------
 
 

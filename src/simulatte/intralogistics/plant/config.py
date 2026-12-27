@@ -974,7 +974,7 @@ def _decode(tp: Any, data: Any, path: str) -> Any:
             return _decode(args[0], data, path)
         tags = {cast("str", a.TAG): a for a in args}
         tag = data.get("type") if isinstance(data, Mapping) else None
-        if tag not in tags:
+        if not isinstance(tag, str) or tag not in tags:
             raise ValueError(f"{path}: expected an object with type one of {sorted(tags)}, got {tag!r}")
         return _decode(tags[tag], data, path)
     if tp is Dist:
@@ -1008,6 +1008,8 @@ def _decode_dist(data: Any, path: str) -> Dist:
     if "form" not in data:
         raise ValueError(f"{path}: a distribution needs a form")
     form = data["form"]
+    if isinstance(form, list | tuple | Mapping):
+        raise ValueError(f"{path}: the form of a distribution is a name, got {form!r}")
     params = {k: v for k, v in data.items() if k != "form"}
     if form in _DIST_PARAMS:
         for key in params:

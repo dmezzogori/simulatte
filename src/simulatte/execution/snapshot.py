@@ -29,7 +29,7 @@ from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
 from simulatte._wire import freeze, pack, unpack
-from simulatte.execution.durability import replace_durable, sync_directory
+from simulatte.execution.durability import remove_tree, replace_durable, sync_directory
 from simulatte.execution.hashing import canonical_hash, file_sha256
 from simulatte.execution.references import open_unchanged
 from simulatte.execution.schema import _hash
@@ -533,7 +533,7 @@ def materialize(snapshot: Snapshot, destination: Path) -> SnapshotPaths:
             path.chmod(0o555)
         destination.chmod(0o555)
     except BaseException:
-        shutil.rmtree(destination)
+        remove_tree(destination)  # Its directories can be read-only already.
         raise
     return SnapshotPaths(destination, tuple(destination / name for name in snapshot.source.project.python_path))
 

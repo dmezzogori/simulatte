@@ -144,7 +144,7 @@ def test_failed_worker_start_preserves_bounded_stderr(tmp_path, monkeypatch):
     append = Diagnostics.append
 
     def late(*args):  # stderr is read after the end of stdout has been seen.
-        time.sleep(0.2)
+        time.sleep(1.5)
         append(*args)
 
     monkeypatch.setattr(Diagnostics, "append", late)
@@ -156,6 +156,36 @@ def test_failed_worker_start_preserves_bounded_stderr(tmp_path, monkeypatch):
         transport.close()
     transport.close()
     assert b"ModuleNotFoundError" in transport.diagnostics.tail("stderr")
+
+
+def test_a_process_that_outlives_the_worker_does_not_hold_back_its_failure(monkeypatch):
+    import os
+    import signal
+    import subprocess
+    import sys
+
+    monkeypatch.setattr(m, "STDERR_TIMEOUT", 1)
+    code = (
+        "import subprocess, sys\n"
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],"
+        " stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)\n"
+        "print('left', child.pid, file=sys.stderr)"
+    )
+    process = subprocess.Popen(
+        [sys.executable, "-c", code],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        bufsize=0,
+    )
+    transport = m.LocalTransport(process, m.FramedChannel(process.stdout, process.stdin))
+    try:
+        with pytest.raises(OSError, match=r"left \d+") as caught:
+            transport.receive(10)
+        assert process.poll() == 0 and transport._errors.is_alive()  # stderr is still open.
+        os.kill(int(str(caught.value).split()[-1]), signal.SIGTERM)
+    finally:
+        transport.close()
 
 
 def test_close_tolerates_worker_surviving_kill():

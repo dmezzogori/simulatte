@@ -6,6 +6,7 @@ import dataclasses
 import io
 import json
 import sqlite3
+from fractions import Fraction
 from pathlib import Path
 from typing import TextIO
 
@@ -202,6 +203,31 @@ def test_json_sink_to_stream_falls_back_to_str() -> None:
     JsonSink(stream).attach(env)
     env.info("odd extra", value=Path("x"))
     assert json.loads(stream.getvalue())["extra"] == {"value": "x"}
+    env.close()
+
+
+def test_json_sink_writes_a_fraction_time_as_a_number() -> None:
+    stream = io.StringIO()
+    env = Environment(log_level="DEBUG")
+    JsonSink(stream, level="DEBUG").attach(env)
+    env.timeout(Fraction(1, 4))
+    env.run()
+    env.info("log")
+    ShopFloor(env=env).add(ProductionJob(env=env, sku="A", servers=[], processing_times=[], due_date=1.0))
+    records = [json.loads(line) for line in stream.getvalue().splitlines()]
+    assert {record["kind"] for record in records} == {"log", "domain"}
+    assert all(record["sim_time"] == 0.25 for record in records)
+    env.close()
+
+
+def test_json_sink_writes_an_integer_time_as_an_integer() -> None:
+    stream = io.StringIO()
+    env = Environment()
+    JsonSink(stream).attach(env)
+    env.timeout(5)
+    env.run()
+    env.info("log")
+    assert '"sim_time": 5,' in stream.getvalue()
     env.close()
 
 

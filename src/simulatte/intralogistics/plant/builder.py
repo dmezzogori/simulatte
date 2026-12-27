@@ -282,12 +282,7 @@ class Plant:
         Raises:
             ValueError: `role` is not one of the three.
         """
-        fleet = self.fleets.get(role)
-        if fleet is None and role in ("A", "B"):
-            fleet = self.fleets.get("AB")
-        if fleet is None:
-            raise ValueError(f"fleet_of: the role is 'A', 'B' or 'C', got {role!r}")
-        return fleet
+        return self.coordinator.fleet_of(role)
 
     def orders(self) -> tuple[ShippingOrder, ...]:
         """The orders issued so far, by sequence.
