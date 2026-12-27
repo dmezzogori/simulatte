@@ -406,21 +406,20 @@ def test_a_parking_slot_held_by_an_agv_resting_elsewhere_is_a_violation(monkeypa
     assert "parking slot of an AGV resting elsewhere" in {violation[1] for violation in record.violations}
 
 
-def _forget_to_scan_after_a_release(self, agv, gone):
-    """`ReservationController._drop` without the scan that grants the waits the release unblocks."""
-    if not gone:
-        return
-    self._changes += 1
-    self._revision += 1
-    self.ledger.drop(agv, gone)
-
-
 def _suppress_stuck_reports(monkeypatch):
     monkeypatch.setattr(ReservationController, "_report_one", lambda self, waiting, blockers: False)
 
 
 def _no_scan_after_a_release(monkeypatch):
-    monkeypatch.setattr(ReservationController, "_drop", _forget_to_scan_after_a_release)
+    """A release frees its resources and grants none of the waits that it unblocks."""
+    drop = ReservationController._drop
+
+    def unscanned(self, agv, gone):
+        with pytest.MonkeyPatch.context() as for_this_call:
+            for_this_call.setattr(self, "_scan", lambda: None)
+            drop(self, agv, gone)
+
+    monkeypatch.setattr(ReservationController, "_drop", unscanned)
 
 
 NO_SCAN_SEED = 9936206
@@ -1027,14 +1026,12 @@ def _no_end_at_the_old_clear_point(monkeypatch: pytest.MonkeyPatch) -> None:
     """The executor releases at clear points and never reports the old clear point of a segment claimed again: the state
     lasts until the holder's own leg, a rest with room, or a release."""
 
-    def release(self, trail, resources):
-        resources = [resource for resource in resources if resource in trail.entries]
-        if resources:
-            for resource in resources:
-                del trail.entries[resource]
-            self.controller.release(self.agv, resources)
+    release = travel._Trip._release
 
-    monkeypatch.setattr(travel._Trip, "_release", release)
+    def of_the_trail_only(self, trail, resources):
+        release(self, trail, [resource for resource in resources if resource in trail.entries])
+
+    monkeypatch.setattr(travel._Trip, "_release", of_the_trail_only)
 
 
 def _cleared_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
