@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import math
 import re
-import weakref
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, ClassVar, NoReturn
@@ -40,7 +39,7 @@ from simulatte.intralogistics.control import (
 from simulatte.intralogistics.events import DecisionApplied, RequestClosed, RequestOpened
 from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.mission import Mission
-from simulatte.intralogistics.pallet import Holder, Pallet, Position, live_pallets
+from simulatte.intralogistics.pallet import Holder, Pallet, Position, _book, live_pallets
 from simulatte.intralogistics.view import View, _idle
 
 if TYPE_CHECKING:
@@ -52,19 +51,6 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.graph import Node
 
 __all__ = ["Coordinator", "TransportRequest"]
-
-
-_COUNTS: weakref.WeakKeyDictionary[Environment, list[int]] = weakref.WeakKeyDictionary()
-"""The next request number of each environment."""
-
-
-def _next_id(env: Environment) -> str:
-    count = _COUNTS.get(env)
-    if count is None:
-        count = _COUNTS[env] = [0]
-    number = count[0]
-    count[0] = number + 1
-    return f"request-{number}"
 
 
 @dataclass(eq=False)
@@ -273,7 +259,9 @@ class Coordinator(Entity, kind="coordinator"):
         if not isinstance(destination, (Position, Holder)):
             raise TypeError(f"request: the destination is a position or a holder, got {type(destination).__name__}")
         env = self.env
-        request = TransportRequest(_next_id(env), pallet, destination, float(env.now))
+        book = _book(env)
+        request = TransportRequest(f"request-{book.requests}", pallet, destination, float(env.now))
+        book.requests += 1
         pallet._request = request  # the pallet's mark of its open request, which the coordinator owns
         requests = self._requests
         requests.append(request)

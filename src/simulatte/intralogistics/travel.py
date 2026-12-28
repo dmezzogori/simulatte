@@ -129,10 +129,11 @@ def _reached(clear: float, odometer: float) -> bool:
     return clear <= odometer + _TOLERANCE * max(1.0, abs(odometer))
 
 
-def _check_route(fleet: Fleet, route: Route, origin: Node, destination: Node) -> None:
+def _check_route(fleet: Fleet, route: Route, origin: Node, destination: Node, *, identical: bool = True) -> None:
     """Raise `ValueError`, naming the router's class, unless `route` is a simple path of arcs from `origin` to
     `destination` through the nodes of the fleet's graph themselves: an AGV moves to canonical nodes only, so a node
-    equal to the graph's and another object is refused here, before any move."""
+    equal to the graph's and another object is refused here, before any move. An estimate moves nothing and accepts it:
+    it passes ``identical=False``."""
     nodes = route.nodes
     problem = None
     if not nodes or nodes[0] != origin:
@@ -141,7 +142,7 @@ def _check_route(fleet: Fleet, route: Route, origin: Node, destination: Node) ->
         problem = f"it does not end at {destination.id}"
     elif len(set(nodes)) != len(nodes):
         problem = "it visits a node twice"
-    elif len(nodes) == 1 and nodes[0] is not origin:  # the origin is the AGV's node, a node of the graph
+    elif len(nodes) == 1 and nodes[0] is not origin and identical:  # the origin is the AGV's node, a node of the graph
         problem = f"its node {origin.id} is not the node of that id in the host's graph (equal to it, another object)"
     else:
         graph = fleet.graph
@@ -150,7 +151,8 @@ def _check_route(fleet: Fleet, route: Route, origin: Node, destination: Node) ->
             if arc is None:
                 problem = f"there is no arc from {u.id} to {v.id}"
                 break
-            if arc.source is not u or arc.target is not v:  # the arcs of the resolved graph join its own nodes
+            # the arcs of the resolved graph join its own nodes
+            if (arc.source is not u or arc.target is not v) and identical:
                 copy = u if arc.source is not u else v
                 problem = (
                     f"its node {copy.id} is not the node of that id in the host's graph (equal to it, another object)"

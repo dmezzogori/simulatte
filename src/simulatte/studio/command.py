@@ -6,25 +6,19 @@ import socket
 
 import uvicorn
 
-from simulatte.execution.command import _stopping
+from simulatte.execution.command import _named_values, _project, _stopping
 from simulatte.execution.coordinator import Coordinator, selected_model
 from simulatte.execution.slots import SlotConfig
-from simulatte.execution.snapshot import discover_project
 from simulatte.execution.workers import load_workers
 from simulatte.model import ParameterSchema, parse_parameters
 from simulatte.studio.app import StudioServer
-from simulatte.studio.server import announce, assets
+from simulatte.studio.server import announce, assets, server_config
 
 
 def configure(args):
     def initial(prepared):
         model = selected_model(prepared.metadata)
-        raw = []
-        for item in args.param:
-            name, separator, value = item.partition("=")
-            if not separator:
-                raise ValueError("Parameters use NAME=VALUE")
-            raw.append((name, value))
+        raw = _named_values(args.param)
         schema = ParameterSchema.from_dict(model["parameters"])
         # Parse only provided fields; absent required values remain form issues.
         names = {name for name, _ in raw}
@@ -40,30 +34,9 @@ def configure(args):
     return initial
 
 
-def server_config(app):
-    # The backend is named, since Uvicorn's default can change. This one stops reading from the socket while a message
-    # waits for the app, so a client can queue no more than one read of the socket (256 KiB).
-    return uvicorn.Config(
-        app,
-        loop="asyncio",
-        http="h11",
-        ws="websockets-sansio",
-        ws_max_size=256 << 10,
-        ws_per_message_deflate=False,
-        proxy_headers=False,
-        access_log=False,
-        log_level="critical",
-        reload=False,
-        workers=1,
-    )
-
-
 def serve_studio(args):
     static = assets()
-    path, separator, name = args.model.rpartition(":")
-    selected = bool(separator and path.endswith(".py"))
-    spec = discover_project(path if selected else args.model, args.project, layout=args.layout)
-    reference = spec.model + (":" + name if selected else "")
+    spec, reference = _project(args)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", args.port))
         sock.listen(128)

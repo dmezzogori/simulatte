@@ -12,7 +12,6 @@ environment before the unchanged ``run`` and publication loop.
 from __future__ import annotations
 
 import errno
-import functools
 import hashlib
 import platform
 import sqlite3
@@ -63,7 +62,7 @@ from simulatte.execution.snapshot import (
 )
 from simulatte.execution.ssh import BootstrapError, SshTransport
 from simulatte.execution.staging import RemoteStepError, provision, stage_blob
-from simulatte.execution.store import INTERACTIVE, RevisionConflict, RunStore, StaleAttempt, _blob, _read
+from simulatte.execution.store import _ACTIVE, INTERACTIVE, RevisionConflict, RunStore, StaleAttempt, _blob
 from simulatte.execution.transport import LocalTransport, receive_for
 from simulatte.layout.identity import layout_hash
 from simulatte.layout.io import load_layout
@@ -231,11 +230,7 @@ class Coordinator:
             self._scheduler = Scheduler(self)
             # This interpreter's version; preflight derives a remote Python request from it.
             self.python = platform.python_version()
-            # One transport factory per slot kind. ``uv`` (remote) factories take the WorkerSpec.
-            self._transports: dict[str, Any] = {"local": self._local_transport, "uv": self._ssh_transport}
-            self._actors = {
-                name: SlotActor(self, name, self._transports["local"]) for name in (INTERACTIVE, *self.slots.names())
-            }
+            self._actors = {name: SlotActor(self, name) for name in (INTERACTIVE, *self.slots.names())}
             # The preflight warnings of the newest remote experiment start (``private_index:<url>`` ...).
             self.preflight_warnings: list[str] = []
             for actor in self._actors.values():
@@ -245,14 +240,6 @@ class Coordinator:
             self._closed = True
             self.store.close()
             raise
-
-    def _local_transport(self):
-        return LocalTransport.start(self.runtime.root, external_roots=self.distribution_roots)
-
-    def _ssh_transport(self, spec, *, python=None):
-        # The supervisor runs on the provisioning spec's Python request, as uv sync does.
-        requested = ".".join(self.python.split(".")[:2]) if python is None else python
-        return SshTransport.start(spec, runtime=self.runtime, python=requested)
 
     def _worker_specs(self, names):
         """WorkerSpecs by name: this coordinator's first, then ``workers.toml`` (unknown: ``ValueError``)."""
@@ -274,8 +261,7 @@ class Coordinator:
                 for name in remote_slots(spec):
                     if name in self._actors:
                         continue
-                    factory = functools.partial(self._transports["uv"], spec)
-                    actor = SlotActor(self, name, factory, kind="uv", host=spec.name, worker=spec)
+                    actor = SlotActor(self, name, spec)
                     self._actors[name] = actor
                     started.append(actor)
             for actor in started:
@@ -540,7 +526,7 @@ class Coordinator:
                 return self.store.result(key.attempt_id)
             if self._fatal is not None:
                 raise ExecutionFailure(key, self._fatal.status, self._fatal.details)
-            if attempt["status"] not in ("queued", "preparing", "ready", "running", "finalizing"):
+            if attempt["status"] not in _ACTIVE:
                 raise ExecutionFailure(key, attempt["status"], attempt["details"])
             if deadline is not None and time.monotonic() >= deadline:
                 raise TimeoutError("Waiting for attempt timed out")
@@ -549,15 +535,10 @@ class Coordinator:
 
     def reproduce(self, identity, *, timeout=None):
         request = self.store.request(identity)
-        with self.store._transaction() as db:
-            row = db.execute(
-                "SELECT r.attempt FROM results r JOIN attempts a ON a.id=r.attempt "
-                "WHERE a.request_id=? ORDER BY r.created LIMIT 1",
-                (identity,),
-            ).fetchone()
+        row = self.store.first_result(identity)
         if row is None:
             raise ValueError("No committed baseline for reproduction")
-        baseline = self.store.result(row[0])
+        baseline = self.store.result(row["attempt"])
         revision = self.store.create_revision({"reproduce": identity})
         key = self.submit(request, revision, timeout=timeout)
         result = self.wait(key, timeout=None if timeout is None else timeout + 5)
@@ -580,20 +561,9 @@ class Coordinator:
         slot when no experiment slot is configured. Unverified replays stay published.
         """
         self._deadline(timeout)
-        with self.store._transaction() as db:
-            # A replay's own request is the full form of its original: replaying it replays the original.
-            link = db.execute("SELECT original FROM replays WHERE request_id=?", (identity,)).fetchone()
-        identity = identity if link is None else link[0]
+        identity = self.store.replay_original(identity)
         request = self.store.request(identity)
-        with self.store._transaction() as db:
-            row = db.execute(
-                "SELECT r.attempt,a.worker,v.number,v.digest FROM results r JOIN attempts a ON a.id=r.attempt "
-                "JOIN revisions v ON v.number=a.revision WHERE a.request_id=? ORDER BY r.created,r.attempt LIMIT 1",
-                (identity,),
-            ).fetchone()
-            prepared = db.execute(
-                "SELECT manifest FROM snapshots WHERE id=? AND kind='preparation'", (identity,)
-            ).fetchone()
+        row = self.store.first_result(identity)
         if row is None:
             raise ValueError("No committed result to replay")
         original = self.store.result(row["attempt"])
@@ -626,10 +596,8 @@ class Coordinator:
             raise ExecutionFailure(
                 None, "no_compatible_worker", {"message": f"No slot can replay on worker {host or 'local'}"}
             )
-        if prepared is None:
-            raise ValueError("Captured preparation is unavailable for this request")
         target = replace(request, level="full")
-        manifest = {**_read(prepared[0]), "request": target.to_dict()}
+        manifest = {**self.store.preparation(identity), "request": target.to_dict()}
         with self.store._transaction() as db:
             db.execute(
                 "INSERT OR IGNORE INTO snapshots VALUES (?,?,?)", (request_id(target), "preparation", _blob(manifest))
@@ -912,22 +880,12 @@ class SlotActor:
 
     BACKOFF = (15.0, 300.0)  # First delay and cap, in seconds.
 
-    def __init__(
-        self,
-        coordinator: Coordinator,
-        slot: str,
-        transport_factory,
-        *,
-        kind: str = "local",
-        host: str | None = None,
-        worker=None,
-    ):
+    def __init__(self, coordinator: Coordinator, slot: str, spec: Any = None):
         self.coordinator = coordinator
         self.slot = slot
-        self.kind = kind
-        self.host = host  # The worker name recorded on attempts (``attempts.worker``); ``None`` is local.
-        self.spec = worker  # The remote slot's WorkerSpec (``provision_timeout``).
-        self.transport_factory = transport_factory
+        self.spec = spec  # The WorkerSpec of a remote slot; ``None`` is local.
+        self.kind = "local" if spec is None else "uv"
+        self.host = None if spec is None else spec.name  # The worker name recorded on attempts (``attempts.worker``).
         self.pending: _Job | None = None
         self.current: _Job | None = None
         self.watched: AttemptKey | None = None  # The interactive slot's last attempt, whose segments are still staged.
@@ -945,7 +903,12 @@ class SlotActor:
             self._close_worker()  # One Python request per supervisor and environment.
         if self.worker is None:
             try:
-                self.worker = self.transport_factory() if python is None else self.transport_factory(python=python)
+                c = self.coordinator
+                if self.spec is None:
+                    self.worker = LocalTransport.start(c.runtime.root, external_roots=c.distribution_roots)
+                else:  # The supervisor runs on the provisioning spec's Python request, as uv sync does.
+                    assert python is not None
+                    self.worker = SshTransport.start(self.spec, runtime=c.runtime, python=python)
             except BootstrapError as error:
                 if error.code == "probe_failed":  # ssh exit 255 or a probe timeout: the host is unreachable.
                     raise WorkerUnreachable(str(error)) from error
@@ -998,7 +961,7 @@ class SlotActor:
                 documents[name] = {"sha256": document["sha256"], "length": document["length"]}
             stage_blob(worker, "document", Path(reference["path"]), reference["sha256"], key, **steps)
             remaining = c._remaining(job.deadline)
-            limit = self.spec.provision_timeout if self.spec is not None else 600.0
+            limit = self.spec.provision_timeout
             timeout = limit if remaining is None else min(limit, remaining)
             environment = provision(worker, runtime, source.archive_hash, key, timeout=timeout, **steps)
         except ConnectionError as error:
@@ -1149,7 +1112,7 @@ class SlotActor:
                 metadata = c._metadata(receiver, reference, "model-info")
                 selected_model(metadata)
                 document = c._document("model-info", metadata)
-                c.store.complete_inspection(key, reference, document=document)
+                c.store.complete_inspection(key, reference, document)
                 c._emit("model_info", key, {"document": document})
                 return
             elif message.type == "result":

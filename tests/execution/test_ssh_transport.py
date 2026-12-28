@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import functools
 import json
 import subprocess
 import sys
@@ -21,7 +20,6 @@ from simulatte.execution.diagnostics import Diagnostics
 from simulatte.execution.snapshot import ProjectSpec, freeze_runtime
 from simulatte.execution.ssh import BootstrapError, SshTransport
 from simulatte.execution.staging import RemoteStepError
-from simulatte.execution.store import INTERACTIVE
 from simulatte.execution.transport import FramedChannel
 from simulatte.execution.workers import WorkerSpec
 from tests.execution.test_schema import request
@@ -294,7 +292,7 @@ def test_noise_above_64_kib_before_magic_is_a_protocol_error(fake_ssh, home, run
     assert transport.process.returncode is not None
 
 
-# ----- slot actor with the ssh factory -----
+# ----- slot actor with the ssh transport -----
 
 
 @pytest.fixture
@@ -306,20 +304,20 @@ def coordinator(tmp_path, monkeypatch):
         yield owner
 
 
-def use_ssh(coordinator, host):
-    actor = coordinator._actors[INTERACTIVE]
+def use_ssh(monkeypatch, coordinator, host):
+    """Give the interactive slot a worker behind the fake ssh, and return the list of those started."""
     started = []
 
-    def factory():
-        started.append(coordinator._transports["uv"](worker(host)))
+    def start(root, *, external_roots):
+        started.append(SshTransport.start(worker(host), runtime=coordinator.runtime, python=PYTHON))
         return started[-1]
 
-    actor.transport_factory = factory
+    monkeypatch.setattr(m.LocalTransport, "start", start)
     return started
 
 
-def test_banner_then_hang_is_lost_and_slot_recovers(fake_ssh, home, coordinator, short_budgets):  # noqa: F811
-    started = use_ssh(coordinator, "banner-hang")
+def test_banner_then_hang_is_lost_and_slot_recovers(fake_ssh, home, coordinator, monkeypatch, short_budgets):  # noqa: F811
+    started = use_ssh(monkeypatch, coordinator, "banner-hang")
     revision = coordinator.store.create_revision({})
     began = time.monotonic()
     key = coordinator._schedule(request(schema), revision, None, {}, None)
@@ -329,7 +327,7 @@ def test_banner_then_hang_is_lost_and_slot_recovers(fake_ssh, home, coordinator,
     assert 1 <= time.monotonic() - began < 3
     until(lambda: started[0].process.returncode is not None, timeout=10)
     # The same slot starts a fresh transport for the next assignment and completes a handshake.
-    started = use_ssh(coordinator, "banner-hello")
+    started = use_ssh(monkeypatch, coordinator, "banner-hello")
     key = coordinator._schedule(request(schema, seed=1), revision, None, {}, None)
     with pytest.raises(m.ExecutionFailure) as error:
         coordinator.wait(key, timeout=30)
@@ -337,8 +335,8 @@ def test_banner_then_hang_is_lost_and_slot_recovers(fake_ssh, home, coordinator,
     assert started and started[0].channel.handshake_complete
 
 
-def test_eof_mid_fragment_marks_lost(fake_ssh, home, coordinator):  # noqa: F811
-    started = use_ssh(coordinator, "eof-mid-fragment")
+def test_eof_mid_fragment_marks_lost(fake_ssh, home, coordinator, monkeypatch):  # noqa: F811
+    started = use_ssh(monkeypatch, coordinator, "eof-mid-fragment")
     key = coordinator._schedule(request(schema), coordinator.store.create_revision({}), None, {}, None)
     with pytest.raises(m.ExecutionFailure) as error:
         coordinator.wait(key, timeout=20)
@@ -361,54 +359,45 @@ class Peer:
 
 
 @pytest.mark.parametrize("failure", [TimeoutError("hello timeout"), OSError("closed")])
-def test_handshake_loss_is_worker_lost(coordinator, failure):
-    actor = m.SlotActor(coordinator, "w-0", lambda: Peer(failure=failure), kind="uv", host="w")
+def test_handshake_loss_is_worker_lost(coordinator, monkeypatch, failure):
+    monkeypatch.setattr(SshTransport, "start", lambda spec, **kwargs: Peer(failure=failure))
     with pytest.raises(m.WorkerLost):
-        actor._start_worker()
+        m.SlotActor(coordinator, "w-0", worker("w"))._start_worker(python=PYTHON)
 
 
-def test_bootstrap_failures_are_not_handshake_loss(coordinator):
+def test_bootstrap_failures_are_not_handshake_loss(coordinator, monkeypatch):
     failure = BootstrapError("uv_missing", "uv is missing")
-    actor = m.SlotActor(coordinator, "w-0", lambda: Peer(failure=failure), kind="uv", host="w")
+    monkeypatch.setattr(SshTransport, "start", lambda spec, **kwargs: Peer(failure=failure))
     with pytest.raises(BootstrapError):
-        actor._start_worker()
+        m.SlotActor(coordinator, "w-0", worker("w"))._start_worker(python=PYTHON)
 
 
-def test_an_unreachable_host_at_probe_is_lost_and_other_bootstrap_failures_are_not(coordinator):
-    def factory(code):
-        def start(**kwargs):
-            raise BootstrapError(code, "ssh probe failed (exit 255)")
+def test_an_unreachable_host_at_probe_is_lost_and_other_bootstrap_failures_are_not(coordinator, monkeypatch):
+    def start(spec, **kwargs):
+        raise BootstrapError(spec.name, "ssh probe failed (exit 255)")
 
-        return start
-
+    monkeypatch.setattr(SshTransport, "start", start)
     with pytest.raises(m.WorkerLost):
-        m.SlotActor(coordinator, "w-0", factory("probe_failed"), kind="uv", host="w")._start_worker(python=PYTHON)
+        m.SlotActor(coordinator, "w-0", worker("probe_failed"))._start_worker(python=PYTHON)
     with pytest.raises(BootstrapError):
-        m.SlotActor(coordinator, "w-0", factory("staging_failed"), kind="uv", host="w")._start_worker(python=PYTHON)
+        m.SlotActor(coordinator, "w-0", worker("staging_failed"))._start_worker(python=PYTHON)
 
 
-def test_a_remote_worker_restarts_for_another_python(coordinator):
+def test_a_remote_worker_runs_the_coordinators_runtime_and_restarts_for_another_python(coordinator, monkeypatch):
     started = []
 
-    def factory(**kwargs):
-        started.append(kwargs)
+    def start(spec, **kwargs):
+        started.append((spec, kwargs))
         return Peer()
 
-    actor = m.SlotActor(coordinator, "w-0", factory, kind="uv", host="w")
+    monkeypatch.setattr(SshTransport, "start", start)
+    spec = worker("w")
+    actor = m.SlotActor(coordinator, "w-0", spec)
     first = actor._start_worker(python="3.13.2")
     assert actor._start_worker(python="3.13.2") is first and first.closed is False
     assert actor._start_worker(python="3.14.1") is not first and first.closed is True
-    assert started == [{"python": "3.13.2"}, {"python": "3.14.1"}]
-
-
-def test_ssh_factory_uses_the_coordinator_runtime_and_python(coordinator, monkeypatch):
-    seen = {}
-    monkeypatch.setattr(m.SshTransport, "start", lambda spec, **kwargs: seen.update(spec=spec, **kwargs) or "t")
-    spec = worker("w")
-    assert functools.partial(coordinator._transports["uv"], spec)() == "t"
-    assert seen["spec"] is spec and seen["runtime"] is coordinator.runtime
-    assert seen["python"] == ".".join(coordinator.python.split(".")[:2])  # A portable X.Y request.
-    assert coordinator._transports["uv"](spec, python="3.12.4") == "t" and seen["python"] == "3.12.4"
+    runtime = coordinator.runtime
+    assert started == [(spec, {"runtime": runtime, "python": python}) for python in ("3.13.2", "3.14.1")]
 
 
 def test_remote_jobs_need_uv_requests_a_live_transport_and_the_requested_environment(coordinator, monkeypatch):
@@ -425,7 +414,8 @@ def test_remote_jobs_need_uv_requests_a_live_transport_and_the_requested_environ
         "trusted_runtime_hash": coordinator.runtime.content_hash,
     }
     peer = Peer()
-    actor = m.SlotActor(coordinator, "w-1", lambda **kwargs: peer, kind="uv", host="w", worker=worker("w"))
+    monkeypatch.setattr(SshTransport, "start", lambda spec, **kwargs: peer)
+    actor = m.SlotActor(coordinator, "w-1", worker("w"))
     archive = SimpleNamespace(
         archive=Path(__file__), archive_hash="3" * 64, project=SimpleNamespace(python_path=(".",))
     )

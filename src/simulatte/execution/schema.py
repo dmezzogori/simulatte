@@ -10,6 +10,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from simulatte._wire import MAX_SAFE_INT, FrozenMap, freeze
+from simulatte._wire import thaw as _plain
 from simulatte.execution.hashing import canonical_hash
 from simulatte.stopping import stopping_from_dict
 
@@ -56,14 +57,6 @@ def _runtime(value: Any) -> FrozenMap:
     ):
         raise ValueError("Invalid uv runtime provisioning spec")
     return runtime
-
-
-def _plain(value: Any) -> Any:
-    if isinstance(value, Mapping):
-        return {key: _plain(item) for key, item in value.items()}
-    if isinstance(value, tuple):
-        return [_plain(item) for item in value]
-    return value
 
 
 def _reference(value: str, *, selected: bool) -> None:

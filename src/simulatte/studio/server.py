@@ -147,6 +147,25 @@ def announce(server: LocalServer, name: str, *, no_browser: bool) -> None:
         threading.Thread(target=terminal, daemon=True).start()
 
 
+def server_config(app):
+    # The backend is named, since Uvicorn's default can change. This one stops reading from the socket while a message
+    # waits for the app, so a client can queue no more than one read of the socket (256 KiB). Access logs must never
+    # persist bootstrap credentials.
+    return uvicorn.Config(
+        app,
+        loop="asyncio",
+        http="h11",
+        ws="websockets-sansio",
+        ws_max_size=256 << 10,
+        ws_per_message_deflate=False,
+        proxy_headers=False,
+        access_log=False,
+        log_level="critical",
+        reload=False,
+        workers=1,
+    )
+
+
 def serve(trace: str, *, port: int = 0, no_browser: bool = False) -> None:
     static = assets()
     with socket.socket() as sock:
@@ -155,7 +174,7 @@ def serve(trace: str, *, port: int = 0, no_browser: bool = False) -> None:
         viewer = ViewerServer(Path(trace), sock.getsockname()[1], static)
         try:
             announce(viewer, "Simulatte viewer", no_browser=no_browser)
-            # Access logs must never persist bootstrap credentials. No model modules are imported here.
-            uvicorn.Server(uvicorn.Config(viewer.app, access_log=False, log_level="critical")).run(sockets=[sock])
+            # No model modules are imported here.
+            uvicorn.Server(server_config(viewer.app)).run(sockets=[sock])
         finally:
             viewer.close()

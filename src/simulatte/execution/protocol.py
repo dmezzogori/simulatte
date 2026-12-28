@@ -38,7 +38,6 @@ _TYPES = frozenset(
         "result",
         "error",
         "shutdown",
-        "bye",
         "stage",
         "stage_fragment",
         "staged",

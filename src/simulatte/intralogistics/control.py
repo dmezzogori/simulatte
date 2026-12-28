@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from simulatte.environment import Environment
     from simulatte.intralogistics.agv import AGV
     from simulatte.intralogistics.charging import ChargingStation
-    from simulatte.intralogistics.coordinator import TransportRequest
+    from simulatte.intralogistics.coordinator import Coordinator, TransportRequest
     from simulatte.intralogistics.fleet import SendPurpose
     from simulatte.intralogistics.graph import Node
     from simulatte.intralogistics.mission import Mission
@@ -358,21 +358,17 @@ class Controller:
 # ----------------------------------------------------------------------------------------------------------
 
 
-class _Raising(Protocol):
-    def raise_trigger(self, trigger: StrEnum, subject: object | None = None) -> None: ...
-
-
-_COORDINATORS: weakref.WeakKeyDictionary[Environment, weakref.ref[_Raising]] = weakref.WeakKeyDictionary()
+_COORDINATORS: weakref.WeakKeyDictionary[Environment, weakref.ref[Coordinator]] = weakref.WeakKeyDictionary()
 """The coordinator of each environment that has one, held weakly (the environment's registry holds it)."""
 
 
-def coordinator_of(env: Environment) -> Any:
+def coordinator_of(env: Environment) -> Coordinator | None:
     """The coordinator built for `env`, or None."""
     held = _COORDINATORS.get(env)
     return None if held is None else held()
 
 
-def _register_coordinator(env: Environment, coordinator: _Raising) -> None:
+def _register_coordinator(env: Environment, coordinator: Coordinator) -> None:
     _COORDINATORS[env] = weakref.ref(coordinator)
 
 

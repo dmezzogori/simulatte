@@ -91,9 +91,8 @@ def decimal_text(x: Fraction | Decimal | int) -> str:
     if isinstance(x, Decimal) and not x.is_finite():
         raise ValueError(f"decimal_text: not a finite number: {x!r}")
     fraction = Fraction(x)
-    numerator, denominator = fraction.numerator, fraction.denominator
     twos = fives = 0
-    rest = denominator
+    rest = fraction.denominator
     while rest % 2 == 0:
         rest //= 2
         twos += 1
@@ -101,14 +100,8 @@ def decimal_text(x: Fraction | Decimal | int) -> str:
         rest //= 5
         fives += 1
     if rest != 1:
-        return f"{numerator}/{denominator}"
-    digits = max(twos, fives)
-    if digits == 0:
-        return str(numerator)
-    scaled = abs(numerator) * 10**digits // denominator
-    whole, fractional = divmod(scaled, 10**digits)
-    sign = "-" if numerator < 0 else ""
-    return f"{sign}{whole}.{str(fractional).rjust(digits, '0')}"
+        return f"{fraction.numerator}/{fraction.denominator}"
+    return format(fraction, f".{max(twos, fives)}f")
 
 
 def tied(a: Fraction, b: Fraction | int) -> bool:

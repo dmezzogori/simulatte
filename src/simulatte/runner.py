@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import multiprocessing
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Generic, Literal, TypeVar
 
@@ -116,7 +115,7 @@ class Runner(Generic[S, T]):
 
     def _collect(self, runs: Iterable[tuple[int, T]]) -> list[T]:
         """The results in the order of the seeds, whatever the order in which the runs end."""
-        progress_enabled = self.progress if self.progress is not None else sys.stderr.isatty()
         total = len(self.seeds)
-        results = dict(tqdm(runs, total=total, disable=not progress_enabled, desc="Simulations", unit="run"))
+        disable = None if self.progress is None else not self.progress  # None: shown on a terminal only
+        results = dict(tqdm(runs, total=total, disable=disable, desc="Simulations", unit="run"))
         return [results[run_id] for run_id in range(total)]

@@ -140,7 +140,7 @@ def test_guardian_windows_backend_loads_without_importing_model_code(monkeypatch
 
     install(monkeypatch)
     monkeypatch.setattr(containment, "os", SimpleNamespace(name="nt", environ={}))
-    process = containment._launch(["python.exe"], None, {"TOKEN": "value"})
+    process = containment._launch(["python.exe"], {"TOKEN": "value"})
     process.terminate()
     assert process.wait() == 1
     process.close()

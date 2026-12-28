@@ -79,9 +79,7 @@ class ContainedProcess:
         self._closed = False
 
     @classmethod
-    def start(
-        cls, argv: list[str], *, cwd: str | Path | None = None, env: dict[str, str] | None = None
-    ) -> ContainedProcess:
+    def start(cls, argv: list[str], *, env: dict[str, str] | None = None) -> ContainedProcess:
         if os.name not in ("posix", "nt"):
             raise OSError("Supported process containment is unavailable on this platform")
         listener = socket.socket()
@@ -106,12 +104,7 @@ class ContainedProcess:
                 start_new_session=os.name == "posix",
                 bufsize=0,
             )
-            config = (
-                json.dumps(
-                    {"argv": argv, "cwd": str(cwd) if cwd is not None else None, "env": env, "token": token}
-                ).encode()
-                + b"\n"
-            )
+            config = json.dumps({"argv": argv, "env": env, "token": token}).encode() + b"\n"
             if len(config) > 256 << 10:
                 raise ValueError("Process configuration exceeds limit")
             assert guardian.stdin is not None
@@ -246,19 +239,17 @@ class PosixGroup(subprocess.Popen):
         pass
 
 
-def _launch(argv, cwd, env=None):
+def _launch(argv, env=None):
     environment = None if env is None else {**os.environ, **env}
     if os.name == "posix":
-        return PosixGroup(
-            argv, cwd=cwd, stdin=subprocess.DEVNULL, start_new_session=True, close_fds=True, env=environment
-        )
+        return PosixGroup(argv, stdin=subprocess.DEVNULL, start_new_session=True, close_fds=True, env=environment)
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("_simulatte_windows_job", Path(__file__).with_name("windows_job.py"))
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.JobProcess(argv, cwd, env=environment)
+    return module.JobProcess(argv, env=environment)
 
 
 def _guardian(port: int, token: str | None = None, lifeline=None) -> int:
@@ -306,7 +297,7 @@ def _guardian(port: int, token: str | None = None, lifeline=None) -> int:
             commands.put_nowait(bytes((byte,)))
         config = json.loads(raw)
         token = config.get("token", token)
-        child = _launch(config["argv"], config["cwd"], config.get("env"))
+        child = _launch(config["argv"], config.get("env"))
         threading.Thread(target=read_lifeline, daemon=True).start()
         send({"type": "started", "token": token, "pid": child.pid})
         while child.poll() is None:

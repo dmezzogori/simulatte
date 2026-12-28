@@ -38,6 +38,7 @@ from simulatte.intralogistics.events import (
     TrafficWaitStarted,
     TruckDeparted,
 )
+from simulatte.intralogistics.metrics import _holder_of
 from simulatte.intralogistics.pallet import PositionState
 from simulatte.intralogistics.plant.events import (
     AreaFreed,
@@ -49,6 +50,7 @@ from simulatte.intralogistics.plant.events import (
 )
 from simulatte.intralogistics.plant.exact import exact
 from simulatte.kpi import KPI, Collector, TimeWeighted, _ExactSum
+from simulatte.kpi import _time_weighted_kpi as _weighted
 
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Mapping
@@ -70,11 +72,6 @@ _TRAVEL_OR_SERVICE = frozenset(
 """The vehicle states of productive activity while a mission is in progress."""
 
 _SERVICE = AGVState.SERVICE.name
-
-
-def _holder_of(position: str) -> str:
-    """The holder id of a position id ``"<holder id>/<index>"``; empty for a vehicle's id."""
-    return position.rpartition("/")[0]
 
 
 def _kpi(
@@ -106,10 +103,6 @@ def _count(name: str, unit: str, description: str) -> KPI:
 
 def _mean(name: str, unit: str, observation: str, description: str) -> KPI:
     return _kpi(name, unit, observation, description)
-
-
-def _weighted(name: str, unit: str, description: str) -> KPI:
-    return _kpi(name, unit, "time_weighted", description, cohort="all", aggregation="time_weighted_mean", clip="window")
 
 
 def _open(name: str, unit: str, description: str) -> KPI:

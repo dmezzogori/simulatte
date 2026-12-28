@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from bisect import bisect_left
 from collections import defaultdict
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import simpy
 from simpy.resources.resource import PriorityRequest
@@ -208,6 +208,9 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
     current simulation state at call time.
     """
 
+    users: list[ServerPriorityRequest]  # ty: ignore[incompatible-attribute-override]
+    queue: list[ServerPriorityRequest]
+
     state_schema: ClassVar[StateSchema] = StateSchema(
         {
             "capacity": FieldSpec("int"),
@@ -270,8 +273,8 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
         """
         return {
             "capacity": self.capacity,
-            "users": [cast(ServerPriorityRequest, request).job.id for request in self.users],
-            "queue": [cast(ServerPriorityRequest, request).job.id for request in self.queue],
+            "users": [request.job.id for request in self.users],
+            "queue": [request.job.id for request in self.queue],
             "worked_time": wire_float(self.worked_time),
             "label": self.label,
         }
@@ -289,7 +292,7 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
     @property
     def current_jobs(self) -> tuple[ProductionJob, ...]:
         """Jobs currently occupying active server slots (also while a hook of the operation runs)."""
-        return tuple(cast(ServerPriorityRequest, request).job for request in self.users)
+        return tuple(request.job for request in self.users)
 
     @property
     def average_queue_length(self) -> float:
@@ -436,10 +439,10 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
         When the relative order changes, emits ``server.queue_reordered`` with the minimal set of ``move``
         operations.
         """
-        queue_list: list[Any] = self.queue  # ty: ignore[invalid-assignment]  # a SortedQueue; no cast() call here
+        queue_list = self.queue
         for req in queue_list:
             fresh_priority = req.job.priority(req.server)
-            req.key = (fresh_priority, req.time, not req.preempt)
+            req.key = (fresh_priority, req.time, not req.preempt)  # ty: ignore[invalid-assignment]  # a float priority
         if len(queue_list) < 2:
             return  # nothing to order (sorting would still call the key function)
         if not self.env.wants(ServerQueueReordered):
@@ -518,7 +521,7 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
             location = self._server_location
             wants = env.wants(JobGranted)
             for index in range(before, len(users)):
-                job = users[index].job  # ty: ignore[missing-attribute]  # a ServerPriorityRequest; no cast() call
+                job = users[index].job
                 job._location = location
                 if wants:
                     job_id = job.id

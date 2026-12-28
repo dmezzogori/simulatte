@@ -188,6 +188,8 @@ def test_metadata_reference_must_match_durable_bytes_and_receipt(coordinator):
     receiver = SegmentReceiver(coordinator.store, key)
     data = canonical_pack(freeze({"models": []}))
     reference = descriptor(data, stream="metadata/model-info")
+    with pytest.raises(KeyError):  # no receipt yet
+        coordinator._metadata(receiver, reference, "model-info")
     receiver.receive(reference, 0, data)
     assert coordinator._metadata(receiver, reference, "model-info") == {"models": []}
     with pytest.raises(ValueError, match="stream"):

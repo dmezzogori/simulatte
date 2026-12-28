@@ -10,7 +10,8 @@ import pytest
 pytest.importorskip("starlette")
 
 from simulatte.execution.command import add_arguments
-from simulatte.studio.command import configure, server_config
+from simulatte.studio.command import configure
+from simulatte.studio.server import server_config
 from tests.waiting import until_async
 
 

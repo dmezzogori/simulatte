@@ -11,20 +11,14 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Literal
 
+from simulatte._wire import thaw as _thaw
+
 from .errors import LayoutDiagnostic, LayoutError, sort_diagnostics
 from .identity import normalize
 from .schema import parse_patch, schema
 from .types import _freeze, placement_defaults
 
 Path = tuple[str, ...]
-
-
-def _thaw(value: Any) -> Any:
-    if isinstance(value, Mapping):
-        return {key: _thaw(item) for key, item in value.items()}
-    if isinstance(value, tuple):
-        return [_thaw(item) for item in value]
-    return value
 
 
 @dataclass(frozen=True, init=False)

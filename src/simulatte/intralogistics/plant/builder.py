@@ -78,19 +78,6 @@ __all__ = [
     "preflight",
 ]
 
-SLOT_NAMES = (
-    "area_assignment",
-    "storage",
-    "retrieval",
-    "missions_ab",
-    "missions_c",
-    "rest",
-    "charging",
-    "traffic",
-    "routing",
-)
-"""The plant's slots, in the order the preflight lists them."""
-
 _DECISION_SLOT = ("a decision slot", ("listens", "decide"))
 _HELPER_SLOT = ("a helper slot", ("choose",))
 _SLOT_INTERFACES: Mapping[str, tuple[str, tuple[str, ...]]] = MappingProxyType(
@@ -108,6 +95,9 @@ _SLOT_INTERFACES: Mapping[str, tuple[str, tuple[str, ...]]] = MappingProxyType(
 )
 """What the preflight requires of the object of each slot, with the slot's kind: ``listens`` and the method
 ``decide`` of a decision slot, the method ``choose`` of a helper, the methods of a traffic policy and of a router."""
+
+SLOT_NAMES = tuple(_SLOT_INTERFACES)
+"""The plant's slots, in the order the preflight lists them."""
 
 _INTERFACES = ("A", "B", "C")
 
@@ -614,6 +604,7 @@ class _Builder:
         self.demand = demand
         self.geometry = plant_geometry(config)
         self.network = plant_network(self.geometry, config)
+        self.dimensions = WarehouseDimensions.from_config(c)
 
     def count(self, path: str) -> int:
         return cast("int", self.c.get(path))
@@ -678,7 +669,7 @@ class _Builder:
 
         fleets: dict[str, Fleet] = {}
         for key, vehicle, starts in self.fleet_plan():
-            kind = self.vehicle_type(key, vehicle, lifts=key != "C")
+            kind = _vehicle_type(key, vehicle, c, lifts=key != "C")
             members = [self.vehicle(kind, f"{key}-{i}", f, parking[f]) for i, f in enumerate(starts, start=1)]
             fleets[key] = Fleet(
                 env=env,
@@ -788,8 +779,7 @@ class _Builder:
         """The rack of service aisle `aisle`: its verticals' nodes, the level heights, both sides,
         ``R`` places per span; its outline constants from the geometry (:func:`_rack_box`) and its heading along the
         aisle, given always since a rack of one vertical has none from its nodes."""
-        env = self.env
-        dimensions = WarehouseDimensions.from_config(self.c)
+        env, dimensions = self.env, self.dimensions
         bay, depth, aisle_width, heading = _rack_frame(dimensions)
         k = aisle.index
         rack = WarehouseRack(
@@ -830,10 +820,6 @@ class _Builder:
         )
         _place(env, area, box.box, 0.0)
         return area
-
-    def vehicle_type(self, key: str, vehicle: VehicleConfig, *, lifts: bool) -> AGVType:
-        """The vehicle type of fleet `key`, read from `vehicle`."""
-        return _vehicle_type(key, vehicle, self.c, lifts=lifts)
 
     def vehicle(self, kind: AGVType, name: str, interface: str, area: ParkingArea) -> AGV:
         """The vehicle `name`, started on the parking node of `interface` and parked in its area `area`, with
