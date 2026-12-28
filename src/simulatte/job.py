@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from simulatte._wire import wire_float
 from simulatte.entities import Entity, FieldSpec, StateSchema
-from simulatte.environment import Environment
+from simulatte.environment import Environment, check_caller
 
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Callable, Iterable, Sequence
@@ -82,9 +82,11 @@ class ProductionJob(Entity, kind="job"):
             priority_policy: Optional function(job, server) -> float for priority calculation.
 
         Raises:
+            RuntimeError: A subscriber of the event bus created the job.
             ValueError: A server occurs more than once in `servers`, or the lengths of `servers` and
                 `processing_times` differ.
         """
+        check_caller(env, "ProductionJob", "create a job")
         self._env = env
         self.id = None  # ty: ignore[invalid-assignment]  # set by attach; initialized so attach reads no unset slot
         self.sku = sku

@@ -164,6 +164,8 @@ def publish(
     with (output_root / "manifest.msgpack").open("xb") as file:
         file.write(_blob(manifest))
         _sync(file)
+    for folder, _, _ in os.walk(output_root / "artifacts"):  # nothing without artifacts
+        sync_directory(Path(folder))
     sync_directory(output_root)
     checkpoint("staged")
     store.require_active(key)

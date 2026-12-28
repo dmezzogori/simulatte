@@ -125,7 +125,7 @@ def build_final(requested: FrozenMap, stopping_policy: Wire, opaque_sampler_owne
         {
             "stopping_policy": stopping_policy,
             "opaque_sampler_owners": owners,
-            "complete": not owners and not _contains_unavailable(requested) and not _stopped_by_event(stopping_policy),
+            "complete": not owners and _identified(requested) and not _stopped_by_event(stopping_policy),
         }
     )
 
@@ -135,12 +135,12 @@ def _stopped_by_event(stopping_policy: Wire) -> bool:
     return isinstance(stopping_policy, FrozenMap) and stopping_policy.get("type") == "event"
 
 
-def _contains_unavailable(value: Wire) -> bool:
-    if value == UNAVAILABLE:
-        return True
-    if isinstance(value, FrozenMap):
-        return any(_contains_unavailable(v) for v in value.values())
-    return False
+def _identified(requested: FrozenMap) -> bool:
+    """Whether the version of Simulatte and every hash of the provenance are known. Only these fields can hold
+    :data:`UNAVAILABLE` as the mark of a missing value: the same text in a parameter is a value like any other."""
+    hashes = requested["provenance"]
+    assert isinstance(hashes, FrozenMap)
+    return UNAVAILABLE not in (requested["simulatte_version"], *hashes.values())
 
 
 def _simulatte_version() -> str:

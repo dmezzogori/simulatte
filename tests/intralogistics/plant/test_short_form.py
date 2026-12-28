@@ -169,4 +169,9 @@ def test_a_named_mode_or_a_computed_alpha_is_accepted() -> None:
     assert validate(prepared) == ()
     assert validate(PlantConfig.from_json(prepared.to_json())) == ()
     builtin_demand().check(prepared)
-    assert validate(prepare_demand(short_plant()).config) == ()
+    automatic = prepare_demand(short_plant()).config
+    assert validate(automatic) == ()
+    saved = automatic.replace("demand.composition.profile_mode", "manual").with_defaults()
+    assert validate(saved) == ()  # the constructed profiles keep their computed alphas in manual mode
+    named = validate(saved.replace("demand.composition.profiles.0.alpha", 3))
+    assert [p.rule for p in named] == ["missing_value"] and "'P1' give" in named[0].constraint

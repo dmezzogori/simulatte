@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import Any
+
 import pytest
 
 from simulatte.environment import Environment
 from simulatte.job import ProductionJob
 from simulatte.psp import PreShopPool
 from simulatte.server import Server
-from simulatte.shopfloor import ShopFloor
+from simulatte.shopfloor import OperationStarted, ShopFloor
 
 
 def test_psp_add_remove_sets_exit_time() -> None:
@@ -328,3 +331,45 @@ def test_psp_remove_emits_exit_reason_and_location() -> None:
     locations = {job.id: env.entities.snapshot()[job.id]["location"] for job in jobs}
     # released and postponed jobs are in transit; a removed job is nowhere
     assert locations == {jobs[0].id: None, jobs[1].id: "transit", jobs[2].id: "transit"}
+
+
+CHANGES: dict[str, Callable[[Any, Any, Any, Any], object]] = {
+    "psp.add": lambda psp, floor, pooled, new: psp.add(new),
+    "psp.remove": lambda psp, floor, pooled, new: psp.remove(job=pooled),
+    "psp.release": lambda psp, floor, pooled, new: psp.release(pooled),
+    "shopfloor.add": lambda psp, floor, pooled, new: floor.add(new),
+    "ProductionJob": lambda psp, floor, pooled, new: ProductionJob(
+        env=psp.env, sku="B", servers=floor.servers, processing_times=[1.0], due_date=9.0
+    ),
+}
+
+
+@pytest.mark.parametrize("heard", [False, True], ids=["unheard", "digest"])
+@pytest.mark.parametrize("change", CHANGES)
+def test_a_change_by_a_subscriber_is_refused_and_changes_nothing(change: str, heard: bool) -> None:
+    """Refused whether or not anybody listens to the events of the call; made after the run, it succeeds."""
+    env = Environment()
+    if heard:
+        env.enable_digest()
+    sf = ShopFloor(env=env)
+    server = Server(env=env, capacity=1, shopfloor=sf)
+    psp = PreShopPool(env=env, shopfloor=sf)
+    first, pooled, new = (
+        ProductionJob(env=env, sku="A", servers=[server], processing_times=[1.0], due_date=5.0) for _ in range(3)
+    )
+    psp.add(pooled)
+    unchanged: list[bool] = []
+
+    def react(event: OperationStarted) -> None:
+        before = env.entities.snapshot()
+        with pytest.raises(RuntimeError, match=r"a subscriber only observes.*env\.at_settle"):
+            CHANGES[change](psp, sf, pooled, new)
+        unchanged.append(env.entities.snapshot() == before)
+
+    env.bus.subscribe(react, (OperationStarted,))
+    sf.add(first)
+    env.run()
+    assert unchanged == [True]
+    before = env.entities.snapshot()
+    CHANGES[change](psp, sf, pooled, new)
+    assert env.entities.snapshot() != before

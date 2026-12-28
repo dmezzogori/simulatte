@@ -20,6 +20,11 @@ each holder records are in [Recorded state](recorded-state.md#holders).
 `remove_pallet` raises `ValueError` for a pallet on a vehicle, one already removed, one that a mission is set
 to take, and one with an open transport request.
 
+A subscriber of the event bus [only observes](../../observe/events-and-kpis.md#listen-to-events), so it cannot create
+or remove a pallet, nor make a `Truck` or let it depart: each of these calls raises `RuntimeError` from a subscriber,
+with nothing changed. To act on an event, see
+[Commands after an event](fleet-and-missions.md#commands-after-an-event).
+
 A pallet is a plain object, not an entity: a run holds thousands of them. What happens to one is in the
 events and in the state of its holder and its vehicle.
 

@@ -209,6 +209,8 @@ event of each instant, so the command still applies at the instant of the event.
 instant: decide from the state of the model whether there is anything to do. A process may give commands too. With a
 coordinator, a [decision slot](decisions-and-rules.md#the-controller-and-its-slots) can take the decision instead.
 
+Do the same to open or cancel a transport request, to create or remove a pallet, and to make a truck or let it depart.
+
 The program below gives a vehicle a mission as soon as it has parked:
 
 ```python { .run }

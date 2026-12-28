@@ -15,6 +15,7 @@ import simpy
 
 from simulatte._wire import wire_float
 from simulatte.entities import Entity, FieldSpec, StateSchema
+from simulatte.environment import check_caller
 from simulatte.events import Deltas
 from simulatte.intralogistics.control import Trigger, raise_on, register_rules
 from simulatte.intralogistics.events import TruckArrived, TruckDeparted
@@ -149,6 +150,7 @@ class Truck(Holder, Entity, kind="truck"):
         label: Optional display label; defaults to the id.
 
     Raises:
+        RuntimeError: With nothing changed: a subscriber of the event bus created the truck.
         ValueError: `capacity` is not an int of at least 1, `dock` is not a dock of this environment, or the dock holds
             a truck already.
     """
@@ -171,6 +173,7 @@ class Truck(Holder, Entity, kind="truck"):
         name: str | None = None,
         label: str | None = None,
     ) -> None:
+        check_caller(env, "Truck", "create a truck")
         if type(capacity) is not int or capacity < 1:
             raise ValueError(f"Truck: capacity must be an int of at least 1, got {capacity!r}")
         if not isinstance(dock, Dock):
@@ -318,10 +321,12 @@ class Truck(Holder, Entity, kind="truck"):
             The pallets it leaves with, in index order.
 
         Raises:
+            RuntimeError: With nothing changed: a subscriber of the event bus made the call.
             ValueError: With nothing changed: a mission has a reservation on a position (the error names the mission), a
                 vehicle is inside, a pallet of the truck has an open transport request, or the truck left already.
         """
         env = self.env
+        check_caller(env, self.id, "let a truck depart")
         if not env.entities.is_live(self):
             raise ValueError(f"Truck {self.id!r} left the dock already")
         for position in self.positions:

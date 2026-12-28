@@ -162,6 +162,25 @@ def test_artifacts_are_assembled_and_indexed_including_empty_files(tmp_path):
             assert db.execute("SELECT count(*) FROM artifacts").fetchone()[0] == 2
 
 
+def test_every_folder_of_the_artifacts_is_synced_with_its_files_before_the_rename(tmp_path, monkeypatch):
+    """The sync of a file does not store its name: the folder that lists it is synced too."""
+    synced, staged = {}, {}
+    monkeypatch.setattr(m, "sync_directory", lambda path: synced.update({path.name: {p.name for p in path.iterdir()}}))
+    store, key, proposal, _ = prepared(tmp_path)
+    with store:
+        empty = {"length": 0, "sha256": hashlib.sha256(b"").hexdigest()}
+        proposal = replace(
+            proposal, artifacts=tuple({"path": p, **empty} for p in ("a/b/deep.txt", "a/one.txt", "top"))
+        )
+        m.publish(store, key, proposal, checkpoint=lambda stage: stage == "staged" and staged.update(synced))
+    assert staged == {
+        "publish": {"artifacts", "manifest.msgpack", "run.simtrace"},
+        "artifacts": {"a", "top"},
+        "a": {"b", "one.txt"},
+        "b": {"deep.txt"},
+    }
+
+
 @pytest.mark.parametrize(
     "stage", ["verified", "staged", "renamed", "before_commit", "in_transaction", "committed", "rename_before_sync"]
 )

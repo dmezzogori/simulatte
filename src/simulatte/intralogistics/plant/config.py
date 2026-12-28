@@ -16,6 +16,7 @@ from __future__ import annotations
 import dataclasses
 import difflib
 import functools
+import itertools
 import json
 import types
 import typing
@@ -888,6 +889,15 @@ def _read(obj: Any, segment: str, path: str) -> Any:
     raise KeyError(path)
 
 
+def _parts(obj: Any) -> list[str]:
+    """The path segments of the present values of `obj` that a path can name; a key with a dot has no path."""
+    if _is_record(obj):
+        return [f.name for f in dataclasses.fields(obj) if getattr(obj, f.name) is not None]
+    if isinstance(obj, Mapping):
+        return [k for k, v in obj.items() if isinstance(k, str) and "." not in k and v is not None]
+    return [str(index) for index in range(len(obj))]
+
+
 def _write(obj: Any, segments: list[str], value: Any, path: str) -> Any:
     head, rest = segments[0], segments[1:]
     child = _read(obj, head, path)
@@ -1069,7 +1079,8 @@ class PlantConfig(_Node):
         fleets: The fleet parameters.
         energy: The energy parameters.
         run: The run parameters.
-        origins: The origin of each path that is not ``given``: ``default`` or ``computed``.
+        origins: The origin of each path that is not ``given``: ``default`` or ``computed``. An entry holds for
+            the value and its parts, but for a part with an entry of its own.
     """
 
     demand: DemandConfig
@@ -1090,13 +1101,20 @@ class PlantConfig(_Node):
     def origin(self, path: str) -> Origin:
         """The origin of the value at a dotted path.
 
+        A value without an entry in ``origins`` has the origin of the nearest value around it that has one.
+
         Args:
             path: A dotted path.
 
         Returns:
-            ``given`` unless the value was filled by a default (``default``) or computed (``computed``).
+            ``given`` unless the value was filled by a default (``default``) or computed (``computed``), alone or as a
+            part of a value around it.
         """
-        return self.origins.get(path, "given")
+        while path:
+            if path in self.origins:
+                return self.origins[path]
+            path = path.rpartition(".")[0]
+        return "given"
 
     def get(self, path: str) -> Any:
         """The stored value at a dotted path.
@@ -1126,7 +1144,8 @@ class PlantConfig(_Node):
         Args:
             path: A dotted path.
             value: The new value, converted like a constructor argument.
-            origin: The origin the path takes. The origins of the paths below it are forgotten.
+            origin: The origin the path takes. The origins of the paths below it are forgotten. With ``given``, a value
+                around it that has an entry in ``origins`` loses it, and its other parts take the entry's origin.
 
         Returns:
             The new configuration.
@@ -1146,6 +1165,19 @@ class PlantConfig(_Node):
         origins = {p: o for p, o in self.origins.items() if p != path and not p.startswith(below)}
         if origin != "given":
             origins[path] = origin
+            return dataclasses.replace(changed, origins=origins)
+        # ``given`` is the absence of an entry, so no value around the path may keep one: it passes to the other parts.
+        around: Any = self
+        prefix, inherited = "", None
+        for segment, inner in itertools.pairwise(segments):
+            around = _read(around, segment, path)
+            prefix += segment
+            inherited = origins.pop(prefix, inherited)
+            prefix += "."
+            if inherited is not None:
+                for part in _parts(around):
+                    if part != inner:
+                        origins.setdefault(prefix + part, inherited)
         return dataclasses.replace(changed, origins=origins)
 
     def _clear_dependent(self) -> tuple[PlantConfig, list[str]]:

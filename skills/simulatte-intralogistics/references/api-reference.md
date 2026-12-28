@@ -136,6 +136,10 @@ class Position:  # id "<holder id>/<index>"; holds at most one pallet
 def create_pallet(position: Position, sku: SKU, *, tags: Mapping | None = None) -> Pallet: ...  # pallet.created
 def remove_pallet(pallet: Pallet) -> None: ...  # pallet.removed; ValueError: on a vehicle, exit reserved, open request
 def live_pallets(env) -> tuple[Pallet, ...]: ...  # creation order
+
+
+# create_pallet, remove_pallet, Truck(...), Truck.depart, Coordinator.request and Coordinator.cancel: RuntimeError, with
+# nothing changed, from a subscriber of env.bus: use env.at_settle(callback) instead.
 ```
 
 A position changes at the physical event: `pallet.moved` is emitted at the end of a service. Conservation holds after every
@@ -963,7 +967,7 @@ class PlantConfig:  # demand, production, docks, warehouse, network, fleets, ene
     fleets: FleetsConfig  # A, B, C (VehicleConfig: ..., vehicle_length, min_gap, vehicle_width (optional, drawing only)), N_A, N_B, N_C, fleet_utilization, fleet_availability, management_AB, management_C
     energy: EnergyConfig  # battery, E_max, consumption_by_meter, charging_rate, initial_charge
     run: RunConfig  # warm_up, observation_duration, replication_count, seed
-    origins: Mapping[str, Literal["default", "computed"]] = {}  # a path that is absent is given
+    origins: Mapping[str, Literal["default", "computed"]] = {}  # holds for the parts too; no entry: given
 
     def origin(self, path: str) -> Literal["given", "default", "computed"]: ...
     def get(self, path: str) -> Any: ...  # KeyError for a path that names nothing

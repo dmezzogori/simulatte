@@ -6,7 +6,7 @@ from collections import deque
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from simulatte.entities import Entity, FieldSpec, StateSchema
-from simulatte.environment import Environment
+from simulatte.environment import Environment, check_caller
 from simulatte.events import Deltas, DomainEvent, event_type
 from simulatte.shopfloor import ShopFloor
 
@@ -134,7 +134,11 @@ class PreShopPool(Entity, kind="psp"):
 
         Args:
             job: The production job to add to the pool.
+
+        Raises:
+            RuntimeError: With nothing changed: a subscriber of the event bus made the call.
         """
+        check_caller(self.env, self.id, "add a job")
         self._psp.append(job)
         job._location = location = f"psp:{self.id}"
         job._shopfloor_id = shopfloor_id = self.shopfloor.id
@@ -173,8 +177,10 @@ class PreShopPool(Entity, kind="psp"):
             The removed job with its `psp_exit_at` timestamp updated.
 
         Raises:
+            RuntimeError: With nothing changed: a subscriber of the event bus made the call.
             ValueError: If a specific job is requested but not found in the pool.
         """
+        check_caller(self.env, self.id, "remove a job")
         if job is not None:
             if job not in self._psp:
                 raise ValueError(f"{job} not found in the pre-shop pool.")
@@ -208,6 +214,7 @@ class PreShopPool(Entity, kind="psp"):
             job: The job to release from the pool to the shopfloor.
 
         Raises:
+            RuntimeError: With nothing changed: a subscriber of the event bus made the call.
             ValueError: If the job is not found in the pool.
         """
         self.remove(job=job, reason="released")

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, NoReturn
 
 from simulatte._wire import freeze
 from simulatte.entities import Entity, FieldSpec, StateSchema
-from simulatte.environment import deferrable
+from simulatte.environment import check_caller, deferrable
 from simulatte.events import Deltas
 from simulatte.failures import Diagnosis, fail
 from simulatte.intralogistics import travel
@@ -249,9 +249,11 @@ class Coordinator(Entity, kind="coordinator"):
             The open request.
 
         Raises:
+            RuntimeError: With nothing changed: a subscriber of the event bus made the call.
             ValueError: The pallet is not at a position or has an open request.
             TypeError: The destination is neither a position nor a holder.
         """
+        check_caller(self.env, self.id, "open a transport request")
         if not isinstance(pallet.holder, Position):
             raise ValueError(f"request: {pallet.id} is not at a position")
         if pallet.request is not None:
@@ -284,8 +286,10 @@ class Coordinator(Entity, kind="coordinator"):
             request: A request that is open here.
 
         Raises:
+            RuntimeError: With nothing changed: a subscriber of the event bus made the call.
             ValueError: The request is not open here.
         """
+        check_caller(self.env, self.id, "cancel a transport request")
         if not any(request is open_ for open_ in self._requests):
             raise ValueError(f"cancel: {request.id} is not an open request of {self.id}")
         self._close(request, None, "cancelled")
