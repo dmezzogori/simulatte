@@ -104,7 +104,7 @@ wheels = [
 
 [[package]]
 name = "simulatte"
-version = "0.21.0"
+version = "0.22.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "msgpack" },
@@ -112,9 +112,9 @@ dependencies = [
     { name = "tabulate" },
     { name = "tqdm" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/67/6d/095ac9e831b1557ea67ad5be1a384333c1b960b0e18690dbe4fbb1fdf282/simulatte-0.21.0.tar.gz", hash = "sha256:f463e384cf7380dca01f4b34afb1bf6c3a9876b37c658d93f3d02ea90607e8a3", size = 1781255, upload-time = "2026-12-25T08:36:23.672Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/02/fa/99ba6383686929dae5729a1f4db6f1d177f95bb47268887a9043a2050ed1/simulatte-0.22.0.tar.gz", hash = "sha256:c06b1a618a25bdce0383dc0d6b794cd35e58c5ab8d1fc84402cd4a0f559d24f7", size = 1780582, upload-time = "2026-12-28T10:36:10.229Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8a/ba/17b3f42514c519677a18c83f2af12c6580141f6dbe0dcf85ecf2dc88319a/simulatte-0.21.0-py3-none-any.whl", hash = "sha256:0da37060d1dbce722b4ff4338778cd1cee78f44556cf5947036e6e84f2d48d1a", size = 1731948, upload-time = "2026-12-25T08:36:22.115Z" },
+    { url = "https://files.pythonhosted.org/packages/db/3a/9fcd619c1eec7e11b95f38e55dc330352d3144b9f7eb7d95585033989d3e/simulatte-0.22.0-py3-none-any.whl", hash = "sha256:7949fa6e46b9177413d7046250299f3e4973fb0bb2307f1363d8ff47b5bb29c3", size = 1730537, upload-time = "2026-12-28T10:36:07.794Z" },
 ]
 
 [[package]]
@@ -150,5 +150,5 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "shopkit", directory = "packages/shopkit" },
-    { name = "simulatte", specifier = "==0.21.0" },
+    { name = "simulatte", specifier = "==0.22.0" },
 ]
