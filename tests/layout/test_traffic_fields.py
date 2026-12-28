@@ -833,7 +833,6 @@ def test_re_resolution_requires_a_rerun_when_the_layers_change_the_bundle_versio
     upgraded = {**base, "schema_version": "1.1", "overrides": [stale_passing]}
     outcome = reresolve_presentation(old.bundle, upgraded)
     assert outcome.requires_rerun and outcome.bundle is None
-    assert outcome.original_physical_hash == old.physical_hash
     fresh = prepared({**base, "overrides": [stale_passing]}, version="1.1")
     assert fresh.bundle.schema_version == "1.1" and fresh.physical_hash != old.physical_hash
     # The reverse edit: a 1.1 bundle whose layers no longer use a 1.1 field.

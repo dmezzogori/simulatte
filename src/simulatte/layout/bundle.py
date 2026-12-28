@@ -759,13 +759,11 @@ class PresentationResult:
         changed_paths: The paths of the physical values that changed, as tuples of keys, or
             ``("schema_version",)`` when the version changed; empty when ``requires_rerun`` is false.
         bundle: The bundle with the new presentation, or ``None`` when ``requires_rerun`` is true.
-        original_physical_hash: The ``physical_hash`` of the bundle that was given.
     """
 
     requires_rerun: bool
     changed_paths: tuple[tuple[str, ...], ...]
     bundle: LayoutBundle | None
-    original_physical_hash: str
 
 
 def reresolve_presentation(bundle: LayoutBundle, file_patch: Mapping[str, Any]) -> PresentationResult:
@@ -803,10 +801,10 @@ def reresolve_presentation(bundle: LayoutBundle, file_patch: Mapping[str, Any]) 
     )
     changed = closure.reevaluate(stages, file_layer)
     if changed:
-        return PresentationResult(True, changed, None, bundle.physical_hash)
+        return PresentationResult(True, changed, None)
     if _version(explicit, targets.values()) != bundle.schema_version:
         # The version is part of every hash, and a field of a stale override is no physical read.
-        return PresentationResult(True, (("schema_version",),), None, bundle.physical_hash)
+        return PresentationResult(True, (("schema_version",),), None)
     # The facility rule reads the network's nodes and arcs, which the bundle saves.
     geometry = None if data["network"] is None else NetworkGeometry.from_record(data["network"]["graph"])
     auto = auto_layout(targets, StaticTopology.from_dict(data["topology"]), explicit, network=geometry)
@@ -833,4 +831,4 @@ def reresolve_presentation(bundle: LayoutBundle, file_patch: Mapping[str, Any]) 
         for d in sort_diagnostics([LayoutDiagnostic(**d) for d in data["diagnostics"]], [stage for stage, _ in stages])
     ]
     data.update(hashes(data))
-    return PresentationResult(False, (), LayoutBundle.from_dict(data), bundle.physical_hash)
+    return PresentationResult(False, (), LayoutBundle.from_dict(data))

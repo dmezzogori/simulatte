@@ -144,12 +144,12 @@ ShopFloor(
 - `shopfloor.average_time_in_system: float`
 - `shopfloor.total_time_in_system: float`
 
-**Events (for custom triggers):**
+**Event (for custom triggers):**
 - `shopfloor.job_processing_end` — fires when any job finishes an operation
-- `shopfloor.job_finished_event` — fires when any job completes its routing
 
-Both are one-shot events that get recreated after each trigger. Yield them in
-a `while True` loop to react continuously.
+It is a one-shot event that gets recreated after each trigger. Yield it in a
+`while True` loop to react continuously. To react when a job completes its
+routing, pass a callback as `ShopFloor(on_job_finished=...)`.
 
 ## Server
 

@@ -228,7 +228,7 @@ def test_the_services_take_the_base_time_and_are_not_exclusive() -> None:
     position = area.position(0, 0)
     pallet = create_pallet(position, SKU_A)
     assert area.service(position, pallet, agv, "pick_up") == Service()
-    assert area.service_time(LANE_TYPE, position, "drop_off") == 0.0
+    assert area.service(position, pallet, agv, "drop_off") == Service()
     assert area.service_lock(position) is None
 
 

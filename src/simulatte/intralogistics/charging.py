@@ -94,9 +94,6 @@ class ChargingStation(OnNode, Entity, kind="charging_station"):
         self._reserved: list[AGV] = []
         self._queue: list[AGV] = []  # the requests, oldest first
 
-        # Metrics
-        self.total_recharges: int = 0
-        self.total_occupied_time: float = 0.0
         env.entities.attach(self, name=name, label=label)
         self._recharge_time: Callable[..., float] | None = (
             None
@@ -315,7 +312,6 @@ class ChargingStation(OnNode, Entity, kind="charging_station"):
         else:
             duration = battery.recharge_time(target_pct)
 
-        start = self.env.now
         yield self.env.timeout(duration)
 
         # Restore battery level
@@ -323,10 +319,6 @@ class ChargingStation(OnNode, Entity, kind="charging_station"):
         if recharge_amount > 0:
             battery.recharge(recharge_amount)
             agv._battery_changed()
-
-        occupied = self.env.now - start
-        self.total_occupied_time += occupied
-        self.total_recharges += 1
 
 
 register_kind(ComponentKind("charging_station", nodes=("node",)))

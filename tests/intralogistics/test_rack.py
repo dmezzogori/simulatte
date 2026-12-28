@@ -157,7 +157,7 @@ def test_level_zero_has_no_vertical_phase() -> None:
     pallet = slot.pallet
     assert pallet is not None
     assert w.rack.service(slot, pallet, w.agvs[0], "pick_up") == Service()
-    assert w.rack.service_time(w.agvs[0].agv_type, slot, "drop_off") == 0.0
+    assert w.rack.service(slot, pallet, w.agvs[0], "drop_off") == Service()
 
 
 def test_a_type_without_lift() -> None:
@@ -176,8 +176,9 @@ def test_a_type_without_lift() -> None:
     mission = w.drop(1, low)
     w.env.run()
     assert mission.concluded_at == 3.0 and w.phases("v1") == [(1.0, "base", 2.0)]
+    assert low.pallet is not None
     with pytest.raises(ValueError, match="'standard' cannot lift"):
-        w.rack.service_time(agv.agv_type, high, "pick_up")
+        w.rack.service(high, low.pallet, agv, "pick_up")
 
 
 def test_one_vehicle_per_vertical() -> None:
@@ -350,16 +351,17 @@ def test_slot_addresses() -> None:
         one_side.slot(0, 0, "left", 0)
 
 
-def test_service_times_and_phases() -> None:
+def test_the_phases_of_a_service() -> None:
     w = RackWorld(vehicles=1, observed=False)
     rack, agv = w.rack, w.agvs[0]
-    kind = agv.agv_type
     first, second = rack.slot(0, 0, "left", 1), rack.slot(0, 0, "right", 2)
-    assert rack.service_time(kind, first, "drop_off") == 1.5 / 0.25 + 1.5 / 0.5 == 9.0
-    assert rack.service_time(kind, first, "pick_up") == 1.5 / 0.5 + 1.5 / 0.25 == 9.0
-    assert rack.service_time(kind, second, "drop_off", load_weight=5.0) == 3.0 / 0.25 + 3.0 / 0.5 == 18.0
-    assert rack.service_time(kind, second, "pick_up") == 18.0
     pallet = create_pallet(second, SKU_A)
+    assert rack.service(first, pallet, agv, "drop_off") == Service(
+        before=Phase("lift", 1.5 / 0.25), after=Phase("descent", 1.5 / 0.5)
+    )
+    assert rack.service(first, pallet, agv, "pick_up") == Service(
+        before=Phase("lift", 1.5 / 0.5), after=Phase("descent", 1.5 / 0.25)
+    )
     assert rack.service(second, pallet, agv, "drop_off") == Service(
         before=Phase("lift", 12.0), after=Phase("descent", 6.0)
     )
@@ -369,10 +371,9 @@ def test_service_times_and_phases() -> None:
     unlifted = RackWorld(lift=None, observed=False)
     slot = unlifted.rack.slot(0, 0, "left", 2)
     with pytest.raises(ValueError, match="'standard'"):
-        unlifted.rack.service_time(unlifted.agvs[0].agv_type, slot, "drop_off")
-    with pytest.raises(ValueError, match="'standard'"):
         unlifted.rack.service(slot, pallet, unlifted.agvs[0], "drop_off")
-    assert unlifted.rack.service_time(unlifted.agvs[0].agv_type, unlifted.rack.slot(0, 0, "left", 0), "pick_up") == 0.0
+    floor = unlifted.rack.slot(0, 0, "left", 0)
+    assert unlifted.rack.service(floor, pallet, unlifted.agvs[0], "pick_up") == Service()
 
 
 @pytest.mark.parametrize(

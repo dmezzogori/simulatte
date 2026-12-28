@@ -385,10 +385,6 @@ def get_model_spec(build: Callable[..., Any]) -> ModelSpec:
     return spec
 
 
-def parameter_schema(spec: ModelSpec) -> ParameterSchema:
-    return spec.schema
-
-
 def validate_parameters(schema: ParameterSchema, values: Mapping[str, Any]) -> dict[str, Scalar]:
     unknown = set(values) - {f.name for f in schema.fields}
     if unknown:

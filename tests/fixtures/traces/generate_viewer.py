@@ -41,7 +41,7 @@ def generate(destination: Path) -> None:
     trace = Trace.open(path)
     trace.check()
     assert trace.verify()
-    events = list(trace.inspect_events())
+    events = sorted([*trace.events(), *trace.observer_events()], key=lambda e: (e.t, e.seq))
     bounds = trace.cursor_range
     assert bounds is not None
     document = {

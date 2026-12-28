@@ -325,8 +325,6 @@ class ShopFloor(Entity, kind="shopfloor"):
         total_time_in_system: Cumulative time spent by all completed jobs.
         job_processing_end: SimPy event triggered when any job finishes
             processing at a server, with the job as its value. Recreated after each trigger.
-        job_finished_event: SimPy event triggered when any job completes
-            its entire routing, with the job as its value. Recreated after each trigger.
 
     Example:
         Basic usage with hooks::
@@ -410,7 +408,6 @@ class ShopFloor(Entity, kind="shopfloor"):
 
         # Events
         self.job_processing_end = self.env.event()
-        self.job_finished_event = self.env.event()
 
         env.entities.attach(self, name=name, label=label)
 
@@ -630,8 +627,7 @@ class ShopFloor(Entity, kind="shopfloor"):
         At each server the job queues and is granted the server, runs the before-operation hooks, is processed,
         updates the WIP, runs the after-operation hooks and signals the end of processing. At the end of the
         routing the job moves from ``jobs`` to ``jobs_done``, ``job.finished`` is emitted, the
-        ``on_job_finished`` callbacks run, ``job_finished_event`` is triggered and the job is retired from the
-        entity registry (``jobs_done`` keeps it).
+        ``on_job_finished`` callbacks run and the job is retired from the entity registry (``jobs_done`` keeps it).
 
         Args:
             job: The production job to process through its routing.
@@ -720,8 +716,6 @@ class ShopFloor(Entity, kind="shopfloor"):
         for callback in self._on_job_finished:
             callback(job)
 
-        self.job_finished_event.succeed(job)
-        self.job_finished_event = env.event()
         env.entities.retire(job)
 
 

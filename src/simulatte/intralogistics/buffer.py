@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
     from simulatte.environment import Environment
-    from simulatte.intralogistics.agv import AGV, AGVType
+    from simulatte.intralogistics.agv import AGV
     from simulatte.intralogistics.sku import SKU
     from simulatte.layout.refs import NodeRef, PortRef
     from simulatte.rng import SamplerDescription
@@ -95,7 +95,6 @@ class Buffer(Holder, OnNode, Entity, kind="buffer"):
         self.capacity = capacity
         self.source = source
         self.sink = sink
-        self._pick_value, self._put_value = pick_time, put_time
         env.entities.attach(self, name=name, label=label)
         self._pick_time = env.bind(pick_time, kind="contextual", stream=f"{self.id}/pick", owner=self.id)
         self._put_time = env.bind(put_time, kind="contextual", stream=f"{self.id}/put", owner=self.id)
@@ -150,28 +149,6 @@ class Buffer(Holder, OnNode, Entity, kind="buffer"):
         """
         draw = self._pick_time if operation == "pick_up" else self._put_time
         return Service(extra=draw(pallet))
-
-    def service_time(
-        self, agv_type: AGVType, position: Position, operation: Operation, *, load_weight: float = 0.0
-    ) -> float:
-        """The time of the service when ``pick_time`` or ``put_time`` is a number.
-
-        Args:
-            agv_type: The type of the vehicle.
-            position: A position of the holder.
-            operation: ``"pick_up"`` or ``"drop_off"``.
-            load_weight: The weight the vehicle carries.
-
-        Returns:
-            The time.
-
-        Raises:
-            TypeError: The time is a distribution or a callable, which has no single time.
-        """
-        value = self._pick_value if operation == "pick_up" else self._put_value
-        if not isinstance(value, numbers.Real):
-            raise TypeError(f"Buffer {self.id!r}: its {operation} time is not a constant, so it has no service time")
-        return float(value)
 
     def picked_up(self, position: Position, pallet: Pallet) -> None:
         """A source refills the position with a new pallet of the same SKU.

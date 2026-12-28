@@ -210,21 +210,16 @@ def test_service_returns_the_draw_as_extra_time_and_nothing_else() -> None:
     assert put == Service(extra=0.25)
 
 
-def test_service_time_is_the_constant_time_and_a_sampled_one_has_none() -> None:
+def test_the_service_of_a_constant_time_draws_nothing() -> None:
     env, where, _, _ = observed()
-    constant = Buffer(env=env, name="C", node=where.ref("X"), capacity=1, pick_time=1.5, put_time=2)
-    sampled = Buffer(
-        env=env, name="S", node=where.ref("X"), capacity=1, pick_time=Uniform(1.0, 2.0), put_time=lambda p: 1.0
-    )
+    buffer = Buffer(env=env, name="C", node=where.ref("X"), capacity=1, initial={A: 1}, pick_time=1.5, put_time=2)
     env.activate()
-    assert constant.service_time(AGV_TYPE, constant.positions[0], "pick_up", load_weight=4.0) == 1.5
-    assert constant.service_time(AGV_TYPE, constant.positions[0], "drop_off") == 2.0
-    assert isinstance(constant.service_time(AGV_TYPE, constant.positions[0], "drop_off"), float)
-    with pytest.raises(TypeError, match="S"):
-        sampled.service_time(AGV_TYPE, sampled.positions[0], "pick_up")
-    with pytest.raises(TypeError, match="S"):
-        sampled.service_time(AGV_TYPE, sampled.positions[0], "drop_off")
-    assert env.rng("S/pick").random() == Environment(seed=0).rng("S/pick").random()  # service_time drew nothing
+    position, pallet = buffer.positions[0], buffer.positions[0].pallet
+    assert pallet is not None
+    assert buffer.service(position, pallet, None, "pick_up").extra == 1.5  # type: ignore[arg-type]
+    put = buffer.service(position, pallet, None, "drop_off").extra  # type: ignore[arg-type]
+    assert put == 2.0 and isinstance(put, float)
+    assert env.rng("C/pick").random() == Environment(seed=0).rng("C/pick").random()
 
 
 def test_the_defaults_of_a_buffer() -> None:

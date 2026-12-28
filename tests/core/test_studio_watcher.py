@@ -71,12 +71,14 @@ def test_missing_input_and_permission_failure_are_visible(tmp_path, monkeypatch)
 
 def test_self_save_suppression_preserves_simultaneous_source_change(tmp_path):
     import hashlib
+    from dataclasses import replace
 
     watcher = m.ProjectWatcher(project(tmp_path))
     assert watcher.check() is not None
+    before = watcher.scan()
     raw = b'{"schema_version":"1.0"}\n'
     (tmp_path / "layout.json").write_bytes(raw)
-    watcher.acknowledge_layout(hashlib.sha256(raw).hexdigest())
+    watcher.configure(inputs=(), baseline=replace(before, layout_hash=hashlib.sha256(raw).hexdigest()))
     assert watcher.check() is None
     (tmp_path / "plant.py").write_text("changed")
     change = watcher.check()
@@ -84,12 +86,14 @@ def test_self_save_suppression_preserves_simultaneous_source_change(tmp_path):
 
 
 def test_scan_started_before_own_save_cannot_restore_old_baseline(tmp_path, monkeypatch):
+    from dataclasses import replace
+
     watcher = m.ProjectWatcher(project(tmp_path))
     original = watcher.scan()
     watcher.check()
 
     def stale_scan():
-        watcher.acknowledge_layout("a" * 64)
+        watcher.configure(inputs=(), baseline=replace(original, layout_hash="a" * 64))
         return original
 
     monkeypatch.setattr(watcher, "scan", stale_scan)
@@ -265,7 +269,6 @@ def test_watcher_reconfiguration_and_bounds(tmp_path):
         with pytest.raises(ValueError, match="interval"):
             m.ProjectWatcher(spec, interval=interval)
     watcher = m.ProjectWatcher(spec)
-    watcher.acknowledge_layout(None)
     watcher.configure(inputs=("data.csv",))
     assert watcher.scan().input_hash != m.ProjectWatcher(spec).scan().input_hash
     watcher.configure(inputs=(), project=spec)
