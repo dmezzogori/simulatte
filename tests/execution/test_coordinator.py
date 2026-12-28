@@ -7,6 +7,7 @@ import pytest
 from simulatte import Trace
 from simulatte.execution import coordinator as m
 from simulatte.execution.snapshot import discover_project
+from tests.waiting import until
 
 MODEL = """from dataclasses import dataclass
 from pathlib import Path
@@ -169,12 +170,7 @@ def test_bad_build_is_terminal_and_cannot_become_a_result(tmp_path):
 
 
 def until_running(coordinator, key):
-    import time
-
-    deadline = time.monotonic() + 60
-    while coordinator.store.attempt(key)["status"] != "running":
-        assert time.monotonic() < deadline
-        time.sleep(0.01)
+    until(lambda: coordinator.store.attempt(key)["status"] == "running", timeout=60)
 
 
 @pytest.mark.parametrize("replacement", [False, True])

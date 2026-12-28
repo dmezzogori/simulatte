@@ -13,6 +13,7 @@ from simulatte.execution import coordinator as m
 from simulatte.execution import schema
 from simulatte.execution.snapshot import ProjectSpec
 from tests.execution.test_schema import request
+from tests.waiting import until
 
 
 class Peer:
@@ -293,10 +294,7 @@ def test_idle_dead_worker_is_closed_before_next_assignment(coordinator, failure)
     peer = Peer(failure)
     peer.hello = False
     coordinator._actors["interactive"].worker = peer
-    deadline = time.monotonic() + 2
-    while not peer.closed:
-        assert time.monotonic() < deadline
-        time.sleep(0.01)
+    until(lambda: peer.closed, timeout=2)
     assert coordinator._actors["interactive"].worker is None
 
 
@@ -340,10 +338,7 @@ def test_revocation_at_dispatch_closes_worker_before_next_slot(coordinator, monk
     key = coordinator._schedule(request(schema), coordinator.store.create_revision({}), None, {}, 2)
     with pytest.raises(m.ExecutionFailure):
         coordinator.wait(key, timeout=3)
-    deadline = time.monotonic() + 2
-    while not peer.closed:
-        assert time.monotonic() < deadline
-        time.sleep(0.01)
+    until(lambda: peer.closed, timeout=2)
 
 
 def test_cancel_pending_assignment_removes_it_before_dispatch(coordinator):
@@ -371,12 +366,7 @@ def test_cleanup_failure_is_reported_without_losing_attempt_failure(coordinator,
     key = coordinator._schedule(request(schema), coordinator.store.create_revision({}), None, {}, 2)
     with pytest.raises(m.ExecutionFailure, match="fixture failure"):
         coordinator.wait(key, timeout=3)
-    events = []
-    deadline = time.monotonic() + 2
-    while not any(event["type"] == "cleanup_error" for event in events):
-        assert time.monotonic() < deadline
-        events.extend(coordinator.events())
-        time.sleep(0.01)
+    until(lambda: any(event["type"] == "cleanup_error" for event in coordinator.events()), timeout=2)
     assert coordinator.store.attempt(key)["status"] == "failed"
 
 

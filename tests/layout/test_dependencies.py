@@ -4,10 +4,11 @@ import json
 
 import pytest
 
+from simulatte.environment import Environment
 from simulatte.layout.dependencies import DependencyClosure
 from simulatte.layout.errors import LayoutError
 from simulatte.layout.layers import FileLayer, resolve_layers
-from tests.layout.support import coordinator, physical_identity, recorded
+from tests.layout.support import physical_identity, recorded
 
 
 def values(patch=None, auto=None):
@@ -186,7 +187,7 @@ def test_parent_queries_include_nested_unset_tombstones():
 
 
 def test_network_and_grid_absence_are_always_reuse_dependencies():
-    engine = coordinator()
+    engine = Environment().layout._coordinator
     engine.prepare()
     for patch, path in (
         ({"network": {"type": "lattice", "bounds": [0, 0, 1, 1]}}, ("network",)),

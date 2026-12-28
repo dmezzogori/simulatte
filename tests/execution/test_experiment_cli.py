@@ -14,8 +14,9 @@ from simulatte.execution.slots import SlotConfig
 from simulatte.execution.store import RunStore, _blob
 from simulatte.experiments import load_experiment
 from tests.execution.test_coordinator import project
-from tests.execution.test_scheduler import FAILING, SLOW, attempts, until, write_experiment
+from tests.execution.test_scheduler import FAILING, SLOW, attempts, write_experiment
 from tests.execution.test_store_slots import DEFINITION, configurations, replications
+from tests.waiting import until
 
 NO_WEB = {"starlette": None, "uvicorn": None, "watchfiles": None, "websockets": None}
 

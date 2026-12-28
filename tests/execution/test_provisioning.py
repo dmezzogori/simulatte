@@ -42,6 +42,7 @@ from tests.execution.test_coordinator import MODEL
 from tests.execution.test_preflight import PYPI, lock_text
 from tests.execution.test_scheduler import write_experiment
 from tests.execution.test_workers_cli import fake_ssh  # noqa: F401  (fixture)
+from tests.waiting import until
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="Windows is never a remote host")
 
@@ -195,10 +196,7 @@ def test_timeout_kills_the_uv_process_group(tmp_path, source, tools):
     assert caught.value.code == "provisioning_failed" and caught.value.details["reason"] == "timeout"
     assert time.monotonic() - began < 10
     sleeper = int((tools / "sleeper.pid").read_text())
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline and _alive(sleeper):
-        time.sleep(0.05)
-    assert not _alive(sleeper)
+    until(lambda: not _alive(sleeper), timeout=5)
     assert not any(path.name.endswith(".build") or path.is_dir() for path in (tmp_path / "cache" / "envs").iterdir())
 
 
@@ -584,9 +582,7 @@ def test_layout_abort_unrunnable_uv_and_waiting_for_another_build(tmp_path, sour
 
     thread = threading.Thread(target=build)
     thread.start()
-    deadline = time.monotonic() + 10
-    while provisioner._process is None and time.monotonic() < deadline:
-        time.sleep(0.02)
+    until(lambda: provisioner._process is not None, timeout=10)
     provisioner.abort()
     thread.join(10)
     assert failures and failures[0].details["reason"] == "aborted"

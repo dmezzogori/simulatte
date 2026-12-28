@@ -1,18 +1,26 @@
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import Any, ClassVar
 
 import pytest
 
 from simulatte.entities import Entity, StateSchema
 from simulatte.environment import Environment
+from simulatte.layout.dependencies import DependencyClosure
 from simulatte.layout.errors import LayoutError
 from simulatte.layout.layers import FileLayer
+from simulatte.layout.layout import Layout
 from simulatte.layout.lifecycle import PreparationState
+from simulatte.layout.network import resolve_network
+from simulatte.layout.refs import Address, NodeRef
 from simulatte.layout.stages import StageSpec, ordered_stages
+from simulatte.layout.types import Footprint
 from simulatte.server import Server
-from tests.layout.support import coordinator, recorded
+from tests.layout.support import recorded
+
+NO_NODES = {"type": "explicit", "nodes": [], "arcs": []}
+STANDING = {"position": [0, 0, 0], "rotation": 0, "footprint": {"width": 1, "depth": 1}}
+"""Where an obstacle stands: a network is compiled with obstacles that say it."""
 
 
 class StageHall(Entity, kind="area"):
@@ -26,16 +34,41 @@ def hall(width=12):
     }
 
 
+@pytest.fixture
+def compiled(monkeypatch):
+    """The values that each compilation of a network is given."""
+    seen = []
+
+    def compile_network(values, closure, *, limits):
+        seen.append(values)
+        return resolve_network(values, closure, limits=limits)
+
+    monkeypatch.setattr("simulatte.layout.layout.resolve_network", compile_network)
+    return seen
+
+
+def selected(values, predicate):
+    """The placements of `values` that `predicate` selects."""
+    return DependencyClosure().select(values, ("placements",), predicate)
+
+
+def with_hall(data=None):
+    """The coordinator of a layout, with the layout file `data`, whose environment has a hall placed in code."""
+    env = Environment()
+    layout = env.layout if data is None else Layout.from_dict(env, data)
+    area = StageHall()
+    env.entities.attach(area, name="hall")
+    layout.place(area, footprint=Footprint(12, 3))
+    return layout._coordinator
+
+
 @pytest.mark.parametrize("width,count", [(12, 4), (6, 2)])
 def test_stages_use_file_width_and_preserve_orphans(width, count):
     file = hall(width)
     file["placements"].update({f"machine-{i:02}": {"kind": "server", "rotation": 5} for i in range(4)})
-    env = Environment()
-    env.entities.attach(StageHall(), name="hall")
-    engine = coordinator(env, file_layer=FileLayer(file))
-    engine.attach_target("hall", "area")
-    engine.declare(hall())
-    width_ref = engine.ref("placements", "hall", "footprint", "width")
+    engine = with_hall(file)
+    env = engine.env
+    width_ref = engine.layout.ref("placements", "hall", "footprint", "width")
     called = []
 
     @engine.stage("machines", reads=[width_ref])
@@ -43,8 +76,7 @@ def test_stages_use_file_width_and_preserve_orphans(width, count):
         assert ctx.env is engine.env and ctx.layout is engine.layout
         for i in range(int(ctx.physical(width_ref) / 3)):
             name = f"machine-{i:02}"
-            machine = Server(env=ctx.env, capacity=1, name=name)
-            engine.attach_target(machine.id, machine.kind)
+            Server(env=ctx.env, capacity=1, name=name)
             engine.declare({"placements": {name: {"kind": "server", "position": [i * 3, 0, 0]}}})
         called.append("machines")
 
@@ -54,7 +86,7 @@ def test_stages_use_file_width_and_preserve_orphans(width, count):
     assert called == ["machines"]
     assert [entity.id for entity in env.entities.live()] == ["hall", *(f"machine-{i:02}" for i in range(count))]
     assert env.now == 0
-    assert len(result.data["placements"]) == count + 1
+    assert len(result.values.data["placements"]) == count + 1
     assert sum(d.code == "orphan-placement" for d in result.diagnostics) == 4 - count
 
 
@@ -74,10 +106,8 @@ def test_invalid_topology_before_callbacks(names, deps):
 
 
 def test_whole_target_freeze_includes_absence():
-    engine = coordinator()
-    engine.attach_target("hall", "area")
-    engine.declare(hall())
-    rotation = engine.ref("placements", "hall", "rotation")
+    engine = with_hall()
+    rotation = engine.layout.ref("placements", "hall", "rotation")
 
     @engine.stage("read", reads=[rotation])
     def read(ctx):
@@ -91,38 +121,35 @@ def test_whole_target_freeze_includes_absence():
         engine.prepare()
 
 
-def test_barrier_once_and_bind_dependency():
+def test_barrier_once_and_bind_dependency(compiled):
     calls = []
-    graph = object()
-    engine = coordinator(network_builder=lambda values, closure: calls.append("graph") or graph)
-    engine.declare({"network": {"type": "explicit", "nodes": [], "arcs": []}})
-    graph_ref = engine.graph()
+    engine = Environment().layout._coordinator
+    engine.declare({"network": NO_NODES})
+    graph_ref = engine.layout.graph()
 
     @engine.stage("consumer", reads=[graph_ref])
     def consumer(ctx):
-        assert ctx.graph(graph_ref) is graph
+        assert len(compiled) == 1 and ctx.graph(graph_ref) is engine.network.graph
         calls.append("stage")
-        engine.attach_target("warehouse", "warehouse")
-        engine.declare({"placements": {"warehouse": {"kind": "warehouse", "visual": {"label": "new"}}}})
+        Server(env=ctx.env, capacity=1, name="warehouse")
+        engine.declare({"placements": {"warehouse": {"kind": "server", "visual": {"label": "new"}}}})
 
-    label = engine.ref("placements", "warehouse", "visual", "label")
+    label = engine.layout.ref("placements", "warehouse", "visual", "label")
     engine.on_bind("custom", lambda ctx: calls.append(ctx.physical(label)), reads=[label])
     engine.prepare()
-    assert calls == ["graph", "stage", "new"]
+    assert calls == ["stage", "new"] and len(compiled) == 1
     assert engine.physical(label) == "new"
     with pytest.raises(LayoutError, match="covered"):
-        engine.physical(engine.ref("placements", "warehouse", "position"), default=None)
+        engine.physical(engine.layout.ref("placements", "warehouse", "position"), default=None)
 
 
 @pytest.mark.parametrize("action", ["undeclared", "self", "future", "parent_self", "register", "reenter"])
 def test_stage_access_and_lifecycle_failures_latch(action):
-    engine = coordinator()
-    engine.attach_target("hall", "area")
-    engine.declare(hall())
-    width = engine.ref("placements", "hall", "footprint", "width")
-    own = engine.ref("placements", "new", "rotation")
+    engine = with_hall()
+    width = engine.layout.ref("placements", "hall", "footprint", "width")
+    own = engine.layout.ref("placements", "new", "rotation")
     saved = []
-    reads = [own] if action == "future" else ([engine.ref("placements")] if action == "parent_self" else [])
+    reads = [own] if action == "future" else ([engine.layout.ref("placements")] if action == "parent_self" else [])
 
     @engine.stage("bad", reads=reads)
     def bad(ctx):
@@ -136,7 +163,7 @@ def test_stage_access_and_lifecycle_failures_latch(action):
             with pytest.raises(LayoutError, match="no longer active"):
                 ctx.physical(width)
         elif action in ("self", "parent_self"):
-            engine.attach_target("new", "server")
+            Server(env=ctx.env, capacity=1, name="new")
             ctx.physical(own, default=0)
         else:
             ctx.physical(width)
@@ -158,12 +185,12 @@ def test_stage_access_and_lifecycle_failures_latch(action):
 )
 @pytest.mark.parametrize("previous_read", [False, True])
 def test_later_global_declaration_allowed_only_if_absent_unread(field, patch, previous_read):
-    engine = coordinator()
+    engine = Environment().layout._coordinator
     if previous_read:
 
-        @engine.stage("read", reads=[engine.ref(field)])
+        @engine.stage("read", reads=[engine.layout.ref(field)])
         def read(ctx):
-            assert ctx.physical(engine.ref(field), default=None) is None
+            assert ctx.physical(engine.layout.ref(field), default=None) is None
 
     @engine.stage("add", reads=[])
     def add(ctx):
@@ -174,7 +201,7 @@ def test_later_global_declaration_allowed_only_if_absent_unread(field, patch, pr
             engine.prepare()
     else:
         result = engine.prepare()
-        assert result.data[field]
+        assert result.values.data[field]
         assert any(q.descriptor["path"] == (field,) for q in engine.closure.queries)
 
 
@@ -182,18 +209,19 @@ def test_later_global_declaration_allowed_only_if_absent_unread(field, patch, pr
 def test_graph_producing_edits_after_barrier_rejected(late):
     file = {"schema_version": "1.0"}
     if late == "file_obstacle":
-        file["placements"] = {"late": {"kind": "warehouse", "obstacle": True}}
-    engine = coordinator(file_layer=FileLayer(file), network_builder=lambda v, c: object())
+        file["placements"] = {"late": {"kind": "server", "obstacle": True}}
+    engine = Layout.from_dict(Environment(), file)._coordinator
+    engine.declare({"network": NO_NODES})
 
-    @engine.stage("late", reads=[engine.graph()])
+    @engine.stage("late", reads=[engine.layout.graph()])
     def add(ctx):
         if late in ("obstacle", "file_obstacle", "connector"):
-            engine.attach_target("late", "warehouse")
+            Server(env=ctx.env, capacity=1, name="late")
             patch = (
-                {"kind": "warehouse", "obstacle": True}
+                {"kind": "server", "obstacle": True}
                 if late == "obstacle"
                 else {
-                    "kind": "warehouse",
+                    "kind": "server",
                     "ports": {"p": {"position": [0, 0, 0], "approach": [1, 0, 0], "connector": {}}},
                 }
             )
@@ -209,33 +237,31 @@ def test_graph_producing_edits_after_barrier_rejected(late):
                 }
             )
 
-    with pytest.raises(LayoutError, match="late-network-edit"):
+    # A network declared before the barrier is frozen, so a second declaration of it is refused by that freeze.
+    with pytest.raises(LayoutError, match="frozen" if late == "network" else "late-network-edit") as error:
         engine.prepare()
+    assert error.value.diagnostics[0].code == "late-network-edit"
 
 
 def test_network_selection_extends_negative_candidates_but_model_collection_does_not():
-    def build(values, closure):
-        closure.select(values, ("placements",), "obstacle")
-        closure.select(values, ("placements",), "connector")
-        return object()
+    engine = Environment().layout._coordinator
+    engine.declare({"network": NO_NODES})
 
-    engine = coordinator(network_builder=build)
-
-    @engine.stage("late", reads=[engine.graph()])
+    @engine.stage("late", reads=[engine.layout.graph()])
     def late(ctx):
-        engine.attach_target("late", "warehouse")
-        engine.declare({"placements": {"late": {"kind": "warehouse", "visual": {"label": "ok"}}}})
+        Server(env=ctx.env, capacity=1, name="late")
+        engine.declare({"placements": {"late": {"kind": "server", "visual": {"label": "ok"}}}})
 
     result = engine.prepare()
-    assert recorded(engine.closure, result)
-    patch = FileLayer({"schema_version": "1.0", "placements": {"late": {"kind": "warehouse", "obstacle": True}}})
-    assert ("placements",) in engine.closure.reevaluate(result.bundle.code_stages, patch)
+    assert recorded(engine.closure, result.values)
+    patch = FileLayer({"schema_version": "1.0", "placements": {"late": {"kind": "server", "obstacle": True}}})
+    assert ("placements",) in engine.closure.reevaluate(result.values.bundle.code_stages, patch)
 
-    other = coordinator()
+    other = Environment().layout._coordinator
 
-    @other.stage("read", reads=[other.ref("placements")])
+    @other.stage("read", reads=[other.layout.ref("placements")])
     def read(ctx):
-        assert ctx.select(other.ref("placements"), "obstacle") == ()
+        assert ctx.select(other.layout.ref("placements"), "obstacle") == ()
 
     @other.stage("add", reads=[])
     def add(ctx):
@@ -247,64 +273,56 @@ def test_network_selection_extends_negative_candidates_but_model_collection_does
 
 
 def test_single_target_read_allows_unrelated_target_and_granted_parent_covers_children():
-    engine = coordinator()
-    engine.attach_target("hall", "area")
-    engine.declare(hall())
-    parent = engine.ref("placements", "hall", "footprint")
+    engine = with_hall()
+    parent = engine.layout.ref("placements", "hall", "footprint")
 
     @engine.stage("read", reads=[parent])
     def read(ctx):
-        assert engine.physical(engine.ref(*parent.path, "width")) == 12
-        engine.attach_target("new", "server")
+        assert engine.physical(engine.layout.ref(*parent.path, "width")) == 12
+        Server(env=ctx.env, capacity=1, name="new")
 
     engine.prepare()
-    assert engine.physical(engine.ref(*parent.path, "depth")) == 3
+    assert engine.physical(engine.layout.ref(*parent.path, "depth")) == 3
 
 
-def test_unused_network_built_and_hooks_order_owner_node_binding():
-    from simulatte.layout.refs import Address, NodeRef
-
+def test_unused_network_built_and_hooks_order_owner_node_binding(monkeypatch):
     calls = []
-    node = SimpleNamespace(id="n")
-    result = object()
+    published = []
+    engine = Environment().layout._coordinator
 
-    def build(values, closure):
-        calls.append("build")
-        return {"graph": "graph"}
+    def watch(method, label, before=lambda: None):
+        step = getattr(engine.layout, method)
 
-    def validate(engine):
-        calls.append("validate")
+        def watched(*args):
+            calls.append(label)
+            before()
+            published.append(step(*args))
+            return published[-1]
+
+        monkeypatch.setattr(engine.layout, method, watched)
+
+    def validating():
         assert engine.state is PreparationState.VALIDATING
-        return engine.values
 
-    def bind(engine):
-        calls.append("builtin-bind")
-        engine.closure.bind("builtin", {"node": "n"})
-
-    def finalize(engine):
-        calls.append("finalize")
+    def finalizing():
         assert engine.closure.sealed
-        return result
 
-    engine = coordinator(
-        network_builder=build,
-        graph_of=lambda network: network["graph"],
-        node_resolver=lambda ref: node,
-        validate=validate,
-        bind=bind,
-        finalize=finalize,
-    )
+    watch("_build_network", "build")
+    watch("_validate", "validate", validating)
+    watch("_bind", "builtin-bind", lambda: engine.closure.bind("builtin", {"node": "n"}))
+    watch("_finalize", "finalize", finalizing)
     ref = NodeRef(engine.layout, Address({"kind": "explicit", "id": "n"}))
     engine.declare({"network": {"type": "explicit", "nodes": [{"id": "n", "position": [0, 0, 0]}], "arcs": []}})
 
     def custom(ctx):
         assert ctx.layout is engine.layout
-        assert ctx.node(ref) is node
-        assert ctx.graph(engine.graph()) == "graph"
+        assert ctx.node(ref) is engine.network.node(ref.address)
+        assert ctx.graph(engine.layout.graph()) is engine.network.graph
         calls.append("custom")
 
-    engine.on_bind("custom", custom, reads=[engine.graph()])
-    assert engine.prepare() is result and engine.prepare() is result
+    engine.on_bind("custom", custom, reads=[engine.layout.graph()])
+    result = engine.prepare()
+    assert result is published[-1] and engine.prepare() is result
     assert calls == ["build", "validate", "builtin-bind", "custom", "finalize"]
     assert engine.stage_records() == {
         "stages": [],
@@ -314,13 +332,17 @@ def test_unused_network_built_and_hooks_order_owner_node_binding():
     assert len(engine.closure.to_dict()["bindings"]) == 2
 
 
-@pytest.mark.parametrize("hook", ["network_builder", "validate", "bind", "finalize"])
-def test_hook_failure_and_context_cleanup(hook):
+STEPS = ["_build_network", "_validate", "_bind", "_finalize"]
+"""The methods of the layout that do the steps of a preparation."""
+
+
+@pytest.mark.parametrize("hook", STEPS)
+def test_hook_failure_and_context_cleanup(hook, monkeypatch):
     def fail(*args):
         raise RuntimeError("failed hook")
 
-    hooks: dict[str, Any] = {hook: fail}
-    engine = coordinator(**hooks)
+    engine = Environment().layout._coordinator
+    monkeypatch.setattr(engine.layout, hook, fail)
     with pytest.raises(RuntimeError, match="failed hook"):
         engine.prepare()
     assert engine.state is PreparationState.FAILED and engine.active_context is None
@@ -329,11 +351,11 @@ def test_hook_failure_and_context_cleanup(hook):
 
 
 def test_declaration_and_finalization_guards_and_foreign_refs():
-    engine = coordinator()
+    engine = Environment().layout._coordinator
     with pytest.raises(LayoutError, match="unavailable"):
-        engine.physical(engine.ref("grid"))
+        engine.physical(engine.layout.ref("grid"))
     with pytest.raises(LayoutError, match="foreign"):
-        engine.physical(coordinator().ref("grid"))
+        engine.physical(Environment().layout.ref("grid"))
     engine.prepare()
     with pytest.raises(LayoutError, match="prohibited"):
         engine.attach_target("x", "server")
@@ -344,69 +366,46 @@ def test_declaration_and_finalization_guards_and_foreign_refs():
 
 
 def test_prior_parent_read_survives_later_auto_fill_and_final_target_revalidation():
-    from simulatte.layout.layers import resolve_layers
+    engine = with_hall()
 
-    def validate(engine):
-        return resolve_layers(
-            engine.values.bundle.code_stages,
-            engine.file_layer,
-            FileLayer({"schema_version": "1.0", "placements": {"hall": {"kind": "area", "rotation": 0}}}).data,
-            targets=engine.values.targets,
-            final=True,
-        )
-
-    engine = coordinator(validate=validate)
-    engine.attach_target("hall", "area")
-    engine.declare(hall())
-
-    @engine.stage("parent", reads=[engine.ref("placements", "hall")])
+    @engine.stage("parent", reads=[engine.layout.ref("placements", "hall")])
     def parent(ctx):
-        assert "rotation" not in ctx.physical(engine.ref("placements", "hall"))
+        assert "rotation" not in ctx.physical(engine.layout.ref("placements", "hall"))
 
     engine.prepare()
-    assert engine.physical(engine.ref("placements", "hall", "rotation"), default=4) == 4
+    assert engine.values.data["placements"]["hall"]["rotation"] == 0  # filled by the automatic placement
+    assert engine.physical(engine.layout.ref("placements", "hall", "rotation"), default=4) == 4
     assert not engine.closure.changed(engine.values)
 
-    orphan = coordinator()
+    orphan = Environment().layout._coordinator
     orphan.declare(hall())
-    orphan.stage("read", reads=[orphan.ref("placements", "hall", "footprint")])(lambda ctx: None)
+    orphan.stage("read", reads=[orphan.layout.ref("placements", "hall", "footprint")])(lambda ctx: None)
     with pytest.raises(LayoutError, match="frozen"):
         orphan.prepare()
 
 
 def test_unused_bind_parent_read_rejects_auto_descendants():
-    from simulatte.layout.layers import resolve_layers
-
-    def validate(engine):
-        return resolve_layers(
-            engine.values.bundle.code_stages,
-            engine.file_layer,
-            FileLayer({"schema_version": "1.0", "placements": {"hall": {"kind": "area", "rotation": 0}}}).data,
-            targets=engine.values.targets,
-            final=True,
-        )
-
-    engine = coordinator(validate=validate)
-    engine.attach_target("hall", "area")
-    engine.declare(hall())
+    engine = with_hall()
     engine.on_bind(
-        "parent", lambda ctx: pytest.fail("must validate grants first"), reads=[engine.ref("placements", "hall")]
+        "parent",
+        lambda ctx: pytest.fail("must validate grants first"),
+        reads=[engine.layout.ref("placements", "hall")],
     )
     with pytest.raises(LayoutError, match="auto"):
         engine.prepare()
 
 
-@pytest.mark.parametrize("hook", ["network_builder", "validate", "bind", "finalize"])
-def test_reentry_cannot_be_swallowed_by_any_hook(hook):
+@pytest.mark.parametrize("hook", STEPS)
+def test_reentry_cannot_be_swallowed_by_any_hook(hook, monkeypatch):
     calls = []
+    engine = Environment().layout._coordinator
 
     def attempt(*args):
         with pytest.raises(LayoutError, match="reentrant"):
             engine.prepare()
         calls.append("swallowed")
 
-    hooks: dict[str, Any] = {hook: attempt}
-    engine = coordinator(**hooks)
+    monkeypatch.setattr(engine.layout, hook, attempt)
     with pytest.raises(LayoutError, match="failed"):
         engine.prepare()
     assert engine.state is PreparationState.FAILED and calls == ["swallowed"]
@@ -414,17 +413,15 @@ def test_reentry_cannot_be_swallowed_by_any_hook(hook):
 
 @pytest.mark.parametrize("read_kind", ["foreign", "graph_undeclared", "node_undeclared", "no_network"])
 def test_binding_reference_validation(read_kind):
-    from simulatte.layout.refs import Address, NodeRef
-
-    engine = coordinator(network_builder=lambda v, c: None if read_kind == "no_network" else object())
+    engine = Environment().layout._coordinator
     ref = NodeRef(engine.layout, Address({"kind": "explicit", "id": "a"}))
-    reads = [engine.graph()] if read_kind == "no_network" else []
+    reads = [engine.layout.graph()] if read_kind == "no_network" else []
 
     def bind(ctx):
         if read_kind == "foreign":
-            ctx.graph(coordinator().graph())
+            ctx.graph(Environment().layout.graph())
         elif read_kind in ("graph_undeclared", "no_network"):
-            ctx.graph(engine.graph())
+            ctx.graph(engine.layout.graph())
         else:
             ctx.node(ref)
 
@@ -435,7 +432,7 @@ def test_binding_reference_validation(read_kind):
 
 
 def test_registration_validation_is_early_and_duplicate_attachment_rejected():
-    engine = coordinator()
+    engine = Environment().layout._coordinator
     with pytest.raises(LayoutError, match="stage name"):
         engine.stage("declare", reads=[])(lambda ctx: None)
     engine.stage("one", reads=[])(lambda ctx: None)
@@ -447,115 +444,103 @@ def test_registration_validation_is_early_and_duplicate_attachment_rejected():
     engine.attach_target("one", "server")
     with pytest.raises(LayoutError, match="already attached"):
         engine.attach_target("one", "server")
-    other = coordinator()
-    other.stage("one", reads=[engine.ref("grid")])(lambda ctx: pytest.fail("foreign grant must fail before callback"))
+    other = Environment().layout._coordinator
+    other.stage("one", reads=[engine.layout.ref("grid")])(
+        lambda ctx: pytest.fail("foreign grant must fail before callback")
+    )
     with pytest.raises(LayoutError, match="foreign"):
         other.prepare()
 
 
 def test_target_provider_is_authoritative_and_unused_grants_are_physical():
-    engine = coordinator(target_provider=dict)
+    engine = Environment().layout._coordinator
     engine.attach_target("hall", "area")
     engine.declare(hall())
-    engine.stage("one", reads=[engine.ref("placements", "hall", "footprint", "width")])(lambda ctx: None)
+    engine.stage("one", reads=[engine.layout.ref("placements", "hall", "footprint", "width")])(lambda ctx: None)
     with pytest.raises(LayoutError, match="frozen"):
         engine.prepare()
 
 
 def test_whole_placement_collection_prevents_unplaced_target_additions():
-    engine = coordinator()
+    engine = Environment().layout._coordinator
 
-    @engine.stage("read", reads=[engine.ref("placements")])
+    @engine.stage("read", reads=[engine.layout.ref("placements")])
     def read(ctx):
-        ctx.physical(engine.ref("placements"), default={})
+        ctx.physical(engine.layout.ref("placements"), default={})
 
     @engine.stage("add", reads=[])
     def add(ctx):
-        engine.attach_target("new", "server")
+        Server(env=ctx.env, capacity=1, name="new")
 
     with pytest.raises(LayoutError, match="frozen"):
         engine.prepare()
 
 
 def test_stage_grants_reject_other_reference_types():
-    from simulatte.layout.refs import Address, NodeRef
-
     with pytest.raises(LayoutError, match="ValueRef or GraphRef"):
         invalid_reads: Any = (NodeRef(object(), Address({"kind": "explicit", "id": "a"})),)
         StageSpec("bad", lambda ctx: None, invalid_reads)
 
 
 def test_binding_cannot_consume_an_unmatched_code_target_even_with_default():
-    engine = coordinator()
+    engine = Environment().layout._coordinator
     engine.declare(hall())
-    ref = engine.ref("placements", "hall", "rotation")
+    ref = engine.layout.ref("placements", "hall", "rotation")
     engine.on_bind("orphan", lambda ctx: ctx.physical(ref, default=0), reads=[ref])
     with pytest.raises(LayoutError, match="prior-stage target"):
         engine.prepare()
 
 
-def test_network_barrier_excludes_unattached_code_obstacle_and_warns():
-    seen = []
-
-    def build(values, closure):
-        seen.append(values)
-        assert closure.select(values, ("placements",), "obstacle") == ()
-        return object()
-
-    engine = coordinator(network_builder=build)
+def test_network_barrier_excludes_unattached_code_obstacle_and_warns(compiled):
+    engine = Environment().layout._coordinator
     engine.declare({"placements": {"ghost": {"kind": "server", "obstacle": True}}})
     result = engine.prepare()
-    assert dict(seen[0].targets) == {}
-    assert dict(seen[0].data["placements"]) == {}
+    assert selected(compiled[0], "obstacle") == ()
+    assert dict(compiled[0].targets) == {}
+    assert dict(compiled[0].data["placements"]) == {}
     assert [(d.code, d.target) for d in result.diagnostics] == [("orphan-placement", "ghost")]
     assert all("ghost" not in query.targets for query in engine.closure.queries)
-    assert not engine.closure.reevaluate(result.bundle.code_stages, engine.file_layer)
+    assert not engine.closure.reevaluate(result.values.bundle.code_stages, engine.file_layer)
 
 
-def test_filtered_network_view_preserves_pending_presentation_target_and_replay():
-    seen = []
-    file = FileLayer(
-        {"schema_version": "1.0", "placements": {"late": {"kind": "warehouse", "visual": {"label": "file label"}}}}
-    )
-
-    def build(values, closure):
-        assert set(values.targets) == {"real"}
-        assert closure.select(values, ("placements",), "obstacle") == ("real",)
-        assert closure.select(values, ("placements",), "connector") == ()
-        seen.append(values)
-        return object()
-
-    engine = coordinator(file_layer=file, network_builder=build)
+def test_filtered_network_view_preserves_pending_presentation_target_and_replay(compiled):
+    data = {"schema_version": "1.0", "placements": {"late": {"kind": "server", "visual": {"label": "file label"}}}}
+    file = FileLayer(data)
+    engine = Layout.from_dict(Environment(), data)._coordinator
+    engine.declare({"network": NO_NODES})
     engine.declare(
         {
             "placements": {
                 "ghost": {"kind": "server", "obstacle": True},
-                "late": {"kind": "warehouse", "visual": {"label": "code label"}},
+                "late": {"kind": "server", "visual": {"label": "code label"}},
             }
         }
     )
 
     @engine.stage("earlier", reads=[])
     def earlier(ctx):
-        engine.attach_target("real", "server")
-        engine.declare({"placements": {"real": {"kind": "server", "obstacle": True}}})
+        Server(env=ctx.env, capacity=1, name="real")
+        engine.declare({"placements": {"real": {"kind": "server", "obstacle": True, **STANDING}}})
 
-    label = engine.ref("placements", "late", "visual", "label")
+    label = engine.layout.ref("placements", "late", "visual", "label")
 
-    @engine.stage("later", reads=[engine.graph(), label], after=["earlier"])
+    @engine.stage("later", reads=[engine.layout.graph(), label], after=["earlier"])
     def later(ctx):
         # Its code declaration is a prior-stage output, but did not make it a compiler candidate.
         assert ctx.physical(label) == "file label"
-        engine.attach_target("late", "warehouse")
-        engine.attach_target("new", "warehouse")
-        engine.declare({"placements": {"new": {"kind": "warehouse", "visual": {"label": "new"}}}})
+        Server(env=ctx.env, capacity=1, name="late")
+        Server(env=ctx.env, capacity=1, name="new")
+        engine.declare({"placements": {"new": {"kind": "server", "visual": {"label": "new"}}}})
 
     result = engine.prepare()
-    assert len(seen) == 1
-    assert set(result.data["placements"]) == {"real", "late", "new"}
+    assert len(compiled) == 1
+    assert set(compiled[0].targets) == {"real"}
+    assert selected(compiled[0], "obstacle") == ("real",)
+    assert selected(compiled[0], "connector") == ()
+    assert set(result.values.data["placements"]) == {"real", "late", "new"}
     assert [(d.code, d.target) for d in result.diagnostics] == [("orphan-placement", "ghost")]
-    assert recorded(engine.closure, result)
-    assert not engine.closure.reevaluate(result.bundle.code_stages, file)
+    assert recorded(engine.closure, result.values)
+    assert not engine.closure.reevaluate(result.values.bundle.code_stages, file)
     network_queries = [query for query in engine.closure.queries if query.origin == "network"]
     assert all(
         set(query.targets) == {"real", "late", "new"}
@@ -565,48 +550,38 @@ def test_filtered_network_view_preserves_pending_presentation_target_and_replay(
     patch = FileLayer(
         {
             "schema_version": "1.0",
-            "placements": {"late": {"kind": "warehouse", "visual": {"label": "file label"}, "obstacle": True}},
+            "placements": {"late": {"kind": "server", "visual": {"label": "file label"}, "obstacle": True}},
         }
     )
-    assert ("placements",) in engine.closure.reevaluate(result.bundle.code_stages, patch)
+    assert ("placements",) in engine.closure.reevaluate(result.values.bundle.code_stages, patch)
 
 
-def test_pending_obstacle_attached_after_authoritative_barrier_is_late_edit():
-    seen = []
-
-    def build(values, closure):
-        seen.append(closure.select(values, ("placements",), "obstacle"))
-        return object()
-
-    engine = coordinator(network_builder=build)
+def test_pending_obstacle_attached_after_authoritative_barrier_is_late_edit(compiled):
+    engine = Environment().layout._coordinator
+    engine.declare({"network": NO_NODES})
     engine.declare({"placements": {"pending": {"kind": "server", "obstacle": True}}})
 
-    @engine.stage("attach", reads=[engine.graph()])
+    @engine.stage("attach", reads=[engine.layout.graph()])
     def attach(ctx):
-        engine.attach_target("pending", "server")
+        Server(env=ctx.env, capacity=1, name="pending")
 
     with pytest.raises(LayoutError, match="late-network-edit"):
         engine.prepare()
-    assert seen == [()]
+    assert [selected(values, "obstacle") for values in compiled] == [()]
 
 
-def test_network_barrier_includes_authoritatively_recognized_definitions():
-    seen = []
-
-    def build(values, closure):
-        seen.append(dict(values.targets))
-        assert closure.select(values, ("placements",), "obstacle") == ("recognized",)
-        return object()
-
-    engine = coordinator(network_builder=build, target_provider=lambda: {"recognized": "server"})
+def test_network_barrier_includes_authoritatively_recognized_definitions(compiled):
+    engine = Environment().layout._coordinator
     engine.declare(
         {
+            "network": {"type": "explicit", "nodes": [{"id": "recognized", "position": [0, 0, 0]}], "arcs": []},
             "placements": {
-                "recognized": {"kind": "server", "obstacle": True},
+                "recognized": {"kind": "node", "obstacle": True, **STANDING, "position": [5, 0, 0]},
                 "ghost": {"kind": "server", "obstacle": True},
-            }
+            },
         }
     )
     result = engine.prepare()
-    assert seen == [{"recognized": "server"}]
-    assert set(result.data["placements"]) == {"recognized"}
+    assert [dict(values.targets) for values in compiled] == [{"recognized": "node"}]
+    assert selected(compiled[0], "obstacle") == ("recognized",)
+    assert set(result.values.data["placements"]) == {"recognized"}

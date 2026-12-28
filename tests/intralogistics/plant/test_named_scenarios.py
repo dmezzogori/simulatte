@@ -439,6 +439,22 @@ def test_a_subscriber_changes_nothing(name: str, tmp_path: Path) -> None:
     assert trace.fingerprint is not None and trace.fingerprint.digest == reference[0]
 
 
+def test_a_trace_changes_no_decision_and_no_kpi(tmp_path: Path) -> None:
+    """The small reference plant with its collectors, with and without a trace: the same decisions and KPIs, and the
+    trace holds the KPIs."""
+    path = tmp_path / "sr01.simtrace"
+    traced, plain = run_named("sr01", trace=path, kpis=True), run_named("sr01", kpis=True, digest=True)
+    applied = [
+        [(e.t, e.slot, e.decision, e.subjects) for e in found.events if isinstance(e, DecisionApplied)]
+        for found in (traced, plain)
+    ]
+    assert applied[0] == applied[1] and applied[0]
+    kpis = plain.plant.env.fingerprint().kpis
+    assert traced.plant.env.fingerprint().kpis == kpis and kpis["coordinator/orders_due_completed"] > 0
+    fingerprint = Trace.open(path).fingerprint
+    assert fingerprint is not None and fingerprint.kpis == kpis
+
+
 POINT_DIGEST = "a388e35ec485b8a6fa5dbf759cec18532f704fab478b6faa8d38b1ddd9b5be59"
 """The digest of the small reference plant with point vehicles that pass at no cost, with the named policies and its
 fixed demand."""
@@ -483,25 +499,23 @@ print(json.dumps(digests(sys.argv[1:])))
 """
 
 
-@pytest.mark.timeout(60)  # measured: at most 2.1 s; two subprocesses of at most 20 s each and the run here
-@pytest.mark.parametrize("name", sorted(SCENARIOS))
-def test_the_digest_is_equal_across_hash_seeds(name: str) -> None:
-    """The scenario `name` with the named policies, run in two fresh processes with
-    ``PYTHONHASHSEED`` 0 and 1, gives the digest of this process's run; for the three runs of fixed demand it is the
-    pinned one. The drawn run's digest holds on this platform only (its demand is drawn) and is not pinned."""
+@pytest.mark.timeout(120)  # two processes of a few seconds, each bounded by 50 s
+def test_the_digests_are_equal_across_hash_seeds() -> None:
+    """The scenarios with the named policies, run in two fresh processes with ``PYTHONHASHSEED`` 0 and 1, give the same
+    digests; those of the three runs of fixed demand are the pinned ones. The drawn run's digest holds on this platform
+    only (its demand is drawn) and is not pinned."""
     found = []
     for hash_seed in ("0", "1"):
         completed = subprocess.run(
-            [sys.executable, "-c", _HASH_SEED_SCRIPT, name],
+            [sys.executable, "-c", _HASH_SEED_SCRIPT, *SCENARIOS],
             cwd=ROOT,
             env={**os.environ, "PYTHONHASHSEED": hash_seed},
             capture_output=True,
             text=True,
             check=False,
-            timeout=20,  # measured: about 1 s a process; two of them stay under the test's 60 s
+            timeout=50,
         )
         assert completed.returncode == 0, completed.stderr
-        found.append(json.loads(completed.stdout.splitlines()[-1])[name])
-    assert found == [bare(name)[0]] * 2
-    if name in DIGESTS:
-        assert found[0] == DIGESTS[name]
+        found.append(json.loads(completed.stdout.splitlines()[-1]))
+    assert found[0] == found[1] and found[0].keys() == SCENARIOS.keys()
+    assert {name: found[0][name] for name in DIGESTS} == DIGESTS

@@ -26,6 +26,7 @@ from simulatte.execution.transport import FramedChannel
 from simulatte.execution.workers import WorkerSpec
 from tests.execution.test_schema import request
 from tests.execution.test_workers_cli import calls, fake_ssh  # noqa: F401  (fixture)
+from tests.waiting import until
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="SSH from Windows is not supported")
 
@@ -78,13 +79,6 @@ def worker(host, *, uv=None, cache="~/it's a cache"):
 def role(call):
     script = call["remote"][-1]
     return "probe" if script.startswith("test -f") else "stage" if "head -c" in script else "session"
-
-
-def wait_for(predicate, timeout=5.0):
-    deadline = time.monotonic() + timeout
-    while not predicate():
-        assert time.monotonic() < deadline, "condition not reached"
-        time.sleep(0.02)
 
 
 # ----- frozen runtime -----
@@ -230,7 +224,7 @@ def test_bootstrap_exit_codes_surface_as_distinct_errors(
 
         class Ended(FramedChannel):
             def send(self, kind, body, **kwargs):
-                wait_for(lambda: self.error is not None)
+                until(lambda: self.error is not None, timeout=5)
                 super().send(kind, body, **kwargs)
 
         monkeypatch.setattr("simulatte.execution.ssh.FramedChannel", Ended)
@@ -282,7 +276,7 @@ def test_stderr_flood_is_bounded(fake_ssh, home, runtime):  # noqa: F811
     transport = SshTransport.start(worker("stderr-flood"), runtime=runtime, python=PYTHON)
     try:
         assert transport.receive(10).type == "hello"
-        wait_for(lambda: transport.diagnostics.take()["dropped_bytes"] >= 9 << 20, timeout=20)
+        until(lambda: transport.diagnostics.take()["dropped_bytes"] >= 9 << 20, timeout=20)
         assert len(transport.diagnostics.tail("stderr")) == transport.diagnostics.TAIL
         assert transport.receive(3).type == "heartbeat"
     finally:
@@ -333,7 +327,7 @@ def test_banner_then_hang_is_lost_and_slot_recovers(fake_ssh, home, coordinator,
         coordinator.wait(key, timeout=20)
     assert error.value.status == "lost"
     assert 1 <= time.monotonic() - began < 3
-    wait_for(lambda: started[0].process.returncode is not None, timeout=10)
+    until(lambda: started[0].process.returncode is not None, timeout=10)
     # The same slot starts a fresh transport for the next assignment and completes a handshake.
     started = use_ssh(coordinator, "banner-hello")
     key = coordinator._schedule(request(schema, seed=1), revision, None, {}, None)
@@ -349,7 +343,7 @@ def test_eof_mid_fragment_marks_lost(fake_ssh, home, coordinator):  # noqa: F811
     with pytest.raises(m.ExecutionFailure) as error:
         coordinator.wait(key, timeout=20)
     assert error.value.status == "lost"
-    wait_for(lambda: started[0].process.returncode is not None, timeout=10)
+    until(lambda: started[0].process.returncode is not None, timeout=10)
 
 
 class Peer:

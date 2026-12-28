@@ -8,6 +8,7 @@ import time
 import pytest
 
 from simulatte.execution import transport as m
+from tests.waiting import until
 
 
 def test_bidirectional_channel_frames_and_shutdown():
@@ -56,8 +57,6 @@ def test_outbound_queue_is_bounded_without_a_reader():
 
 
 def test_inbound_flood_fails_with_bounded_storage():
-    import time
-
     from simulatte.execution.protocol import MAGIC, encode_message
     from simulatte.execution.transport import envelope
 
@@ -69,9 +68,7 @@ def test_inbound_flood_fails_with_bounded_storage():
             encode_message(envelope("hello" if i == 0 else "heartbeat", {}, i, None)) for i in range(140)
         )
         right.sendall(raw)
-        deadline = time.monotonic() + 1
-        while channel._error is None and time.monotonic() < deadline:
-            time.sleep(0.001)
+        until(lambda: channel._error is not None, timeout=1)
         assert isinstance(channel._error, BufferError)
         assert len(channel._incoming) <= 128
         for _ in range(len(channel._incoming)):

@@ -14,6 +14,7 @@ from simulatte.execution.coordinator import Coordinator
 from simulatte.execution.schema import AttemptKey
 from simulatte.studio.watcher import InputChange, ProjectWatcher
 from tests.execution.test_coordinator import project
+from tests.waiting import until_async
 
 
 def test_pending_source_changes_coalesce_to_one_latest_execution(tmp_path, monkeypatch):
@@ -62,13 +63,9 @@ def test_pending_source_changes_coalesce_to_one_latest_execution(tmp_path, monke
                     (spec.root / "input.txt").write_text(str(number))
                     base = owner.state.revision
                     await queue.put(InputChange(watcher.scan(), frozenset({"inputs"})))
-                    async with asyncio.timeout(5):
-                        while owner.state.revision == base:
-                            await asyncio.sleep(0.01)
+                    await until_async(lambda: owner.state.revision != base, timeout=5)
                 release.set()
-                async with asyncio.timeout(15):
-                    while session.monitor.busy or owner.state.request is None:
-                        await asyncio.sleep(0.01)
+                await until_async(lambda: not session.monitor.busy and owner.state.request is not None, timeout=15)
                 queued = [event for event in coordinator.events() if event["type"] == "queued"]
                 result = await asyncio.to_thread(coordinator.wait, AttemptKey(**queued[-1]["key"]), timeout=15)
                 assert (result.path / "artifacts/answer.txt").read_text() == "13"
@@ -114,16 +111,17 @@ def test_permission_failure_pauses_until_recovery_without_retry_loop(tmp_path, m
                 await queue.put(
                     InputChange(None, frozenset({"unknown"}), error="permission denied", permission_denied=True)
                 )
-                async with asyncio.timeout(5):
-                    while owner.state.revision == old:
-                        await asyncio.sleep(0.01)
+                await until_async(lambda: owner.state.revision != old, timeout=5)
                 assert "source" in owner.state.issues and not session.monitor.busy
                 assert not any(event["type"] == "queued" for event in coordinator.events())
                 invalid = owner.state.revision
                 await queue.put(InputChange(watcher.scan(), frozenset()))
-                async with asyncio.timeout(15):
-                    while owner.state.revision == invalid or session.monitor.busy or owner.state.request is None:
-                        await asyncio.sleep(0.01)
+                await until_async(
+                    lambda: (
+                        owner.state.revision != invalid and not session.monitor.busy and owner.state.request is not None
+                    ),
+                    timeout=15,
+                )
                 queued = [event for event in coordinator.events() if event["type"] == "queued"]
                 result = await asyncio.to_thread(coordinator.wait, AttemptKey(**queued[-1]["key"]), timeout=15)
                 assert (result.path / "artifacts/answer.txt").read_text() == "7"
@@ -163,11 +161,13 @@ def test_native_watcher_drives_a_fresh_run_and_suppresses_captured_baseline(tmp_
                 assert owner.state == initial and not session.monitor.busy
                 coordinator.events()
                 (spec.root / "input.txt").write_text("21")
-                async with asyncio.timeout(20):
-                    while (
-                        owner.state.revision == initial.revision or session.monitor.busy or owner.state.request is None
-                    ):
-                        await asyncio.sleep(0.01)
+                await until_async(
+                    lambda: (
+                        owner.state.revision != initial.revision
+                        and not session.monitor.busy
+                        and owner.state.request is not None
+                    )
+                )
                 queued = [event for event in coordinator.events() if event["type"] == "queued"]
                 result = await asyncio.to_thread(coordinator.wait, AttemptKey(**queued[-1]["key"]), timeout=15)
                 assert (result.path / "artifacts/answer.txt").read_text() == "23"
@@ -196,11 +196,13 @@ def test_removed_input_declaration_recovers_from_old_watcher_manifest_error(tmp_
         async def run():
             task = asyncio.create_task(session.run())
             try:
-                async with asyncio.timeout(20):
-                    while (
-                        owner.state.revision == initial.revision or session.monitor.busy or owner.state.request is None
-                    ):
-                        await asyncio.sleep(0.01)
+                await until_async(
+                    lambda: (
+                        owner.state.revision != initial.revision
+                        and not session.monitor.busy
+                        and owner.state.request is not None
+                    )
+                )
                 queued = [event for event in coordinator.events() if event["type"] == "queued"]
                 result = await asyncio.to_thread(coordinator.wait, AttemptKey(**queued[-1]["key"]), timeout=15)
                 assert (result.path / "artifacts/answer.txt").read_text() == "2"
@@ -297,9 +299,7 @@ def test_layout_permission_race_in_background_processing_pauses_inputs(tmp_path,
             processor = asyncio.create_task(monitor._process())
             try:
                 monitor._ingest(change)
-                async with asyncio.timeout(5):
-                    while monitor.busy:
-                        await asyncio.sleep(0.01)
+                await until_async(lambda: not monitor.busy, timeout=5)
                 assert owner.state.request is None
                 assert coordinator.store.attempt(key)["status"] == "superseded"
                 assert any(event["type"] == "error" for event in coordinator.events())
@@ -392,9 +392,7 @@ def test_latest_layout_observation_survives_previous_view_revision_commit(tmp_pa
                 assert await asyncio.to_thread(entered.wait, 5)
                 latest = changed("blue")
                 release.set()
-                async with asyncio.timeout(10):
-                    while monitor.busy:
-                        await asyncio.sleep(0.01)
+                await until_async(lambda: not monitor.busy, timeout=10)
                 _, _, captured = owner.captured_inputs()
                 assert captured.layer().to_dict() == latest
                 assert coordinator.store.presentation_view(revision=owner.state.revision).key == key
@@ -446,17 +444,13 @@ def test_failed_refresh_keeps_last_result_and_later_source_edit_recovers(tmp_pat
             try:
                 (spec.root / "plant.py").write_text("invalid Python !!")
                 monitor._ingest(monitor.watcher.check())
-                async with asyncio.timeout(15):
-                    while monitor.busy:
-                        await asyncio.sleep(0.01)
+                await until_async(lambda: not monitor.busy, timeout=15)
                 assert owner.state.request is None and "source" in owner.state.issues
                 assert coordinator.store.presentation_view(committed_only=True).key == original_key
                 assert any(event["type"] == "error" for event in coordinator.events())
                 (spec.root / "plant.py").write_text(MODEL)
                 monitor._ingest(monitor.watcher.check())
-                async with asyncio.timeout(15):
-                    while monitor.busy:
-                        await asyncio.sleep(0.01)
+                await until_async(lambda: not monitor.busy, timeout=15)
                 queued = [event for event in coordinator.events() if event["type"] == "queued"]
                 result = await asyncio.to_thread(coordinator.wait, AttemptKey(**queued[-1]["key"]), timeout=15)
                 assert result.key != original_key
