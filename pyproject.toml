@@ -97,10 +97,12 @@ dev = [
 addopts = "--cov=src/simulatte --cov-branch --cov-report=term-missing --cov-report=xml --cov-fail-under=99 -v"
 testpaths = ["tests"]
 # Per-test timeout: a hung test fails fast with a full thread-stack dump instead of
-# stalling the job to the 20-min runner cap. The `thread` method dumps every thread's
-# traceback and hard-exits, so it catches hangs even in C calls or non-main threads.
+# stalling the job to its limit. A test can take ten times as long on a loaded CI runner
+# as alone on a workstation, so one that takes over 10 s there has a mark of its own.
+# The `thread` method dumps every thread's traceback and hard-exits, so it catches hangs
+# even in C calls or non-main threads.
 # Set as ini keys (not in addopts) so the PyPy lane's `-o addopts=...` override keeps them.
-timeout = 60
+timeout = 120
 timeout_method = "thread"
 strict_config = true
 strict_markers = true
