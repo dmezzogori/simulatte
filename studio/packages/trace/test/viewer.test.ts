@@ -192,19 +192,22 @@ it("validates HTTP identity, exact ranges and cancellation", async () => {
   }
 });
 
-it("matches Python states and observer history from the format 1.2 reference fixture", async () => {
+it.each(["viewer", "viewer_1_2"])("matches Python states, KPIs and observer history of the fixture %s", async (name) => {
   const { readFileSync } = await import("node:fs");
   const root = new URL(
     "../../../../tests/fixtures/traces/viewer/",
     import.meta.url,
   );
-  const bytes = readFileSync(new URL("viewer.simtrace", root));
+  const bytes = readFileSync(new URL(`${name}.simtrace`, root));
   const expected = JSON.parse(
-    readFileSync(new URL("viewer.expected.json", root), "utf8"),
+    readFileSync(new URL(`${name}.expected.json`, root), "utf8"),
   ) as {
     events: unknown;
     prelude: unknown;
     display: unknown;
+    declarations: unknown;
+    scalars: unknown;
+    samples: Record<string, unknown>;
     states: { cursor: readonly [number, number]; state: unknown }[];
   };
   const recording = await openRecording(Uint8Array.from(bytes).buffer);
@@ -229,6 +232,15 @@ it("matches Python states and observer history from the format 1.2 reference fix
       .map((e) => [e.t, e.seq, e.type]),
   ).toEqual(expected.prelude);
   expect(recording.seriesDisplay).toEqual(expected.display);
+  expect(recording.trace.kpiDeclarations).toEqual(expected.declarations);
+  expect(recording.scalars).toEqual(expected.scalars);
+  expect(Object.keys(expected.samples)).toEqual(["first/level"]);
+  for (const [key, samples] of Object.entries(expected.samples)) {
+    const read = [];
+    for await (const { cursor, value } of recording.samples(key))
+      read.push([cursor, Number.isNaN(value) ? "nan" : value]);
+    expect(read).toEqual(samples);
+  }
   const replay = recording.trace.replay();
   for (const check of expected.states)
     expect(await replay.prepare(recording.domainCursor(check.cursor)!)).toEqual(

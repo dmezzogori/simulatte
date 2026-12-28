@@ -490,15 +490,8 @@ class Trace:
                 if "scalars" in record:
                     if type(record["scalars"]) is not FrozenMap:
                         raise TypeError("KPI scalars are a map")
-                    scalars.update(record["scalars"])
-                samples = record.get("samples", ())
-                if type(samples) is not tuple:
-                    raise TypeError("KPI samples are an array")
-                for seq, t, key, value in samples:  # as the TypeScript reader checks them
-                    if type(key) is not str:
-                        raise TypeError(f"a KPI sample key is not a string: {key!r}")
-                    cursor = _wire_cursor((t, seq))
-                    series.setdefault(key, []).append((cursor, _wire_real(value)))
+                    scalars.update({key: _wire_real(value) for key, value in record["scalars"].items()})
+                _add_samples(series, record.get("samples", ()))
             return catalog, kinds, scalars, series, declarations, display
 
         built = _decoded(build, "catalog or KPI record")
@@ -926,6 +919,20 @@ def _wire_time(value: Any) -> float:
     if t != t:
         raise TypeError("a time is NaN")
     return t
+
+
+def _add_samples(series: dict[str, list[KpiPoint]], samples: Any) -> None:
+    """Add the samples of a KPI record to their `series`, checked as the TypeScript reader checks them."""
+    if type(samples) is not tuple:
+        raise TypeError("KPI samples are an array")
+    for seq, t, key, value in samples:
+        if type(key) is not str:
+            raise TypeError(f"a KPI sample key is not a string: {key!r}")
+        cursor = _wire_cursor((t, seq))
+        points = series.setdefault(key, [])
+        if points and cursor <= points[-1][0]:
+            raise ValueError(f"the samples of {key!r} are not in the order of their cursors")
+        points.append((cursor, _wire_real(value)))
 
 
 def _wire_real(value: Any) -> float:

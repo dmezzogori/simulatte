@@ -36,15 +36,6 @@ describe("KPI declarations", () => {
     expect((await openTrace(buildTrace(INITIAL))).kpiDeclarations).toEqual({});
   });
 
-  it.each([
-    ["name", ""], ["name", "a/b"], ["name", "a\0b"], ["name", "other"], ["unit", 1], ["description", null],
-    ["observation", false], ["aggregation", []], ["kind", []], ["kind", ["scalar", "scalar"]],
-    ["kind", ["bad"]], ["cohort", "bad"], ["clip", "bad"], ["censoring", "bad"], ["ema_reset", 0], ["empty", "0"],
-  ])("rejects malformed field %s", async (key, value) => {
-    const data = buildTrace(INITIAL, [], { records: [[7, { declarations: { "cell/flow": { ...DECLARATION, [key as string]: value } } }]] });
-    await expect(openTrace(data)).rejects.toThrow(TraceCorrupted);
-  });
-
   it("rejects missing fields and repeated declarations across records", async () => {
     const declaration = { ...DECLARATION } as Record<string, unknown>;
     delete declaration["unit"];

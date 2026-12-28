@@ -100,7 +100,7 @@ test("exported HTML works from file without network requests", async ({
   expect(errors).toEqual([]);
 });
 
-test("format 1.2 KPI values respect duplicate times and hostile labels stay text", async ({
+test("recorded KPI values respect duplicate times and hostile labels stay text", async ({
   page,
 }) => {
   const dialogs: string[] = [];

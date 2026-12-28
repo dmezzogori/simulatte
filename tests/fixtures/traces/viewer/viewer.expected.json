@@ -1,4 +1,36 @@
 {
+  "declarations": {
+    "first/average": {
+      "aggregation": "mean",
+      "censoring": "exclude",
+      "clip": "none",
+      "cohort": "completed_in_window",
+      "description": "",
+      "ema_reset": false,
+      "empty": null,
+      "kind": [
+        "scalar"
+      ],
+      "name": "average",
+      "observation": "job",
+      "unit": "items"
+    },
+    "first/level": {
+      "aggregation": "mean",
+      "censoring": "exclude",
+      "clip": "none",
+      "cohort": "completed_in_window",
+      "description": "",
+      "ema_reset": false,
+      "empty": null,
+      "kind": [
+        "series"
+      ],
+      "name": "level",
+      "observation": "job",
+      "unit": "items"
+    }
+  },
   "display": {
     "first/level": {
       "interpolation": "linear",
@@ -197,6 +229,9 @@
         9.0
       ]
     ]
+  },
+  "scalars": {
+    "first/average": 2.5
   },
   "states": [
     {
