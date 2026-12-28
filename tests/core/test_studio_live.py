@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import time
 
@@ -486,16 +487,18 @@ def test_initial_invalid_layout_can_be_repaired_with_exact_backup(tmp_path):
                     headers=put_headers(server, loaded["revision"], "repair"),
                 ).json()
                 assert repaired["ok"]
-                socket.send_json(
-                    {
-                        "v": 1,
-                        "type": "project.rescan",
-                        "id": "rescan",
-                        "revision": repaired["revision"],
-                        "body": {"retry": True},
-                    }
-                )
-                assert response(socket, "rescan")["ok"]
+                # The file watcher can see the repair first and make a new revision: ask again with that one.
+                revision, body = repaired["revision"], {"retry": True}
+                for attempt in itertools.count():
+                    identity = f"rescan-{attempt}"
+                    socket.send_json(
+                        {"v": 1, "type": "project.rescan", "id": identity, "revision": revision, "body": body}
+                    )
+                    answer = response(socket, identity)
+                    if answer["ok"]:
+                        break
+                    assert answer["error"]["code"] == "revision_conflict"
+                    revision = answer["revision"]
             ready = wait_state(client, headers, lambda value: bool(value["results"]))
             assert ready["startup"]["phase"] == "ready"
             identity = backup_layout(coordinator.store, LayoutFile("layout.json", raw))
