@@ -2,6 +2,59 @@
 
 All notable changes to Simulatte are documented here.
 
+## Unreleased
+
+### Changed
+
+- `Server` accepts a whole number as capacity, also as a float: `2.0` is kept as 2. The documentation of `preempt` says
+  what it does: it breaks a tie among requests of equal priority and entry time, and never interrupts a job in process.
+- `simulatte view` starts its server with Studio's settings and no longer trusts proxy headers.
+- Both trace readers refuse a trace with the samples of a KPI out of order or with a KPI scalar that is not a number, and
+  Studio refuses display rules for a KPI without a series, as `Trace` does. No recorder writes such a trace.
+
+### Changed (breaking)
+
+- `Coordinator.request`, `Coordinator.cancel`, `create_pallet`, `remove_pallet`, `Truck(...)` and `Truck.depart` raise
+  `RuntimeError`, with nothing changed, when a subscriber of the event bus calls them, as the commands of a fleet do.
+  Before, such a call worked while nobody listened to its events; otherwise the run stopped with the model already
+  changed. Make the call from a callback of `env.at_settle`.
+- `ProductionJob(...)`, `PreShopPool.add`, `remove` and `release`, and `ShopFloor.add` do the same. A job that a subscriber
+  released left the pool and never reached the shop floor when anybody listened, for example a digest.
+- `Server(capacity=1.5)` raises `ValueError`. It served two jobs at a time and recorded 1.5.
+- `PlantConfig.origin` answers `default` or `computed` for a part of a value with that origin; it answered `given`. A part
+  that you set with `replace` is `given`, and the other parts keep their origin, so a configuration saved after such an
+  edit lists more origins. The format of the file is the same.
+
+### Removed (breaking)
+
+Nothing in the library used these names.
+
+| Removed | Use |
+|---|---|
+| `Holder.service_time`, also of `Buffer`, `Rack` and `Truck` | `holder.service(position, pallet, agv, operation)`: its `extra` and the durations of its phases. It reads the present battery level of the vehicle, and a buffer with a sampled time draws from its stream |
+| `ShopFloor.job_finished_event` | `ShopFloor(on_job_finished=...)`, or the event `job.finished` |
+| `Trace.inspect_events()` | `events()` and `observer_events()`, merged by `(t, seq)` |
+| `PresentationResult.original_physical_hash` | `physical_hash` of the bundle you passed |
+| `ChargingStation.total_recharges`, `ChargingStation.total_occupied_time` | the events `charging.started` and `charging.ended` |
+| `simulatte.model.parameter_schema(spec)` | `spec.schema` |
+| `ProjectWatcher.acknowledge_layout` | `configure(baseline=...)` |
+
+### Fixed
+
+- The error output of a worker that ends at its start is no longer lost.
+- An error while the files of a managed run are prepared is reported as it is, not as a `PermissionError` of the clean-up.
+- The folders of a result's artifacts are forced to disk before the result is published, as its other files are.
+- The SQLite log works with a clock of `Fraction` times, and the JSON log writes such a time as a number, not as text.
+- `RunManifest.complete` is no longer False because a parameter, the time unit or the layout holds the text
+  `"unavailable"`.
+- A prepared plant configuration that is switched to manual mode is no longer refused for alphas that nobody gave.
+- A value set inside a list that the plant's defaults filled, such as `demand.skus.0.id`, is kept. It was computed again.
+  The list then no longer follows `sku_count`.
+- `Plant.fleet_of` raises `ValueError` for `"AB"`, as documented, instead of returning a fleet.
+- `PlantConfig.from_json` raises `ValueError`, not `TypeError`, for a `form` or a `type` that is a list or an object.
+- `layout.graph().outgoing` raises `LayoutNotReady`, which says what to do, instead of `AttributeError`.
+- Studio reports a damaged trace in the same way after a step forward as after a seek.
+
 ## 0.21.0 — 2026-12-25
 
 ### Changed

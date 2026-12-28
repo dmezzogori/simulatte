@@ -16,6 +16,27 @@ Results and recordings that an earlier version made can still be read. `simulatt
 - **SimPy 4.1.2** or later. `pip` installs it with Simulatte.
 - On **PyPy**, version 3.12, without the `plot`, `rl` and `all` extras: see [Running on PyPy](../running-on-pypy.md).
 
+## From 0.21
+
+- A subscriber of the event bus can no longer open or cancel a transport request (`coordinator.request`, `cancel`), create
+  or remove a pallet (`create_pallet`, `remove_pallet`), create a `Truck` or let it `depart`, nor create a
+  `ProductionJob`, add it to the shop floor or change the pre-shop pool (`psp.add`, `remove`, `release`): the call raises
+  `RuntimeError`. Make it from a callback of `env.at_settle`, which runs at the end of the same instant.
+- `Server` raises `ValueError` for a capacity that is not a whole number.
+- `config.origin(path)` of a `PlantConfig` answers `default` or `computed` for a part of a value with that origin, where
+  it answered `given`. Change code that compares it with `given`.
+- These names are gone:
+
+| Gone | Use |
+|---|---|
+| `holder.service_time(...)` | `holder.service(position, pallet, agv, operation)`: its `extra` and the durations of its phases |
+| `shop_floor.job_finished_event` | `ShopFloor(on_job_finished=...)`, or the event `job.finished` |
+| `trace.inspect_events()` | `trace.events()` and `trace.observer_events()`, merged by `(t, seq)` |
+| `result.original_physical_hash` of a `PresentationResult` | `physical_hash` of the bundle you passed |
+| `station.total_recharges`, `station.total_occupied_time` | the events `charging.started` and `charging.ended` |
+| `simulatte.model.parameter_schema(spec)` | `spec.schema` |
+| `ProjectWatcher.acknowledge_layout(...)` | `configure(baseline=...)` |
+
 ## From 0.20
 
 - `simulatte.typing.Sampler` and `simulatte.typing.DiscreteDistribution` are gone: write `Callable[[], T]` and
@@ -128,7 +149,7 @@ Some names of production control had no effect, or nothing in the library used t
 | `job.would_be_finished_in_due_date_window(allowance)` | `abs(job.slack_time) <= allowance` |
 | `shop_floor.maximum_wip_value` | `max(wip for _, wip in series.wip_ts)`, with `series` a `ShopFloorTimeSeries` attached before the run |
 | `shop_floor.maximum_shopfloor_jobs` | `max(jobs for _, jobs in series.job_count_ts)`, with the same collector |
-| `shop_floor.signal_job_finished(job)` | nothing: the shop floor triggers `job_finished_event` itself |
+| `shop_floor.signal_job_finished(job)` | nothing: the shop floor reports each finished job itself |
 | `simulatte.shopfloor.Dispatcher` | nothing: `shop_floor.attach_dispatcher` takes any object |
 | `retain_job_history=` of `Server`, `Scenario.build_floor` and `build_immediate_release_system` | a function given to `shop_floor.on_processing_end`, called with each job and the server it leaves |
 | `pure_job_shop_routing(servers)` | `PureJobShopRouting(servers)` |
